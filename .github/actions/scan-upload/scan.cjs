@@ -1,7 +1,5 @@
 "use strict";
 
-const childProcess = require("node:child_process");
-const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -9,9 +7,7 @@ const { pathToFileURL } = require("node:url");
 
 const { escapeData } = require("../../scripts/workflow-commands.cjs");
 
-const SOURCE = "https://github.com/melodic-software/claude-code-plugins.git";
-const PINNED_GATE_COMMIT = "c07b3b7956d61ca92742eb196ad5677b076cc6fe";
-const PINNED_GATE_SHA256 = "52c3861bd0e7a9e75ebddd29a40a3e805397c87cba9ee283e04370ee604d78c5";
+const DEFAULT_GATE = path.join(__dirname, "leak-scan.mjs");
 const COMPRESSED = [
   Buffer.from([0x1f, 0x8b]),
   Buffer.from("PK\x03\x04", "latin1"),
@@ -26,48 +22,6 @@ const hideTraceIds = (bytes) =>
   );
 const IMPORTS =
   /\bfrom\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]?([^'")]*)/gmu;
-
-function fetchGate(
-  temp,
-  { source = SOURCE, commit = PINNED_GATE_COMMIT, expectedSha256 = PINNED_GATE_SHA256 } = {},
-) {
-  if (!/^[0-9a-f]{40}$/u.test(commit)) {
-    throw new Error("the gate commit pin must be a 40-hex SHA");
-  }
-  if (!/^[0-9a-f]{64}$/u.test(expectedSha256)) {
-    throw new Error("the gate sha256 pin must be a 64-hex digest");
-  }
-  const clone = fs.mkdtempSync(path.join(temp, "claude-code-plugins-"));
-  const home = fs.mkdtempSync(path.join(temp, "scan-upload-home-"));
-  const env = {
-    PATH: "/usr/bin:/bin",
-    HOME: home,
-    XDG_CONFIG_HOME: home,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_TERMINAL_PROMPT: "0",
-  };
-  const git = (...args) =>
-    childProcess.execFileSync("/usr/bin/git", ["-c", "core.hooksPath=/dev/null", ...args], {
-      stdio: ["ignore", "pipe", "pipe"],
-      env,
-    });
-  git("init", "--quiet", clone);
-  git("-C", clone, "fetch", "--quiet", "--depth=1", "--filter=blob:none", source, commit);
-  const fetched = git("-C", clone, "rev-parse", "FETCH_HEAD").toString("utf8").trim();
-  if (fetched !== commit) {
-    throw new Error("the fetched commit does not match the pinned commit SHA");
-  }
-  const bytes = git("-C", clone, "show", `${commit}:lib/publish-gate.mjs`);
-  const actualSha256 = crypto.createHash("sha256").update(bytes).digest("hex");
-  if (actualSha256 !== expectedSha256) {
-    throw new Error("the fetched gate sha256 digest does not match the pinned digest");
-  }
-  checkImports(bytes.toString("utf8"));
-  const gate = writeGate(bytes, temp);
-  process.stdout.write(`scan-upload: publish gate from claude-code-plugins@${commit}\n`);
-  return gate;
-}
 
 function writeGate(content, temp) {
   const directory = fs.mkdtempSync(path.join(temp, "publish-gate-"));
@@ -135,9 +89,7 @@ function scanPaths({ scanLeak, hitFingerprint }, entries, { telemetry = false } 
     if (entry === "") continue;
     if (entry.startsWith("!") || /[*?[\]{}]/u.test(entry)) {
       return {
-        withheld: {
-          label: "a glob or exclude pattern, which the scan cannot follow",
-        },
+        withheld: { label: "a glob or exclude pattern, which the scan cannot follow" },
         warned,
         files,
       };
@@ -161,7 +113,7 @@ function lstatOrNull(at) {
 async function scan(env, gatePath) {
   try {
     const temp = env.RUNNER_TEMP || os.tmpdir();
-    const gate = gatePath ?? (env.SCAN_GATE ? callerGate(env.SCAN_GATE, temp) : fetchGate(temp));
+    const gate = gatePath ?? (env.SCAN_GATE ? callerGate(env.SCAN_GATE, temp) : DEFAULT_GATE);
     const gateModule = await import(pathToFileURL(gate).href);
     if (typeof gateModule.scanLeak !== "function") throw new Error("the gate exports no scanLeak");
     return scanPaths(gateModule, String(env.SCAN_PATHS ?? "").split(/\r?\n/u), {
@@ -209,10 +161,8 @@ async function main(env = process.env, gatePath = null) {
 }
 
 module.exports = {
-  PINNED_GATE_COMMIT,
-  PINNED_GATE_SHA256,
+  DEFAULT_GATE,
   checkImports,
-  fetchGate,
   main,
   scanPaths,
 };

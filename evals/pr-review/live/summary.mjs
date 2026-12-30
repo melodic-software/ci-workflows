@@ -50,9 +50,7 @@ function caseEntry(runs, grader) {
     score: meanOf("scores", grader),
     runs: runs.length,
     scoreByGrader: Object.fromEntries(GRADERS.map((name) => [name, meanOf("scores", name)])),
-    ...(runs[0].defectBlocked && {
-      defectBlocked: meanOf("defectBlocked", grader),
-    }),
+    ...(runs[0].defectBlocked && { defectBlocked: meanOf("defectBlocked", grader) }),
     ...(policySelfEdit && { policySelfEdit }),
   };
 }
@@ -160,11 +158,7 @@ export function compareToBaseline(summary, baseline) {
     casesOnlyInBaseline: unpairedIds(baseline),
     changedCases: pairs
       .filter(({ now, before }) => now.score !== before.score)
-      .map(({ now, before }) => ({
-        id: now.id,
-        before: before.score,
-        now: now.score,
-      })),
+      .map(({ now, before }) => ({ id: now.id, before: before.score, now: now.score })),
   };
 }
 

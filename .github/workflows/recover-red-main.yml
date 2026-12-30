@@ -6,11 +6,11 @@ on:
       run-id:
         description: Optional failing workflow run ID on the default branch.
         type: string
-        default: ''
+        default: ""
       head-sha:
         description: Optional 40-hex commit SHA of the failing default-branch run.
         type: string
-        default: ''
+        default: ""
       workflow-name:
         description: Name of the default-branch check workflow being evaluated.
         type: string
@@ -22,11 +22,11 @@ on:
       options-json:
         description: Optional JSON object carrying `config-path`, `broker-url`, `broker-audience`, `traceparent`, `auto-revert`, and `branch`.
         type: string
-        default: '{}'
+        default: "{}"
       verify-proceed:
         description: "Pass `needs.verify-trigger.outputs.proceed || 'false'`. `workflow_dispatch` then runs only with `true`, `workflow_run` runs only for a `push` or `schedule` run, and any other event stops."
         type: string
-        default: 'false'
+        default: "false"
     outputs:
       decision:
         description: Recovery decision (`auto-revert`, `fix-forward`, `escalate-human`, or `none`).
@@ -87,7 +87,7 @@ jobs:
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
       - name: Resolve recovery options
         id: opts
         uses: $/.github/actions/resolve-workflow-options
@@ -160,7 +160,7 @@ jobs:
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
       - name: Mint OIDC revert push token
         id: mint
         if: ${{ needs.assess-red-main.outputs.broker-url != '' && needs.assess-red-main.outputs.broker-audience != '' }}
@@ -170,7 +170,7 @@ jobs:
           broker-audience: ${{ needs.assess-red-main.outputs.broker-audience }}
           lane: recover-red-main
           activity: push-red-main-revert
-          allow-kill-switch-skip: 'true'
+          allow-kill-switch-skip: "true"
       - name: Push signed revert commit branch
         id: push
         if: ${{ steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
@@ -207,7 +207,7 @@ jobs:
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
       - name: Mint OIDC revert PR token
         id: mint
         if: ${{ needs.assess-red-main.outputs.broker-url != '' && needs.assess-red-main.outputs.broker-audience != '' }}
@@ -217,7 +217,7 @@ jobs:
           broker-audience: ${{ needs.assess-red-main.outputs.broker-audience }}
           lane: recover-red-main
           activity: open-red-main-revert-pr
-          allow-kill-switch-skip: 'true'
+          allow-kill-switch-skip: "true"
       - name: Open revert PR and label culprit
         id: publish
         if: ${{ steps.mint.outputs.skip-status != 'skipped-kill-switch' }}

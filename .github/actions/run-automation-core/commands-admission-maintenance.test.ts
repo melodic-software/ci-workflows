@@ -20,12 +20,7 @@ test("admit-work-items CLI evaluates FSM priorities, dependencies, holds, and CO
         conwip: { enabled: true, lowWater: 1, highWater: 2, bypassTags: [] },
         openPullRequests: [{ number: 10, headRef: "automation/slot-1" }],
         candidates: [
-          {
-            number: 201,
-            state: "open",
-            priority: "high",
-            workStatus: "ready",
-          },
+          { number: 201, state: "open", priority: "high", workStatus: "ready" },
           {
             number: 202,
             state: "open",
@@ -69,10 +64,7 @@ test("analyze-telemetry CLI emits validated telemetry-summary.v1.json and sticky
         lookbackDays: 7,
         windowEndIso: "2026-12-13T18:00:00Z",
         outputFile: outFile,
-        calibrationOptions: {
-          maxEffectiveFpRate: 0.05,
-          minResolvedFlaggedSamples: 2,
-        },
+        calibrationOptions: { maxEffectiveFpRate: 0.05, minResolvedFlaggedSamples: 2 },
         samples: [
           {
             runId: "1",
@@ -172,11 +164,7 @@ export function ${name}(limitCount, initialMs, seedArg) {
     const tidyPlan = await executeCommandAsync({
       command: "tidy-code",
       workspaceDir: tmp,
-      payload: {
-        mode: "plan",
-        candidateAreas: ["packages/demo"],
-        contextFile,
-      },
+      payload: { mode: "plan", candidateAreas: ["packages/demo"], contextFile },
     });
     assert.equal(tidyPlan.outputs["tidy-should-run"], "true");
     assert.equal(tidyPlan.outputs["tidy-mode"], "periodic-area");

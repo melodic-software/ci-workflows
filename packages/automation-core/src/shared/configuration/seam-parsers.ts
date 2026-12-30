@@ -72,11 +72,7 @@ const AUTH_MODES: readonly AuthMode[] = [
   "self-hosted-none",
 ];
 
-const AUTH_MODE_SPEC = {
-  allowed: AUTH_MODES,
-  label: "credential mode",
-  notAFix: ENTRY_IN_USE,
-};
+const AUTH_MODE_SPEC = { allowed: AUTH_MODES, label: "credential mode", notAFix: ENTRY_IN_USE };
 
 function readStringMap(
   raw: unknown,
@@ -127,9 +123,7 @@ export function parseSecretsSeam(
       { allowed: SECRET_PROVIDERS, label: "secrets provider", notAFix: DEFAULT_THEN_APPLIES },
       rejections,
     ) ?? defaults.provider;
-  const credentialModes: Record<string, AuthMode> = {
-    ...defaults.credentialModes,
-  };
+  const credentialModes: Record<string, AuthMode> = { ...defaults.credentialModes };
   const rawModes = raw.credentialModes;
   if (
     rawModes !== undefined &&
@@ -152,12 +146,7 @@ export function parseSecretsSeam(
     "secrets.envMapping",
     rejections,
   );
-  return {
-    provider,
-    credentialModes,
-    ...(command === undefined ? {} : { command }),
-    envMapping,
-  };
+  return { provider, credentialModes, ...(command === undefined ? {} : { command }), envMapping };
 }
 
 export function parseWorkTrackingSeam(
@@ -184,11 +173,7 @@ export function parseWorkTrackingSeam(
   const statusField =
     readOptionalString(raw, "statusField", "workTracking", rejections) ?? defaults.statusField;
   const project = readOptionalString(raw, "project", "workTracking", rejections);
-  return {
-    provider,
-    statusField,
-    ...(project === undefined ? {} : { project }),
-  };
+  return { provider, statusField, ...(project === undefined ? {} : { project }) };
 }
 
 export function parseComputeSeam(

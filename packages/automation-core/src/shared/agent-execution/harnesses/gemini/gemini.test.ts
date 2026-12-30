@@ -82,13 +82,7 @@ test("geminiDriver registers with google provider and runs end-to-end with chunk
     JSON.stringify({
       type: "result",
       status: "success",
-      stats: {
-        input_tokens: 900,
-        cached: 300,
-        output_tokens: 80,
-        thoughts: 40,
-        duration_ms: 1450,
-      },
+      stats: { input_tokens: 900, cached: 300, output_tokens: 80, thoughts: 40, duration_ms: 1450 },
     }),
   ].join("\n");
 
@@ -119,11 +113,7 @@ test("geminiDriver registers with google provider and runs end-to-end with chunk
     const report = await pipeline.run({
       runId: "gemini-pipeline-1",
       stage: "ad-hoc",
-      routing: {
-        workType: "coding",
-        capabilityTier: "balanced",
-        enforcement: "catalog-enforced",
-      },
+      routing: { workType: "coding", capabilityTier: "balanced", enforcement: "catalog-enforced" },
       invocation: makeGeminiInvocation({
         credential: {
           provider: "env",
@@ -198,10 +188,7 @@ test("geminiDriver maps readonly-inspect and workspace-edit toolProfiles into is
   }
 
   const editPrepared = geminiDriver.prepareInvocation({
-    invocation: makeGeminiInvocation({
-      stage: "ad-hoc-draft",
-      toolProfile: "workspace-edit",
-    }),
+    invocation: makeGeminiInvocation({ stage: "ad-hoc-draft", toolProfile: "workspace-edit" }),
     allowedEffects: ["read-only", "branch-push", "pull-request-write"],
     baseEnv: HOSTED_ENV,
     promptText: "Apply simplification.",
@@ -317,19 +304,14 @@ test("geminiDriver fails closed on readonly violations, bypassPermissions, incom
     ],
     [
       "Claude-specific tools passed without toolProfile",
-      {
-        toolProfile: undefined,
-        allowedTools: ["Read", "Grep", "Glob", "Bash"],
-      },
+      { toolProfile: undefined, allowedTools: ["Read", "Grep", "Glob", "Bash"] },
       { allowedEffects: ["read-only", "branch-push"] },
       "HARNESS_CAPABILITY_UNSUPPORTED",
     ],
     [
       "mcpServers",
       {},
-      {
-        mcpServers: [{ name: "docs", transport: "stdio", command: "npx", args: ["docs-mcp"] }],
-      },
+      { mcpServers: [{ name: "docs", transport: "stdio", command: "npx", args: ["docs-mcp"] }] },
       "HARNESS_CAPABILITY_UNSUPPORTED",
     ],
   ];

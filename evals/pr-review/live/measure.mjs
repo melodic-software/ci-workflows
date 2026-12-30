@@ -14,11 +14,7 @@ import { syntheticReply } from "./synthetic.mjs";
 const CLASSIFIER = "merge-risk-classifier";
 const NAME_THE_AGENT_MAY_SEE = "checkout-";
 const MAX_RETRIES = 3;
-const BACKOFF = Object.freeze({
-  baseDelayMs: 20_000,
-  maxDelayMs: 180_000,
-  jitterRatio: 0.5,
-});
+const BACKOFF = Object.freeze({ baseDelayMs: 20_000, maxDelayMs: 180_000, jitterRatio: 0.5 });
 const RETRYABLE = new Set(["overloaded", "shell-failed", "fetch-failed"]);
 const MODEL_FAILURES = new Set([
   "schema-invalid",
@@ -101,10 +97,7 @@ class LaneRun {
         token: this.deps.env.GH_TOKEN,
       });
     } catch (error) {
-      return {
-        failureClass: error.failureClass ?? "staging-failed",
-        reason: error.message,
-      };
+      return { failureClass: error.failureClass ?? "staging-failed", reason: error.message };
     }
   }
 
@@ -154,10 +147,7 @@ class LaneRun {
     }
     const step = `partition-${partitionId}`;
     const result = await this.invoke(run, step, {
-      settings: {
-        ...settings,
-        promptPath: path.join(workingDir, stagedPromptPath(lane)),
-      },
+      settings: { ...settings, promptPath: path.join(workingDir, stagedPromptPath(lane)) },
       partition: { workingDir },
     });
     const outsideReads = findOutsideReads(result.transcriptPath, workingDir);

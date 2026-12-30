@@ -49,10 +49,7 @@ async function invoke({
     setFailed: (message) => failures.push(message),
   };
 
-  const context = {
-    eventName,
-    repo: { owner: "personal-user", repo: "my-repo" },
-  };
+  const context = { eventName, repo: { owner: "personal-user", repo: "my-repo" } };
 
   await readOptInProperty({
     github,
@@ -65,18 +62,14 @@ async function invoke({
 }
 
 test("non-scheduled events run unconditionally without API calls", async () => {
-  const { outputs, failures, requests } = await invoke({
-    eventName: "workflow_dispatch",
-  });
+  const { outputs, failures, requests } = await invoke({ eventName: "workflow_dispatch" });
   assert.deepEqual(outputs, { run: "true" });
   assert.deepEqual(failures, []);
   assert.deepEqual(requests, []);
 });
 
 test("empty opt-in-property fails on schedule", async () => {
-  const { outputs, failures, requests } = await invoke({
-    env: { OPT_IN_PROPERTY: "" },
-  });
+  const { outputs, failures, requests } = await invoke({ env: { OPT_IN_PROPERTY: "" } });
   assert.deepEqual(outputs, {});
   assert.equal(failures.length, 1);
   assert.match(failures[0], /opt-in-property/u);
@@ -142,11 +135,7 @@ test("falls back to repository variable API when FALLBACK_VARIABLE is configured
   assert.equal(enabled.requests.length, 2);
   assert.deepEqual(enabled.requests[1], {
     route: "GET /repos/{owner}/{repo}/actions/variables/{name}",
-    params: {
-      owner: "personal-user",
-      repo: "my-repo",
-      name: "LINK_CHECK_ONLINE",
-    },
+    params: { owner: "personal-user", repo: "my-repo", name: "LINK_CHECK_ONLINE" },
   });
   assert.match(enabled.notices[0], /LINK_CHECK_ONLINE/u);
 
@@ -170,23 +159,14 @@ test("falls back to repository variable API when FALLBACK_VARIABLE is configured
 
 test("unexpected HTTP 403 rate-limit/auth errors and HTTP 500 still reject", async () => {
   await assert.rejects(
-    invoke({
-      propertyResult: httpError(403, "API rate limit exceeded"),
-    }),
+    invoke({ propertyResult: httpError(403, "API rate limit exceeded") }),
     /API rate limit exceeded/u,
   );
   await assert.rejects(
-    invoke({
-      propertyResult: httpError(500, "Internal Server Error"),
-    }),
+    invoke({ propertyResult: httpError(500, "Internal Server Error") }),
     /Internal Server Error/u,
   );
-  await assert.rejects(
-    invoke({
-      propertyResult: new Error("403"),
-    }),
-    /403/u,
-  );
+  await assert.rejects(invoke({ propertyResult: new Error("403") }), /403/u);
 });
 
 test("action.yml declares fallback and token inputs within maxActionInputs limit", () => {

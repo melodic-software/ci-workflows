@@ -31,7 +31,7 @@ inputs:
       Comma- or whitespace-separated checks whose findings are warnings in
       `enforcing` mode too.
     required: false
-    default: ''
+    default: ""
 
 outputs:
   judged:

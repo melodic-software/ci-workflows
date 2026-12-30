@@ -321,12 +321,7 @@ export async function dequeue({ github, context, core, env: rawEnv = process.env
     mutation: DEQUEUE_MUTATION,
     failure: "Merge Queue Dequeue Failed",
   });
-  await maybePostStaleNeedsHumanDequeueDiagnostic({
-    github,
-    context,
-    core,
-    env,
-  });
+  await maybePostStaleNeedsHumanDequeueDiagnostic({ github, context, core, env });
   core.setOutput("auto-merge-status", "dequeued");
   await writeOutcomeSummary(core, `Merge Queue Dequeued: PR #${env.PR_NUMBER}`, [
     ["Status", "`dequeued`"],

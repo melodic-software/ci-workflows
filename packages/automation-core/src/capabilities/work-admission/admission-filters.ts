@@ -76,10 +76,7 @@ export function classifyPreCapacityRejection(params: {
   readonly readyLabels: readonly string[];
   readonly holdLabels: readonly string[] | undefined;
   readonly nowMs: number;
-}): {
-  readonly state: WorkAdmissionState;
-  readonly reasonCode: AdmissionReasonCode;
-} | null {
+}): { readonly state: WorkAdmissionState; readonly reasonCode: AdmissionReasonCode } | null {
   const decision = evaluateWorkEligibility(params.candidate, {
     policy: params.policy,
     openIds: params.openIds,

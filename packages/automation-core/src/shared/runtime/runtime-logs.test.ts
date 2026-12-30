@@ -89,10 +89,7 @@ test("REST pagination reports item caps, repeated links, and page caps", async (
     lastCursor: "https://api.github.com/items?page=1",
   });
 
-  const looped = await paginateRestList(async () => ({
-    items: ["a"],
-    linkHeader: link(9),
-  }));
+  const looped = await paginateRestList(async () => ({ items: ["a"], linkHeader: link(9) }));
   assert.deepEqual(looped, {
     items: ["a", "a"],
     pagesFetched: 2,
@@ -175,11 +172,7 @@ test("pagination reports items that maxItems drops from the last page", async ()
   const rest = (maxItems: number) =>
     paginateRestList(async () => ({ items: [1, 2, 3] }), { maxItems });
   assert.deepEqual(await rest(2), { items: [1, 2], pagesFetched: 1, ...cut });
-  assert.deepEqual(await rest(3), {
-    items: [1, 2, 3],
-    pagesFetched: 1,
-    ...whole,
-  });
+  assert.deepEqual(await rest(3), { items: [1, 2, 3], pagesFetched: 1, ...whole });
 
   const graphql = (maxItems: number) =>
     paginateGraphqlConnection(

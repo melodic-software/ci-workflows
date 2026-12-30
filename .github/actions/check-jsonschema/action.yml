@@ -11,14 +11,14 @@ inputs:
       defensively (e.g. both *.yml and *.yaml); the step fails if the whole
       list expands to no files.
     required: false
-    default: ''
+    default: ""
   builtin-schema:
     description: >-
       Name of a built-in vendored schema (e.g. vendor.dependabot,
       vendor.github-workflows, vendor.github-actions). Mutually exclusive with
       schemafile; omit both to validate against the bundled automation.json
       schema.
-    default: ''
+    default: ""
   schemafile:
     description: >-
       Path or URL of a JSON Schema. Mutually exclusive with builtin-schema.
@@ -26,21 +26,21 @@ inputs:
       repository's bundled schemas/v1/automation.schema.json; the canonical
       raw.githubusercontent.com URL for schemas/v1/automation.schema.json is
       transparently resolved to the bundled file.
-    default: ''
+    default: ""
   version:
     description: Exact check-jsonschema version to run.
     default: 0.40.0
   python-version:
     description: Exact Python patch version uv provisions for the ephemeral tool environment.
-    default: '3.14.11'
+    default: "3.14.11"
   options-json:
     description: >-
       Optional JSON object carrying kebab-case action options (files,
       builtin-schema, schemafile, no-cache, output-format, default-filetype).
-    default: '{}'
+    default: "{}"
   setup-uv-only:
     description: "`true` sets up uv with the pinned Python version and skips running check-jsonschema (used by callers running multiple schema groups in parallel)."
-    default: 'false'
+    default: "false"
 
 outputs:
   judged:
@@ -68,9 +68,9 @@ runs:
         FILES: ${{ inputs.files }}
         BUILTIN: ${{ inputs.builtin-schema }}
         SCHEMAFILE: ${{ inputs.schemafile }}
-        NO_CACHE: 'false'
-        OUTPUT_FORMAT: ''
-        DEFAULT_FILETYPE: ''
+        NO_CACHE: "false"
+        OUTPUT_FORMAT: ""
+        DEFAULT_FILETYPE: ""
         VERSION: ${{ inputs.version }}
         OPTIONS_JSON: ${{ inputs.options-json }}
         UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/ci-workflows-release-cache/uv-python

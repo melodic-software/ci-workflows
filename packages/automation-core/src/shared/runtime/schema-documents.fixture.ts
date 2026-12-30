@@ -145,11 +145,7 @@ function objectsWith(node: SchemaInFile, key: string, schema: unknown): readonly
   return [
     ...valuesOf(property).map((value) => ({ ...others, [key]: value })),
     ...dependents.flatMap(([name, dependent]) =>
-      valuesOf(dependent).map((value) => ({
-        ...others,
-        [key]: sampleOf(property),
-        [name]: value,
-      })),
+      valuesOf(dependent).map((value) => ({ ...others, [key]: sampleOf(property), [name]: value })),
     ),
   ];
 }

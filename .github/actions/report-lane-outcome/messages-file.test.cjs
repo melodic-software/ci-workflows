@@ -17,10 +17,7 @@ const expr = (text) => `\${{ ${text} }}`;
 
 const STREAM_JSON = [
   { type: "system", subtype: "init", model: "claude-opus-5-5" },
-  {
-    type: "assistant",
-    message: { content: [{ type: "text", text: "reviewed" }] },
-  },
+  { type: "assistant", message: { content: [{ type: "text", text: "reviewed" }] } },
   {
     type: "result",
     subtype: "success",

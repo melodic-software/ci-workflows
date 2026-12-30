@@ -25,10 +25,7 @@ function isCleanRepoRelativePath(filename: string): boolean {
 
 const SECURITY_PATH_TOKENS: readonly PathTokenSpec[] = Object.freeze([
   { base: "security" },
-  {
-    base: "auth",
-    suffix: "(?:n|z|enticat(?:e|ion|or)|oriz(?:e|ation))?",
-  },
+  { base: "auth", suffix: "(?:n|z|enticat(?:e|ion|or)|oriz(?:e|ation))?" },
   { base: "oauth", suffix: "2?", mixedCases: ["OAuth"] },
   { base: "rbac" },
   { base: "token", suffix: "s?" },

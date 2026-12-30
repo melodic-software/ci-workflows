@@ -29,11 +29,7 @@ test("resolveSemanticClassifierConfig resolves semanticClassifier consistently f
     schemaVersion: 1,
     stages: {
       "merge-risk": {
-        semanticClassifier: {
-          enabled: true,
-          mode: "advisory",
-          confidenceThreshold: 0.72,
-        },
+        semanticClassifier: { enabled: true, mode: "advisory", confidenceThreshold: 0.72 },
       },
     },
   });
@@ -45,11 +41,7 @@ test("resolveSemanticClassifierConfig resolves semanticClassifier consistently f
     execution: {
       stages: {
         "merge-risk": {
-          semanticClassifier: {
-            enabled: true,
-            mode: "enforcing",
-            confidenceThreshold: 0.85,
-          },
+          semanticClassifier: { enabled: true, mode: "enforcing", confidenceThreshold: 0.85 },
         },
       },
     },

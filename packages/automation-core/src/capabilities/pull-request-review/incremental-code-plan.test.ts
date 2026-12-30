@@ -62,18 +62,8 @@ test("planIncrementalCodeReview caches unchanged passing partitions and converge
     },
     priorState: prior,
     partitions: [
-      {
-        id: "01",
-        partitionId: "partition-01",
-        contentHash: HASH_P1,
-        files: ["packages/a.ts"],
-      },
-      {
-        id: "02",
-        partitionId: "partition-02",
-        contentHash: HASH_P2_MOD,
-        files: ["packages/b.ts"],
-      },
+      { id: "01", partitionId: "partition-01", contentHash: HASH_P1, files: ["packages/a.ts"] },
+      { id: "02", partitionId: "partition-02", contentHash: HASH_P2_MOD, files: ["packages/b.ts"] },
     ],
   });
 
@@ -97,12 +87,7 @@ test("planIncrementalCodeReview caches unchanged passing partitions and converge
     },
     priorState: makeState({ round: 1 }),
     partitions: [
-      {
-        id: "01",
-        partitionId: "partition-01",
-        contentHash: HASH_P1,
-        files: ["packages/a.ts"],
-      },
+      { id: "01", partitionId: "partition-01", contentHash: HASH_P1, files: ["packages/a.ts"] },
     ],
   });
   assert.equal(allCached.allPartitionsCached, true);
@@ -124,12 +109,7 @@ test("planIncrementalCodeReview needs an ancestor for a follow-up and whole cove
       },
       priorState: makeState(state),
       partitions: [
-        {
-          id: "01",
-          partitionId: "partition-01",
-          contentHash: HASH_P1,
-          files: ["packages/a.ts"],
-        },
+        { id: "01", partitionId: "partition-01", contentHash: HASH_P1, files: ["packages/a.ts"] },
       ],
     });
   assert.deepEqual(plan(true).cachedPartitionIds, ["partition-01"]);
@@ -171,12 +151,7 @@ test("planIncrementalCodeReview starts over when the code review before it did n
       },
       priorState: makeState({ round: 3, code_review: codeReview }),
       partitions: [
-        {
-          id: "01",
-          partitionId: "partition-01",
-          contentHash: HASH_P1,
-          files: ["packages/a.ts"],
-        },
+        { id: "01", partitionId: "partition-01", contentHash: HASH_P1, files: ["packages/a.ts"] },
       ],
     });
     assert.equal(plan.enabled, false);
@@ -347,12 +322,7 @@ test("planIncrementalCodeReview follows up when the code review before it alread
   const consecutiveDisabledSecState = makeState({
     round: 1,
     security_reviewed_separately: false,
-    security_review: {
-      verdict: "skip",
-      provenance: "",
-      findings_count: 0,
-      partitions: [],
-    },
+    security_review: { verdict: "skip", provenance: "", findings_count: 0, partitions: [] },
   });
   const consecutiveDisabledPlan = planIncrementalCodeReview({
     priorHeadIsAncestor: true,

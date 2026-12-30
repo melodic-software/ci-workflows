@@ -51,9 +51,7 @@ test("codexDriver fails closed on unsupported restrictions, incompatible models,
     [
       "mcpServers",
       {},
-      {
-        mcpServers: [{ name: "docs", transport: "stdio", command: "npx", args: ["docs-mcp"] }],
-      },
+      { mcpServers: [{ name: "docs", transport: "stdio", command: "npx", args: ["docs-mcp"] }] },
       "HARNESS_CAPABILITY_UNSUPPORTED",
     ],
     ["claude model", { model: "opus" }, {}, "MODEL_INCOMPATIBLE"],

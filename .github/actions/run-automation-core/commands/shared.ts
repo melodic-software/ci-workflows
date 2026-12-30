@@ -125,10 +125,7 @@ export function loadWorkspaceConfig(
     return BUNDLED_CONFIG_RESULT;
   }
   const raw = readFileSync(resolvedPath, "utf8");
-  return {
-    config: loadConfig({ jsonText: raw, sourcePath: chosenSource }),
-    source: chosenSource,
-  };
+  return { config: loadConfig({ jsonText: raw, sourcePath: chosenSource }), source: chosenSource };
 }
 
 export {

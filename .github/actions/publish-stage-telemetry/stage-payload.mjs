@@ -97,11 +97,7 @@ const TELEMETRY_OPTION_SPECS = [
   { key: "input-tokens", envVar: "INPUT_TOKENS", defaultValue: "" },
   { key: "output-tokens", envVar: "OUTPUT_TOKENS", defaultValue: "" },
   { key: "cache-read-tokens", envVar: "CACHE_READ_TOKENS", defaultValue: "" },
-  {
-    key: "cache-creation-tokens",
-    envVar: "CACHE_CREATION_TOKENS",
-    defaultValue: "",
-  },
+  { key: "cache-creation-tokens", envVar: "CACHE_CREATION_TOKENS", defaultValue: "" },
   { key: "cost-usd", envVar: "COST_USD", defaultValue: "" },
   { key: "verify-hold", envVar: "VERIFY_HOLD", defaultValue: "" },
   { key: "harness-problems", envVar: "HARNESS_PROBLEMS", defaultValue: "" },
@@ -118,10 +114,7 @@ function pushDidNotFinish(env) {
 }
 
 export function resolveTelemetryEnv(rawEnv) {
-  const merged = mergeActionOptions({
-    env: rawEnv,
-    specs: TELEMETRY_OPTION_SPECS,
-  });
+  const merged = mergeActionOptions({ env: rawEnv, specs: TELEMETRY_OPTION_SPECS });
   if (merged.TASK_RESULT !== "failure" && pushDidNotFinish(merged)) {
     merged.TASK_RESULT = merged.PUSH_RESULT;
   }

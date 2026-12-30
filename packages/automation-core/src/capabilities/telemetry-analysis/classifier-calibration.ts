@@ -191,13 +191,7 @@ function computeRates(
     const rawFpRate = counts.falsePositives / resolvedFlaggedTotal;
     promotionStatus = rawFpRate < maxEffectiveFpRate ? "ready-for-enforcing" : "hold-advisory";
   }
-  return {
-    resolvedFlaggedTotal,
-    effectiveFalsePositiveRate,
-    precision,
-    recall,
-    promotionStatus,
-  };
+  return { resolvedFlaggedTotal, effectiveFalsePositiveRate, precision, recall, promotionStatus };
 }
 
 function resolveThresholdOptions(options: SemanticClassifierCalibrationOptions): {
@@ -283,11 +277,7 @@ export function computeSemanticClassifierCalibration(
   const byAxis: SemanticClassifierAxisCalibration[] = SEMANTIC_CALIBRATION_AXES.map((axis) => {
     const counts = perAxis.get(axis) ?? createCounts();
     const rates = computeRates(counts, maxEffectiveFpRate, minResolvedFlaggedSamples);
-    return Object.freeze({
-      axis,
-      ...counts,
-      ...rates,
-    });
+    return Object.freeze({ axis, ...counts, ...rates });
   });
 
   const { promotionStatus, ...overallRates } = computeRates(

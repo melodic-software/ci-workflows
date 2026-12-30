@@ -60,11 +60,7 @@ const reviewRun = (overrides = {}) => ({
   triggering_actor: PERSON,
   ...overrides,
 });
-const HAND_STARTED = {
-  event: "workflow_dispatch",
-  head_branch: "main",
-  head_sha: MAIN_SHA,
-};
+const HAND_STARTED = { event: "workflow_dispatch", head_branch: "main", head_sha: MAIN_SHA };
 
 function fakeGh({
   reviewRuns,
@@ -86,11 +82,7 @@ function fakeGh({
       [
         {
           artifacts: [
-            {
-              id: 9,
-              name: `automation-${stateKind}-7-${RUN_ID}-1`,
-              workflow_run: { id: RUN_ID },
-            },
+            { id: 9, name: `automation-${stateKind}-7-${RUN_ID}-1`, workflow_run: { id: RUN_ID } },
           ],
         },
       ],
@@ -177,12 +169,7 @@ for (const [label, options] of [
     "a review against another base branch in an earlier pull request",
     {
       sameBranch: [
-        {
-          number: 6,
-          baseRefName: "feat/y",
-          isCrossRepository: false,
-          baseChanges: { nodes: [] },
-        },
+        { number: 6, baseRefName: "feat/y", isCrossRepository: false, baseChanges: { nodes: [] } },
       ],
     },
   ],
@@ -233,10 +220,7 @@ test("a review run that cannot be read is a failure without details", () => {
     ],
     {
       encoding: "utf8",
-      env: {
-        ...process.env,
-        PATH: `${directory}${path.delimiter}${process.env.PATH}`,
-      },
+      env: { ...process.env, PATH: `${directory}${path.delimiter}${process.env.PATH}` },
     },
   );
   assert.match(stdout, /"counts":\{"queued":0,"skipped":0,"failed":1\},"mutations":\[\]/u);
@@ -281,9 +265,7 @@ test("a major update merges on the review that Dependabot started, unless its pr
 });
 
 test("a review file that GitHub refuses to give leaves the pull request open with a warning", async (t) => {
-  const update = pull(7, {
-    title: "build: bump actions/setup-dotnet from 6.0.0 to 7.0.0",
-  });
+  const update = pull(7, { title: "build: bump actions/setup-dotnet from 6.0.0 to 7.0.0" });
   const majorUpdate = {
     pulls: [update],
     files: [WORKFLOW_FILE],

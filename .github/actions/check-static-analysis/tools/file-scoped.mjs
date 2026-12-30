@@ -154,19 +154,10 @@ export function runFileScopedRatchet(options) {
       return matching.length === 0;
     });
   };
-  const result = evaluateFiles({
-    ...params,
-    filePattern,
-    matchingFiles,
-    fullTargets,
-    scanDir,
-  });
+  const result = evaluateFiles({ ...params, filePattern, matchingFiles, fullTargets, scanDir });
   return {
     ...result,
-    exclusions: leftOut.map(({ exclusion, files }) => ({
-      ...exclusion,
-      fileCount: files.size,
-    })),
+    exclusions: leftOut.map(({ exclusion, files }) => ({ ...exclusion, fileCount: files.size })),
   };
 }
 

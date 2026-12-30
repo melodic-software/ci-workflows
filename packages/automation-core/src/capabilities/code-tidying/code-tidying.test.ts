@@ -84,21 +84,9 @@ test("planTidyTargets generalizes area selection with failure circuit breaker an
   const periodic = planTidyTargets({
     candidateAreas: ["packages/alpha", "packages/beta", "packages/gamma"],
     watermarks: [
-      {
-        area: "packages/alpha",
-        failedStreak: 3,
-        lastTidyTimestampIso: "2026-12-01T00:00:00Z",
-      },
-      {
-        area: "packages/gamma",
-        failedStreak: 0,
-        lastTidyTimestampIso: "2026-12-02T00:00:00Z",
-      },
-      {
-        area: "packages/beta",
-        failedStreak: 0,
-        lastTidyTimestampIso: "2026-12-10T00:00:00Z",
-      },
+      { area: "packages/alpha", failedStreak: 3, lastTidyTimestampIso: "2026-12-01T00:00:00Z" },
+      { area: "packages/gamma", failedStreak: 0, lastTidyTimestampIso: "2026-12-02T00:00:00Z" },
+      { area: "packages/beta", failedStreak: 0, lastTidyTimestampIso: "2026-12-10T00:00:00Z" },
     ],
     maxAreasPerRun: 2,
   });

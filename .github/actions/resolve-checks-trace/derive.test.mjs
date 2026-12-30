@@ -15,12 +15,7 @@ test("deriveChecksTrace matches automation-core deriveTraceContext byte-for-byte
       runAttempt: 1,
       stage: "checks",
     },
-    {
-      traceparent: "invalid-traceparent",
-      runId: "555",
-      runAttempt: 2,
-      stage: "checks",
-    },
+    { traceparent: "invalid-traceparent", runId: "555", runAttempt: 2, stage: "checks" },
   ];
   for (const input of cases) {
     const core = deriveTraceContext(input);

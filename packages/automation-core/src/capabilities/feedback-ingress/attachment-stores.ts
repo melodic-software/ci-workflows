@@ -270,9 +270,7 @@ export class GitHubRepoContentsAttachmentStore implements AttachmentStore {
     if (!res.ok) {
       throw new Error(`GitHubRepoContentsAttachmentStore PUT ${key} failed (HTTP ${res.status})`);
     }
-    const created = (await res.json()) as {
-      readonly content?: { readonly html_url?: string };
-    };
+    const created = (await res.json()) as { readonly content?: { readonly html_url?: string } };
     return {
       id: `${input.submissionId}:${hash.slice(0, 12)}`,
       storage: this.name,

@@ -7,42 +7,25 @@ import { loadConfigStrict } from "./loader.ts";
 
 test("loadConfigStrict parses discovery defaults and explicit booleans while preserving legacy investigation fields", () => {
   const defaults = loadConfigStrict({ schemaVersion: 1 });
-  assert.deepEqual(defaults.discovery, {
-    crossRepoRead: false,
-  });
+  assert.deepEqual(defaults.discovery, { crossRepoRead: false });
 
   const configured = loadConfigStrict({
     schemaVersion: 1,
-    investigation: {
-      enabled: true,
-      branchPrefix: "investigation/item-",
-    },
-    discovery: {
-      crossRepoRead: true,
-    },
+    investigation: { enabled: true, branchPrefix: "investigation/item-" },
+    discovery: { crossRepoRead: true },
   });
-  assert.deepEqual(configured.discovery, {
-    crossRepoRead: true,
-  });
+  assert.deepEqual(configured.discovery, { crossRepoRead: true });
   assert.equal(configured.investigation.enabled, true);
   assert.equal(configured.investigation.branchPrefix, "investigation/item-");
 });
 
 test("loadConfigStrict rejects malformed discovery configuration", () => {
   assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        discovery: { crossRepoRead: "true" },
-      }),
+    () => loadConfigStrict({ schemaVersion: 1, discovery: { crossRepoRead: "true" } }),
     /crossRepoRead/u,
   );
   assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        discovery: { unknownFlag: true },
-      }),
+    () => loadConfigStrict({ schemaVersion: 1, discovery: { unknownFlag: true } }),
     /unknownFlag/u,
   );
 });
@@ -51,11 +34,7 @@ test("automation.schema.json and loadConfigStrict validate top-level gardening c
   const validate = compileAutomationSchema();
   const validDoc = {
     schemaVersion: 1,
-    gardening: {
-      enabled: true,
-      maxOpenPrs: 2,
-      excludePaths: ["sources/**", "docs/**"],
-    },
+    gardening: { enabled: true, maxOpenPrs: 2, excludePaths: ["sources/**", "docs/**"] },
   };
   assert.equal(validate(validDoc), true);
   const parsed = loadConfigStrict(validDoc);

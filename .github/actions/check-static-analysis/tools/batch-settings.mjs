@@ -68,9 +68,7 @@ export function readLimitSources(rootDir, opts, snapshot) {
   );
   const sourcesOf = (side) => ({
     ratchets: ratchets[side] ?? {},
-    automation: automation.map((config) => config[side]).find(Boolean) ?? {
-      tools: {},
-    },
+    automation: automation.map((config) => config[side]).find(Boolean) ?? { tools: {} },
   });
   return {
     base: sourcesOf("base"),

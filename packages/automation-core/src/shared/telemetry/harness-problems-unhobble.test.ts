@@ -42,11 +42,7 @@ test("harness-problem.v1 structured entries sanitize, format, and stay compatibl
   assert.match(telemetry?.[1] ?? "", /^\[silent-degradation\/install-check-tools:silent\]/u);
 
   const parsed = parseHarnessProblemJsonlLine(
-    JSON.stringify({
-      category: "tool-error",
-      tool: "Read",
-      summary: "missing context file",
-    }),
+    JSON.stringify({ category: "tool-error", tool: "Read", summary: "missing context file" }),
   );
   assert.ok(parsed !== null && typeof parsed === "object");
   assert.equal(formatHarnessProblemText(parsed), "[tool-error/Read] missing context file");
@@ -56,11 +52,7 @@ test("read-only harness-problem MCP handler records structured entries and refus
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "harness-mcp-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const sinkFile = path.join(dir, "harness-problems.jsonl");
-  const handle = createHarnessProblemMcpHandler({
-    sinkFile,
-    runId: "999",
-    stage: "code-review",
-  });
+  const handle = createHarnessProblemMcpHandler({ sinkFile, runId: "999", stage: "code-review" });
 
   const listRes = handle({ jsonrpc: "2.0", id: 1, method: "tools/list" });
   assert.ok(listRes?.result);
@@ -217,11 +209,7 @@ for (const stage of ["code-review", "architecture-scanning"] as const) {
       provider: "anthropic",
       allowedEffects: ["read-only"],
       enableProblemReportingMcp: true,
-      routing: {
-        workType: "review",
-        capabilityTier: "frontier",
-        enforcement: "catalog-enforced",
-      },
+      routing: { workType: "review", capabilityTier: "frontier", enforcement: "catalog-enforced" },
       judgeProvenance: {
         catalogSha: "a".repeat(40),
         resolvedModelId: "claude-opus-4-6",

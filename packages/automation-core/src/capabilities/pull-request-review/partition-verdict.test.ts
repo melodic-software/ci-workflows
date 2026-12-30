@@ -12,11 +12,7 @@ const UNREAD_FILE = "src/unread.ts";
 const OTHER_PARTITION_ID = "p99";
 const COVERAGE_MODE: CoverageMode = "full";
 const OTHER_COVERAGE_MODE: CoverageMode = "risk-prioritized";
-const PARTITION = {
-  id: "01",
-  partitionId: "p01",
-  requiredFilesReviewed: [READ_FILE, UNREAD_FILE],
-};
+const PARTITION = { id: "01", partitionId: "p01", requiredFilesReviewed: [READ_FILE, UNREAD_FILE] };
 const COMPLETE_REVIEW = {
   head_sha: HEAD_SHA,
   partition_id: PARTITION.partitionId,

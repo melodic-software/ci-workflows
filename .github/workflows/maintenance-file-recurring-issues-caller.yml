@@ -2,7 +2,7 @@ name: Maintenance File Recurring Issues Caller
 
 on:
   schedule:
-    - cron: '41 7 * * 0'
+    - cron: "41 7 * * 0"
   workflow_dispatch:
 
 permissions: {}

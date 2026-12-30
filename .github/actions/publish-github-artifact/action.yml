@@ -21,7 +21,7 @@ inputs:
   commit:
     description: Optional head commit SHA to anchor Pull Request Artifacts.
     required: false
-    default: ''
+    default: ""
   repository:
     description: Target repository in OWNER/REPO format.
     required: false

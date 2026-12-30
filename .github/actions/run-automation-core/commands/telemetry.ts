@@ -220,10 +220,7 @@ function buildDispatchMetadata(payload: Payload, run: TelemetryRun) {
   const readText = (name: string) => stringField(payload[name]).trim() || undefined;
   return {
     capability: run.capability,
-    ...omitUndefined({
-      partitionId: run.partitionId || undefined,
-      legId: run.legId || undefined,
-    }),
+    ...omitUndefined({ partitionId: run.partitionId || undefined, legId: run.legId || undefined }),
     outcome: STAGE_OUTCOMES[run.taskResult],
     ...omitUndefined({ failureClass: run.failureClass }),
     ...pickFields(payload, "boolean", ["handoff"]),

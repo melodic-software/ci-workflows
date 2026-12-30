@@ -14,27 +14,27 @@ inputs:
   pipeline-name:
     description: Logical pipeline name (for example `run-agent-stage` or `review-pull-request`).
     required: false
-    default: ''
+    default: ""
   stage:
     description: Automation stage identifier (for example `run-agent-stage` or `pull-request-review`).
     required: false
-    default: ''
+    default: ""
   leg-id:
     description: Optional identifier of the leg, with its partition when the stage is split (for example `p01-primary`), included in W3C spanId derivation.
     required: false
-    default: ''
+    default: ""
   task-result:
     description: Task outcome (`success`, `failure`, `skipped`, `cancelled`, or non-success token mapped to `failure`).
     required: false
-    default: ''
+    default: ""
   entity-kind:
     description: Optional automation entity kind (`pr`, `issue`, `repo`, `simplify`).
     required: false
-    default: ''
+    default: ""
   entity-id:
     description: Optional automation entity identifier.
     required: false
-    default: ''
+    default: ""
   options-json:
     description: >-
       Optional JSON object carrying kebab-case telemetry options (task-name,
@@ -45,7 +45,7 @@ inputs:
       `push-result` of `failure` or `cancelled` replaces any `task-result` other
       than `failure`.
     required: false
-    default: '{}'
+    default: "{}"
 
 outputs:
   traceparent:
@@ -73,31 +73,31 @@ runs:
       shell: bash
       env:
         PIPELINE_NAME: ${{ inputs.pipeline-name }}
-        TASK_NAME: ''
+        TASK_NAME: ""
         STAGE: ${{ inputs.stage }}
-        LANE: ''
-        CAPABILITY: ''
+        LANE: ""
+        CAPABILITY: ""
         LEG_ID: ${{ inputs.leg-id }}
-        PARTITION_ID: ''
+        PARTITION_ID: ""
         CORE_ENGINE: automation
         TASK_RESULT: ${{ inputs.task-result }}
-        PUSH_RESULT: ''
-        FAILURE_CLASS: ''
-        HANDOFF: ''
-        HANDOFF_REASON: ''
-        FALLBACK_REASON: ''
-        STOP_REASON: ''
+        PUSH_RESULT: ""
+        FAILURE_CLASS: ""
+        HANDOFF: ""
+        HANDOFF_REASON: ""
+        FALLBACK_REASON: ""
+        STOP_REASON: ""
         ENTITY_KIND: ${{ inputs.entity-kind }}
         ENTITY_ID: ${{ inputs.entity-id }}
-        ENTITY_URL: ''
-        RUN_URL: ''
-        WORK_TYPE: ''
-        PROVIDER: ''
-        PROVIDER_SYSTEM: ''
-        HARNESS: ''
+        ENTITY_URL: ""
+        RUN_URL: ""
+        WORK_TYPE: ""
+        PROVIDER: ""
+        PROVIDER_SYSTEM: ""
+        HARNESS: ""
         GITHUB_SERVER_URL: ${{ github.server_url }}
         RUNNER_OS: ${{ runner.os }}
-        PARENT_TRACEPARENT: ''
+        PARENT_TRACEPARENT: ""
         RUN_ID: ${{ github.run_id }}
         RUN_ATTEMPT: ${{ github.run_attempt }}
         PARENT_RUN_ID: ${{ github.event.workflow_run.id }}
@@ -107,31 +107,31 @@ runs:
           || github.event.pull_request.head.sha || github.event.merge_group.head_sha
           || github.event_name != 'workflow_run' && github.sha || '' }}
         JOB_ID: ${{ github.job }}
-        CREDENTIAL: ''
-        MODELS: ''
-        TURNS: ''
-        MAX_TURNS: ''
-        EFFORT: ''
-        DURATION_MS: ''
-        INPUT_TOKENS: ''
-        OUTPUT_TOKENS: ''
-        CACHE_READ_TOKENS: ''
-        CACHE_CREATION_TOKENS: ''
-        COST_USD: ''
-        VERIFY_HOLD: ''
-        HARNESS_PROBLEMS: ''
-        HARNESS_PROBLEMS_JSON: ''
-        ARTIFACT_NAME: ''
-        FILE_STEM: ''
-        INCLUDE_ROLLUP: 'false'
-        WRITE_SUMMARY: 'false'
-        RETENTION_DAYS: '1'
+        CREDENTIAL: ""
+        MODELS: ""
+        TURNS: ""
+        MAX_TURNS: ""
+        EFFORT: ""
+        DURATION_MS: ""
+        INPUT_TOKENS: ""
+        OUTPUT_TOKENS: ""
+        CACHE_READ_TOKENS: ""
+        CACHE_CREATION_TOKENS: ""
+        COST_USD: ""
+        VERIFY_HOLD: ""
+        HARNESS_PROBLEMS: ""
+        HARNESS_PROBLEMS_JSON: ""
+        ARTIFACT_NAME: ""
+        FILE_STEM: ""
+        INCLUDE_ROLLUP: "false"
+        WRITE_SUMMARY: "false"
+        RETENTION_DAYS: "1"
         OPTIONS_JSON: ${{ inputs.options-json }}
-        OPTIONS_PAYLOAD_FILE: ''
+        OPTIONS_PAYLOAD_FILE: ""
         PAYLOAD_FILE: ${{ runner.temp }}/telemetry-payload-.json
         OTEL_FILE: ${{ runner.temp }}/automation-telemetry-/telemetry.jsonl
         LIFECYCLE_FILE: ${{ format('{0}/automation-telemetry-/lifecycle-event.v1.jsonl', runner.temp) }}
-        ROLLUP_FILE: ''
+        ROLLUP_FILE: ""
         API_BUDGET_DIR: ${{ runner.temp }}/api-budget
       run: node "$GITHUB_ACTION_PATH/stage-payload.mjs"
 

@@ -171,10 +171,7 @@ function deduplicateByContentKey<
   keyOf: (entry: T) => string | null,
   canGroup: (anchor: T, candidate: T) => boolean = (anchor, candidate) =>
     isSameCopyFamily(anchor.filename, candidate.filename),
-): {
-  readonly result: readonly T[];
-  readonly repRedirect: ReadonlyMap<string, string>;
-} {
+): { readonly result: readonly T[]; readonly repRedirect: ReadonlyMap<string, string> } {
   const groups = new Map<string, T[]>();
   for (const entry of entries) {
     if (entry.oldFilename) continue;
@@ -200,11 +197,7 @@ function deduplicateByContentKey<
     entries.map((entry) => {
       const rep = repByFile.get(entry.filename);
       if (!rep) return entry;
-      return Object.freeze({
-        ...entry,
-        category: "copy_unchanged" as const,
-        oldFilename: rep,
-      });
+      return Object.freeze({ ...entry, category: "copy_unchanged" as const, oldFilename: rep });
     }),
   );
   return { result, repRedirect: repByFile };

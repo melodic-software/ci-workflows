@@ -15,12 +15,7 @@ test("evaluateWorkEligibility enforces statusField, blockedBy, leaf-only sub-iss
   const openIds = new Set([asWorkItemId("50"), asWorkItemId("51")]);
 
   const notReady = evaluateWorkEligibility(
-    {
-      workItemId: asWorkItemId("10"),
-      state: "open",
-      workStatus: "ready",
-      labels: ["agent-ready"],
-    },
+    { workItemId: asWorkItemId("10"), state: "open", workStatus: "ready", labels: ["agent-ready"] },
     { policy },
   );
   assert.equal(notReady.eligible, false);
@@ -51,12 +46,7 @@ test("evaluateWorkEligibility enforces statusField, blockedBy, leaf-only sub-iss
   assert.equal(completedParent.eligible, true);
 
   const largeIssue = evaluateWorkEligibility(
-    {
-      workItemId: asWorkItemId("13"),
-      state: "open",
-      workStatus: "agent-ready",
-      size: "large",
-    },
+    { workItemId: asWorkItemId("13"), state: "open", workStatus: "agent-ready", size: "large" },
     { policy },
   );
   assert.equal(largeIssue.eligible, false);
@@ -117,12 +107,7 @@ test("evaluateWorkEligibility enforces statusField, blockedBy, leaf-only sub-iss
   ];
   for (const tc of manualOverrideCases) {
     const autoDecision = evaluateWorkEligibility(
-      {
-        workItemId: asWorkItemId("20"),
-        state: "open",
-        workStatus: "agent-ready",
-        ...tc.fields,
-      },
+      { workItemId: asWorkItemId("20"), state: "open", workStatus: "agent-ready", ...tc.fields },
       { policy },
     );
     assert.equal(autoDecision.eligible, false, `auto ${tc.name}`);
@@ -162,12 +147,7 @@ test("evaluateWorkAdmission 2-stage funnel admits unblocked ready leaf while hol
         workStatus: "ready",
         subIssuesSummary: { total: 2, completed: 0 },
       },
-      {
-        workItemId: asWorkItemId("607"),
-        state: "open",
-        priority: "medium",
-        workStatus: "ready",
-      },
+      { workItemId: asWorkItemId("607"), state: "open", priority: "medium", workStatus: "ready" },
       {
         workItemId: asWorkItemId("608"),
         state: "open",
@@ -185,22 +165,9 @@ test("evaluateWorkAdmission 2-stage funnel admits unblocked ready leaf while hol
   const withQueuedAgentReady = evaluateWorkAdmission({
     policy,
     candidates: [
-      {
-        workItemId: asWorkItemId("601"),
-        state: "open",
-        workStatus: "agent-ready",
-      },
-      {
-        workItemId: asWorkItemId("602"),
-        state: "open",
-        workStatus: "in-progress",
-      },
-      {
-        workItemId: asWorkItemId("607"),
-        state: "open",
-        priority: "high",
-        workStatus: "ready",
-      },
+      { workItemId: asWorkItemId("601"), state: "open", workStatus: "agent-ready" },
+      { workItemId: asWorkItemId("602"), state: "open", workStatus: "in-progress" },
+      { workItemId: asWorkItemId("607"), state: "open", priority: "high", workStatus: "ready" },
     ],
   });
   assert.equal(withQueuedAgentReady.occupiedCount, 2);
@@ -220,18 +187,8 @@ test("evaluateWorkAdmission 2-stage funnel admits unblocked ready leaf while hol
         workStatus: "agent-ready",
         labels: ["needs-human"],
       },
-      {
-        workItemId: asWorkItemId("604"),
-        state: "open",
-        workStatus: "agent-ready",
-        size: "large",
-      },
-      {
-        workItemId: asWorkItemId("607"),
-        state: "open",
-        priority: "high",
-        workStatus: "ready",
-      },
+      { workItemId: asWorkItemId("604"), state: "open", workStatus: "agent-ready", size: "large" },
+      { workItemId: asWorkItemId("607"), state: "open", priority: "high", workStatus: "ready" },
     ],
   });
   assert.equal(withHeldAgentReady.occupiedCount, 0);

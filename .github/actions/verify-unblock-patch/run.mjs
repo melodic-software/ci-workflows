@@ -25,36 +25,20 @@ const SAFE_GIT_ARGS = Object.freeze([
 
 function resetWorkingTree(cwd, sanitizedEnv) {
   const env = { ...sanitizedEnv, ...GIT_SAFE_ENV };
-  spawnSync("git", [...SAFE_GIT_ARGS, "reset", "--hard", "HEAD"], {
-    cwd,
-    env,
-    stdio: "ignore",
-  });
-  spawnSync("git", [...SAFE_GIT_ARGS, "clean", "-fd"], {
-    cwd,
-    env,
-    stdio: "ignore",
-  });
+  spawnSync("git", [...SAFE_GIT_ARGS, "reset", "--hard", "HEAD"], { cwd, env, stdio: "ignore" });
+  spawnSync("git", [...SAFE_GIT_ARGS, "clean", "-fd"], { cwd, env, stdio: "ignore" });
 }
 
 function readStagedTreeHash(cwd, sanitizedEnv) {
   try {
-    return execFileSync("git", ["write-tree"], {
-      cwd,
-      env: sanitizedEnv,
-      encoding: "utf8",
-    }).trim();
+    return execFileSync("git", ["write-tree"], { cwd, env: sanitizedEnv, encoding: "utf8" }).trim();
   } catch {
     return "";
   }
 }
 
 function hasWorktreeDiffFromIndex(cwd, sanitizedEnv) {
-  const res = spawnSync("git", ["diff", "--quiet"], {
-    cwd,
-    env: sanitizedEnv,
-    stdio: "ignore",
-  });
+  const res = spawnSync("git", ["diff", "--quiet"], { cwd, env: sanitizedEnv, stdio: "ignore" });
   return res.status !== 0;
 }
 

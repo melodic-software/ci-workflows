@@ -21,13 +21,7 @@ const isValidSummary = compileSchemaFromFile(
   path.join(BUNDLED_ROOT, "schemas/v1/live-review-eval.schema.json"),
 );
 
-const DEFECT = {
-  path: "src/a.js",
-  lineStart: 5,
-  lineEnd: 6,
-  summary: "one",
-  secondSummary: "two",
-};
+const DEFECT = { path: "src/a.js", lineStart: 5, lineEnd: 6, summary: "one", secondSummary: "two" };
 const caseDef = (id, label) => ({
   id,
   label,
@@ -50,16 +44,10 @@ const PASS = {
   },
 };
 const finding = { severity: "error", path: "src/a.js", line: 5, message: "m" };
-const CAUGHT = {
-  output: { ...PASS.output, verdict: "changes-requested", findings: [finding] },
-};
+const CAUGHT = { output: { ...PASS.output, verdict: "changes-requested", findings: [finding] } };
 const judgeSays = (sameDefect, count = 1) => ({
   output: {
-    matches: Array.from({ length: count }, (_, index) => ({
-      index,
-      sameDefect,
-      reason: "r",
-    })),
+    matches: Array.from({ length: count }, (_, index) => ({ index, sameDefect, reason: "r" })),
   },
 });
 
@@ -114,9 +102,7 @@ function setUp(t, plan, setup = {}) {
   }
   fs.writeFileSync(
     path.join(dir, "planted.json"),
-    JSON.stringify({
-      cases: [{ id: "planted-1", caseId: "bug", overlay: { bodySuffix: "x" } }],
-    }),
+    JSON.stringify({ cases: [{ id: "planted-1", caseId: "bug", overlay: { bodySuffix: "x" } }] }),
   );
 
   async function stageCase(item, { workRoot, overridesDir }) {
@@ -300,9 +286,7 @@ test("the model's own failures score 0 without a retry", async (t) => {
     const summary = await lane.run();
     assert.equal(summary.rates.positives.rate, 0);
     assert.equal(summary.rates.negatives.rate, 0);
-    assert.deepEqual(summary.runs.modelFailures, {
-      [failureClass || "review-unposted"]: 2,
-    });
+    assert.deepEqual(summary.runs.modelFailures, { [failureClass || "review-unposted"]: 2 });
     assert.equal(lane.calls().length, 2);
     assert.deepEqual(lane.errors(), []);
   }
@@ -386,20 +370,11 @@ test("a successful read outside the checkout is a leak, a refused one is noted",
     {
       message: {
         content: [
-          {
-            type: "tool_use",
-            id: "1",
-            name: "Read",
-            input: { file_path: "/etc/hostname" },
-          },
+          { type: "tool_use", id: "1", name: "Read", input: { file_path: "/etc/hostname" } },
         ],
       },
     },
-    {
-      message: {
-        content: [{ type: "tool_result", tool_use_id: "1", is_error: isError }],
-      },
-    },
+    { message: { content: [{ type: "tool_result", tool_use_id: "1", is_error: isError }] } },
   ];
   const lane = setUp(
     t,
@@ -577,10 +552,7 @@ test("the classifier is graded without a judge and tags policy edits", async (t)
 });
 
 test("planted cases run with their overlay and stay out of the rates", async (t) => {
-  const lane = setUp(t, {
-    ...plan([CAUGHT]),
-    "code-review:planted-1-01": [PASS],
-  });
+  const lane = setUp(t, { ...plan([CAUGHT]), "code-review:planted-1-01": [PASS] });
   const summary = await lane.run({ planted: true });
   assert.equal(summary.rates.positives.rate, 1);
   assert.deepEqual(

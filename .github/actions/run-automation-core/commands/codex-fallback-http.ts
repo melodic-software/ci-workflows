@@ -7,11 +7,7 @@ export interface NormalizedComment {
   readonly body: string;
   readonly created_at: string;
   readonly updated_at: string;
-  readonly user: {
-    readonly id: unknown;
-    readonly login: string;
-    readonly type: string;
-  };
+  readonly user: { readonly id: unknown; readonly login: string; readonly type: string };
 }
 
 function isSameOrigin(baseUrl: string, nextUrl: string): boolean {
@@ -47,11 +43,7 @@ export interface PullRequestReadParams {
   readonly token: string;
 }
 
-type FetchFailure = {
-  readonly ok: false;
-  readonly status: number;
-  readonly error: string;
-};
+type FetchFailure = { readonly ok: false; readonly status: number; readonly error: string };
 
 type ListPage = {
   readonly ok: true;
@@ -82,11 +74,7 @@ async function fetchListPage(
       nextUrl: parseNextLink(response.headers?.get?.("link") ?? null),
     };
   } catch (error) {
-    return {
-      ok: false,
-      status: 0,
-      error: error instanceof Error ? error.message : String(error),
-    };
+    return { ok: false, status: 0, error: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -118,13 +106,10 @@ export async function fetchPullRequestList(
   return { ok: true, items, complete: url === null };
 }
 
-export async function fetchPrComments(params: PullRequestReadParams): Promise<
-  | {
-      readonly ok: true;
-      readonly status: 200;
-      readonly comments: NormalizedComment[];
-    }
-  | FetchFailure
+export async function fetchPrComments(
+  params: PullRequestReadParams,
+): Promise<
+  { readonly ok: true; readonly status: 200; readonly comments: NormalizedComment[] } | FetchFailure
 > {
   const list = await fetchPullRequestList(params, `issues/${params.prNumber}/comments`);
   return list.ok ? { ok: true, status: 200, comments: list.items.map(normalizeComment) } : list;
@@ -132,11 +117,7 @@ export async function fetchPrComments(params: PullRequestReadParams): Promise<
 
 export async function postPrComment(
   params: PullRequestReadParams & { readonly body: string },
-): Promise<{
-  readonly ok: boolean;
-  readonly status: number;
-  readonly error: string;
-}> {
+): Promise<{ readonly ok: boolean; readonly status: number; readonly error: string }> {
   const { fetchImpl, apiBaseUrl, owner, repo, prNumber, token, body } = params;
   const url = `${apiBaseUrl}/repos/${owner}/${repo}/issues/${prNumber}/comments`;
   try {
@@ -147,16 +128,8 @@ export async function postPrComment(
     });
     return response.ok
       ? { ok: true, status: response.status, error: "" }
-      : {
-          ok: false,
-          status: response.status,
-          error: `HTTP ${response.status}`,
-        };
+      : { ok: false, status: response.status, error: `HTTP ${response.status}` };
   } catch (error) {
-    return {
-      ok: false,
-      status: 0,
-      error: error instanceof Error ? error.message : String(error),
-    };
+    return { ok: false, status: 0, error: error instanceof Error ? error.message : String(error) };
   }
 }

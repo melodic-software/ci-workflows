@@ -27,10 +27,7 @@ export function parseAgentStream(
     const harness = (options.harness ??
       options.driver?.id ??
       registry.defaultHarnessId) as HarnessId;
-    return parseJsonLinesStream(stdout, stdoutCut, {
-      harness,
-      handleEvent: options.handleEvent,
-    });
+    return parseJsonLinesStream(stdout, stdoutCut, { harness, handleEvent: options.handleEvent });
   }
   const driver = options.driver ?? registry.getDriver(options.harness ?? registry.defaultHarnessId);
   return driver.parseStream(stdout, stdoutCut);

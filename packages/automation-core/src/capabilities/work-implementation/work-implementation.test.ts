@@ -19,38 +19,14 @@ test("allocateWipSlots respects active PRs, ready labels, and CONWIP caps", () =
   const allocation = allocateWipSlots({
     maxOpenWorkPullRequests: 2,
     openPullRequests: [
-      {
-        number: 12,
-        headRefName: "work/slot-1/item-10",
-        workItemId: asWorkItemId("10"),
-      },
+      { number: 12, headRefName: "work/slot-1/item-10", workItemId: asWorkItemId("10") },
     ],
     candidates: [
-      {
-        workItemId: asWorkItemId("10"),
-        state: "open",
-        labels: ["agent-ready"],
-      },
-      {
-        workItemId: asWorkItemId("11"),
-        state: "open",
-        labels: ["agent-ready", "needs-human"],
-      },
-      {
-        workItemId: asWorkItemId("14"),
-        state: "open",
-        labels: ["agent-ready", "session-owned"],
-      },
-      {
-        workItemId: asWorkItemId("12"),
-        state: "open",
-        labels: ["agent-ready"],
-      },
-      {
-        workItemId: asWorkItemId("13"),
-        state: "open",
-        labels: ["agent-ready"],
-      },
+      { workItemId: asWorkItemId("10"), state: "open", labels: ["agent-ready"] },
+      { workItemId: asWorkItemId("11"), state: "open", labels: ["agent-ready", "needs-human"] },
+      { workItemId: asWorkItemId("14"), state: "open", labels: ["agent-ready", "session-owned"] },
+      { workItemId: asWorkItemId("12"), state: "open", labels: ["agent-ready"] },
+      { workItemId: asWorkItemId("13"), state: "open", labels: ["agent-ready"] },
     ],
   });
 
@@ -100,18 +76,8 @@ test("allocateWipSlots admits field-ready and manual-dispatch candidates while d
     ],
     activeWork: [{ issueNumber: 500, slotId: "slot-1" }],
     candidates: [
-      {
-        workItemId: asWorkItemId("500"),
-        state: "open",
-        labels: [],
-        workStatus: "agent-ready",
-      },
-      {
-        workItemId: asWorkItemId("600"),
-        state: "open",
-        labels: [],
-        workStatus: "agent-ready",
-      },
+      { workItemId: asWorkItemId("500"), state: "open", labels: [], workStatus: "agent-ready" },
+      { workItemId: asWorkItemId("600"), state: "open", labels: [], workStatus: "agent-ready" },
       {
         workItemId: asWorkItemId("502"),
         state: "open",
@@ -126,11 +92,7 @@ test("allocateWipSlots admits field-ready and manual-dispatch candidates while d
         explicitManualDispatch: true,
         priority: "low",
       },
-      {
-        workItemId: asWorkItemId("800"),
-        state: "open",
-        labels: ["enhancement"],
-      },
+      { workItemId: asWorkItemId("800"), state: "open", labels: ["enhancement"] },
     ],
   });
 
@@ -149,11 +111,7 @@ test("allocateWipSlots keeps an item free when a PR closes the same number in an
     repository: "example/app",
     maxOpenWorkPullRequests: 5,
     openPullRequests: [
-      {
-        number: 1,
-        headRefName: "fix/a",
-        body: "Closes example/other#104\nCloses example/app#105",
-      },
+      { number: 1, headRefName: "fix/a", body: "Closes example/other#104\nCloses example/app#105" },
     ],
     candidates: ["104", "105"].map((id) => ({
       workItemId: asWorkItemId(id),
@@ -181,21 +139,13 @@ test("a pull request names its work item between comment markers that people see
 
 test("allocateWipSlots skips size-large, parent-has-open-sub-issues, and blocked unless explicitManualDispatch is set", () => {
   const cases = [
-    {
-      name: "size-large",
-      fields: { size: "large" as const },
-      expectedSkip: "size-large",
-    },
+    { name: "size-large", fields: { size: "large" as const }, expectedSkip: "size-large" },
     {
       name: "parent-has-open-sub-issues",
       fields: { openSubIssuesCount: 2 },
       expectedSkip: "parent-has-open-sub-issues",
     },
-    {
-      name: "blocked",
-      fields: { blockedByCount: 1 },
-      expectedSkip: "blocked",
-    },
+    { name: "blocked", fields: { blockedByCount: 1 }, expectedSkip: "blocked" },
   ];
 
   for (const tc of cases) {

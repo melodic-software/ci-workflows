@@ -71,9 +71,7 @@ test("an exclusion of one rule needs a category, a reason and a link, and one of
     schemaVersion: 1,
     checks: {
       staticAnalysis: {
-        tools: {
-          biome: { exclude: [{ glob: "**", reason, ...(rule && { rule }) }] },
-        },
+        tools: { biome: { exclude: [{ glob: "**", reason, ...(rule && { rule }) }] } },
       },
     },
   });

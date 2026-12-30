@@ -240,11 +240,7 @@ test("buildTelemetrySummaryV1 emits schema-valid telemetry-summary.v1.json and d
   assert.equal(validate(emptySummary), true);
   assert.match(renderTelemetrySummaryReport(emptySummary), /<details>/);
   assert.equal(
-    classifyTelemetryRemediation({
-      stages: [],
-      rework: emptySummary.rework,
-      holdCount: 0,
-    }).length,
+    classifyTelemetryRemediation({ stages: [], rework: emptySummary.rework, holdCount: 0 }).length,
     0,
   );
 });

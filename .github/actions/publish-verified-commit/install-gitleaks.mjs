@@ -32,7 +32,4 @@ const pinnedRelease = Object.fromEntries(
   Object.entries(installStep.env).map(([name, value]) => [name, resolveForLinux(value)]),
 );
 
-execFileSync("bash", [installer], {
-  env: { ...process.env, ...pinnedRelease },
-  stdio: "inherit",
-});
+execFileSync("bash", [installer], { env: { ...process.env, ...pinnedRelease }, stdio: "inherit" });

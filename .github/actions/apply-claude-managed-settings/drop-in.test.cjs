@@ -13,11 +13,7 @@ const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 
 const action = parseWorkflow(fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"));
 const root = makeTemporaryDirectory("drop-in-");
-const OPTIONS = {
-  pluginConfigs: {
-    "example-plugin@example-org": { options: { a: ["b"] } },
-  },
-};
+const OPTIONS = { pluginConfigs: { "example-plugin@example-org": { options: { a: ["b"] } } } };
 
 function write(name, text) {
   const file = path.join(root, name);
@@ -107,10 +103,7 @@ test("the drop-in step writes only managed-settings.d/<name>.json, root-owned 64
 });
 
 test("a refused drop-in writes nothing", () => {
-  const { run, log } = runDropInStep("refused", {
-    ...OPTIONS,
-    apiKeyHelper: "x",
-  });
+  const { run, log } = runDropInStep("refused", { ...OPTIONS, apiKeyHelper: "x" });
   assert.equal(run.status, 1);
   assert.match(
     run.stdout,

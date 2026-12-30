@@ -201,10 +201,7 @@ describe("feedback-ingress capability slice", () => {
     const throttled = await handler(
       new Request("https://ingress.example/feedback", {
         method: "POST",
-        headers: {
-          origin: "https://demo.melodicsoftware.com",
-          "x-feedback-token": inviteToken,
-        },
+        headers: { origin: "https://demo.melodicsoftware.com", "x-feedback-token": inviteToken },
         body: JSON.stringify({ category: "bug", message: "Second request hits rate limit" }),
       }),
     );
@@ -222,10 +219,7 @@ describe("feedback-ingress capability slice", () => {
     const tooLarge = await tinyHandler(
       new Request("https://ingress.example/feedback", {
         method: "POST",
-        headers: {
-          origin: "https://demo.melodicsoftware.com",
-          "x-feedback-token": inviteToken,
-        },
+        headers: { origin: "https://demo.melodicsoftware.com", "x-feedback-token": inviteToken },
         body: JSON.stringify({ category: "bug", message: "x".repeat(200) }),
       }),
     );

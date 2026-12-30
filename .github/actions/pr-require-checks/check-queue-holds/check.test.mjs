@@ -23,24 +23,13 @@ function makeNode(position, pr) {
       body: pr.body ?? "",
       labels: pr.labels ?? { totalCount: 0, nodes: [] },
       author: pr.author ?? { __typename: "User" },
-      closingIssuesReferences: pr.closingIssuesReferences ?? {
-        totalCount: 0,
-        nodes: [],
-      },
+      closingIssuesReferences: pr.closingIssuesReferences ?? { totalCount: 0, nodes: [] },
     },
   };
 }
 
 function makeQueue(nodes, totalCount = nodes.length) {
-  return {
-    data: {
-      repository: {
-        mergeQueue: {
-          entries: { totalCount, nodes },
-        },
-      },
-    },
-  };
+  return { data: { repository: { mergeQueue: { entries: { totalCount, nodes } } } } };
 }
 
 function check(nodes, { options = {}, labels = "do-not-merge", totalCount, rest = () => [] } = {}) {
@@ -118,10 +107,7 @@ describe("check-queue-holds", () => {
 
   test("allows automation PR changing only baseline-only-files without issue link", () => {
     const res = check([makeNode(1, { number: 20, author: APP_AUTHOR })], {
-      options: {
-        ...APP_NEEDS_ISSUE,
-        "baseline-only-files": ["baselines/ratchet.json"],
-      },
+      options: { ...APP_NEEDS_ISSUE, "baseline-only-files": ["baselines/ratchet.json"] },
       rest(endpoint) {
         if (endpoint === "repos/acme/app/pulls/20") {
           return { changed_files: 1 };

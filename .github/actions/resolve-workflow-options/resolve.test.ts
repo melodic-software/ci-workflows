@@ -56,15 +56,9 @@ test("options-json boolean false overrides default true when legacy input matche
     inputsJson: JSON.stringify({
       "trusted-prompts-only": true,
       "merge-enabled": "true",
-      "options-json": JSON.stringify({
-        "trusted-prompts-only": false,
-        "merge-enabled": "false",
-      }),
+      "options-json": JSON.stringify({ "trusted-prompts-only": false, "merge-enabled": "false" }),
     }),
-    defaultsJson: JSON.stringify({
-      "trusted-prompts-only": true,
-      "merge-enabled": "true",
-    }),
+    defaultsJson: JSON.stringify({ "trusted-prompts-only": true, "merge-enabled": "true" }),
   });
 
   assert.equal(resolved["trusted-prompts-only"], "false");
@@ -74,11 +68,7 @@ test("options-json boolean false overrides default true when legacy input matche
 test("nested ctx object in options-json flattens with top-level keys taking precedence", () => {
   const resolved = resolveWorkflowOptions({
     optionsJson: JSON.stringify({
-      ctx: {
-        "head-sha": "a".repeat(40),
-        "base-ref": "main",
-        stage: "all",
-      },
+      ctx: { "head-sha": "a".repeat(40), "base-ref": "main", stage: "all" },
       stage: "code-review",
       "ctx-result": "success",
     }),
@@ -124,9 +114,7 @@ test("multi-level nested ctx and defaults objects flatten with outer > ctx > inn
 
 test("check-tools aliases to tools-to-install unless tools-to-install is explicitly set", () => {
   const fromCtx = resolveWorkflowOptions({
-    optionsJson: JSON.stringify({
-      ctx: { "check-tools": '["biome","ruff"]' },
-    }),
+    optionsJson: JSON.stringify({ ctx: { "check-tools": '["biome","ruff"]' } }),
   });
   assert.equal(fromCtx["tools-to-install"], '["biome","ruff"]');
   assert.equal(fromCtx["check-tools"], '["biome","ruff"]');
@@ -140,10 +128,7 @@ test("check-tools aliases to tools-to-install unless tools-to-install is explici
   assert.equal(explicitWins["tools-to-install"], '["shfmt"]');
 
   const explicitEmptyArrayWins = resolveWorkflowOptions({
-    optionsJson: JSON.stringify({
-      ctx: { "check-tools": '["biome"]' },
-      "tools-to-install": "[]",
-    }),
+    optionsJson: JSON.stringify({ ctx: { "check-tools": '["biome"]' }, "tools-to-install": "[]" }),
   });
   assert.equal(explicitEmptyArrayWins["tools-to-install"], "[]");
 });
@@ -152,24 +137,21 @@ test("soft-fail resolves from options-json with false default and is declared in
   const defaultsJson = JSON.stringify({ "soft-fail": "false" });
   assert.equal(resolveWorkflowOptions({ defaultsJson })["soft-fail"], "false");
   assert.equal(
-    resolveWorkflowOptions({
-      defaultsJson,
-      optionsJson: JSON.stringify({ "soft-fail": "true" }),
-    })["soft-fail"],
+    resolveWorkflowOptions({ defaultsJson, optionsJson: JSON.stringify({ "soft-fail": "true" }) })[
+      "soft-fail"
+    ],
     "true",
   );
   assert.equal(
-    resolveWorkflowOptions({
-      defaultsJson,
-      optionsJson: JSON.stringify({ "soft-fail": true }),
-    })["soft-fail"],
+    resolveWorkflowOptions({ defaultsJson, optionsJson: JSON.stringify({ "soft-fail": true }) })[
+      "soft-fail"
+    ],
     "true",
   );
   assert.equal(
-    resolveWorkflowOptions({
-      defaultsJson,
-      optionsJson: JSON.stringify({ "soft-fail": "false" }),
-    })["soft-fail"],
+    resolveWorkflowOptions({ defaultsJson, optionsJson: JSON.stringify({ "soft-fail": "false" }) })[
+      "soft-fail"
+    ],
     "false",
   );
 
@@ -248,10 +230,7 @@ test("spec-verify receives repo-declared checks.tools via spec-check-tools witho
   assert.equal(verifySpecWithTools["tools-to-install"], '["shfmt","biome"]');
 
   const verifySpecWithoutTools = resolveWorkflowOptions({
-    optionsJson: JSON.stringify({
-      ctx: { "spec-check-tools": "[]" },
-      "tools-to-install": "[]",
-    }),
+    optionsJson: JSON.stringify({ ctx: { "spec-check-tools": "[]" }, "tools-to-install": "[]" }),
   });
   assert.equal(verifySpecWithoutTools["tools-to-install"], "[]");
 });
@@ -284,10 +263,7 @@ test("multiline option values serialize with safe heredoc delimiters in GITHUB_O
   fs.writeFileSync(outFile, "");
   const code = main({
     GITHUB_OUTPUT: outFile,
-    RWO_OPTIONS_JSON: JSON.stringify({
-      tools: "Read\nGrep\nGlob",
-      model: "claude-sonnet-4-6",
-    }),
+    RWO_OPTIONS_JSON: JSON.stringify({ tools: "Read\nGrep\nGlob", model: "claude-sonnet-4-6" }),
   });
   assert.equal(code, 0);
   const written = fs.readFileSync(outFile, "utf8");

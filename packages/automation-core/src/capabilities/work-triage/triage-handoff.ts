@@ -108,10 +108,7 @@ export function resolveTriageInvestigationHandoff(
     typeof (ref as { readonly provider?: unknown }).provider !== "string" ||
     typeof (ref as { readonly url?: unknown }).url !== "string"
   ) {
-    return {
-      ok: false,
-      reason: "Missing valid workItemRef with string WorkItemId",
-    };
+    return { ok: false, reason: "Missing valid workItemRef with string WorkItemId" };
   }
   if (typeof obj.bodySha256 !== "string" || obj.bodySha256.length === 0) {
     return { ok: false, reason: "Missing bodySha256 digest" };

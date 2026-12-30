@@ -184,8 +184,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = {
-  InstallError,
-  RELEASE_SIGNER_FINGERPRINT,
-  install,
-};
+module.exports = { InstallError, RELEASE_SIGNER_FINGERPRINT, install };

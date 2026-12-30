@@ -125,9 +125,7 @@ test("exportOtlpPayload applies timeoutMs while a proxy tunnel is opening", {
   });
   const { port } = proxy.address() as net.AddressInfo;
   const defaultAgent = https.globalAgent;
-  https.globalAgent = new https.Agent({
-    proxyEnv: { HTTPS_PROXY: `http://127.0.0.1:${port}` },
-  });
+  https.globalAgent = new https.Agent({ proxyEnv: { HTTPS_PROXY: `http://127.0.0.1:${port}` } });
   t.after(async () => {
     https.globalAgent = defaultAgent;
     for (const socket of sockets) socket.destroy();
@@ -208,11 +206,7 @@ test("exportOtlpPayload refuses the ports fetch blocks before connecting", async
   for (const port of [22, 25, 6000, 6667, 10080]) {
     for (const endpoint of [`http://127.0.0.1:${port}/`, `https://93.184.216.34:${port}/`]) {
       await assert.rejects(
-        exportOtlpPayload({
-          endpoint,
-          payload: {},
-          allowInsecureLocalHttp: true,
-        }),
+        exportOtlpPayload({ endpoint, payload: {}, allowInsecureLocalHttp: true }),
         { code: "OTLP_EXPORT_FAILED" },
         endpoint,
       );

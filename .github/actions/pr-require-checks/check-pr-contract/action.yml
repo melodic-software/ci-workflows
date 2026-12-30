@@ -13,7 +13,7 @@ inputs:
       `merge_group` events. When empty, falls back to base-branch
       `automation.json` (`checks.prContract.draft`), then `allow`.
     required: false
-    default: ''
+    default: ""
   exempt-authors:
     description: >-
       Comma-separated exact PR-author logins exempt from issue-linkage
@@ -21,14 +21,14 @@ inputs:
       which are always exempt. When empty, falls back to base-branch
       `automation.json` (`checks.prContract.exemptAuthors`).
     required: false
-    default: ''
+    default: ""
   enforce-hold-label:
     description: >-
       `true` to fail while the pull request carries the configured hold label
       (default `needs-human`). When empty, falls back to base-branch
       `automation.json` (`checks.prContract.enforceHoldLabel`), then `true`.
     required: false
-    default: ''
+    default: ""
   allow-forks:
     description: >-
       `true` to allow cross-repo fork pull requests; `false` fails closed on
@@ -36,7 +36,7 @@ inputs:
       only; `merge_group` is unaffected). When empty, falls back to base-branch
       `automation.json` (`checks.prContract.allowForks`), then `false`.
     required: false
-    default: ''
+    default: ""
   options-json:
     description: >-
       Optional JSON object carrying contract options (`draft`,
@@ -47,7 +47,7 @@ inputs:
       with a warning when the pull request, its merge queue or the settings
       cannot be read, for a repeat of a check that already passed.
     required: false
-    default: '{}'
+    default: "{}"
   config-path:
     description: >-
       Path to automation.json on the base branch (falls back to
@@ -63,10 +63,10 @@ inputs:
 
 outputs:
   contract:
-    description: '`success` or `failure`.'
+    description: "`success` or `failure`."
     value: ${{ steps.contract.outcome }}
   draft:
-    description: '`success` or `failure`.'
+    description: "`success` or `failure`."
     value: ${{ steps.draft.outcome }}
 
 runs:
@@ -109,7 +109,7 @@ runs:
         EVENT_DRAFT: ${{ github.event.pull_request.draft }}
         PR_URL: ${{ github.event.pull_request.url }}
         GH_TOKEN: ${{ inputs.token }}
-        CONTRACT_ONLY: 'true'
+        CONTRACT_ONLY: "true"
       run: bash "$GITHUB_ACTION_PATH/../report-ci-status/draft.sh"
 
     - name: Fail on contract or draft policy failure

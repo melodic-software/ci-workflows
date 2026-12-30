@@ -321,10 +321,7 @@ export function resolveBaseSettings(
     ]);
     return {
       ...shippedDefaults,
-      settings: {
-        ...shippedDefaults.settings,
-        ...Object.fromEntries(headExclusions),
-      },
+      settings: { ...shippedDefaults.settings, ...Object.fromEntries(headExclusions) },
       source: `the shipped defaults, because the base branch has no ${configPath}`,
       warning: "",
     };

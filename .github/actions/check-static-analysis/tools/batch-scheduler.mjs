@@ -187,9 +187,5 @@ export async function runBoundedToolBatch({
     resultsByTool[tool] = result;
     if (!result?.ok) allOk = false;
   }
-  return {
-    ok: allOk,
-    orderedTools,
-    resultsByTool,
-  };
+  return { ok: allOk, orderedTools, resultsByTool };
 }

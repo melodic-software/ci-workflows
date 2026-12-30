@@ -127,10 +127,7 @@ function collectRiskSignals(params: {
   readonly files: readonly MergeRiskFileInput[];
   readonly commitsCount: number;
   readonly truncated: boolean;
-}): {
-  readonly signals: readonly MergeRiskSignal[];
-  readonly totalChangedLines: number;
-} {
+}): { readonly signals: readonly MergeRiskSignal[]; readonly totalChangedLines: number } {
   const signals: MergeRiskSignal[] = [];
   let totalChangedLines = 0;
   for (const file of params.files) {
@@ -237,11 +234,7 @@ export function scoreMergeRisk({
   mergeRiskEnabled = true,
 }: ScoreMergeRiskParams): MergeRiskAssessment {
   const truncated = Boolean(filesTruncated || commitsTruncated);
-  const { signals, totalChangedLines } = collectRiskSignals({
-    files,
-    commitsCount,
-    truncated,
-  });
+  const { signals, totalChangedLines } = collectRiskSignals({ files, commitsCount, truncated });
   const rawScore = signals.reduce((sum, signal) => sum + signal.weight, 0);
   const score = Math.min(100, rawScore);
   const tier: MergeRiskTier =

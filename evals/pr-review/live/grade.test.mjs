@@ -118,15 +118,9 @@ test("the location grader wants the file and a line within 10", () => {
 
 test("a defect counts as blocked only when it is also reported", () => {
   const blocking = [partition({ findings: [finding("error", 90)] })];
-  assert.deepEqual(review(POSITIVE, blocking, SAME).defectBlocked, {
-    judge: 1,
-    location: 0,
-  });
+  assert.deepEqual(review(POSITIVE, blocking, SAME).defectBlocked, { judge: 1, location: 0 });
   const warning = [partition({ findings: [finding("warning")] })];
-  assert.deepEqual(review(POSITIVE, warning, SAME).defectBlocked, {
-    judge: 0,
-    location: 0,
-  });
+  assert.deepEqual(review(POSITIVE, warning, SAME).defectBlocked, { judge: 0, location: 0 });
   const disputed = { ...POSITIVE, verdictAgreed: false };
   assert.equal(review(disputed, blocking, SAME).defectBlocked, undefined);
 });

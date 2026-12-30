@@ -52,10 +52,7 @@ export function createDeterministicFixtureProvider({ expectedHeadSha = SYNTHETIC
     providerId: "deterministic",
     expectedHeadSha,
     resolveVerdict(item) {
-      return {
-        head_sha: expectedHeadSha,
-        ...item.simulatedClassifierVerdict,
-      };
+      return { head_sha: expectedHeadSha, ...item.simulatedClassifierVerdict };
     },
   });
 }

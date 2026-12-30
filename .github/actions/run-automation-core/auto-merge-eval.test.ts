@@ -22,11 +22,7 @@ function makePr(overrides: Record<string, unknown> = {}): Record<string, unknown
     baseRepository: { nameWithOwner: "melodic-software/ci-workflows" },
     autoMergeRequest: null,
     labels: { pageInfo: { hasNextPage: false }, nodes: [] },
-    reviewThreads: {
-      totalCount: 0,
-      pageInfo: { hasNextPage: false, endCursor: null },
-      nodes: [],
-    },
+    reviewThreads: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
     ...overrides,
   };
 }
@@ -147,16 +143,11 @@ test("evaluate-auto-merge never dequeues or disarms queued clean PRs on transien
   }[] = [
     {
       name: "transient UNKNOWN mergeability while queued",
-      pullRequest: makeQueuedPr({
-        mergeable: "UNKNOWN",
-        mergeStateStatus: "UNKNOWN",
-      }),
+      pullRequest: makeQueuedPr({ mergeable: "UNKNOWN", mergeStateStatus: "UNKNOWN" }),
     },
     {
       name: "pending check while queued",
-      pullRequest: makeQueuedPr({
-        checks: [{ name: "CI Status", state: "PENDING" }],
-      }),
+      pullRequest: makeQueuedPr({ checks: [{ name: "CI Status", state: "PENDING" }] }),
     },
     {
       name: "mergeEnabled false on clean queued PR without hold or failing check",
@@ -172,10 +163,7 @@ test("evaluate-auto-merge never dequeues or disarms queued clean PRs on transien
       name: "stale workflow run on superseded head SHA even with hold label or failed check",
       pullRequest: makeQueuedPr({
         headRefOid: "f".repeat(40),
-        labels: {
-          pageInfo: { hasNextPage: false },
-          nodes: [{ name: "needs-human" }],
-        },
+        labels: { pageInfo: { hasNextPage: false }, nodes: [{ name: "needs-human" }] },
         checks: [{ name: "CI Status", state: "FAILURE" }],
       }),
       overrides: { pipelineOutcome: "fail", verifyHold: true },
@@ -197,17 +185,12 @@ test("evaluate-auto-merge never dequeues or disarms queued clean PRs on transien
     {
       name: "active hold label on current head SHA",
       pullRequest: makeQueuedPr({
-        labels: {
-          pageInfo: { hasNextPage: false },
-          nodes: [{ name: "do-not-merge" }],
-        },
+        labels: { pageInfo: { hasNextPage: false }, nodes: [{ name: "do-not-merge" }] },
       }),
     },
     {
       name: "failed required check on current head SHA",
-      pullRequest: makeQueuedPr({
-        checks: [{ name: "CI Status", state: "FAILURE" }],
-      }),
+      pullRequest: makeQueuedPr({ checks: [{ name: "CI Status", state: "FAILURE" }] }),
     },
   ];
 

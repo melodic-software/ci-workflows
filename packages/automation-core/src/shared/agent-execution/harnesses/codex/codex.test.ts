@@ -49,10 +49,7 @@ test("codexDriver runs through createExecutionPipeline with secret scrubbing, no
   const oauthJson = JSON.stringify({
     auth_mode: "chatgpt",
     OPENAI_API_KEY: null,
-    tokens: {
-      access_token: "at-opaque-access-token-123456789",
-      refresh_token: opaqueRefreshToken,
-    },
+    tokens: { access_token: "at-opaque-access-token-123456789", refresh_token: opaqueRefreshToken },
   });
   const codexJsonl = [
     JSON.stringify({ type: "thread.started", thread_id: "thread-1" }),
@@ -121,11 +118,7 @@ test("codexDriver runs through createExecutionPipeline with secret scrubbing, no
     const report = await pipeline.run({
       runId: "codex-pipeline-1",
       stage: "work-implementation",
-      routing: {
-        workType: "coding",
-        capabilityTier: "balanced",
-        enforcement: "catalog-enforced",
-      },
+      routing: { workType: "coding", capabilityTier: "balanced", enforcement: "catalog-enforced" },
       invocation,
       allowedEffects: ["branch-push"],
       baseEnv: HOSTED_ENV,

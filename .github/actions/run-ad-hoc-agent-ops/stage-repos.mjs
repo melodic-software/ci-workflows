@@ -103,15 +103,7 @@ async function verifyRepoIdsMatchSlugs({
   const headers = buildGithubApiHeaders({ token, userAgent: AD_HOC_USER_AGENT });
   const base = (apiUrl || "https://api.github.com").replace(/\/+$/u, "");
   for (const id of repoIds) {
-    await verifySingleRepoId({
-      base,
-      headers,
-      id,
-      expected,
-      seen,
-      callerVisibility,
-      fetchImpl,
-    });
+    await verifySingleRepoId({ base, headers, id, expected, seen, callerVisibility, fetchImpl });
   }
 }
 
@@ -143,11 +135,7 @@ function cloneContextRepo({ repo, targetDir, token, serverUrl, execImpl = execFi
     targetDir,
   ];
   try {
-    execImpl("git", args, {
-      encoding: "utf8",
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    execImpl("git", args, { encoding: "utf8", env, stdio: ["ignore", "pipe", "pipe"] });
   } catch {
     throw new Error(`Failed to clone read-only context repository "${repo}"`);
   }
@@ -210,18 +198,8 @@ export async function runStageRepos({
     const [owner, name] = repo.split("/");
     const relPath = `repos/${owner}/${name}`;
     const dest = path.join(contextDir, relPath);
-    const sha = cloneContextRepo({
-      repo,
-      targetDir: dest,
-      token,
-      serverUrl,
-      execImpl,
-    });
-    stagedRepos.push({
-      repository: repo,
-      sha,
-      path: `.automation-context/${relPath}`,
-    });
+    const sha = cloneContextRepo({ repo, targetDir: dest, token, serverUrl, execImpl });
+    stagedRepos.push({ repository: repo, sha, path: `.automation-context/${relPath}` });
   }
 
   const manifest = buildContextManifest({
@@ -230,10 +208,7 @@ export async function runStageRepos({
   });
   writeFileSync(path.join(contextDir, "MANIFEST.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 
-  const outputs = {
-    "context-dir": contextDir,
-    "artifact-name": artifactName,
-  };
+  const outputs = { "context-dir": contextDir, "artifact-name": artifactName };
   if (githubOutput) {
     writeGithubOutputs(outputs, githubOutput);
   }

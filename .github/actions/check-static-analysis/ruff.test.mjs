@@ -77,9 +77,7 @@ test("ruff derives --target-version from pyproject.toml unless config chain sets
     assert.equal(resolveRuffInvocation(repoDir, "", process.env).targetVersion, "", spelling);
   }
 
-  writeFiles(sharedBaseDir, {
-    "base.toml": 'target-version = "py310"\n[lint]\nselect = ["I"]\n',
-  });
+  writeFiles(sharedBaseDir, { "base.toml": 'target-version = "py310"\n[lint]\nselect = ["I"]\n' });
   for (const [extendSpec, customEnv] of [
     [`"$\{RUFF_BASE}/base.toml"`, { ...process.env, RUFF_BASE: sharedBaseDir }],
     ['"$RUFF_BASE/base.toml"', { ...process.env, RUFF_BASE: sharedBaseDir }],
@@ -172,9 +170,7 @@ function runNamedFix({ message }, { dir, env }) {
 }
 
 test("ruff reports an unformatted file as the rule format, and a formatted file passes", (t) => {
-  const { run } = checkFormatFixture(t, {
-    files: { "bad.py": UNFORMATTED, "good.py": FORMATTED },
-  });
+  const { run } = checkFormatFixture(t, { files: { "bad.py": UNFORMATTED, "good.py": FORMATTED } });
   assert.deepEqual(blockedRules(run()), ["bad.py format"]);
 });
 
@@ -247,11 +243,7 @@ test("the fix that the format finding names formats a file whose name the shell 
 
 test("ruff auto mode blocks a file that became unformatted, and not one that already was", (t) => {
   const { run } = checkFormatFixture(t, {
-    files: {
-      "old.py": UNFORMATTED,
-      "edited.py": FORMATTED,
-      "untouched.py": UNFORMATTED,
-    },
+    files: { "old.py": UNFORMATTED, "edited.py": FORMATTED, "untouched.py": UNFORMATTED },
     changes: {
       "old.py": `${UNFORMATTED}y  = 2\n`,
       "edited.py": UNFORMATTED,
@@ -280,10 +272,7 @@ test("ruff does not judge the format of a file that the config excludes from for
 
 test("ruff passes when its config or its default excludes cover every scanned file", (t) => {
   for (const { files, changed } of [
-    {
-      files: { "ruff.toml": 'exclude = ["generated/**"]\n' },
-      changed: "generated/a.py",
-    },
+    { files: { "ruff.toml": 'exclude = ["generated/**"]\n' }, changed: "generated/a.py" },
     { files: {}, changed: "dist/release.py" },
   ]) {
     for (const mode of ["auto", "enforcing"]) {
@@ -319,14 +308,9 @@ test("ruff reports an unreadable file once, whichever pass sees it", (t) => {
   for (const { files, expected, name = "app.py" } of [
     { files: {}, expected: ["app.py E902"] },
     { files: {}, name: "app.ipynb", expected: ["app.ipynb invalid-syntax"] },
-    {
-      files: { "ruff.toml": '[lint]\nselect = ["I"]\n' },
-      expected: ["app.py io"],
-    },
+    { files: { "ruff.toml": '[lint]\nselect = ["I"]\n' }, expected: ["app.py io"] },
   ]) {
-    const { run } = checkFormatFixture(t, {
-      files: { ...files, [name]: unreadable },
-    });
+    const { run } = checkFormatFixture(t, { files: { ...files, [name]: unreadable } });
     assert.deepEqual(blockedRules(run()), expected);
   }
 });

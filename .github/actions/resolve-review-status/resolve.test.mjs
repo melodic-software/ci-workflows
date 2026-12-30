@@ -1,0 +1,245 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import { after, describe, test } from "node:test";
+
+import { DEPENDABOT_USER_ID, WEB_FLOW_USER_ID } from "#automation-core/code-hosting";
+
+import { resolveReport } from "./resolve.mjs";
+
+const require = createRequire(import.meta.url);
+const {
+  DEPENDENCY,
+  commitMessage,
+  policyWith,
+} = require("../automerge-dependabot/fleet-fixtures.cjs");
+
+const REPO = "acme/app";
+const NUMBER = 9;
+const HEAD = "a".repeat(40);
+const GROUP = "b".repeat(40);
+const CONTEXT = "Pull Request Review";
+const HUMAN = { id: 501, login: "maintainer", type: "User" };
+const SYNC = { id: 502, login: "melodic-standards-sync[bot]", type: "Bot" };
+const RELEASE = { id: 503, login: "melodic-release[bot]", type: "Bot" };
+const LANES = { id: 504, login: "melodic-automation-lanes[bot]", type: "Bot" };
+const DEPENDABOT = { id: DEPENDABOT_USER_ID, login: "dependabot[bot]", type: "Bot" };
+const MANAGED = ".editorconfig";
+
+const standardsDir = mkdtempSync(path.join(os.tmpdir(), "review-status-"));
+after(() => rmSync(standardsDir, { recursive: true, force: true }));
+for (const [file, content] of [
+  ["distribution/dest-paths.json", JSON.stringify({ targets: { [REPO]: [MANAGED] } })],
+  [
+    "components/trusted-actors/trusted-actors.json",
+    JSON.stringify({
+      version: 1,
+      actors: [
+        { id: HUMAN.id, login: HUMAN.login, kind: "human" },
+        ...[SYNC, RELEASE, LANES].map(({ id, login }) => ({ id, login, kind: "bot" })),
+      ],
+    }),
+  ],
+  ["components/dependabot-policy/policy.json", policyWith([])],
+]) {
+  const target = path.join(standardsDir, file);
+  mkdirSync(path.dirname(target), { recursive: true });
+  writeFileSync(target, content);
+}
+
+const verification = { verified: true, reason: "valid" };
+const commitBy = (author, message = "chore: change") => ({
+  sha: HEAD,
+  author,
+  committer: { id: WEB_FLOW_USER_ID },
+  commit: { message, verification },
+});
+const pullBy = (user, ref, overrides = {}) => ({
+  number: NUMBER,
+  state: "open",
+  title: "chore: change",
+  user,
+  head: { sha: HEAD, ref, repo: { full_name: REPO } },
+  base: { ref: "main", sha: GROUP, repo: { default_branch: "main" } },
+  commits: 1,
+  changed_files: 1,
+  ...overrides,
+});
+const sync = (file = { filename: MANAGED, status: "modified" }, author = SYNC) => ({
+  pr: pullBy(SYNC, "chore/standards-sync"),
+  commits: [commitBy(author)],
+  files: [file],
+});
+const release = (file) => ({
+  pr: pullBy(RELEASE, "release/next"),
+  commits: [commitBy(RELEASE)],
+  files: [file],
+});
+const update = (type, to) => ({
+  pr: pullBy(DEPENDABOT, `dependabot/github_actions/${DEPENDENCY}-7`, {
+    title: `build: bump ${DEPENDENCY} from 6.0.0 to ${to}`,
+  }),
+  commits: [commitBy(DEPENDABOT, commitMessage("6.0.0", to, type))],
+  files: [{ filename: ".github/workflows/ci.yml", status: "modified" }],
+});
+
+const status = (creator, state, context = CONTEXT) => ({
+  creator,
+  state,
+  context,
+  description: "Review outcome: pass",
+});
+
+const report = ({
+  pr = pullBy(HUMAN, "feat/change"),
+  commits = [],
+  files = [],
+  statuses = [],
+  reviewOutcome = "",
+  mergeGroup = null,
+}) => {
+  const answers = [
+    [/\/commits\/\w+\/pulls/u, [pr]],
+    [/\/commits\/\w+\/statuses/u, statuses],
+    [/\/pulls\/\d+\/commits/u, commits],
+    [/\/pulls\/\d+\/files/u, files],
+    [/\/pulls\/\d+$/u, pr],
+    [/\/comments/u, []],
+  ];
+  const request = async (route) => {
+    const answer = answers.find(([pattern]) => pattern.test(route));
+    if (!answer) throw Object.assign(new Error("HTTP 404"), { status: 404 });
+    const page = Number(new URL(route, "https://api.example.invalid").searchParams.get("page"));
+    const [, body] = answer;
+    return { json: async () => (page ? body.slice((page - 1) * 100, page * 100) : body) };
+  };
+  return resolveReport({
+    request,
+    repository: REPO,
+    headSha: HEAD,
+    reviewOutcome,
+    mergeGroup,
+    statusWriterId: LANES.id,
+    standardsDir,
+  });
+};
+
+describe("the status on the head commit", () => {
+  for (const [reviewOutcome, state] of [
+    ["pass", "success"],
+    ["hold", "failure"],
+    ["fail", "failure"],
+  ]) {
+    test(`is ${state} after the review outcome ${reviewOutcome}`, async () => {
+      assert.deepEqual(await report({ reviewOutcome }), {
+        prNumber: NUMBER,
+        sha: HEAD,
+        state,
+        description: `Review outcome: ${reviewOutcome}`,
+      });
+    });
+  }
+
+  test("follows the review of a sync that deletes a file", async () => {
+    const deletion = sync({ filename: MANAGED, status: "removed" });
+    const { state } = await report({ ...deletion, reviewOutcome: "fail" });
+    assert.equal(state, "failure");
+  });
+
+  test("is refused for an unknown review outcome", async () => {
+    await assert.rejects(report({ reviewOutcome: "skipped" }), /no state for review outcome/u);
+  });
+
+  for (const [name, scenario] of [
+    ["a standards sync", sync()],
+    [
+      "a sync with a failure that someone else wrote",
+      { ...sync(), statuses: [status(HUMAN, "failure")] },
+    ],
+    ["a release", release({ filename: ".claude-plugin/marketplace.json", status: "modified" })],
+    ["a Dependabot update that merges without a review", update("minor", "6.1.0")],
+  ]) {
+    test(`is success without a review for ${name}`, async () => {
+      const { state, description } = await report(scenario);
+      assert.equal(state, "success");
+      assert.match(description, /^No review needed: /u);
+    });
+  }
+
+  for (const [name, scenario] of [
+    ["a person's pull request", {}],
+    ["a sync with a commit of someone else", sync(undefined, HUMAN)],
+    ["a sync whose review failed", { ...sync(), statuses: [status(LANES, "failure")] }],
+    [
+      "a sync whose failed review lies behind 100 statuses of someone else",
+      {
+        ...sync(),
+        statuses: [...Array(100).fill(status(HUMAN, "success")), status(LANES, "failure")],
+      },
+    ],
+    ["a sync that deletes a file", sync({ filename: MANAGED, status: "removed" })],
+    ["a sync of an unmanaged file", sync({ filename: "src/app.js", status: "modified" })],
+    ["a release that changes code", release({ filename: "src/app.js", status: "modified" })],
+    ["a Dependabot update that needs a review", update("major", "7.0.0")],
+    [
+      "a pull request from a fork",
+      {
+        reviewOutcome: "pass",
+        pr: pullBy(HUMAN, "x", { head: { sha: HEAD, ref: "x", repo: { full_name: "eve/app" } } }),
+      },
+    ],
+    [
+      "a pull request against another branch",
+      {
+        reviewOutcome: "pass",
+        pr: pullBy(HUMAN, "x", { base: { ref: "old", repo: { default_branch: "main" } } }),
+      },
+    ],
+    [
+      "a commit that is no longer the head",
+      {
+        reviewOutcome: "pass",
+        pr: pullBy(HUMAN, "x", { head: { sha: GROUP, ref: "x", repo: { full_name: REPO } } }),
+      },
+    ],
+  ]) {
+    test(`is not written for ${name}`, async () => {
+      assert.equal(await report(scenario), null);
+    });
+  }
+});
+
+describe("the status on the commit of a merge group", () => {
+  const mergeGroup = { ref: `gh-readonly-queue/main/pr-${NUMBER}-${GROUP}`, sha: GROUP };
+
+  test("repeats the success of the queued head commit", async () => {
+    const statuses = [status(HUMAN, "failure"), status(LANES, "success"), status(LANES, "failure")];
+    assert.deepEqual(await report({ mergeGroup, statuses }), {
+      prNumber: NUMBER,
+      sha: GROUP,
+      state: "success",
+      description: "Review outcome: pass",
+    });
+  });
+
+  for (const [name, statuses] of [
+    ["has no status", []],
+    ["has only the status of another writer", [status(HUMAN, "success")]],
+    ["has another status of the App", [status(LANES, "success", "Other")]],
+    ["failed after an earlier pass", [status(LANES, "failure"), status(LANES, "success")]],
+  ]) {
+    test(`is failure when the queued head commit ${name}`, async () => {
+      const { state, sha } = await report({ mergeGroup, statuses });
+      assert.deepEqual({ state, sha }, { state: "failure", sha: GROUP });
+    });
+  }
+
+  test("is refused for a branch that is no merge group", async () => {
+    await assert.rejects(
+      report({ mergeGroup: { ref: "feat/x", sha: GROUP } }),
+      /is not the branch of a merge group/u,
+    );
+  });
+});

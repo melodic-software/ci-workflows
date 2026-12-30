@@ -1,13 +1,11 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const { commitFiles, git } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -288,55 +286,61 @@ test("upload-lane-transcript passes gate-path to both scans and hide-trace-ids t
   assert.equal(action.inputs["hide-trace-ids"].default, "false");
 });
 
-test("fetchGate pins an immutable 40-hex commit SHA and verifies the publish-gate.mjs SHA-256 digest", () => {
-  const {
-    PINNED_GATE_COMMIT,
-    PINNED_GATE_SHA256,
-    fetchGate,
-  } = require("../actions/scan-upload/scan.cjs");
-  assert.match(PINNED_GATE_COMMIT, /^[0-9a-f]{40}$/u);
-  assert.match(PINNED_GATE_SHA256, /^[0-9a-f]{64}$/u);
+test("default scan uses local leak-scan.mjs offline and catches split tokens, HTML-split tokens, R2 pairs, and escaped breaks", () => {
+  const { DEFAULT_GATE } = require("../actions/scan-upload/scan.cjs");
+  assert.equal(fs.existsSync(DEFAULT_GATE), true);
+  assert.equal(path.basename(DEFAULT_GATE), "leak-scan.mjs");
 
-  const dir = makeTemporaryDirectory("scan-fetch-pin-");
-  const remote = path.join(dir, "remote");
-  const temp = path.join(dir, "temp");
-  fs.mkdirSync(remote);
-  fs.mkdirSync(temp, { recursive: true });
-  git(remote, "init", "-q", "-b", "main");
-  git(remote, "config", "uploadpack.allowAnySHA1InWant", "true");
-  const pinnedGate = GATE + FINGERPRINT;
-  const pinnedSha256 = crypto.createHash("sha256").update(pinnedGate, "utf8").digest("hex");
-  const pinnedCommit = commitFiles(remote, { "lib/publish-gate.mjs": pinnedGate });
-  commitFiles(remote, {
-    "lib/publish-gate.mjs": `throw new Error("floating HEAD executed");\n`,
-  });
+  const dir = makeTemporaryDirectory("scan-local-default-");
+  const offlineEnv = {
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "url.file:///nonexistent-offline-check/.insteadOf",
+    GIT_CONFIG_VALUE_0: "https://github.com/",
+  };
 
-  const gate = fetchGate(temp, {
-    source: `file://${remote}`,
-    commit: pinnedCommit,
-    expectedSha256: pinnedSha256,
-  });
-  assert.equal(fs.readFileSync(gate, "utf8"), pinnedGate);
-  assert.equal(fs.statSync(gate).mode & 0o777, 0o444);
+  const cleanFile = path.join(dir, "clean.txt");
+  fs.writeFileSync(cleanFile, "a clean evaluation result\n");
+  const clean = run(dir, cleanFile, offlineEnv);
+  assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+  assert.equal(clean.outputs, "clean=true\n");
+  assert.equal(clean.stdout, "scan-upload: 1 file(s) clean\n");
 
-  assert.throws(
-    () =>
-      fetchGate(temp, {
-        source: `file://${remote}`,
-        commit: pinnedCommit,
-        expectedSha256: "0".repeat(64),
-      }),
-    /sha256|digest/iu,
+  const tokenFile = path.join(dir, "token.txt");
+  fs.writeFileSync(tokenFile, `found ${PLANTED}\n`);
+  withheld(
+    run(dir, tokenFile, offlineEnv),
+    "GitHub token; nothing is uploaded\\. Rotate this credential",
   );
 
-  assert.throws(
-    () =>
-      fetchGate(temp, {
-        source: `file://${remote}`,
-        commit: "HEAD",
-        expectedSha256: pinnedSha256,
-      }),
-    /commit|pin/iu,
+  const twoLine = path.join(dir, "two-line.txt");
+  fs.writeFileSync(twoLine, `${PLANTED.slice(0, 22)}\n${PLANTED.slice(22)}\n`);
+  withheld(
+    run(dir, twoLine, offlineEnv),
+    "GitHub token; nothing is uploaded\\. Rotate this credential",
+  );
+
+  const htmlSplit = path.join(dir, "html-split.html");
+  fs.writeFileSync(
+    htmlSplit,
+    `${PLANTED.slice(0, 4)}<span>${PLANTED.slice(4, 22)}</span><b>${PLANTED.slice(22)}</b>\n`,
+  );
+  withheld(
+    run(dir, htmlSplit, offlineEnv),
+    "GitHub token; nothing is uploaded\\. Rotate this credential",
+  );
+
+  const r2Pair = path.join(dir, "r2.txt");
+  fs.writeFileSync(r2Pair, `keys ${HEX32} ${HEX64}\n`);
+  withheld(
+    run(dir, r2Pair, offlineEnv),
+    "R2 key pair; nothing is uploaded\\. Rotate this credential",
+  );
+
+  const escapedBreak = path.join(dir, "escaped.json");
+  fs.writeFileSync(escapedBreak, JSON.stringify({ log: `line1\n${PLANTED}` }));
+  withheld(
+    run(dir, escapedBreak, offlineEnv),
+    "GitHub token; nothing is uploaded\\. Rotate this credential",
   );
 });
 

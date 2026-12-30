@@ -109,9 +109,6 @@ export function listChanges(rootDir, diffBaseRef) {
 }
 
 export function repoPrefix(rootDir) {
-  const res = spawnSync("git", ["rev-parse", "--show-prefix"], {
-    cwd: rootDir,
-    encoding: "utf8",
-  });
+  const res = spawnSync("git", ["rev-parse", "--show-prefix"], { cwd: rootDir, encoding: "utf8" });
   return res.status === 0 ? res.stdout.replace(/\n$/u, "") : null;
 }

@@ -31,11 +31,7 @@ test("incremental stage configuration parses on both stages and execution.stages
       stages: {
         "code-review": {
           enabled: true,
-          incremental: {
-            enabled: true,
-            followUpMode: "blocking-only",
-            convergeAfterRound: 3,
-          },
+          incremental: { enabled: true, followUpMode: "blocking-only", convergeAfterRound: 3 },
         },
       },
     },
@@ -66,11 +62,7 @@ test("incremental stage configuration parses on both stages and execution.stages
     execution: {
       stages: {
         "code-review": {
-          incremental: {
-            enabled: true,
-            followUpMode: "blocking-only",
-            convergeAfterRound: 3,
-          },
+          incremental: { enabled: true, followUpMode: "blocking-only", convergeAfterRound: 3 },
         },
       },
     },
@@ -85,32 +77,16 @@ test("incremental stage configuration parses on both stages and execution.stages
   assert.equal(
     validate({
       schemaVersion: 1,
-      stages: {
-        "code-review": {
-          incremental: { enabled: true, bogusField: true },
-        },
-      },
+      stages: { "code-review": { incremental: { enabled: true, bogusField: true } } },
     }),
     false,
   );
   assertConfigRejected(
-    {
-      stages: {
-        "code-review": {
-          incremental: { enabled: true, followUpMode: "invalid" },
-        },
-      },
-    },
+    { stages: { "code-review": { incremental: { enabled: true, followUpMode: "invalid" } } } },
     /stages\.code-review\.incremental\.followUpMode/u,
   );
   assertConfigRejected(
-    {
-      stages: {
-        "code-review": {
-          incremental: { enabled: true, unknownField: 1 },
-        },
-      },
-    },
+    { stages: { "code-review": { incremental: { enabled: true, unknownField: 1 } } } },
     /stages\.code-review\.incremental\.unknownField/u,
   );
 
@@ -142,11 +118,7 @@ test("incremental stage configuration parses on both stages and execution.stages
 
   const optedOutExecution = loadConfigStrict({
     schemaVersion: 1,
-    execution: {
-      stages: {
-        "code-review": { incremental: { enabled: false } },
-      },
-    },
+    execution: { stages: { "code-review": { incremental: { enabled: false } } } },
   });
   assert.equal(optedOutExecution.execution.stages["code-review"]?.incremental?.enabled, false);
   assert.equal(optedOutExecution.stages["code-review"]?.incremental?.enabled, false);
@@ -184,49 +156,23 @@ test("checks.codeql and checks.prContract parse, validate against schema, and re
   assert.equal(loadConfig().checks.codeql, undefined);
   assert.equal(loadConfig().checks.prContract, undefined);
 
+  assert.equal(validate({ schemaVersion: 1, checks: { codeql: { languages: ["rust"] } } }), false);
+  assert.equal(validate({ schemaVersion: 1, checks: { codeql: { languages: [] } } }), false);
   assert.equal(
-    validate({
-      schemaVersion: 1,
-      checks: { codeql: { languages: ["rust"] } },
-    }),
-    false,
-  );
-  assert.equal(
-    validate({
-      schemaVersion: 1,
-      checks: { codeql: { languages: [] } },
-    }),
-    false,
-  );
-  assert.equal(
-    validate({
-      schemaVersion: 1,
-      checks: { prContract: { rateLimitWaitSeconds: 3601 } },
-    }),
+    validate({ schemaVersion: 1, checks: { prContract: { rateLimitWaitSeconds: 3601 } } }),
     false,
   );
   assertConfigRejected(
-    {
-      checks: { codeql: { languages: ["actions", "actions"] } },
-    },
+    { checks: { codeql: { languages: ["actions", "actions"] } } },
     /checks\.codeql\.languages\[1\]/u,
   );
+  assertConfigRejected({ checks: { codeql: { maxAgeDays: 0 } } }, /checks\.codeql\.maxAgeDays/u);
   assertConfigRejected(
-    {
-      checks: { codeql: { maxAgeDays: 0 } },
-    },
-    /checks\.codeql\.maxAgeDays/u,
-  );
-  assertConfigRejected(
-    {
-      checks: { prContract: { draft: "maybe" } },
-    },
+    { checks: { prContract: { draft: "maybe" } } },
     /checks\.prContract\.draft/u,
   );
   assertConfigRejected(
-    {
-      checks: { prContract: { unknownKey: true } },
-    },
+    { checks: { prContract: { unknownKey: true } } },
     /checks\.prContract\.unknownKey/u,
   );
 });

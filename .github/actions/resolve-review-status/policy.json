@@ -1,0 +1,52 @@
+{
+  "context": "Pull Request Review",
+  "states": {
+    "pass": "success",
+    "hold": "failure",
+    "fail": "failure"
+  },
+  "exemptions": {
+    "melodic-standards-sync[bot]": {
+      "label": "standards sync pull request",
+      "branchExact": "chore/standards-sync",
+      "allowsManagedPaths": true,
+      "fileRules": [
+        {
+          "statuses": ["added", "modified"],
+          "filePatterns": ["^\\.github/workflows/actions\\.lock$", "^shared-files\\.(?:json|mjs)$"]
+        }
+      ]
+    },
+    "melodic-release[bot]": {
+      "label": "release pull request",
+      "branchPrefix": "release/",
+      "allowsOwnCommits": true,
+      "branchFileRules": {
+        "release/dependabot-fragments": [
+          {
+            "statuses": ["added"],
+            "filePatterns": ["^\\.changes/[^/]+/dependabot-[0-9]+-[0-9a-f]{8}\\.md$"]
+          }
+        ]
+      },
+      "fileRules": [
+        {
+          "statuses": ["modified"],
+          "filePatterns": [
+            "^plugins/[^/]+/\\.claude-plugin/plugin\\.json$",
+            "^(?:plugins|docs/contracts|docs/conventions)/[^/]+/CHANGELOG\\.md$",
+            "^\\.claude-plugin/marketplace\\.json$"
+          ]
+        },
+        {
+          "statuses": ["removed"],
+          "filePatterns": ["^\\.changes/[^/]+/[^/]+\\.md$"]
+        }
+      ]
+    },
+    "dependabot[bot]": {
+      "label": "Dependabot update that merges without a review",
+      "followsDependabotPolicy": true
+    }
+  }
+}

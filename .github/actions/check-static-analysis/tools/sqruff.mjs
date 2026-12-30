@@ -10,10 +10,7 @@ import { readInstallerVersion, resolvePinnedTool } from "./pinned-tool.mjs";
 import { requireStandardsFile } from "./standards-config.mjs";
 
 const INSTALLER = path.join(import.meta.dirname, "../install-sqruff.sh");
-export const SQRUFF = {
-  binary: "sqruff",
-  version: readInstallerVersion(INSTALLER),
-};
+export const SQRUFF = { binary: "sqruff", version: readInstallerVersion(INSTALLER) };
 const SHARED_CONFIG = "components/lefthook/sqruff.cfg";
 const SQRUFF_CONFIG_FILES = [
   ".sqruff",

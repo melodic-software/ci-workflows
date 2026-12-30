@@ -70,10 +70,6 @@ export function rejectUnknownStageKeys(
     const message = acceptedElsewhere.has(key)
       ? `"${key}" is not a setting of ${mapPath}.${stageId}. Fix: move it to ${otherMapPath}.${stageId}. Not a fix: ${DEFAULT_THEN_APPLIES}`
       : unknownKeyMessage("stage property", key);
-    rejections.push({
-      path: `${mapPath}.${stageId}.${key}`,
-      message,
-      code: "unknown-property",
-    });
+    rejections.push({ path: `${mapPath}.${stageId}.${key}`, message, code: "unknown-property" });
   }
 }

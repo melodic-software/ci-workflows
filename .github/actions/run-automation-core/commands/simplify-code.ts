@@ -43,12 +43,7 @@ function resolveSimplifyCadence(
     policyCadence = { kind: "merge-count", threshold: everyMerges };
   }
   const cadence = evaluateSimplifyCadence({
-    policy: {
-      cadence: policyCadence,
-      trigger,
-      everyMerges,
-      intervalHours,
-    },
+    policy: { cadence: policyCadence, trigger, everyMerges, intervalHours },
     mergesSinceLastRun: Number(payload.mergesSinceLastRun ?? 0),
     commitsSinceLastRun: Number(payload.commitsSinceLastRun ?? 0),
     hoursSinceLastRun: Number(payload.hoursSinceLastRun ?? 0),
@@ -70,11 +65,7 @@ function planSimplifyExecution(
   );
   const changedFiles = toStringArray(payload.changedFiles);
   const candidates = (explicitTargets.length > 0 ? explicitTargets : changedFiles).map(
-    (p, idx) => ({
-      path: p,
-      lineDelta: 10,
-      complexityScore: Math.max(1, 100 - idx),
-    }),
+    (p, idx) => ({ path: p, lineDelta: 10, complexityScore: Math.max(1, 100 - idx) }),
   );
   const maxFiles =
     typeof payload.maxFiles === "number" && payload.maxFiles > 0

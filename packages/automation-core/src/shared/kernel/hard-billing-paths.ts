@@ -96,10 +96,7 @@ export const HARD_BILLING_INFRA_RULES: readonly PathMatcherRule[] = Object.freez
     id: "iac-core-tokens",
     include: Object.freeze([compilePathTokenPattern(HARD_IAC_CORE_TOKENS)]),
   }),
-  Object.freeze({
-    id: "azure-manifest-files",
-    include: AZURE_MANIFEST_PATTERNS,
-  }),
+  Object.freeze({ id: "azure-manifest-files", include: AZURE_MANIFEST_PATTERNS }),
   Object.freeze({
     id: "azure-iac-dir-paths",
     include: Object.freeze([AZURE_IAC_DIR_PATTERN]),

@@ -79,19 +79,12 @@ function gradeReview({ lane, caseDef, partitions, judgeMatches }) {
 function gradeClassifier({ caseDef, partitions }) {
   const params = { expectedHeadSha: caseDef.headSha };
   const [{ structuredOutput: rawOutput }] = partitions;
-  const validation = validateSemanticClassifierOutput({
-    ...params,
-    raw: rawOutput,
-  });
+  const validation = validateSemanticClassifierOutput({ ...params, raw: rawOutput });
   if (!validation.ok) {
     return missForBothLabels("schema-invalid", validation.reason);
   }
   const { axis, confidence, humanReviewRequired } = validation.verdict;
-  const gate = evaluateSemanticClassifierGate({
-    ...params,
-    mode: "enforcing",
-    rawOutput,
-  });
+  const gate = evaluateSemanticClassifierGate({ ...params, mode: "enforcing", rawOutput });
   const flagged = gate.status === "hold";
   return {
     modelFailure: "",

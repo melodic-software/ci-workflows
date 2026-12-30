@@ -13,7 +13,7 @@ inputs:
       generated scripts in a dirty or post-build tree are never gated (mirrors
       the editorconfig/shellcheck git-aware default). Pass explicit paths to
       opt into a raw filesystem walk that does NOT consult .gitignore.
-    default: ''
+    default: ""
   settings:
     description: >-
       Path to the PSScriptAnalyzerSettings.psd1 ruleset in the caller repo. When
@@ -32,7 +32,7 @@ inputs:
     description: >-
       Path substrings to skip, space-separated (e.g. intentionally-bad
       fixtures). The .git directory is always skipped.
-    default: ''
+    default: ""
   exclusions:
     description: >-
       JSON list of `{"glob", "rule", "reason"}` objects, as in `exclude` under
@@ -40,7 +40,7 @@ inputs:
       Without `rule` the files are not analyzed; with it only that rule is left
       out in them; a parse error is not a rule. Globs start at the repository
       root.
-    default: ''
+    default: ""
   fail-on-no-files:
     description: >-
       Fail (exit 1) when no .ps1/.psm1/.psd1 files are found besides the
@@ -48,7 +48,7 @@ inputs:
       sparse-checkout or path mistake would otherwise silently pass the gate on
       zero files. Only applies when PSScriptAnalyzer is installed (a missing
       analyzer still self-skips).
-    default: 'false'
+    default: "false"
   analyzer-version:
     description: Exact PSScriptAnalyzer version to install and require.
     default: 1.25.0

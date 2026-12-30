@@ -43,11 +43,7 @@ test("withFileCommandLock excludes extraDirs from chmod locking while keeping th
     let seenTargets: readonly string[] = [];
 
     await withFileCommandLock(
-      {
-        baseEnv: { GITHUB_OUTPUT: ghOutput },
-        cliDir,
-        extraDirs: [extraDir],
-      },
+      { baseEnv: { GITHUB_OUTPUT: ghOutput }, cliDir, extraDirs: [extraDir] },
       async (targets) => {
         seenTargets = targets;
         extraDirModeInside = fs.statSync(extraDir).mode & 0o777;

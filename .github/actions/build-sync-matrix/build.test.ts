@@ -23,11 +23,7 @@ test("buildSyncMatrix computes filtered matrix and sorted full-manifest expected
       spawn: (command, args) => {
         calls.push([command, ...args]);
         if (args.includes("--targets")) {
-          return {
-            status: 0,
-            stdout: '{"include":[{"repo":"melodic-software/b"}]}\n',
-            stderr: "",
-          };
+          return { status: 0, stdout: '{"include":[{"repo":"melodic-software/b"}]}\n', stderr: "" };
         }
         return {
           status: 0,
@@ -55,10 +51,7 @@ test("buildSyncMatrix rejects empty or duplicate full manifests", () => {
     const stderr: string[] = [];
     const rc = buildSyncMatrix(
       { MANIFEST: "m.yml", TARGETS: "" },
-      {
-        spawn: () => ({ status: 0, stdout, stderr: "" }),
-        writeStderr: (c) => stderr.push(c),
-      },
+      { spawn: () => ({ status: 0, stdout, stderr: "" }), writeStderr: (c) => stderr.push(c) },
     );
     assert.equal(rc, 1);
     assert.match(stderr.join(""), pattern);

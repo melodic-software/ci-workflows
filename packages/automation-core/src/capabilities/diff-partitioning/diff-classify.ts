@@ -191,10 +191,7 @@ export function selectPathsForPatchFetch(entries: readonly DiffFileInput[]): {
   readonly preclassifiedTier3: boolean;
 } {
   const classified = deduplicateSyncedPluginCopies(
-    entries.map((f) => ({
-      ...f,
-      ...classifyDiffFile(f),
-    })),
+    entries.map((f) => ({ ...f, ...classifyDiffFile(f) })),
   );
   const reviewable = classified.filter((f) => f.category === "reviewable");
   if (reviewable.length <= TIER2_MAX_FILES_FOR_FETCH) {
@@ -226,8 +223,5 @@ export function selectPathsForPatchFetch(entries: readonly DiffFileInput[]): {
       ),
     ),
   ];
-  return Object.freeze({
-    pathsToFetch: Object.freeze(pathsToFetch),
-    preclassifiedTier3: true,
-  });
+  return Object.freeze({ pathsToFetch: Object.freeze(pathsToFetch), preclassifiedTier3: true });
 }

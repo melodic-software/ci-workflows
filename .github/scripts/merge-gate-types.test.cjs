@@ -17,6 +17,7 @@ const MERGE_GATE_FOLDERS = [
   ".github/actions/check-trusted-trigger",
   ".github/actions/reconcile-auto-merge",
   ".github/actions/resolve-pr-review-trigger",
+  ".github/actions/resolve-review-status",
 ];
 
 const mergeGateFiles = MERGE_GATE_FOLDERS.flatMap((folder) =>

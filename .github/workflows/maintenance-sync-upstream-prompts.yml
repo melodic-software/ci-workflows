@@ -2,7 +2,7 @@ name: Maintenance Sync Upstream Prompts
 
 on:
   schedule:
-    - cron: '17 7 * * *'
+    - cron: "17 7 * * *"
   workflow_dispatch:
     inputs:
       ref:

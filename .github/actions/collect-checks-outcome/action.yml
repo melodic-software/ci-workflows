@@ -15,7 +15,7 @@ inputs:
     description: >-
       `check=outcome` lines for the checks whose outcome is not that of the step
       with their id. A line replaces the outcome of the step.
-    default: ''
+    default: ""
 
 runs:
   using: composite

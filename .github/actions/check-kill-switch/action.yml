@@ -7,7 +7,7 @@ inputs:
   gate-proceed:
     description: Upstream trusted-trigger proceed boolean string (`true` or `false`).
     required: false
-    default: 'true'
+    default: "true"
   gate-reason:
     description: Upstream trusted-trigger verdict reason (`ok`, `untrusted-actor`, etc.).
     required: false
@@ -21,15 +21,15 @@ inputs:
   switch-name:
     description: Optional uppercase switch variable name to evaluate (`*_ENABLED` opt-in, otherwise opt-out).
     required: false
-    default: ''
+    default: ""
   switch-value:
     description: Value of `vars[switch-name]` for the optional named switch.
     required: false
-    default: ''
+    default: ""
   switch-expected-value:
     description: Optional exact string value required for `switch-value`.
     required: false
-    default: ''
+    default: ""
 
 outputs:
   proceed:

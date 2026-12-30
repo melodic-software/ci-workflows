@@ -68,11 +68,7 @@ export function parsePreSandboxCommand(raw: string): ParsedPreSandboxCommand | n
     });
   }
   const scriptRelPath = first.startsWith("./") ? first.slice(2) : first;
-  return Object.freeze({
-    launcher: null,
-    scriptRelPath,
-    args: Object.freeze(tokens.slice(1)),
-  });
+  return Object.freeze({ launcher: null, scriptRelPath, args: Object.freeze(tokens.slice(1)) });
 }
 
 export function buildPreSandboxSetupEnv(
@@ -122,8 +118,5 @@ export function parseSetupConfig(
   const installPlaywright =
     readOptionalBoolean(raw, "installPlaywright", "setup", rejections) ??
     defaults.installPlaywright;
-  return {
-    ...(preSandboxCommand === undefined ? {} : { preSandboxCommand }),
-    installPlaywright,
-  };
+  return { ...(preSandboxCommand === undefined ? {} : { preSandboxCommand }), installPlaywright };
 }

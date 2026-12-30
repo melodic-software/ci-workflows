@@ -49,9 +49,7 @@ async function filterDisclosures(
 test("filter-architecture-disclosures seals disclosures using canonical LANE_TRANSCRIPT_PUBLIC_KEY env var", async () => {
   const { res, sealedOutputFile, privateKey } = await filterDisclosures(
     "scan-seal-canonical-",
-    (publicPem) => ({
-      LANE_TRANSCRIPT_PUBLIC_KEY: publicPem,
-    }),
+    (publicPem) => ({ LANE_TRANSCRIPT_PUBLIC_KEY: publicPem }),
   );
 
   assert.equal(JSON.parse(res.outputs["result-json"] ?? "").droppedSecurityCount, 1);

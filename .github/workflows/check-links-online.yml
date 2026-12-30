@@ -28,7 +28,7 @@ on:
           are quote-split without shell evaluation, so single-quote each regex
           and glob.
         type: string
-        default: ''
+        default: ""
       globs:
         description: Input globs, shell-quoted. Default scans all Markdown.
         type: string
@@ -107,7 +107,7 @@ jobs:
         with:
           report: ${{ runner.temp }}/lychee/report.json
           lychee-exit: ${{ steps.lychee.outputs.exit-code }}
-          max-rows: '200'
+          max-rows: "200"
 
       - name: Extract the dead links
         id: dead

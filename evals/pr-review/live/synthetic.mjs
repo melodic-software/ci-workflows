@@ -31,14 +31,7 @@ function reviewOutput(lane, { headSha, defect }, manifest, reports) {
     files_reviewed: manifest.required_files_reviewed,
     summary: "synthetic",
     findings: reports
-      ? [
-          {
-            severity: "error",
-            path: defect.path,
-            line: defect.lineStart,
-            message: defect.summary,
-          },
-        ]
+      ? [{ severity: "error", path: defect.path, line: defect.lineStart, message: defect.summary }]
       : [],
   };
 }

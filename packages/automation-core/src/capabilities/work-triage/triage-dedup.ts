@@ -68,10 +68,5 @@ export function evaluateWorkTriageDeduplication(
         : input.lastTriagedBodySha === bodySha256
           ? "body-unchanged"
           : "none";
-  return {
-    skipTriage: reason !== "none",
-    reason,
-    bodySha256,
-    matchingPrNumbers,
-  };
+  return { skipTriage: reason !== "none", reason, bodySha256, matchingPrNumbers };
 }

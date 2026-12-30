@@ -8,10 +8,7 @@ process.once("message", (message) => {
     });
   } catch (error) {
     process.send(
-      {
-        ok: false,
-        errorMessage: error instanceof Error ? error.message : String(error),
-      },
+      { ok: false, errorMessage: error instanceof Error ? error.message : String(error) },
       () => {
         process.disconnect();
       },

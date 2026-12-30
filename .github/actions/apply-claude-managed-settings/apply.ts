@@ -29,11 +29,7 @@ export interface ApplyDeps {
 function defaultSpawn(
   command: string,
   args: readonly string[],
-  options: {
-    readonly env: NodeJS.ProcessEnv;
-    readonly input?: string;
-    readonly encoding: "utf8";
-  },
+  options: { readonly env: NodeJS.ProcessEnv; readonly input?: string; readonly encoding: "utf8" },
 ): Pick<SpawnSyncReturns<string>, "status" | "stdout" | "stderr"> {
   return spawnSync(command, [...args], {
     env: options.env,
@@ -134,10 +130,7 @@ export function applyDropIn(env: NodeJS.ProcessEnv, deps: ApplyDeps = {}): numbe
   const { writeStdout, writeStderr } = io;
 
   const dropInScript = path.join(io.actionDir, "drop-in.cjs");
-  const check = io.spawn(io.nodePath, [dropInScript], {
-    env,
-    encoding: "utf8",
-  });
+  const check = io.spawn(io.nodePath, [dropInScript], { env, encoding: "utf8" });
   if (check.status !== 0) {
     if (check.stdout) writeStdout(check.stdout);
     if (check.stderr) writeStderr(check.stderr);

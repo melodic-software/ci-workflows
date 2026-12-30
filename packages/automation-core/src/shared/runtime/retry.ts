@@ -119,10 +119,7 @@ export function isTransientNetworkError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) {
     return false;
   }
-  const candidate = error as {
-    readonly status?: unknown;
-    readonly cause?: unknown;
-  };
+  const candidate = error as { readonly status?: unknown; readonly cause?: unknown };
   if (hasTransientErrorCode(error)) {
     return true;
   }
@@ -211,11 +208,7 @@ export async function withBoundedRetryDetailed<T>(
         elapsedMs: elapsedMsSince(startNs, monotonicNs),
         ...(options.signal === undefined ? {} : { signal: options.signal }),
       });
-      return {
-        value,
-        attempts: attempt,
-        elapsedMs: elapsedMsSince(startNs, monotonicNs),
-      };
+      return { value, attempts: attempt, elapsedMs: elapsedMsSince(startNs, monotonicNs) };
     } catch (error) {
       options.signal?.throwIfAborted();
       const plan =

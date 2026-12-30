@@ -14,18 +14,18 @@ inputs:
   traceparent:
     description: Optional W3C `traceparent` propagated from unblock resolution.
     required: false
-    default: ''
+    default: ""
   options-json:
     description: JSON object carrying unblock resolution, agent, push, and thread-closing outcomes.
     required: false
-    default: '{}'
+    default: "{}"
 
 outputs:
   unblock-status:
     description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `closing-failed`, `escalate-max-rounds`, `already-attempted-head`, `outside-cause`, `needs-session`, `needs-human`, or `skipped`).
     value: ${{ steps.publish.outputs.unblock-status }}
   pushed:
-    description: '`true` when a verified remediation or base-sync commit was pushed.'
+    description: "`true` when a verified remediation or base-sync commit was pushed."
     value: ${{ steps.opts.outputs.pushed == 'true' || steps.opts.outputs.stale-base-verdict == 'exit-synced' }}
   head-sha:
     description: PR head commit SHA after unblock.
@@ -46,7 +46,7 @@ runs:
       if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
       uses: $/.github/actions/setup-pinned-node
       with:
-        allow-preinstalled: 'true'
+        allow-preinstalled: "true"
 
     - name: Resolve unblock publication options
       id: opts
@@ -119,7 +119,7 @@ runs:
       with:
         command: render-unblock-comment
         payload-file: ${{ runner.temp }}/unblock-comment-payload.json
-        write-summary: 'false'
+        write-summary: "false"
 
     - name: Update sticky unblock comment
       id: publish

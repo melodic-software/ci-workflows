@@ -49,11 +49,7 @@ function makePr(overrides = {}) {
     user: MEMBER,
     author_association: "MEMBER",
     base: { ref: "main", sha: BASE, repo: { default_branch: "main" } },
-    head: {
-      sha: HEAD,
-      ref: "feat/event-driven",
-      repo: { full_name: REPO, id: Number(REPO_ID) },
-    },
+    head: { sha: HEAD, ref: "feat/event-driven", repo: { full_name: REPO, id: Number(REPO_ID) } },
     ...overrides,
   };
 }
@@ -155,10 +151,7 @@ async function resolve({
       repositoryId,
       trustedIds,
       runId,
-      payload: {
-        repository: { default_branch: "main" },
-        workflow_run: makeWorkflowRun(run),
-      },
+      payload: { repository: { default_branch: "main" }, workflow_run: makeWorkflowRun(run) },
     },
     request,
   );
@@ -186,11 +179,7 @@ test("version-bump PRs from melodic-release[bot] proceed and expose prAuthor and
   const pr = makePr({
     user: RELEASE_BOT,
     author_association: "NONE",
-    head: {
-      sha: HEAD,
-      ref: "version-bump/biome",
-      repo: { full_name: REPO, id: Number(REPO_ID) },
-    },
+    head: { sha: HEAD, ref: "version-bump/biome", repo: { full_name: REPO, id: Number(REPO_ID) } },
   });
   const { decision } = await resolve({
     pulls: [pr],
@@ -239,58 +228,34 @@ test("rejects cross-repository workflow_run events without API calls", async () 
     { full_name: "fork/example", id: Number(REPO_ID) },
     { full_name: REPO, id: 999 },
   ]) {
-    const { decision, routes } = await resolve({
-      run: { head_repository: headRepository },
-    });
-    assert.deepEqual(decision, {
-      proceed: false,
-      reason: "cross-repository-pr",
-    });
+    const { decision, routes } = await resolve({ run: { head_repository: headRepository } });
+    assert.deepEqual(decision, { proceed: false, reason: "cross-repository-pr" });
     assert.deepEqual(routes, []);
   }
 });
 
 test("allows head_repository without id when full_name matches", async () => {
-  const { decision } = await resolve({
-    run: { head_repository: { full_name: REPO } },
-  });
+  const { decision } = await resolve({ run: { head_repository: { full_name: REPO } } });
   assert.equal(decision.proceed, true);
   assert.equal(decision.reason, "workflow-run-checks-passed");
 });
 
 test("rejects invalid head_sha and missing or non-matching pull requests", async () => {
   const badSha = await resolve({ run: { head_sha: "not-a-sha" } });
-  assert.deepEqual(badSha.decision, {
-    proceed: false,
-    reason: "invalid-head-sha",
-  });
+  assert.deepEqual(badSha.decision, { proceed: false, reason: "invalid-head-sha" });
   assert.deepEqual(badSha.routes, []);
 
   const noBranch = await resolve({ run: { head_branch: "" } });
-  assert.deepEqual(noBranch.decision, {
-    proceed: false,
-    reason: "no-matching-pull-request",
-  });
+  assert.deepEqual(noBranch.decision, { proceed: false, reason: "no-matching-pull-request" });
   assert.deepEqual(noBranch.routes, []);
 
   for (const pulls of [
     [],
     [makePr({ head: { ...makePr().head, sha: "c".repeat(40) } })],
-    [
-      makePr({
-        base: {
-          ref: "feat/parent",
-          sha: BASE,
-          repo: { default_branch: "main" },
-        },
-      }),
-    ],
+    [makePr({ base: { ref: "feat/parent", sha: BASE, repo: { default_branch: "main" } } })],
   ]) {
     const { decision } = await resolve({ pulls });
-    assert.deepEqual(decision, {
-      proceed: false,
-      reason: "no-matching-pull-request",
-    });
+    assert.deepEqual(decision, { proceed: false, reason: "no-matching-pull-request" });
   }
 });
 
@@ -318,11 +283,7 @@ test("enforces draft, hold-label, same-repo, and release-bot checks on matched P
       {
         pulls: [
           makePr({
-            head: {
-              sha: HEAD,
-              ref: "feat/event-driven",
-              repo: { full_name: "fork/x", id: 99 },
-            },
+            head: { sha: HEAD, ref: "feat/event-driven", repo: { full_name: "fork/x", id: 99 } },
           }),
         ],
       },
@@ -395,10 +356,7 @@ test("fetches full PR with changed_files for standards-sync-bot exclusion and fa
     run: syncRun,
     files: [{ filename: "src/index.ts", status: "modified" }],
   });
-  assert.deepEqual(withoutFile.decision, {
-    proceed: false,
-    reason: "standards-sync-bot-pr",
-  });
+  assert.deepEqual(withoutFile.decision, { proceed: false, reason: "standards-sync-bot-pr" });
   assert.ok(withoutFile.routes.includes(`/repos/${REPO}/pulls/42`));
 
   const deletion = await resolve({
@@ -416,10 +374,7 @@ test("fetches full PR with changed_files for standards-sync-bot exclusion and fa
     exemptions: EXEMPT_DOCS,
     files: [{ filename: "docs/guide.md", status: "modified" }],
   });
-  assert.deepEqual(exemptOnly.decision, {
-    proceed: false,
-    reason: "standards-sync-bot-pr",
-  });
+  assert.deepEqual(exemptOnly.decision, { proceed: false, reason: "standards-sync-bot-pr" });
 
   const truncatedFiles = await resolve({
     pulls: [syncListPr],
@@ -465,10 +420,7 @@ test("deduplicates real melodic-automation-lanes[bot] verdict comments including
   const direct = await resolve({
     comments: [{ user: { login: "melodic-automation-lanes[bot]" }, body: VERDICT }],
   });
-  assert.deepEqual(direct.decision, {
-    proceed: false,
-    reason: "already-reviewed",
-  });
+  assert.deepEqual(direct.decision, { proceed: false, reason: "already-reviewed" });
   assert.equal(
     direct.routes.some((route) => route.includes("/actions/workflows/")),
     false,
@@ -482,10 +434,7 @@ test("deduplicates real melodic-automation-lanes[bot] verdict comments including
     { user: { login: "melodic-automation-lanes[bot]" }, body: VERDICT },
   ];
   const paged = await resolve({ comments: pagedComments });
-  assert.deepEqual(paged.decision, {
-    proceed: false,
-    reason: "already-reviewed",
-  });
+  assert.deepEqual(paged.decision, { proceed: false, reason: "already-reviewed" });
 
   const staleSha = await resolve({
     comments: [
@@ -508,42 +457,23 @@ test("deduplicates clean-pass and in-progress review runs without any verdict co
     runs: [makeReviewRun({ display_title: `Review ${HEAD}` })],
     jobs: [VERDICT_JOB],
   });
-  assert.deepEqual(workflowRunCleanPass.decision, {
-    proceed: false,
-    reason: "already-reviewed",
-  });
+  assert.deepEqual(workflowRunCleanPass.decision, { proceed: false, reason: "already-reviewed" });
 
   const prTriggeredCleanPass = await resolve({
-    runs: [
-      makeReviewRun({
-        head_sha: HEAD,
-        display_title: "On Pull Request Review",
-      }),
-    ],
+    runs: [makeReviewRun({ head_sha: HEAD, display_title: "On Pull Request Review" })],
     jobs: [VERDICT_JOB],
   });
-  assert.deepEqual(prTriggeredCleanPass.decision, {
-    proceed: false,
-    reason: "already-reviewed",
-  });
+  assert.deepEqual(prTriggeredCleanPass.decision, { proceed: false, reason: "already-reviewed" });
 
   const inProgress = await resolve({
     runs: [makeReviewRun({ status: "in_progress", conclusion: null })],
     jobs: [{ name: "Review Pull Request / Code Review", conclusion: null }],
   });
-  assert.deepEqual(inProgress.decision, {
-    proceed: false,
-    reason: "already-reviewed",
-  });
+  assert.deepEqual(inProgress.decision, { proceed: false, reason: "already-reviewed" });
 
   const inProgressContextRunning = await resolve({
     runs: [makeReviewRun({ status: "in_progress", conclusion: null })],
-    jobs: [
-      {
-        name: "Review Pull Request / Resolve PR Context / Resolve",
-        conclusion: null,
-      },
-    ],
+    jobs: [{ name: "Review Pull Request / Resolve PR Context / Resolve", conclusion: null }],
   });
   assert.deepEqual(inProgressContextRunning.decision, {
     proceed: false,
@@ -553,10 +483,7 @@ test("deduplicates clean-pass and in-progress review runs without any verdict co
   const inProgressContextOnly = await resolve({
     runs: [makeReviewRun({ status: "in_progress", conclusion: null })],
     jobs: [
-      {
-        name: "Review Pull Request / Resolve PR Context / Resolve",
-        conclusion: "success",
-      },
+      { name: "Review Pull Request / Resolve PR Context / Resolve", conclusion: "success" },
       { name: "Review Pull Request / Code Review", conclusion: "skipped" },
     ],
   });
@@ -564,23 +491,13 @@ test("deduplicates clean-pass and in-progress review runs without any verdict co
 
   const skippedRun = await resolve({
     runs: [makeReviewRun()],
-    jobs: [
-      {
-        name: "Review Pull Request / Publish Pipeline Verdict",
-        conclusion: "skipped",
-      },
-    ],
+    jobs: [{ name: "Review Pull Request / Publish Pipeline Verdict", conclusion: "skipped" }],
   });
   assert.equal(skippedRun.decision.proceed, true);
 
   const failedWithoutComment = await resolve({
     runs: [makeReviewRun({ conclusion: "failure" })],
-    jobs: [
-      {
-        name: "Review Pull Request / Publish Pipeline Verdict",
-        conclusion: "failure",
-      },
-    ],
+    jobs: [{ name: "Review Pull Request / Publish Pipeline Verdict", conclusion: "failure" }],
   });
   assert.equal(failedWithoutComment.decision.proceed, true);
 
@@ -621,25 +538,14 @@ test("rejects forged github-actions[bot] comments without a real review run and 
     runs: [makeReviewRun()],
     jobs: [VERDICT_JOB],
   });
-  assert.deepEqual(confirmedPass.decision, {
-    proceed: false,
-    reason: "already-reviewed",
-  });
+  assert.deepEqual(confirmedPass.decision, { proceed: false, reason: "already-reviewed" });
 
   const confirmedFail = await resolve({
     comments: [{ user: { login: "github-actions[bot]" }, body: FAIL_VERDICT }],
     runs: [makeReviewRun({ conclusion: "failure" })],
-    jobs: [
-      {
-        name: "Review Pull Request / Publish Pipeline Verdict",
-        conclusion: "failure",
-      },
-    ],
+    jobs: [{ name: "Review Pull Request / Publish Pipeline Verdict", conclusion: "failure" }],
   });
-  assert.deepEqual(confirmedFail.decision, {
-    proceed: false,
-    reason: "already-reviewed",
-  });
+  assert.deepEqual(confirmedFail.decision, { proceed: false, reason: "already-reviewed" });
 });
 
 test("does not treat degraded or pre-AI verdict comments as already reviewed", async () => {
@@ -670,10 +576,7 @@ test("main() writes pr-author and head-ref for workflow_run proceed and empty st
     const outputFile = path.join(dir, `output-${Math.random().toString(36).slice(2)}`);
     writeFileSync(
       eventFile,
-      JSON.stringify({
-        repository: { default_branch: "main" },
-        workflow_run: workflowRun,
-      }),
+      JSON.stringify({ repository: { default_branch: "main" }, workflow_run: workflowRun }),
     );
     t.mock.method(globalThis, "fetch", async (url) => {
       const text = String(url);
@@ -700,18 +603,12 @@ test("main() writes pr-author and head-ref for workflow_run proceed and empty st
   };
 
   const ok = await writeAndRun({
-    workflowRun: makeWorkflowRun({
-      actor: { id: LISTED_PERSON.databaseId, login: "listed-dev" },
-    }),
+    workflowRun: makeWorkflowRun({ actor: { id: LISTED_PERSON.databaseId, login: "listed-dev" } }),
     pulls: [
       makePr({
         user: { id: LISTED_PERSON.databaseId, login: "listed-dev" },
         author_association: "CONTRIBUTOR",
-        head: {
-          sha: HEAD,
-          ref: "feat/listed",
-          repo: { full_name: REPO, id: Number(REPO_ID) },
-        },
+        head: { sha: HEAD, ref: "feat/listed", repo: { full_name: REPO, id: Number(REPO_ID) } },
       }),
     ],
   });

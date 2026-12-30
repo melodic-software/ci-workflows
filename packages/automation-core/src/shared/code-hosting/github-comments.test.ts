@@ -30,9 +30,7 @@ test("trusted automation bot login and comment helpers normalize REST and GraphQ
   assert.equal(isTrustedAutomationBotLogin("melodic-release", ["melodic-release"]), true);
   assert.equal(isTrustedAutomationBotLogin("random-user"), false);
   assert.equal(
-    isTrustedAutomationBotComment({
-      user: { login: "github-actions[bot]", type: "Bot" },
-    }),
+    isTrustedAutomationBotComment({ user: { login: "github-actions[bot]", type: "Bot" } }),
     true,
   );
   assert.equal(
@@ -42,9 +40,7 @@ test("trusted automation bot login and comment helpers normalize REST and GraphQ
     true,
   );
   assert.equal(
-    isTrustedAutomationBotComment({
-      user: { login: "github-actions[bot]", type: "User" },
-    }),
+    isTrustedAutomationBotComment({ user: { login: "github-actions[bot]", type: "User" } }),
     false,
   );
   assert.equal(
@@ -60,16 +56,8 @@ test("upsertStickyComment ignores untrusted markers, updates latest trusted comm
   const calls: string[] = [];
   const github = {
     paginate: async () => [
-      {
-        id: 1,
-        user: { login: "attacker", type: "User" },
-        body: "<!-- marker --> spoof",
-      },
-      {
-        id: 2,
-        user: { login: "github-actions[bot]", type: "Bot" },
-        body: "<!-- marker --> first",
-      },
+      { id: 1, user: { login: "attacker", type: "User" }, body: "<!-- marker --> spoof" },
+      { id: 2, user: { login: "github-actions[bot]", type: "Bot" }, body: "<!-- marker --> first" },
       {
         id: 3,
         user: { login: "melodic-automation-lanes[bot]", type: "Bot" },
@@ -211,10 +199,7 @@ test("ensureOpenPullRequest reuses existing open PR or creates a new one", async
     github: {
       rest: {
         issues: fakeIssues(),
-        pulls: {
-          list: async () => ({ data: [] }),
-          create: async () => ({ data: { number: 77 } }),
-        },
+        pulls: { list: async () => ({ data: [] }), create: async () => ({ data: { number: 77 } }) },
       },
     },
     repo: { owner: "o", repo: "r" },
@@ -258,15 +243,9 @@ test("upsertStickyComment passes its page cap, trust and tolerance options on", 
     markers: ["<!-- m -->"],
     maxPages: 2,
   };
-  const trusted = {
-    requireBotType: false,
-    extraBaseLogins: ["melodic-release"],
-  };
+  const trusted = { requireBotType: false, extraBaseLogins: ["melodic-release"] };
 
-  assert.deepEqual(await upsertStickyComment(params), {
-    id: 8,
-    action: "created",
-  });
+  assert.deepEqual(await upsertStickyComment(params), { id: 8, action: "created" });
   assert.deepEqual(calls.splice(0), ["list:1", "list:2", "create"]);
 
   assert.deepEqual(await upsertStickyComment({ ...params, ...trusted, comments: [release] }), {
@@ -276,12 +255,7 @@ test("upsertStickyComment passes its page cap, trust and tolerance options on", 
   assert.deepEqual(calls.splice(0), ["update", "create"]);
 
   await assert.rejects(
-    upsertStickyComment({
-      ...params,
-      ...trusted,
-      comments: [release],
-      tolerateForbidden: false,
-    }),
+    upsertStickyComment({ ...params, ...trusted, comments: [release], tolerateForbidden: false }),
     /Forbidden/u,
   );
   assert.deepEqual(calls, ["update"]);

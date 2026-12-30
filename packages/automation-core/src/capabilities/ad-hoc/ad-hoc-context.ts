@@ -129,11 +129,7 @@ function tokenizeExcludeInput(raw: string | readonly string[] | undefined): {
     const parsed: unknown = JSON.parse(trimmed);
     return Array.isArray(parsed)
       ? { ok: true, items: parsed, error: "" }
-      : {
-          ok: false,
-          items: [],
-          error: "exclude-paths JSON must be an array of strings",
-        };
+      : { ok: false, items: [], error: "exclude-paths JSON must be an array of strings" };
   } catch {
     return { ok: false, items: [], error: "exclude-paths JSON is malformed" };
   }
@@ -145,11 +141,7 @@ function validateExcludeEntry(item: unknown): {
   readonly error: string;
 } {
   if (typeof item !== "string") {
-    return {
-      ok: false,
-      value: "",
-      error: "exclude-paths entries must be strings",
-    };
+    return { ok: false, value: "", error: "exclude-paths entries must be strings" };
   }
   const cleaned = replaceDisallowedControls(stripBiDiControlChars(item), "")
     .trim()

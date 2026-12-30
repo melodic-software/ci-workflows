@@ -46,10 +46,7 @@ function withRunnerEnv(
 
 function prepareBlockedRead(mode: "bwrap" | "external" = "bwrap") {
   return HARNESS_DRIVERS["claude-code"].prepareInvocation({
-    invocation: makeInvocation({
-      blockOutsideReads: true,
-      sandbox: isolatedSandbox(mode),
-    }),
+    invocation: makeInvocation({ blockOutsideReads: true, sandbox: isolatedSandbox(mode) }),
     promptText: "Inspect workspace.",
     baseEnv: { RUNNER_TEMP: "/srv/ignored/_temp" },
   });
@@ -118,10 +115,7 @@ test("runnerRootDenyRead names every registration and log entry, present or not"
 });
 
 test("missingRunnerRootProblem refuses only a self-hosted Linux runner outside a container", () => {
-  const selfHosted = {
-    GITHUB_ACTIONS: "true",
-    RUNNER_ENVIRONMENT: "self-hosted",
-  };
+  const selfHosted = { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "self-hosted" };
   const noContainer = () => false;
   assert.match(
     String(missingRunnerRootProblem(undefined, selfHosted, "linux", noContainer)),
@@ -151,10 +145,7 @@ test("claude-code driver denies its own settings, manifest and runner root entri
   const runnerRoot = "/opt/runner";
   for (const blockOutsideReads of [false, true]) {
     const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
-      invocation: makeInvocation({
-        blockOutsideReads,
-        sandbox: isolatedSandbox("bwrap"),
-      }),
+      invocation: makeInvocation({ blockOutsideReads, sandbox: isolatedSandbox("bwrap") }),
       promptText: "Inspect workspace.",
       runnerInstallRoot: runnerRoot,
     });
@@ -187,10 +178,7 @@ test("claude-code driver puts the harness root under RUNNER_TEMP in Actions and 
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), "harness-out-"));
   const prepare = (blockOutsideReads: boolean, tempRootDir?: string) =>
     HARNESS_DRIVERS["claude-code"].prepareInvocation({
-      invocation: makeInvocation({
-        blockOutsideReads,
-        sandbox: isolatedSandbox("bwrap"),
-      }),
+      invocation: makeInvocation({ blockOutsideReads, sandbox: isolatedSandbox("bwrap") }),
       promptText: "Inspect workspace.",
       tempRootDir,
       runnerInstallRoot: "/opt/runner",
@@ -271,10 +259,7 @@ test("createHarnessRegistry and providerSupportsFallbackCredential decouple pipe
     mutatingTools: Object.freeze([]),
     resolveTools: (requested) => resolveToolsWithMap(requested),
     parseStream: (stdout, stdoutCut = false) =>
-      parseJsonLinesStream(stdout, stdoutCut, {
-        harness: "claude-code",
-        handleEvent: () => {},
-      }),
+      parseJsonLinesStream(stdout, stdoutCut, { harness: "claude-code", handleEvent: () => {} }),
     prepareInvocation(input) {
       preparedCount += 1;
       return {
@@ -332,11 +317,7 @@ test("createHarnessRegistry and providerSupportsFallbackCredential decouple pipe
       stage: "work-implementation",
       harness: "claude-code",
       provider: "anthropic",
-      routing: {
-        workType: "coding",
-        capabilityTier: "balanced",
-        enforcement: "catalog-enforced",
-      },
+      routing: { workType: "coding", capabilityTier: "balanced", enforcement: "catalog-enforced" },
       invocation: makeInvocation({ stage: "work-implementation" }),
       outputDir: tmpDir,
       promptText: "Run test task",

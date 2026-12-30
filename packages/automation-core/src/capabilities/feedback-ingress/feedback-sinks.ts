@@ -112,11 +112,7 @@ export class GitHubIssueSink implements FeedbackSink {
       : `${repoPath}/issues`;
     const payload = isComment
       ? { body }
-      : {
-          title: buildFeedbackIssueTitle(record),
-          body,
-          labels: [...this.defaultLabels],
-        };
+      : { title: buildFeedbackIssueTitle(record), body, labels: [...this.defaultLabels] };
 
     const res = await this.fetchImpl(`${this.apiBaseUrl}${endpoint}`, {
       method: "POST",
@@ -182,10 +178,6 @@ export class LocalJsonlSink implements FeedbackSink {
     await this.fs.mkdir(this.baseDir);
     const line = `${JSON.stringify(record)}\n`;
     await this.fs.appendFile(this.filePath, line);
-    return {
-      sink: this.name,
-      location: this.filePath,
-      recordId: record.id,
-    };
+    return { sink: this.name, location: this.filePath, recordId: record.id };
   }
 }

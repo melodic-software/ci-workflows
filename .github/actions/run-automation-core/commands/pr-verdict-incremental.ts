@@ -64,9 +64,7 @@ export function mergeCachedCodePartitions(params: {
   readonly headSha: string;
   readonly expectedCoverageMode: CoverageMode;
 }): Record<string, PartitionVerdictEntry | null> {
-  const merged: Record<string, PartitionVerdictEntry | null> = {
-    ...params.baseVerdicts,
-  };
+  const merged: Record<string, PartitionVerdictEntry | null> = { ...params.baseVerdicts };
   const cachedIds = new Set(params.plan?.cachedCodePartitionIds ?? []);
   if (cachedIds.size === 0) return merged;
   for (const part of params.partitions) {
@@ -188,9 +186,7 @@ function collectPartitionContentHashes(
   partitionSummary: Readonly<Record<string, unknown>>,
   plan: StagedIncrementalPlan | null,
 ): Record<string, string> {
-  const contentHashes: Record<string, string> = {
-    ...(plan?.partitionContentHashes ?? {}),
-  };
+  const contentHashes: Record<string, string> = { ...(plan?.partitionContentHashes ?? {}) };
   const summaryParts = Array.isArray(partitionSummary.partitions)
     ? partitionSummary.partitions
     : [];

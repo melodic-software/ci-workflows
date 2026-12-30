@@ -32,9 +32,7 @@ test("D3 shouldSkipSpecVerify short-circuits missing linked-issue criteria befor
   const workflowFiles = [
     { filename: ".github/workflows/ci.yml" },
     { filename: "AGENTS.md" },
-    {
-      filename: "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
-    },
+    { filename: "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md" },
   ];
 
   const skipMissingBool = shouldSkipSpecVerify({
@@ -44,10 +42,7 @@ test("D3 shouldSkipSpecVerify short-circuits missing linked-issue criteria befor
   assert.equal(skipMissingBool.skip, true);
   assert.equal(skipMissingBool.verdict, "skip");
 
-  const skipZeroCount = shouldSkipSpecVerify({
-    files: workflowFiles,
-    linkedIssueCriteriaCount: 0,
-  });
+  const skipZeroCount = shouldSkipSpecVerify({ files: workflowFiles, linkedIssueCriteriaCount: 0 });
   assert.equal(skipZeroCount.skip, true);
 
   const requireWhenPresent = shouldSkipSpecVerify({
@@ -58,10 +53,7 @@ test("D3 shouldSkipSpecVerify short-circuits missing linked-issue criteria befor
   assert.equal(requireWhenPresent.skip, false);
   assert.equal(requireWhenPresent.unskippedPaths.length, 3);
   assert.equal(
-    shouldSkipSpecVerify({
-      files: [{ filename: "docs/guide.md" }],
-      filesTruncated: true,
-    }).skip,
+    shouldSkipSpecVerify({ files: [{ filename: "docs/guide.md" }], filesTruncated: true }).skip,
     false,
   );
   const noFiles = shouldSkipSpecVerify({
@@ -111,14 +103,7 @@ test("D3 shouldSkipSpecVerify short-circuits missing linked-issue criteria befor
 
 test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", () => {
   const risk = scoreMergeRisk({
-    files: [
-      {
-        filename: ".github/workflows/deploy.yml",
-        additions: 20,
-        deletions: 5,
-        changes: 25,
-      },
-    ],
+    files: [{ filename: ".github/workflows/deploy.yml", additions: 20, deletions: 5, changes: 25 }],
   });
   assert.equal(risk.escalateToLlm, true);
   assert.equal(risk.tier, "medium");
@@ -167,11 +152,7 @@ test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", 
   assert.equal(
     shouldSkipSecurityReview({
       files: [
-        {
-          filename: ".changes/guardrails/fix-note.md",
-          oldMode: "000000",
-          newMode: "100644",
-        },
+        { filename: ".changes/guardrails/fix-note.md", oldMode: "000000", newMode: "100644" },
       ],
       mergeRiskTier: "low",
     }).skip,
@@ -188,16 +169,8 @@ test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", 
     { filename: "/docs/guide.md", oldMode: "100644", newMode: "100644" },
     { filename: "./docs/guide.md", oldMode: "100644", newMode: "100644" },
     { filename: "docs/sub/../guide.md", oldMode: "100644", newMode: "100644" },
-    {
-      filename: "docs/conventions/pr.md",
-      oldMode: "100644",
-      newMode: "100644",
-    },
-    {
-      filename: "docs/contracts/lane.md",
-      oldMode: "100644",
-      newMode: "100644",
-    },
+    { filename: "docs/conventions/pr.md", oldMode: "100644", newMode: "100644" },
+    { filename: "docs/contracts/lane.md", oldMode: "100644", newMode: "100644" },
     { filename: "docs/review/rules.md", oldMode: "100644", newMode: "100644" },
     ...SECTIONED_PROMPT_STAGES.map((stage) => ({
       filename: promptOverridePath(stage),
@@ -207,18 +180,8 @@ test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", 
     { filename: "docs/SECURITY.md", oldMode: "100644", newMode: "100644" },
     { filename: "docs/REVIEW.md", oldMode: "100644", newMode: "100644" },
     { filename: "src/app.ts", oldMode: "100644", newMode: "100644" },
-    {
-      filename: "docs/guide.md",
-      oldMode: "100644",
-      newMode: "100644",
-      isBinary: true,
-    },
-    {
-      filename: "docs/guide.md",
-      oldMode: "100644",
-      newMode: "100644",
-      isSubmodule: true,
-    },
+    { filename: "docs/guide.md", oldMode: "100644", newMode: "100644", isBinary: true },
+    { filename: "docs/guide.md", oldMode: "100644", newMode: "100644", isSubmodule: true },
     { filename: "docs/guide.md", oldMode: "120000", newMode: "100644" },
     { filename: "docs/guide.md", oldMode: "100644", newMode: "100755" },
     {
@@ -236,19 +199,13 @@ test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", 
     },
   ]) {
     assert.equal(
-      shouldSkipSecurityReview({
-        files: [unsafeFile],
-        mergeRiskTier: "low",
-      }).skip,
+      shouldSkipSecurityReview({ files: [unsafeFile], mergeRiskTier: "low" }).skip,
       false,
       JSON.stringify(unsafeFile),
     );
   }
   assert.equal(
-    shouldSkipSecurityReview({
-      files: [JSON.parse("null")],
-      mergeRiskTier: "low",
-    }).skip,
+    shouldSkipSecurityReview({ files: [JSON.parse("null")], mergeRiskTier: "low" }).skip,
     false,
   );
   assert.equal(
@@ -311,12 +268,7 @@ test("spec-verify soundness rejects empty criteria, missing evidence or a non-ze
           head_sha: HEAD_SHA,
           verdict: "pass",
           criteria_checked: [
-            {
-              status: "pass",
-              exit_code: 0,
-              proof_command: "node --test",
-              evidence: "   ",
-            },
+            { status: "pass", exit_code: 0, proof_command: "node --test", evidence: "   " },
           ],
         },
         HEAD_SHA,
@@ -330,12 +282,7 @@ test("spec-verify soundness rejects empty criteria, missing evidence or a non-ze
           head_sha: HEAD_SHA,
           verdict: "pass",
           criteria_checked: [
-            {
-              status: "pass",
-              exit_code: 1,
-              proof_command: "node --test",
-              evidence: "5 passed",
-            },
+            { status: "pass", exit_code: 1, proof_command: "node --test", evidence: "5 passed" },
           ],
         },
         HEAD_SHA,
@@ -347,12 +294,7 @@ test("spec-verify soundness rejects empty criteria, missing evidence or a non-ze
       head_sha: HEAD_SHA,
       verdict: "pass",
       criteria_checked: [
-        {
-          status: "pass",
-          exit_code: 0,
-          proof_command: "node --test",
-          evidence: "5 passed",
-        },
+        { status: "pass", exit_code: 0, proof_command: "node --test", evidence: "5 passed" },
       ],
     },
     HEAD_SHA,

@@ -21,9 +21,7 @@ function recordExportProblem(ctx: ExecutionContext, error: unknown): void {
   if (ctx.outcome !== undefined) {
     ctx.outcome = Object.freeze({ ...ctx.outcome, harnessProblems });
   }
-  updateRunResult(ctx, {
-    harnessProblems: sanitizeHarnessProblems(harnessProblems),
-  });
+  updateRunResult(ctx, { harnessProblems: sanitizeHarnessProblems(harnessProblems) });
 }
 
 async function exportSpan(

@@ -145,10 +145,7 @@ test("failure-classifier unifies workspace spend-limit credit-stop, HTTP 402/403
   assert.equal(http402.stopReason, "auth-failed");
   assert.equal(http402.handoffReason, "auth");
 
-  const text402NoStatus = classifyExecutionFailure({
-    exitCode: 1,
-    stderr: "402 Payment Required",
-  });
+  const text402NoStatus = classifyExecutionFailure({ exitCode: 1, stderr: "402 Payment Required" });
   assert.equal(text402NoStatus.failureClass, "auth");
   assert.equal(text402NoStatus.stopReason, "auth-failed");
   assert.equal(text402NoStatus.handoffReason, "auth");

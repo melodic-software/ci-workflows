@@ -38,10 +38,7 @@ export function buildProblemReportingMcpConfig(params: {
     !params.isSingleShotNoTools &&
     !params.baseMcpEntries.some((entry) => entry.name === HARNESS_PROBLEM_MCP_SERVER_NAME);
   if (!attach) {
-    return {
-      mcpEntries: params.baseMcpEntries,
-      extraAllowedTools: Object.freeze([]),
-    };
+    return { mcpEntries: params.baseMcpEntries, extraAllowedTools: Object.freeze([]) };
   }
   const sinkPath = path.join(params.rootDir, "harness-problems.jsonl");
   return {
@@ -178,10 +175,7 @@ function buildToolCallResponse(
   return {
     jsonrpc: "2.0",
     id,
-    result: {
-      content: [{ type: "text", text: outcome.message }],
-      isError: !outcome.ok,
-    },
+    result: { content: [{ type: "text", text: outcome.message }], isError: !outcome.ok },
   };
 }
 

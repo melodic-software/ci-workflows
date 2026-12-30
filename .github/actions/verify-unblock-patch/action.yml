@@ -11,15 +11,15 @@ inputs:
   pre-push-command:
     description: Trusted default-branch checks.prePrCommand to execute. When it is empty, nothing is checked and a notice says so.
     required: false
-    default: ''
+    default: ""
   timeout-ms:
     description: Optional gate timeout override in milliseconds.
     required: false
-    default: ''
+    default: ""
 
 outputs:
   verified:
-    description: '`true` when the patch applied cleanly and passed pre-push verification.'
+    description: "`true` when the patch applied cleanly and passed pre-push verification."
     value: ${{ steps.verify.outputs.verified }}
   patch-sha256:
     description: Lowercase 64-hex SHA-256 digest of the verified patch file, or empty on failure.

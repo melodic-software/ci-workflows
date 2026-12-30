@@ -10,10 +10,7 @@ import { repoPrefix, withBaseTree } from "./git-snapshots.mjs";
 import { provisionNpmPackage, runScanner } from "./npm-provisioner.mjs";
 
 const PINNED_GLTF_VALIDATOR_VERSION = "2.0.0-dev.3.10";
-const GLTF_VALIDATOR = {
-  npmPackage: "gltf-validator",
-  version: PINNED_GLTF_VALIDATOR_VERSION,
-};
+const GLTF_VALIDATOR = { npmPackage: "gltf-validator", version: PINNED_GLTF_VALIDATOR_VERSION };
 const REPORT_SCRIPT = fileURLToPath(new URL("./gltf-report.mjs", import.meta.url));
 
 function validateModels(cwd, models, { env, repositoryRoot }) {

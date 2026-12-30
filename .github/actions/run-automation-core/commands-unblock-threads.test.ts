@@ -7,24 +7,9 @@ import test from "node:test";
 import { executeCommandAsync } from "./cli.ts";
 
 const THREADS = [
-  {
-    id: "bot-1",
-    authorLogin: "chatgpt-codex-connector",
-    authorIsBot: true,
-    autoResolvable: true,
-  },
-  {
-    id: "other-bot",
-    authorLogin: "github-actions",
-    authorIsBot: true,
-    autoResolvable: false,
-  },
-  {
-    id: "human-1",
-    authorLogin: "owner",
-    authorIsBot: false,
-    autoResolvable: false,
-  },
+  { id: "bot-1", authorLogin: "chatgpt-codex-connector", authorIsBot: true, autoResolvable: true },
+  { id: "other-bot", authorLogin: "github-actions", authorIsBot: true, autoResolvable: false },
+  { id: "human-1", authorLogin: "owner", authorIsBot: false, autoResolvable: false },
 ];
 
 async function validate(
@@ -124,11 +109,7 @@ for (const [hasPatch, accepted, skipped] of [
 ] as const) {
   test(`validate-resolved-threads with changed files and ${hasPatch ? "a" : "no"} patch accepts ${accepted.length}`, async () => {
     const result = await validate(
-      {
-        status: "fixed",
-        changed_files: ["src/a.ts"],
-        resolved_threads: listed,
-      },
+      { status: "fixed", changed_files: ["src/a.ts"], resolved_threads: listed },
       hasPatch,
     );
     assert.deepEqual(result, { accepted, rejected: "0", skipped });
@@ -138,10 +119,7 @@ for (const [hasPatch, accepted, skipped] of [
 test("validate-resolved-threads rejects threads the context does not let the lane close", async () => {
   const result = await validate({
     status: "fixed",
-    resolved_threads: ["other-bot", "human-1", "unknown"].map((id) => ({
-      id,
-      reply: "Fixed",
-    })),
+    resolved_threads: ["other-bot", "human-1", "unknown"].map((id) => ({ id, reply: "Fixed" })),
   });
   assert.deepEqual(result, { accepted: [], rejected: "3", skipped: "" });
 });

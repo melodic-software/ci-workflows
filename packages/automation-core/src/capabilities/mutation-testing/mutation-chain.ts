@@ -224,22 +224,10 @@ export function buildMergedExecutionReceipt(input: {
   const allPartitionsGitDiffClean = sorted.every(
     (r) => r.preRunGitDiffClean && r.partitionGitDiffClean && r.outcomes.every((o) => o.restored),
   );
-  const counts = {
-    totalEvaluated,
-    killedCount,
-    survivedCount,
-    allPartitionsGitDiffClean,
-  };
+  const counts = { totalEvaluated, killedCount, survivedCount, allPartitionsGitDiffClean };
   const payloadHash = computeMergePayloadHash(previousDigests, counts);
   const chainDigest = computeChainDigest("merge", previousDigests.join(","), payloadHash);
-  return {
-    schemaVersion: 1,
-    stage: "merge",
-    previousDigests,
-    ...counts,
-    payloadHash,
-    chainDigest,
-  };
+  return { schemaVersion: 1, stage: "merge", previousDigests, ...counts, payloadHash, chainDigest };
 }
 
 export function buildClassificationChainLink(input: {

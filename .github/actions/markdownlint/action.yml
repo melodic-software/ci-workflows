@@ -11,7 +11,7 @@ inputs:
     description: >-
       markdownlint-cli2 glob arguments, space-separated (word-split on the
       runner). Prefix a glob with '!' to exclude. Default lints all markdown.
-    default: '**/*.md'
+    default: "**/*.md"
   config:
     description: >-
       Path to the caller's markdownlint-cli2 config. On the default path,
@@ -37,18 +37,18 @@ inputs:
       PR-diff annotation (markdownlint-cli2 has no native GitHub formatter; the
       matcher parses its `file:line:col … MD### …` output). Self-contained — no
       change to the caller's config. Set false for summary output only.
-    default: 'true'
+    default: "true"
   version:
     description: >-
       Exact markdownlint-cli2 version to run. Empty (the default) runs the
       version that package.json of melodic-software/standards names at
       `standards-ref`.
-    default: ''
+    default: ""
   node-version:
     description: >-
       Exact X.Y.Z Node.js version to set up. Empty (the default) sets up the
       version in this repository's own .node-version.
-    default: ''
+    default: ""
 
 outputs:
   judged:
@@ -62,7 +62,7 @@ runs:
       uses: $/.github/actions/setup-pinned-node
       with:
         node-version: ${{ inputs.node-version }}
-        allow-preinstalled: 'true'
+        allow-preinstalled: "true"
 
     - name: Lint markdown
       id: lint

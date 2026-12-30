@@ -186,17 +186,10 @@ export function runOptIn({ env = process.env, cwd = process.cwd() } = {}) {
     relativePath: sourceControlFile,
     required: false,
   });
-  const result = evaluateStandardsOptIn({
-    repository,
-    automationJsonText,
-    yamlText,
-  });
+  const result = evaluateStandardsOptIn({ repository, automationJsonText, yamlText });
   writeGithubOutputs({
     outputFile: env.GITHUB_OUTPUT,
-    outputs: {
-      "opted-in": String(result.optedIn),
-      reason: result.reason,
-    },
+    outputs: { "opted-in": String(result.optedIn), reason: result.reason },
   });
   process.stdout.write(
     `collect-review-standards: opt-in=${result.optedIn} (reason=${result.reason}, repository=${repository || "unknown"})\n`,
@@ -214,10 +207,7 @@ function resolveChangedFiles(env) {
     return null;
   }
   try {
-    const parsed = parseRawChangedFiles(rawFile, {
-      includeRenameSource: true,
-      requireFile: false,
-    });
+    const parsed = parseRawChangedFiles(rawFile, { includeRenameSource: true, requireFile: false });
     return parsed.length > 0 ? parsed : null;
   } catch {
     return null;
@@ -279,12 +269,7 @@ export async function runStage({ env = process.env, cwd = process.cwd() } = {}) 
     criteriaStaged,
     stagedPaths,
     targetDirs: stagedDirs,
-  } = stageCriteria({
-    content,
-    mode,
-    env,
-    targetDirs,
-  });
+  } = stageCriteria({ content, mode, env, targetDirs });
 
   await stageGlossaries({
     standardsDir: optedIn && standardsDir,
@@ -297,19 +282,10 @@ export async function runStage({ env = process.env, cwd = process.cwd() } = {}) 
 
   writeGithubOutputs({
     outputFile: env.GITHUB_OUTPUT,
-    outputs: {
-      "criteria-staged": String(criteriaStaged),
-      "criteria-mode": mode,
-    },
+    outputs: { "criteria-staged": String(criteriaStaged), "criteria-mode": mode },
   });
 
-  return {
-    criteriaStaged,
-    mode,
-    content,
-    stagedPaths,
-    targetDirs: stagedDirs,
-  };
+  return { criteriaStaged, mode, content, stagedPaths, targetDirs: stagedDirs };
 }
 
 function isEntrypoint() {

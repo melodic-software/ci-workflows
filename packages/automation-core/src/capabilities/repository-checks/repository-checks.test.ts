@@ -53,11 +53,7 @@ test("static-analysis parsers handle ast-grep and golangci and checks-summary co
   assert.equal(ratchet.blockingFindings.length, 1);
 
   const summary = evaluateChecksOutcome({
-    outcomes: {
-      "policy-ratchets": "success",
-      "ast-grep": "failure",
-      golangci: "skipped",
-    },
+    outcomes: { "policy-ratchets": "success", "ast-grep": "failure", golangci: "skipped" },
   });
   assert.equal(summary.outcome, "failure");
   assert.deepEqual(summary.failedChecks, ["ast-grep"]);

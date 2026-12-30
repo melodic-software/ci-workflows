@@ -26,12 +26,7 @@ test("SECURITY_PATH_PATTERN preserves path matching without polynomial backtrack
     ["src/list.ts", false],
     ["infra/runner.tf", false],
   ];
-  const fileChange = (filename: string) => ({
-    filename,
-    additions: 1,
-    deletions: 0,
-    changes: 1,
-  });
+  const fileChange = (filename: string) => ({ filename, additions: 1, deletions: 0, changes: 1 });
   for (const [filePath, expected] of cases) {
     assert.equal(SECURITY_PATH_PATTERN.test(filePath), expected, filePath);
     const assessment = scoreMergeRisk({ files: [fileChange(filePath)] });
@@ -41,10 +36,7 @@ test("SECURITY_PATH_PATTERN preserves path matching without polynomial backtrack
       `scoreMergeRisk ${filePath}`,
     );
     assert.equal(
-      isSecuritySensitiveChange({
-        files: [{ filename: filePath }],
-        filesTruncated: false,
-      }),
+      isSecuritySensitiveChange({ files: [{ filename: filePath }], filesTruncated: false }),
       expected,
       `isSecuritySensitiveChange ${filePath}`,
     );
@@ -78,10 +70,7 @@ test("SECURITY_PATH_PATTERN preserves path matching without polynomial backtrack
   const startedAt = performance.now();
   assert.equal(SECURITY_PATH_PATTERN.test(pathological), false);
   assert.equal(
-    isSecuritySensitiveChange({
-      files: [{ filename: pathological }],
-      filesTruncated: false,
-    }),
+    isSecuritySensitiveChange({ files: [{ filename: pathological }], filesTruncated: false }),
     false,
   );
   assert.deepEqual(scoreMergeRisk({ files: [fileChange(pathological)] }).signals, []);
@@ -91,11 +80,7 @@ test("SECURITY_PATH_PATTERN preserves path matching without polynomial backtrack
 
 test("reducePrPipelineVerdicts downgrades warning-only security escalate to advisory pass while error/critical findings block whatever the verdict", () => {
   const partitions = [
-    {
-      id: "01",
-      partitionId: "partition-01",
-      requiredFilesReviewed: ["docs/isolation.md"],
-    },
+    { id: "01", partitionId: "partition-01", requiredFilesReviewed: ["docs/isolation.md"] },
   ];
   const makeCodePass = (findings: readonly Record<string, unknown>[]) => ({
     "partition-01": {

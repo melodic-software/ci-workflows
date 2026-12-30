@@ -84,10 +84,7 @@ test("the entrypoint reports every unreadable report the same way and writes a r
     fs.writeFileSync(report, text);
     return run(report);
   };
-  const unreadable = {
-    status: 0,
-    stdout: "No readable lychee report: no dead-links artifact.\n",
-  };
+  const unreadable = { status: 0, stdout: "No readable lychee report: no dead-links artifact.\n" };
   assert.deepEqual(
     [
       run(""),

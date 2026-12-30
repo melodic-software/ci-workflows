@@ -205,24 +205,16 @@ export interface OtlpSpanEntry {
   readonly startTimeUnixNano: string;
   readonly endTimeUnixNano: string;
   readonly attributes: readonly OtlpKeyValue[];
-  readonly status: {
-    readonly code: 0 | 1 | 2;
-    readonly message?: string | undefined;
-  };
+  readonly status: { readonly code: 0 | 1 | 2; readonly message?: string | undefined };
 }
 
 export interface OtlpSpanRecord {
   readonly resourceSpans: readonly [
     {
-      readonly resource: {
-        readonly attributes: readonly OtlpKeyValue[];
-      };
+      readonly resource: { readonly attributes: readonly OtlpKeyValue[] };
       readonly scopeSpans: readonly [
         {
-          readonly scope: {
-            readonly name: string;
-            readonly version: string;
-          };
+          readonly scope: { readonly name: string; readonly version: string };
           readonly spans: readonly [OtlpSpanEntry];
         },
       ];

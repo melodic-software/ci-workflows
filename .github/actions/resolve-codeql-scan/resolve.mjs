@@ -52,25 +52,13 @@ const DEFAULT_MAX_AGE_DAYS = 7;
 const DEFAULT_BRANCH = "main";
 
 const RESOLVE_OPTION_SPECS = [
-  {
-    key: "min-rate-limit-remaining",
-    envVar: "MIN_RATE_LIMIT_REMAINING",
-    defaultValue: "",
-  },
+  { key: "min-rate-limit-remaining", envVar: "MIN_RATE_LIMIT_REMAINING", defaultValue: "" },
   { key: "max-age-days", envVar: "MAX_AGE_DAYS", defaultValue: "" },
   { key: "force", envVar: "FORCE", defaultValue: "false" },
-  {
-    key: "default-branch",
-    envVar: "DEFAULT_BRANCH",
-    defaultValue: DEFAULT_BRANCH,
-  },
+  { key: "default-branch", envVar: "DEFAULT_BRANCH", defaultValue: DEFAULT_BRANCH },
   { key: "event-name", envVar: "EVENT_NAME", defaultValue: "" },
   { key: "base-sha", envVar: "BASE_SHA", defaultValue: "" },
-  {
-    key: "repository-visibility",
-    envVar: "REPOSITORY_VISIBILITY",
-    defaultValue: "",
-  },
+  { key: "repository-visibility", envVar: "REPOSITORY_VISIBILITY", defaultValue: "" },
   { key: "is-private", envVar: "IS_PRIVATE", defaultValue: "" },
   { key: "is-fork", envVar: "IS_FORK", defaultValue: "" },
 ];
@@ -255,11 +243,7 @@ function resolveLanguagesFromChecks(checks, codeql) {
 
 function resolveFromAutomationConfig(config) {
   if (config === null) {
-    return {
-      languages: ["actions"],
-      minRateLimitRemaining: undefined,
-      maxAgeDays: undefined,
-    };
+    return { languages: ["actions"], minRateLimitRemaining: undefined, maxAgeDays: undefined };
   }
   if (config.checks !== undefined && !isPlainObject(config.checks)) {
     throw new Error("automation.json checks must be a JSON object");
@@ -367,10 +351,7 @@ function latestAnalysesByLanguage(analyses) {
     if (!Number.isFinite(createdAtMs)) continue;
     const prior = latest.get(language);
     if (!prior || createdAtMs > prior.createdAtMs) {
-      latest.set(language, {
-        commitSha: String(analysis?.commit_sha ?? ""),
-        createdAtMs,
-      });
+      latest.set(language, { commitSha: String(analysis?.commit_sha ?? ""), createdAtMs });
     }
   }
   return latest;
@@ -615,12 +596,7 @@ async function resolveDefaultBranchScan({
     minRemaining,
   );
   if (belowBudget) {
-    return {
-      shouldRun: false,
-      skipReason: "rate-limit-budget",
-      matrix,
-      rateLimitRemaining,
-    };
+    return { shouldRun: false, skipReason: "rate-limit-budget", matrix, rateLimitRemaining };
   }
 
   if (!response.ok) {
@@ -737,12 +713,7 @@ export async function resolveCodeqlScan(options) {
   const matrix = buildMatrix(languages);
 
   if (force) {
-    return {
-      shouldRun: true,
-      skipReason: "forced",
-      matrix,
-      rateLimitRemaining: null,
-    };
+    return { shouldRun: true, skipReason: "forced", matrix, rateLimitRemaining: null };
   }
 
   if (!String(token ?? "").trim()) {

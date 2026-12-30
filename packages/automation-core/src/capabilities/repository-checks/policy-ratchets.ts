@@ -49,8 +49,5 @@ export function summarizePolicyRatchets(params: Parameters<typeof buildPolicyRat
   readonly summaryMarkdown: string;
 } {
   const report = buildPolicyRatchetsReport(params);
-  return Object.freeze({
-    report,
-    summaryMarkdown: renderStageStepSummary(report),
-  });
+  return Object.freeze({ report, summaryMarkdown: renderStageStepSummary(report) });
 }

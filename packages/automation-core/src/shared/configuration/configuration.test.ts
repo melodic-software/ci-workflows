@@ -62,12 +62,7 @@ test("canonical defaults use automation.json and never default any stage to fast
     workTracking: { statusField: "Status" },
     telemetry: { sink: "step-summary" },
     workAdmission: { bypassTags: ["hotfix"] },
-    stages: {
-      "merge-risk": {
-        enabled: false,
-        semanticClassifier: { enabled: false },
-      },
-    },
+    stages: { "merge-risk": { enabled: false, semanticClassifier: { enabled: false } } },
   });
   assert.equal(overridden.workTracking.statusField, "Status");
   assert.equal(overridden.telemetry.sink, "step-summary");
@@ -174,18 +169,9 @@ test("loader parses canonical automation.json matching kernel ResolvedAutomation
       },
       checks: {
         customChecks: [{ id: "smoke", command: "npm run smoke" }],
-        statefulVerification: {
-          command: "npm run verify:tui",
-          mode: "tui",
-          seedFlag: "--seed",
-        },
+        statefulVerification: { command: "npm run verify:tui", mode: "tui", seedFlag: "--seed" },
       },
-      stages: {
-        specVerify: {
-          mode: "enforcing",
-          skipPaths: ["README.md"],
-        },
-      },
+      stages: { specVerify: { mode: "enforcing", skipPaths: ["README.md"] } },
       "x-customVendor": { enabled: true },
     },
   });
@@ -204,12 +190,7 @@ test("loader parses canonical automation.json matching kernel ResolvedAutomation
 test("loader enforces canonical automation.json and rejects unknown top-level sections", () => {
   const canonical = parseAutomationConfig({
     sourcePath: "automation.json",
-    raw: {
-      schemaVersion: 1,
-      checks: {
-        languages: ["go"],
-      },
-    },
+    raw: { schemaVersion: 1, checks: { languages: ["go"] } },
   });
   if (!canonical.ok) {
     assert.fail("Expected canonical automation.json config to parse");
@@ -219,10 +200,7 @@ test("loader enforces canonical automation.json and rejects unknown top-level se
   assert.equal(canonical.warnings.length, 0);
 
   assert.throws(
-    () =>
-      loadConfigStrict({
-        unknownLegacySection: { enabled: true },
-      }),
+    () => loadConfigStrict({ unknownLegacySection: { enabled: true } }),
     ConfigValidationError,
   );
 });
@@ -284,11 +262,7 @@ test("execution.stages overrides survive default merging and retain provider, co
           },
         },
       },
-      stages: {
-        "code-review": {
-          mode: "advisory",
-        },
-      },
+      stages: { "code-review": { mode: "advisory" } },
     }),
   );
   assert.equal(withTopLevelOverride.ok, true);

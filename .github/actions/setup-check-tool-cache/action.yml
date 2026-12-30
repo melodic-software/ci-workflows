@@ -12,18 +12,18 @@ inputs:
   cache-key:
     description: Exact cache key computed during `restore` (required when `mode` is `save`).
     required: false
-    default: ''
+    default: ""
   cache-hit:
     description: Cache hit output from the `restore` phase (`true` skips `save`).
     required: false
-    default: 'false'
+    default: "false"
 
 outputs:
   cache-key:
     description: Deterministic cache key derived from runner OS, arch, and pinned tool manifests.
     value: ${{ steps.key.outputs.cache-key }}
   cache-hit:
-    description: '`true` when the exact shared tool cache key was restored.'
+    description: "`true` when the exact shared tool cache key was restored."
     value: ${{ steps.restore.outputs.cache-hit }}
   restore-outcome:
     description: Exact hit, fallback, miss or disabled. Empty when a failed or cancelled restore has no result.

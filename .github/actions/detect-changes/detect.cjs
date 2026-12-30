@@ -81,8 +81,4 @@ async function listChangedFiles({ github, context, core, env = process.env }) {
   }
 }
 
-module.exports = {
-  MAX_API_FILES,
-  MAX_COMPARE_FILES,
-  listChangedFiles,
-};
+module.exports = { MAX_API_FILES, MAX_COMPARE_FILES, listChangedFiles };

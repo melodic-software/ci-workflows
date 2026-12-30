@@ -157,9 +157,7 @@ test("text that only looks like a directive is left alone, and a script ShellChe
 });
 
 test("files from the repository's shell globs are judged too", (t) => {
-  const dir = repository(t, {
-    "dot_bashrc.d": script("true", disable("SC2086"), 'echo "$1"'),
-  });
+  const dir = repository(t, { "dot_bashrc.d": script("true", disable("SC2086"), 'echo "$1"') });
   assert.deepEqual(detect(dir).dead, []);
   assert.deepEqual(detect(dir, { SHELL_GLOBS: "dot_bash*" }).dead, [
     "`dot_bashrc.d:3`: ShellCheck `SC2086`",
@@ -198,9 +196,7 @@ test("zizmor comments and config entries that hide nothing are dead, also when t
       ],
     }),
   });
-  const { status, log, dead } = detect(dir, {
-    ZIZMOR_CALLER_CONFIG: ".github/zizmor.yaml",
-  });
+  const { status, log, dead } = detect(dir, { ZIZMOR_CALLER_CONFIG: ".github/zizmor.yaml" });
   assert.equal(status, 0, log);
   assert.deepEqual(dead, [
     "`.github/workflows/pinned.yml:11`: zizmor `ref-confusion`",
@@ -229,9 +225,7 @@ test("a dead config entry is reported on its own line when a similar entry stand
     ].join("\n"),
     ".github/workflows/release-ci.yml": workflow({}),
   });
-  const { log, dead } = detect(dir, {
-    ZIZMOR_CALLER_CONFIG: ".github/zizmor.yaml",
-  });
+  const { log, dead } = detect(dir, { ZIZMOR_CALLER_CONFIG: ".github/zizmor.yaml" });
   assert.deepEqual(
     dead,
     [
@@ -272,15 +266,10 @@ test("a workflow zizmor cannot load is named, and its ignores are not judged", (
   const dir = repository(t, {
     ".github/zizmor.yaml":
       "rules:\n  dangerous-triggers:\n    ignore:\n      - broken.yml\n      - gone.yml\n",
-    ".github/workflows/broken.yml": workflow({
-      trigger,
-      steps: ["      - name: [a"],
-    }),
+    ".github/workflows/broken.yml": workflow({ trigger, steps: ["      - name: [a"] }),
     ".github/workflows/live.yml": workflow({ trigger }),
   });
-  const { status, log, dead } = detect(dir, {
-    ZIZMOR_CALLER_CONFIG: ".github/zizmor.yaml",
-  });
+  const { status, log, dead } = detect(dir, { ZIZMOR_CALLER_CONFIG: ".github/zizmor.yaml" });
   assert.equal(status, 0, log);
   assert.deepEqual(dead, ["`.github/zizmor.yaml:5`: zizmor `dangerous-triggers` for `gone.yml`"]);
   assert.match(log, /^\.github\/workflows\/broken\.yml: not judged/mu);
@@ -290,17 +279,12 @@ test("a complete zizmor config is used as it is, and its own ignores are not jud
   const dir = repository(t, {
     ".github/zizmor.yaml": SHARED_CONFIG,
     ".github/zizmor-local.yaml": "rules:\n  dangerous-triggers:\n    ignore:\n      - gone.yml\n",
-    ".github/workflows/live.yml": workflow({
-      trigger: ` ${ignore("dangerous-triggers")}`,
-    }),
+    ".github/workflows/live.yml": workflow({ trigger: ` ${ignore("dangerous-triggers")}` }),
   });
   const caller = { ZIZMOR_CALLER_CONFIG: ".github/zizmor.yaml" };
   assert.deepEqual(detect(dir, caller).dead, []);
   assert.deepEqual(
-    detect(dir, {
-      ...caller,
-      ZIZMOR_LOCAL_OVERLAY: ".github/zizmor-local.yaml",
-    }).dead,
+    detect(dir, { ...caller, ZIZMOR_LOCAL_OVERLAY: ".github/zizmor-local.yaml" }).dead,
     ["`.github/zizmor-local.yaml:4`: zizmor `dangerous-triggers` for `gone.yml`"],
   );
 });
@@ -316,16 +300,12 @@ test("the stated fix clears the report and adds no finding", (t) => {
     ),
   });
   assert.equal(detect(dir).dead.length, 2);
-  writeFiles(dir, {
-    "a.sh": script("true", disable("SC2086"), "echo $1", 'echo "$1"'),
-  });
+  writeFiles(dir, { "a.sh": script("true", disable("SC2086"), "echo $1", 'echo "$1"') });
   execFileSync("git", ["add", "."], { cwd: dir });
   const { dead, output } = detect(dir);
   assert.deepEqual(dead, []);
   assert.match(output, /^found=false\n/u);
-  execFileSync("bash", ["-c", "shellcheck --rcfile=.shellcheckrc a.sh"], {
-    cwd: dir,
-  });
+  execFileSync("bash", ["-c", "shellcheck --rcfile=.shellcheckrc a.sh"], { cwd: dir });
 });
 
 const exclude = (...entries) => ({ EXCLUDE: JSON.stringify(entries) });
@@ -439,9 +419,7 @@ test("a prepare script that fails or is missing stops the step", (t) => {
 
 test("a tool that cannot run fails the step and reports nothing", (t) => {
   const dir = repository(t, {
-    ".github/workflows/a.yml": workflow({
-      trigger: ` ${ignore("dangerous-triggers")}`,
-    }),
+    ".github/workflows/a.yml": workflow({ trigger: ` ${ignore("dangerous-triggers")}` }),
   });
   const { status, output, log } = detect(dir, { ZIZMOR: "false" });
   assert.notEqual(status, 0);

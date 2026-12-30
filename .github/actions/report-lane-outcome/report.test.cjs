@@ -67,11 +67,7 @@ test("reportLaneOutcome emits telemetry outputs and notice on valid success", ()
       num_turns: 4,
       duration_ms: 12345,
       total_cost_usd: 0.125,
-      usage: {
-        input_tokens: 1000,
-        output_tokens: 250,
-        cache_read_input_tokens: 500,
-      },
+      usage: { input_tokens: 1000, output_tokens: 250, cache_read_input_tokens: 500 },
     },
   ]);
   const { outputs, notices, errors } = report({
@@ -141,10 +137,7 @@ test("reportLaneOutcome emits cache_creation_tokens, stop_reason, and fallback_r
   const executionFile = writeExecution([
     {
       type: "assistant",
-      message: {
-        stop_reason: "max_tokens",
-        content: [{ type: "text", text: "Partial review." }],
-      },
+      message: { stop_reason: "max_tokens", content: [{ type: "text", text: "Partial review." }] },
     },
     {
       type: "result",

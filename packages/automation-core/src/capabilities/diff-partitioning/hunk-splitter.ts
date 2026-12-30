@@ -161,10 +161,7 @@ function resolveHunkRange(hunkHeaderLine: string): {
 } {
   const parsed = parseHunkHeader(hunkHeaderLine);
   if (!parsed) return { start: null, end: null };
-  return {
-    start: parsed.newStart,
-    end: parsed.newStart + Math.max(0, parsed.newCount - 1),
-  };
+  return { start: parsed.newStart, end: parsed.newStart + Math.max(0, parsed.newCount - 1) };
 }
 
 function packHunksIntoBoundedPieces(

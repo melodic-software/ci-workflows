@@ -15,11 +15,7 @@ test("exploration deterministic precheck detects candidate default-branch fixes"
     workItemId,
     candidatePaths: ["src/a.ts"],
     recentDefaultBranchCommits: [
-      {
-        sha: "1234567",
-        message: "fix: resolve #1456 race",
-        changedPaths: ["src/a.ts"],
-      },
+      { sha: "1234567", message: "fix: resolve #1456 race", changedPaths: ["src/a.ts"] },
     ],
   });
   assert.equal(matched.status, "candidate-existing-fix");
@@ -30,11 +26,7 @@ test("exploration deterministic precheck detects candidate default-branch fixes"
     workItemId,
     candidatePaths: ["src/other.ts"],
     recentDefaultBranchCommits: [
-      {
-        sha: "abcdef0",
-        message: "chore: format readme",
-        changedPaths: ["README.md"],
-      },
+      { sha: "abcdef0", message: "chore: format readme", changedPaths: ["README.md"] },
     ],
   });
   assert.equal(missed.status, "no-match");
@@ -54,20 +46,12 @@ test("existing fix pivot requires proof command exit 0 and enforces single-owner
   assert.equal(verified.ownerCapability, "exploration");
 
   const unverified = evaluateExistingFixPivot(
-    {
-      workItemId,
-      existingFixVerified: true,
-      proofCommand: "npm test",
-      proofExitCode: 1,
-    },
+    { workItemId, existingFixVerified: true, proofCommand: "npm test", proofExitCode: 1 },
     true,
   );
   assert.equal(unverified.pivotToClose, false);
   assert.equal(unverified.nextCapability, "research");
 
-  const scope = planExplorationScope({
-    workItemId,
-    targetPaths: ["src/runtime.ts"],
-  });
+  const scope = planExplorationScope({ workItemId, targetPaths: ["src/runtime.ts"] });
   assert.equal(scope.ownerCapability, "exploration");
 });

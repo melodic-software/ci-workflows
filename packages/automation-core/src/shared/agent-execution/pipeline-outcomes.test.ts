@@ -27,9 +27,7 @@ test("mid-run .automation-context/harness-problems.jsonl merges into run-result.
         fs.writeFileSync(
           path.join(contextDir, "harness-problems.jsonl"),
           [
-            JSON.stringify({
-              problem: "tool timeout with super-secret-oauth-9876",
-            }),
+            JSON.stringify({ problem: "tool timeout with super-secret-oauth-9876" }),
             JSON.stringify("missing fixture file"),
             "plain text harness warning",
           ].join("\n"),
@@ -90,10 +88,7 @@ test("the OTel span and the run result share a trace when the trace step is abse
     const report = await pipeline.run({
       runId: "gh-run-106",
       ...EXPLORATION_REQUEST,
-      invocation: makeInvocation(tempRoot, {
-        stage: "exploration",
-        traceparent: "invalid",
-      }),
+      invocation: makeInvocation(tempRoot, { stage: "exploration", traceparent: "invalid" }),
       outputDir,
       promptText: "Explore repo.",
     });

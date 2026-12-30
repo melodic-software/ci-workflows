@@ -79,10 +79,7 @@ function relocateMovedFindings(
     const [match] = index === -1 ? [] : arrived.splice(index, 1);
     if (match) currentFiles.set(departed, match.file);
   }
-  return baseFindings.map((item) => ({
-    ...item,
-    file: currentFiles.get(item) ?? item.file,
-  }));
+  return baseFindings.map((item) => ({ ...item, file: currentFiles.get(item) ?? item.file }));
 }
 
 type MeasuredFinding = StaticAnalysisFinding & Required<Pick<StaticAnalysisFinding, "measure">>;
@@ -194,9 +191,7 @@ function countTowardCeiling(input: EvaluateStaticAnalysisRatchetInput): number {
 
 function exceedsCeiling(
   input: EvaluateStaticAnalysisRatchetInput,
-): input is EvaluateStaticAnalysisRatchetInput & {
-  readonly maxFindings: number;
-} {
+): input is EvaluateStaticAnalysisRatchetInput & { readonly maxFindings: number } {
   return typeof input.maxFindings === "number" && countTowardCeiling(input) > input.maxFindings;
 }
 
@@ -261,12 +256,8 @@ export interface StaticAnalysisRatchetResult {
   readonly ok: boolean;
   readonly mode: "auto" | "enforcing" | "advisory";
   readonly skipped: boolean;
-  readonly blockingFindings: readonly (StaticAnalysisFinding & {
-    readonly severity: "error";
-  })[];
-  readonly advisoryFindings: readonly (StaticAnalysisFinding & {
-    readonly severity: "warning";
-  })[];
+  readonly blockingFindings: readonly (StaticAnalysisFinding & { readonly severity: "error" })[];
+  readonly advisoryFindings: readonly (StaticAnalysisFinding & { readonly severity: "warning" })[];
   readonly remedy: readonly string[];
   readonly report: StageReport;
   readonly summaryMarkdown: string;
@@ -276,12 +267,8 @@ function partitionRatchetFindings(
   input: EvaluateStaticAnalysisRatchetInput,
   mode: "auto" | "enforcing" | "advisory",
 ) {
-  const blockingFindings: (StaticAnalysisFinding & {
-    readonly severity: "error";
-  })[] = [];
-  const advisoryFindings: (StaticAnalysisFinding & {
-    readonly severity: "warning";
-  })[] = [];
+  const blockingFindings: (StaticAnalysisFinding & { readonly severity: "error" })[] = [];
+  const advisoryFindings: (StaticAnalysisFinding & { readonly severity: "warning" })[] = [];
   const regressions = findRegressions(input);
   const isOverCeiling = mode === "auto" && exceedsCeiling(input);
   const blocksUncompared = (item: StaticAnalysisFinding) =>
@@ -330,6 +317,7 @@ export function evaluateStaticAnalysisRatchet(
 
   const { blockingFindings, advisoryFindings, remedy } = partitionRatchetFindings(input, mode);
   const ok = blockingFindings.length === 0;
+  const reportedFindings = blockingFindings.slice(0, 50);
   const ceilingSuffix =
     typeof input.maxFindings === "number" ? ` (ceiling ${String(input.maxFindings)})` : "";
   const report: StageReport = Object.freeze({
@@ -349,7 +337,7 @@ export function evaluateStaticAnalysisRatchet(
     ...(blockingFindings.length > 0
       ? {
           findings: Object.freeze(
-            blockingFindings.slice(0, 50).map((f) =>
+            reportedFindings.map((f) =>
               Object.freeze({
                 severity: CHECK_SEVERITIES.ERROR,
                 message: `${locationOf(f)}: [${f.code}] ${f.message}`,
@@ -368,9 +356,6 @@ export function evaluateStaticAnalysisRatchet(
     advisoryFindings: Object.freeze(advisoryFindings),
     remedy,
     report,
-    summaryMarkdown: renderStageStepSummary({
-      ...report,
-      detailsBody: remedy.join("\n"),
-    }),
+    summaryMarkdown: renderStageStepSummary({ ...report, detailsBody: remedy.join("\n") }),
   });
 }

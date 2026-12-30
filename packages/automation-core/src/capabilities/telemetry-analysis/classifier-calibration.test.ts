@@ -59,30 +59,15 @@ test("computeSemanticClassifierCalibration measures per-axis Tricorder <5% effec
     ...Array.from({ length: 19 }, () => makeFlagged("cost-risk", "human-changes-requested")),
     makeFlagged("cost-risk", "merged-clean"),
     ...Array.from({ length: 19 }, () => makeFlagged("design-change", "human-changes-requested")),
-    {
-      axis: "intent-change",
-      mode: "advisory",
-      verdictStatus: "pass",
-      resolution: "merged-clean",
-    },
+    { axis: "intent-change", mode: "advisory", verdictStatus: "pass", resolution: "merged-clean" },
     {
       axis: "intent-change",
       mode: "advisory",
       verdictStatus: "pass",
       resolution: "reverted-or-incident",
     },
-    {
-      axis: "none",
-      mode: "off",
-      verdictStatus: "skip",
-      resolution: "merged-clean",
-    },
-    {
-      axis: "none",
-      mode: "advisory",
-      verdictStatus: "pass",
-      resolution: "merged-clean",
-    },
+    { axis: "none", mode: "off", verdictStatus: "skip", resolution: "merged-clean" },
+    { axis: "none", mode: "advisory", verdictStatus: "pass", resolution: "merged-clean" },
   ];
 
   const summary = computeSemanticClassifierCalibration(samples);
@@ -193,10 +178,7 @@ test("computeKpiRollup and buildTelemetrySummaryV1 integrate Tricorder calibrati
   ];
 
   const rollup = computeKpiRollup(samples, {
-    calibrationOptions: {
-      maxEffectiveFpRate: 0.05,
-      minResolvedFlaggedSamples: 5,
-    },
+    calibrationOptions: { maxEffectiveFpRate: 0.05, minResolvedFlaggedSamples: 5 },
   });
   assert.equal(rollup.semanticClassifierCalibration?.effectiveFalsePositiveRate, 0.2);
   assert.deepEqual(rollup.semanticClassifierCalibration?.blockedAxes, ["cost-risk"]);
@@ -212,10 +194,7 @@ test("computeKpiRollup and buildTelemetrySummaryV1 integrate Tricorder calibrati
     windowStartIso: "2026-12-09T18:00:00Z",
     windowEndIso: "2026-12-23T18:00:00Z",
     lookbackDays: 14,
-    calibrationOptions: {
-      maxEffectiveFpRate: 0.05,
-      minResolvedFlaggedSamples: 5,
-    },
+    calibrationOptions: { maxEffectiveFpRate: 0.05, minResolvedFlaggedSamples: 5 },
   });
 
   const runtimeCheck = validateTelemetrySummaryV1(summary);

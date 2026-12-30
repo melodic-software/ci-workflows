@@ -12,7 +12,7 @@ inputs:
   traceparent:
     description: Optional upstream W3C `traceparent` to continue.
     required: false
-    default: ''
+    default: ""
 
 outputs:
   traceparent:

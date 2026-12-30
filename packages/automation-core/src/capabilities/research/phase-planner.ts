@@ -127,9 +127,5 @@ export function planInvestigationCompensation(
     reason: "Emit terminal failed/compensated lifecycle record",
   });
 
-  return {
-    workItemId: input.workItemId,
-    safeToRetry: !input.humanEscalationNeeded,
-    steps,
-  };
+  return { workItemId: input.workItemId, safeToRetry: !input.humanEscalationNeeded, steps };
 }

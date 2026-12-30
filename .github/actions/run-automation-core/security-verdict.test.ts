@@ -100,10 +100,7 @@ async function verdict(file: string, setup: Setup = {}) {
     REDUCE_PAYLOAD: payloadFile,
   });
   const staged = JSON.parse(readFileSync(payloadFile, "utf8"));
-  staged.codexFallback = {
-    ...staged.codexFallback,
-    securityFindingOnHead: false,
-  };
+  staged.codexFallback = { ...staged.codexFallback, securityFindingOnHead: false };
   writeFileSync(payloadFile, JSON.stringify(staged));
   const { outputs } = await executeCommandAsync({
     command: "reduce-pr-verdicts",
@@ -166,10 +163,7 @@ const CASES: readonly [string, Setup, string, string][] = [
   ],
   [
     "fork with resolved Codex findings",
-    {
-      sameRepo: false,
-      comments: codex(completed(true, { has_unresolved_findings: false })),
-    },
+    { sameRepo: false, comments: codex(completed(true, { has_unresolved_findings: false })) },
     "hold",
     "pass",
   ],

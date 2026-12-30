@@ -48,10 +48,7 @@ const REJECTED: readonly (readonly [string, object, string])[] = [
   ],
   [
     "that mode in the stage overrides",
-    {
-      ...VERSION_1,
-      execution: { stageOverrides: { specVerify: { mode: "tiered" } } },
-    },
+    { ...VERSION_1, execution: { stageOverrides: { specVerify: { mode: "tiered" } } } },
     "execution.stageOverrides.specVerify.mode",
   ],
   [
@@ -226,18 +223,12 @@ const REJECTED: readonly (readonly [string, object, string])[] = [
   ],
   [
     "non-boolean allowVerifyShell on ad-hoc-agent",
-    {
-      ...VERSION_1,
-      capabilities: { "ad-hoc-agent": { allowVerifyShell: "false" } },
-    },
+    { ...VERSION_1, capabilities: { "ad-hoc-agent": { allowVerifyShell: "false" } } },
     "capabilities.ad-hoc-agent.allowVerifyShell",
   ],
   [
     "allowVerifyShell on a capability other than ad-hoc-agent",
-    {
-      ...VERSION_1,
-      capabilities: { "run-checks": { allowVerifyShell: false } },
-    },
+    { ...VERSION_1, capabilities: { "run-checks": { allowVerifyShell: false } } },
     "capabilities.run-checks.allowVerifyShell",
   ],
   [

@@ -64,10 +64,7 @@ const blockedFiles = ({ blockingFindings }) => [
 const OLD_VIOLATION = { "old.yml": "a: 1\n", "clean.txt": "x\n" };
 
 test("enforcing mode blocks a violation in a changed file and passes one in an unchanged file", (t) => {
-  const { enforce } = change(t, {
-    base: OLD_VIOLATION,
-    edit: { "new.yml": "b: 1\n" },
-  });
+  const { enforce } = change(t, { base: OLD_VIOLATION, edit: { "new.yml": "b: 1\n" } });
   const result = enforce("yamllint");
   assert.deepEqual(blockedFiles(result), ["new.yml"]);
   assert.match(result.scanScope, /^checked only the 1 changed file/u);
@@ -229,10 +226,7 @@ test("enforcing mode checks every file when a file name has a backslash", (t) =>
 });
 
 test("enforcing mode checks every file when a checked file is a link to another file", (t) => {
-  const { dir, env, enforce } = change(t, {
-    base: OLD_VIOLATION,
-    edit: { "clean.txt": "b: 1\n" },
-  });
+  const { dir, env, enforce } = change(t, { base: OLD_VIOLATION, edit: { "clean.txt": "b: 1\n" } });
   fs.symlinkSync("clean.txt", path.join(dir, "linked.yml"));
   execFileSync("git", ["add", "linked.yml"], { cwd: dir, env });
   const result = enforce("yamllint");

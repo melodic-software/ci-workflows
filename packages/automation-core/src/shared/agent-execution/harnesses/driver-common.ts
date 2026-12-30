@@ -40,10 +40,7 @@ export function buildStageLimits(
   input: PrepareHarnessInput,
   stage: string,
   options?: { readonly maxTurns?: boolean | undefined },
-): {
-  readonly discloseLimits: DiscloseLimitsConfig;
-  readonly limitsNotice: string;
-} {
+): { readonly discloseLimits: DiscloseLimitsConfig; readonly limitsNotice: string } {
   const discloseLimits = buildStageDiscloseLimits({
     stage,
     timeoutMs: input.timeoutMs,

@@ -250,10 +250,7 @@ interface IntegerRange {
   readonly max?: number;
 }
 
-export const NUMBER_IN_RANGE = {
-  fix: "use a number in that range",
-  notAFix: DEFAULT_THEN_APPLIES,
-};
+export const NUMBER_IN_RANGE = { fix: "use a number in that range", notAFix: DEFAULT_THEN_APPLIES };
 
 export const readInteger = ({ min, max }: IntegerRange): FieldReader<number> =>
   readWhen(

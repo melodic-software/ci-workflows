@@ -123,10 +123,7 @@ test("only a repository that sets no mode or guard takes them from the shared de
   const osvAndBiome = (checks: unknown, options: unknown = {}): readonly (string | undefined)[] => {
     let modes: readonly (string | undefined)[] = [];
     withTempRepo({ "automation.json": JSON.stringify({ checks }) }, (dir) => {
-      const out = resolveRunChecksOptions({
-        rootDir: dir,
-        optionsJson: JSON.stringify(options),
-      });
+      const out = resolveRunChecksOptions({ rootDir: dir, optionsJson: JSON.stringify(options) });
       modes = ["osv-scanner-mode", "biome-mode", "managed-files-guard"].map((key) => out[key]);
     });
     return modes;
@@ -233,11 +230,7 @@ test("precedence enforces options-json > automation.json > default and resolves 
       }),
       "custom/automation.json": JSON.stringify({
         schemaVersion: 1,
-        checks: {
-          runChecks: {
-            typos: false,
-          },
-        },
+        checks: { runChecks: { typos: false } },
       }),
     },
     (dir) => {
@@ -295,9 +288,7 @@ test("precedence enforces options-json > automation.json > default and resolves 
 
       const fromCustomConfig = resolveRunChecksOptions({
         rootDir: dir,
-        optionsJson: JSON.stringify({
-          "config-path": "custom/automation.json",
-        }),
+        optionsJson: JSON.stringify({ "config-path": "custom/automation.json" }),
       });
       assert.equal(fromCustomConfig["config-path"], "custom/automation.json");
       assert.equal(fromCustomConfig.typos, "false");
@@ -315,10 +306,7 @@ test("no automation.json spelling sets policy-ratchets-mode", () => {
   ];
   for (const checks of spellings) {
     withTempRepo({ "automation.json": JSON.stringify({ schemaVersion: 1, checks }) }, (dir) => {
-      const out = resolveRunChecksOptions({
-        rootDir: dir,
-        configPath: "automation.json",
-      });
+      const out = resolveRunChecksOptions({ rootDir: dir, configPath: "automation.json" });
       assert.equal(out["policy-ratchets-mode"], "auto", JSON.stringify(checks));
     });
   }
@@ -394,10 +382,7 @@ test("typos and editorconfig options stay empty by default and reach their actio
     assert.equal(out["editorconfig-exclude"], "(^|/)fixtures/|\\.dot$");
     const overridden = resolveRunChecksOptions({
       rootDir: dir,
-      optionsJson: JSON.stringify({
-        "typos-exclude": "",
-        "typos-paths": " ",
-      }),
+      optionsJson: JSON.stringify({ "typos-exclude": "", "typos-paths": " " }),
     });
     assert.equal(overridden["typos-options-json"], "{}");
   });
@@ -413,10 +398,7 @@ test("each job needs standards exactly when one of its standards-reading checks 
     for (const check of STANDARDS_READING_CHECKS) {
       allOff[check] = false;
     }
-    const none = resolveRunChecksOptions({
-      rootDir: dir,
-      optionsJson: JSON.stringify(allOff),
-    });
+    const none = resolveRunChecksOptions({ rootDir: dir, optionsJson: JSON.stringify(allOff) });
     assert.equal(none["needs-standards"], "false");
     assert.equal(none["repo-code-needs-standards"], "false");
 
@@ -515,19 +497,14 @@ test("optional repo-code checks auto-detect from repo files and honor automation
     },
   );
 
-  withTempRepo(
-    {
-      "global.json": '{"sdk":{"version":"10.0.100"}}',
-    },
-    (dir) => {
-      const globalJsonOnly = resolveRunChecksOptions({ rootDir: dir });
-      assert.equal(
-        globalJsonOnly["dotnet-format"],
-        "false",
-        "global.json without .sln/.slnx/.csproj must not activate dotnet-format",
-      );
-    },
-  );
+  withTempRepo({ "global.json": '{"sdk":{"version":"10.0.100"}}' }, (dir) => {
+    const globalJsonOnly = resolveRunChecksOptions({ rootDir: dir });
+    assert.equal(
+      globalJsonOnly["dotnet-format"],
+      "false",
+      "global.json without .sln/.slnx/.csproj must not activate dotnet-format",
+    );
+  });
 });
 
 test("a tracked PowerShell script switches psscriptanalyzer on, and automation.json can switch it off", () => {
@@ -544,9 +521,7 @@ test("a tracked PowerShell script switches psscriptanalyzer on, and automation.j
     });
     return enabled;
   };
-  const optOut = JSON.stringify({
-    checks: { runChecks: { psscriptanalyzer: false } },
-  });
+  const optOut = JSON.stringify({ checks: { runChecks: { psscriptanalyzer: false } } });
   for (const script of ["a/b/c/d/bin/Deploy.ps1", "Tools.psm1", "UPPER.PS1"]) {
     assert.equal(psscriptanalyzerFor({ [script]: "" }), "true", script);
     assert.equal(psscriptanalyzerFor({ [script]: "", "automation.json": optOut }), "false", script);
@@ -559,9 +534,7 @@ for (const eventName of ["schedule", "workflow_dispatch"]) {
   test(`a ${eventName} run judges the whole repository`, () => {
     const resolve = (checks: object, options: unknown = {}) => {
       let outputs: Record<string, string> = {};
-      const document = {
-        checks: { staticAnalysis: { mode: "auto" }, ...checks },
-      };
+      const document = { checks: { staticAnalysis: { mode: "auto" }, ...checks } };
       withTempRepo({ "automation.json": JSON.stringify(document) }, (dir) => {
         outputs = resolveRunChecksOptions({
           rootDir: dir,
@@ -599,10 +572,7 @@ test("a run that judges a change keeps the diff scope and the osv-scanner mode",
   withTempRepo(
     {
       "automation.json": JSON.stringify({
-        checks: {
-          staticAnalysis: { mode: "auto" },
-          runChecks: { commentLintMaxFindings: 12 },
-        },
+        checks: { staticAnalysis: { mode: "auto" }, runChecks: { commentLintMaxFindings: 12 } },
       }),
     },
     (dir) => {
@@ -628,10 +598,7 @@ test("resolver fails closed on invalid JSON, invalid mode, and secret keys", () 
     );
     assert.throws(
       () =>
-        resolveRunChecksOptions({
-          rootDir: dir,
-          optionsJson: JSON.stringify({ token: "secret" }),
-        }),
+        resolveRunChecksOptions({ rootDir: dir, optionsJson: JSON.stringify({ token: "secret" }) }),
       /Secret input "token"/u,
     );
     assert.throws(
@@ -650,12 +617,7 @@ test("CLI writes single-line and multiline outputs cleanly to GITHUB_OUTPUT", ()
     {
       "automation.json": JSON.stringify({
         schemaVersion: 1,
-        checks: {
-          runChecks: {
-            shellGlobs: ["dot_bashrc", "dot_zshrc"],
-            ty: false,
-          },
-        },
+        checks: { runChecks: { shellGlobs: ["dot_bashrc", "dot_zshrc"], ty: false } },
       }),
     },
     (dir) => {
@@ -681,9 +643,7 @@ test("CLI writes single-line and multiline outputs cleanly to GITHUB_OUTPUT", ()
         /^shell-globs<<RUN_CHECKS_EOF\ndot_bashrc\ndot_zshrc\nRUN_CHECKS_EOF$/mu,
       );
 
-      const escaped = formatGithubOutput({
-        "shell-globs": "RUN_CHECKS_EOF\nsecond",
-      });
+      const escaped = formatGithubOutput({ "shell-globs": "RUN_CHECKS_EOF\nsecond" });
       assert.match(escaped, /^shell-globs<<RUN_CHECKS_EOF_1\n/u);
     },
   );
@@ -691,10 +651,7 @@ test("CLI writes single-line and multiline outputs cleanly to GITHUB_OUTPUT", ()
 
 test("a toggle takes its shared default, an input switches it on, and options-json decides", () => {
   withTempRepo({}, (dir) => {
-    const defaults = resolveRunChecksOptions({
-      rootDir: dir,
-      optionsJson: "{}",
-    });
+    const defaults = resolveRunChecksOptions({ rootDir: dir, optionsJson: "{}" });
     assert.equal(defaults["managed-files-guard"], "false");
     assert.equal(defaults.zizmor, "true");
     assert.equal(defaults["managed-files-guard-standards-ref"], "main");
@@ -710,10 +667,7 @@ test("a toggle takes its shared default, an input switches it on, and options-js
 
     const overridden = resolveRunChecksOptions({
       rootDir: dir,
-      optionsJson: JSON.stringify({
-        "managed-files-guard": false,
-        zizmor: false,
-      }),
+      optionsJson: JSON.stringify({ "managed-files-guard": false, zizmor: false }),
       runManagedFilesGuard: true,
     });
     assert.equal(overridden["managed-files-guard"], "false");

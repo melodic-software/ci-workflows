@@ -53,11 +53,7 @@ function isQueuedCandidateCountedInOccupancy(
 ): boolean {
   if (status !== ADMISSION_TARGET_WORK_STATUS) return true;
   const decision = evaluateWorkEligibility(candidate, {
-    policy: {
-      ...input.policy,
-      enabled: true,
-      requiredWorkStatus: ADMISSION_TARGET_WORK_STATUS,
-    },
+    policy: { ...input.policy, enabled: true, requiredWorkStatus: ADMISSION_TARGET_WORK_STATUS },
     openIds,
     readyLabels: [ADMISSION_TARGET_WORK_STATUS],
     holdLabels: input.holdLabels,
@@ -115,10 +111,7 @@ function partitionCandidates(params: {
   const openIds = new Set(unique.filter((c) => c.state === "open").map((c) => c.workItemId));
   const nowMs = params.input.nowIso ? Date.parse(params.input.nowIso) : Number.NaN;
   const sorted = sortAdmissionCandidates(unique, params.input.policy.bypassTags);
-  const effectivePolicy = {
-    ...params.input.policy,
-    requiredWorkStatus: params.requiredWorkStatus,
-  };
+  const effectivePolicy = { ...params.input.policy, requiredWorkStatus: params.requiredWorkStatus };
   const runnable: AdmissionCandidateInput[] = [];
   const decisions: WorkAdmissionDecision[] = [];
   for (const candidate of sorted) {
@@ -223,10 +216,7 @@ function assignConwipSlots(params: {
   readonly bypassTags: readonly string[];
   readonly occupiedSlots: Set<string>;
   readonly slotPool: readonly string[];
-}): {
-  readonly admitted: WorkAdmissionDecision[];
-  readonly activeSlots: number;
-} {
+}): { readonly admitted: WorkAdmissionDecision[]; readonly activeSlots: number } {
   let activeSlots = params.occupiedCount;
   const admitted: WorkAdmissionDecision[] = [];
   let bypassGranted = false;

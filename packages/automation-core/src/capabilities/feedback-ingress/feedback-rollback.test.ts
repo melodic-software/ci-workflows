@@ -35,10 +35,7 @@ describe("feedback-ingress capability slice", () => {
     const okSubA = await preservedAHandler(
       new Request("https://ingress.example/feedback", {
         method: "POST",
-        headers: {
-          origin: "https://demo.melodicsoftware.com",
-          "x-feedback-token": inviteToken,
-        },
+        headers: { origin: "https://demo.melodicsoftware.com", "x-feedback-token": inviteToken },
         body: JSON.stringify({
           category: "bug",
           message: "Submission A succeeds",
@@ -69,10 +66,7 @@ describe("feedback-ingress capability slice", () => {
     const badGateway = await failingSinkHandler(
       new Request("https://ingress.example/feedback", {
         method: "POST",
-        headers: {
-          origin: "https://demo.melodicsoftware.com",
-          "x-feedback-token": inviteToken,
-        },
+        headers: { origin: "https://demo.melodicsoftware.com", "x-feedback-token": inviteToken },
         body: JSON.stringify({
           category: "bug",
           message: "Trigger 502 rollback without harming A",
@@ -111,10 +105,7 @@ describe("feedback-ingress capability slice", () => {
     const limiterDown = await throwingLimiterHandler(
       new Request("https://ingress.example/feedback", {
         method: "POST",
-        headers: {
-          origin: "https://demo.melodicsoftware.com",
-          "x-feedback-token": inviteToken,
-        },
+        headers: { origin: "https://demo.melodicsoftware.com", "x-feedback-token": inviteToken },
         body: JSON.stringify({ category: "bug", message: "Limiter failure" }),
       }),
     );
@@ -160,11 +151,7 @@ describe("feedback-ingress capability slice", () => {
         strictWriteKvData.set(key, String(value));
       },
     };
-    const strictLimiter = createKvRateLimiter({
-      kv: strictKv,
-      maxRequests: 5,
-      windowMs: 60_000,
-    });
+    const strictLimiter = createKvRateLimiter({ kv: strictKv, maxRequests: 5, windowMs: 60_000 });
     const strictHandler = createFeedbackIngressHandler({
       repository: "acme/demo",
       allowedOrigins: ["https://demo.melodicsoftware.com"],

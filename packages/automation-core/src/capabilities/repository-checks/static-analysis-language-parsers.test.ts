@@ -83,12 +83,7 @@ test("gdformat reports unformatted files, files that it cannot read and files th
       ].join("\n"),
     ),
     [
-      {
-        tool: "gdscript",
-        file: "scripts/a.gd",
-        code: "format",
-        message: "File is not formatted.",
-      },
+      { tool: "gdscript", file: "scripts/a.gd", code: "format", message: "File is not formatted." },
       {
         tool: "gdscript",
         file: "scripts/unstable.gd",

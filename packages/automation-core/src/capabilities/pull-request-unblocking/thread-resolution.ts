@@ -29,10 +29,7 @@ export function evaluateAutoResolvableThreads(
     (thread.autoResolvable ? autoResolvableThreadIds : manualThreadIds).push(thread.id);
   }
 
-  return {
-    autoResolvableThreadIds,
-    manualThreadIds,
-  };
+  return { autoResolvableThreadIds, manualThreadIds };
 }
 
 export function validateResolvedThreads(

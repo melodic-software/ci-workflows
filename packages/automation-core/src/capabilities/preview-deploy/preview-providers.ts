@@ -191,15 +191,7 @@ export function evaluateProviderReadiness(
     (key) => !presentCredentialKeys.has(key),
   );
   if (missingCredentials.length > 0) {
-    return {
-      ready: false,
-      outcome: "skipped-unconfigured",
-      missingCredentials,
-    };
+    return { ready: false, outcome: "skipped-unconfigured", missingCredentials };
   }
-  return {
-    ready: true,
-    outcome: "ready",
-    missingCredentials: [],
-  };
+  return { ready: true, outcome: "ready", missingCredentials: [] };
 }

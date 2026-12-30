@@ -163,11 +163,7 @@ async function createSyncCommit({ github, core, owner, repo, env, api }) {
   const entries = [];
   for (const change of treeChanges(cwd, env.BASE_TREE, env.PREPARED_TREE)) {
     const isGitlink = change.mode === "160000";
-    const entry = {
-      path: change.path,
-      mode: change.mode,
-      type: isGitlink ? "commit" : "blob",
-    };
+    const entry = { path: change.path, mode: change.mode, type: isGitlink ? "commit" : "blob" };
     if (change.deleted || isGitlink) {
       entries.push({ ...entry, sha: change.deleted ? null : change.dstSha });
       continue;
@@ -214,13 +210,7 @@ async function createSyncCommit({ github, core, owner, repo, env, api }) {
   const body = rest.join("\n").replace(/^\n+/u, "");
   const message = body ? `${subject}\n\n${body}` : subject;
   const { data: commit } = await api.write("create commit", () =>
-    github.rest.git.createCommit({
-      owner,
-      repo,
-      parents: [env.BASE_SHA],
-      tree,
-      message,
-    }),
+    github.rest.git.createCommit({ owner, repo, parents: [env.BASE_SHA], tree, message }),
   );
   core.info(`Created commit ${commit.sha}; verified: ${commit.verification?.verified}.`);
   return commit.sha;
@@ -242,12 +232,7 @@ async function readBranchHead({ github, api, owner, repo, branch }) {
 async function createBranch({ github, api, owner, repo, branch, sha }) {
   try {
     await api.limit("create sync branch", () =>
-      github.rest.git.createRef({
-        owner,
-        repo,
-        ref: `refs/heads/${branch}`,
-        sha,
-      }),
+      github.rest.git.createRef({ owner, repo, ref: `refs/heads/${branch}`, sha }),
     );
   } catch (error) {
     if (error instanceof PublishFailure) throw error;
@@ -283,12 +268,7 @@ async function removeRefusedBranch({ github, api, core, owner, repo, branch, has
   for (const pull of pulls) {
     try {
       await api.limit("close pull request", () =>
-        github.rest.pulls.update({
-          owner,
-          repo,
-          pull_number: pull.number,
-          state: "closed",
-        }),
+        github.rest.pulls.update({ owner, repo, pull_number: pull.number, state: "closed" }),
       );
     } catch (error) {
       core.warning(
@@ -351,13 +331,7 @@ async function moveBranch({
 }) {
   try {
     await api.limit("update sync branch", async () => {
-      const movedTo = await readBranchHead({
-        github,
-        api,
-        owner,
-        repo,
-        branch,
-      });
+      const movedTo = await readBranchHead({ github, api, owner, repo, branch });
       if (movedTo === to) return;
       if (movedTo !== from) {
         const moved = new PublishFailure(
@@ -396,15 +370,7 @@ async function moveBranch({
       throw PublishFailure.of("update sync branch", error);
     }
   }
-  await removeRefusedBranch({
-    github,
-    api,
-    core,
-    owner,
-    repo,
-    branch,
-    hasChanges,
-  });
+  await removeRefusedBranch({ github, api, core, owner, repo, branch, hasChanges });
   if (hasChanges) {
     await createBranch({ github, api, owner, repo, branch, sha: to });
     core.info(`Created branch ${branch} at ${to}.`);
@@ -458,25 +424,12 @@ async function createOrUpdatePull({ github, api, core, owner, repo, env, base, b
       throw PublishFailure.of("create pull request", error);
     }
   }
-  const [existing] = await listSyncPulls({
-    github,
-    api,
-    owner,
-    repo,
-    branch: env.BRANCH,
-    base,
-  });
+  const [existing] = await listSyncPulls({ github, api, owner, repo, branch: env.BRANCH, base });
   if (!existing) {
     throw new PublishFailure("no open sync pull request was found");
   }
   const { data: pull } = await api.attempt("update pull request", () =>
-    github.rest.pulls.update({
-      owner,
-      repo,
-      pull_number: existing.number,
-      title: env.TITLE,
-      body,
-    }),
+    github.rest.pulls.update({ owner, repo, pull_number: existing.number, title: env.TITLE, body }),
   );
   core.info(`Updated pull request #${pull.number}.`);
   return { number: pull.number, url: pull.html_url, created: branchIsNew };

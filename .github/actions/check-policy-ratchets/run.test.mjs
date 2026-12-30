@@ -86,9 +86,7 @@ const SAME_VERDICTS = [
   [
     "a budget override that keeps the other budgets",
     { contextBudgets: { prompts: { maxLines: 9 } } },
-    {
-      "AGENTS.md": "a\n".repeat(SHARED.contextBudgets["AGENTS.md"].maxLines + 1),
-    },
+    { "AGENTS.md": "a\n".repeat(SHARED.contextBudgets["AGENTS.md"].maxLines + 1) },
     "context-budget",
   ],
   [
@@ -145,10 +143,7 @@ for (const [title, ratchets, head, rule] of SAME_VERDICTS) {
 test("a change that raises its own limit fails under the limit of the base", (t) => {
   const workspace = usePullRequest(t, {
     base: { "automation.json": automation({ maxParams: 3 }) },
-    head: {
-      "automation.json": automation({ maxParams: 9 }),
-      [SAMPLE]: functionOf(4),
-    },
+    head: { "automation.json": automation({ maxParams: 9 }), [SAMPLE]: functionOf(4) },
   });
   const { status, stdout, stderr, outputs, summary } = runAction(t, workspace);
   assert.equal(status, 1);
@@ -190,9 +185,7 @@ test("the config path, the mode and the mutation report reach the engine", (t) =
     base: { "ci/settings.json": automation({ maxParams: 1 }) },
     head: {
       [SAMPLE]: functionOf(2),
-      "mutation.json": JSON.stringify({
-        files: [{ path: SAMPLE, killed: 0, survived: 2 }],
-      }),
+      "mutation.json": JSON.stringify({ files: [{ path: SAMPLE, killed: 0, survived: 2 }] }),
     },
   });
   const { status, stdout, outputs } = runAction(t, workspace, {
@@ -208,10 +201,7 @@ test("the config path, the mode and the mutation report reach the engine", (t) =
 
 test("without a base branch the settings of the working tree apply", (t) => {
   const workspace = usePullRequest(t, {
-    head: {
-      "automation.json": automation({ maxParams: 1 }),
-      [SAMPLE]: functionOf(2),
-    },
+    head: { "automation.json": automation({ maxParams: 1 }), [SAMPLE]: functionOf(2) },
   });
   const { status, outputs } = runAction(t, workspace, { BASE_REF: "" });
   assert.equal(status, 1);
@@ -233,9 +223,7 @@ test("invalid base settings give a warning", (t) => {
 });
 
 test("an invalid setting in the change fails the check and names the key", (t) => {
-  const workspace = usePullRequest(t, {
-    head: { "automation.json": automation({ maxParam: 9 }) },
-  });
+  const workspace = usePullRequest(t, { head: { "automation.json": automation({ maxParam: 9 }) } });
   const { status, stderr, outputs } = runAction(t, workspace);
   assert.equal(status, 1);
   assert.match(stderr, /checks\.ratchets\.maxParam is not a known setting/u);
@@ -245,9 +233,7 @@ test("an invalid setting in the change fails the check and names the key", (t) =
 test("a base branch that was not fetched fails, although a local branch has its name", (t) => {
   const workspace = usePullRequest(t, {});
   git(workspace, ["branch", "release"]);
-  const { status, stderr, outputs } = runAction(t, workspace, {
-    BASE_REF: "release",
-  });
+  const { status, stderr, outputs } = runAction(t, workspace, { BASE_REF: "release" });
   assert.equal(status, 1);
   assert.match(stderr, /refs\/remotes\/origin\/release does not resolve/u);
   assert.deepEqual(outputs, { outcome: "failure" });
@@ -293,9 +279,7 @@ test("a missing engine fails the check", (t) => {
     ["", /STANDARDS_DIR is not set/u],
     [useTempDir(t), /check-policy-ratchets\.mjs does not exist/u],
   ]) {
-    const { status, stderr, outputs } = runAction(t, workspace, {
-      STANDARDS_DIR: root,
-    });
+    const { status, stderr, outputs } = runAction(t, workspace, { STANDARDS_DIR: root });
     assert.equal(status, 1);
     assert.match(stderr, /^::error::policy-ratchets: the engine cannot be read/u);
     assert.match(stderr, reason);
@@ -365,9 +349,7 @@ test("the step summary lists each advisory finding, and its message once", (t) =
 });
 
 test("a file name with a line break cannot start a workflow command", (t) => {
-  const workspace = usePullRequest(t, {
-    head: { "a\n::error::x.mjs": OVER_SHARED_LIMIT },
-  });
+  const workspace = usePullRequest(t, { head: { "a\n::error::x.mjs": OVER_SHARED_LIMIT } });
   const { status, stdout, stderr } = runAction(t, workspace);
   assert.equal(status, 1);
   assert.match(stderr, /^\[error\] a ::error::x\.mjs:1: \[max-params\] /u);

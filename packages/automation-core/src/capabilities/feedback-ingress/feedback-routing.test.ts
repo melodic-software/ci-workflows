@@ -122,10 +122,7 @@ describe("feedback-ingress multi-repo routing and authenticated attachment GET",
         await handler(
           new Request(
             "https://intake.melodicsoftware.workers.dev/v1/attachments/feedback/bad%2f..%2fsecret.png",
-            {
-              method: "GET",
-              headers: { "x-feedback-token": alphaTok },
-            },
+            { method: "GET", headers: { "x-feedback-token": alphaTok } },
           ),
         )
       ).status,
@@ -136,10 +133,7 @@ describe("feedback-ingress multi-repo routing and authenticated attachment GET",
         await handler(
           new Request(
             "https://intake.melodicsoftware.workers.dev/v1/attachments/%2e%2e/secret.png",
-            {
-              method: "GET",
-              headers: { "x-feedback-token": alphaTok },
-            },
+            { method: "GET", headers: { "x-feedback-token": alphaTok } },
           ),
         )
       ).status,
@@ -150,10 +144,7 @@ describe("feedback-ingress multi-repo routing and authenticated attachment GET",
         await handler(
           new Request(
             "https://intake.melodicsoftware.workers.dev/v1/attachments/feedback/missing.png",
-            {
-              method: "GET",
-              headers: { "x-feedback-token": alphaTok },
-            },
+            { method: "GET", headers: { "x-feedback-token": alphaTok } },
           ),
         )
       ).status,
@@ -253,10 +244,7 @@ describe("feedback-ingress multi-repo routing and authenticated attachment GET",
         await handler(
           new Request(
             `https://intake.melodicsoftware.workers.dev/v1/attachments/${untargetedKey}`,
-            {
-              method: "GET",
-              headers: { "x-feedback-token": target10Tok },
-            },
+            { method: "GET", headers: { "x-feedback-token": target10Tok } },
           ),
         )
       ).status,

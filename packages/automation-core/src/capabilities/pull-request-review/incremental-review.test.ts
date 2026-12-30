@@ -113,10 +113,8 @@ test("verifyPriorReviewRun authenticates passing runs against injected workflows
   );
 
   assert.equal(
-    verifyPriorReviewRun({
-      ...validParams,
-      run: { ...validParams.run, conclusion: "failure" },
-    }).valid,
+    verifyPriorReviewRun({ ...validParams, run: { ...validParams.run, conclusion: "failure" } })
+      .valid,
     false,
   );
   assert.equal(
@@ -146,12 +144,7 @@ test("verifyPriorReviewRun authenticates passing runs against injected workflows
   assert.equal(
     verifyPriorReviewRun({
       ...validParams,
-      checkRuns: [
-        {
-          ...validParams.checkRuns[0],
-          app: { slug: "third-party-app" },
-        },
-      ],
+      checkRuns: [{ ...validParams.checkRuns[0], app: { slug: "third-party-app" } }],
     }).valid,
     false,
   );
@@ -179,10 +172,7 @@ test("validatePriorReviewState rejects merge_base, policy_digest, repo, or run m
   assert.equal(validatePriorReviewState(baseParams).valid, true);
 
   assert.equal(
-    validatePriorReviewState({
-      ...baseParams,
-      currentPolicyDigest: "0".repeat(64),
-    }).valid,
+    validatePriorReviewState({ ...baseParams, currentPolicyDigest: "0".repeat(64) }).valid,
     false,
   );
   assert.equal(validatePriorReviewState({ ...baseParams, mergeBase: "9".repeat(40) }).valid, false);
@@ -308,12 +298,7 @@ test("evaluateSecurityCarryForward enforces fail-closed all-or-nothing allowlist
     incremental: { ...FOLLOW_UP_CONFIG, allowTestOnlyDelta: true },
     deltaFiles: [
       ...testDelta,
-      {
-        filename: "packages/core/src/calc.ts",
-        status: "M",
-        oldMode: "100644",
-        newMode: "100644",
-      },
+      { filename: "packages/core/src/calc.ts", status: "M", oldMode: "100644", newMode: "100644" },
     ],
   });
   assert.equal(mixedTainted.carryForward, false);
@@ -333,21 +318,11 @@ test("reducePrPipelineVerdicts emits verdict=pass, findings=0, and carried-forwa
     specEnabled: false,
     specSkip: true,
     partitions: [
-      {
-        id: "01",
-        partitionId: "partition-01",
-        requiredFilesReviewed: ["docs/guide.md"],
-      },
+      { id: "01", partitionId: "partition-01", requiredFilesReviewed: ["docs/guide.md"] },
     ],
     expectedCoverageMode: "full",
-    codeCarriedForward: {
-      originSha: PRIOR_HEAD_SHA,
-      provenance: codeProvenance,
-    },
-    securityCarriedForward: {
-      originSha: ORIGIN_SHA,
-      provenance: secProvenance,
-    },
+    codeCarriedForward: { originSha: PRIOR_HEAD_SHA, provenance: codeProvenance },
+    securityCarriedForward: { originSha: ORIGIN_SHA, provenance: secProvenance },
   });
 
   assert.equal(reduced.pipelineOutcome, "pass");

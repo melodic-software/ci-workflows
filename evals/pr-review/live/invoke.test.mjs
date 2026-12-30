@@ -62,11 +62,7 @@ test("failure classes come from both the class and the stop reason", async (t) =
 });
 
 test("a run without a turn names no model", async (t) => {
-  const result = await invokeFake(t, {
-    failureClass: "auth",
-    turns: 0,
-    models: "best",
-  });
+  const result = await invokeFake(t, { failureClass: "auth", turns: 0, models: "best" });
   assert.deepEqual(result.modelsUsed, []);
 });
 
@@ -86,9 +82,7 @@ const use = (id, name, input) => ({
 });
 const answer = (id, isError) => ({
   type: "user",
-  message: {
-    content: [{ type: "tool_result", tool_use_id: id, is_error: isError }],
-  },
+  message: { content: [{ type: "tool_result", tool_use_id: id, is_error: isError }] },
 });
 
 function outsideReadsOf(t, calls) {
@@ -148,9 +142,7 @@ test("a Glob pattern is relative to the folder the call names", (t) => {
   }
 });
 
-const JUDGE_REPLY = {
-  matches: [{ index: 0, sameDefect: true, reason: "same fault" }],
-};
+const JUDGE_REPLY = { matches: [{ index: 0, sameDefect: true, reason: "same fault" }] };
 
 function adapterWithFakeClaude(t, reply = JUDGE_REPLY) {
   const dir = tempDir(t);
@@ -183,10 +175,7 @@ for (const event of ${JSON.stringify(events)}) console.log(JSON.stringify(event)
         invokeAdapter({
           ...request,
           outputDir: path.join(dir, "out"),
-          env: {
-            PATH: `${bin}${path.delimiter}${process.env.PATH}`,
-            ...token,
-          },
+          env: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, ...token },
         }),
     });
   return { judge, seen: () => JSON.parse(fs.readFileSync(seenFile, "utf8")) };

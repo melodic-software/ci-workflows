@@ -48,19 +48,12 @@ describe("feedback-ingress multi-repo routing and authenticated attachment GET",
     assert.deepEqual(Buffer.from(localBlob.bytes), VALID_PNG_BYTES);
 
     const writeOnlyKvStore = new CloudflareKvAttachmentStore({
-      kv: {
-        get: async () => null,
-        put: async () => {},
-      },
+      kv: { get: async () => null, put: async () => {} },
     });
     assert.equal(writeOnlyKvStore.get, undefined);
     const writeOnlyLocalStore = new LocalFileAttachmentStore({
       baseDir: "/tmp/intake-wo",
-      fs: {
-        mkdir: async () => {},
-        appendFile: async () => {},
-        writeFile: async () => {},
-      },
+      fs: { mkdir: async () => {}, appendFile: async () => {}, writeFile: async () => {} },
     });
     assert.equal(writeOnlyLocalStore.get, undefined);
 
@@ -138,10 +131,7 @@ describe("feedback-ingress multi-repo routing and authenticated attachment GET",
     assert.equal(
       (
         await dotHandler(
-          new Request(stampedDotUrl, {
-            method: "GET",
-            headers: { "x-feedback-token": alphaTok },
-          }),
+          new Request(stampedDotUrl, { method: "GET", headers: { "x-feedback-token": alphaTok } }),
         )
       ).status,
       200,

@@ -155,9 +155,7 @@ for (const [stepId, file, good, broken] of [
   });
 }
 
-const LOADER_ONLY_PROBLEMS = {
-  "workAdmission.highWater": { workAdmission: { lowWater: 30 } },
-};
+const LOADER_ONLY_PROBLEMS = { "workAdmission.highWater": { workAdmission: { lowWater: 30 } } };
 
 for (const [key, settings] of Object.entries(LOADER_ONLY_PROBLEMS)) {
   const text = JSON.stringify({ schemaVersion: 1, ...settings });
@@ -165,9 +163,7 @@ for (const [key, settings] of Object.entries(LOADER_ONLY_PROBLEMS)) {
   test(`${key}: the schema accepts what the loader rejects`, {
     skip: uvIsMissing && "uv is not installed",
   }, () => {
-    const { passed, log } = validate("automation_config", {
-      "automation.json": text,
-    });
+    const { passed, log } = validate("automation_config", { "automation.json": text });
     assert.ok(passed, log);
   });
 
@@ -181,10 +177,7 @@ for (const [key, settings] of Object.entries(LOADER_ONLY_PROBLEMS)) {
 }
 
 test("a config that the lanes can load passes, also when only .github has one", () => {
-  const text = JSON.stringify({
-    schemaVersion: 1,
-    workAdmission: { lowWater: 30, highWater: 40 },
-  });
+  const text = JSON.stringify({ schemaVersion: 1, workAdmission: { lowWater: 30, highWater: 40 } });
   for (const file of ["automation.json", ".github/automation.json"]) {
     const { passed, log } = loadAsLanesDo({ [file]: text });
     assert.ok(passed, log);
@@ -195,9 +188,7 @@ test("automation.json is checked when the config path names an absent file", () 
   const step = action.runs.steps.find(({ id }) => id === "automation_config_load");
   assert.ok(step.if.includes("'automation.json', '.github/automation.json'"));
   const { passed, log } = loadAsLanesDo(
-    {
-      "automation.json": '{"schemaVersion":1,"workAdmission":{"lowWater":30}}',
-    },
+    { "automation.json": '{"schemaVersion":1,"workAdmission":{"lowWater":30}}' },
     "ci/absent.json",
   );
   assert.equal(passed, false);
@@ -375,10 +366,7 @@ test("unknown triggers fail at their original stage and index even when a later 
 
 test("a line break in a capability name cannot start a log line", () => {
   const { log } = loadAsLanesDo({
-    "automation.json": JSON.stringify({
-      schemaVersion: 1,
-      capabilities: { "a\n::error::b": {} },
-    }),
+    "automation.json": JSON.stringify({ schemaVersion: 1, capabilities: { "a\n::error::b": {} } }),
   });
   assert.match(log, /^automation\.json: capabilities\.a ::error::b: [^\n]*\n$/u);
 });

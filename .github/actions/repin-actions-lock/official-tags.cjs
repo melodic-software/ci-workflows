@@ -24,10 +24,7 @@ function readPolicy(policyFile) {
     throw new Error("the policy names no official publisher or no wait");
   }
   const fast = new Set(fastTrack["github-actions"]);
-  return {
-    owners,
-    waitMs: (owner) => (fast.has(`${owner}/*`) ? 0 : days * DAY_MS),
-  };
+  return { owners, waitMs: (owner) => (fast.has(`${owner}/*`) ? 0 : days * DAY_MS) };
 }
 
 function lockKey(key) {
@@ -48,11 +45,7 @@ function parseOfficial(key, policy) {
   if (!policy || !match || fixesCommit(key) || dotted(match[2])) return null;
   const owner = match[1].toLowerCase();
   if (!policy.owners.has(owner)) return null;
-  return {
-    repository: `${match[1]}/${match[2]}`,
-    ref: match[3],
-    waitMs: policy.waitMs(owner),
-  };
+  return { repository: `${match[1]}/${match[2]}`, ref: match[3], waitMs: policy.waitMs(owner) };
 }
 
 function dotted(path) {
@@ -264,11 +257,7 @@ function extractUsesValues(text) {
 function parseRemoteUses(uses) {
   const match = /^([\w.-]+\/[\w.-]+)((?:\/[^@]*)?)@(.+)$/u.exec(uses);
   if (!match || dotted(`${match[1]}${match[2]}`)) return null;
-  return {
-    repository: match[1],
-    path: match[2].replace(/^\/+|\/+$/gu, ""),
-    ref: match[3],
-  };
+  return { repository: match[1], path: match[2].replace(/^\/+|\/+$/gu, ""), ref: match[3] };
 }
 
 function normalizeRelativeActionPath(rawPath) {
@@ -332,14 +321,7 @@ function referencedPaths({ repository, ref }, root, workflows = []) {
   const texts = workflows
     .filter((file) => /^\.github\/workflows\/[^/]+\.ya?ml$/u.test(file))
     .map((file) => readRegularFile(`${root}/${file}`) ?? "");
-  const context = {
-    repository,
-    ref,
-    root,
-    seen: new Set(),
-    texts,
-    paths: new Set(),
-  };
+  const context = { repository, ref, root, seen: new Set(), texts, paths: new Set() };
   for (const text of texts) collectLocalAndReferencedPaths(text, context);
   return context.paths.size > 0 ? [...context.paths] : [""];
 }
@@ -435,9 +417,7 @@ function holdOf({ repository, ref, waitMs }) {
   const mutable = releases.some((release) => !isJsonTrue(release.immutable));
   const dated = mutable && waitMs > 0;
   if (dated && !onReleaseBranch(repository, target)) {
-    return {
-      stuck: "its commit is on no default or protected releases/* branch",
-    };
+    return { stuck: "its commit is on no default or protected releases/* branch" };
   }
   const checked = dated ? firstPushed(repository, target) : null;
   const counted = releases.filter(

@@ -21,12 +21,7 @@ export function createMemoryRateLimiter(config: RateLimiterConfig = {}): Feedbac
       if (!existing || nowMs >= existing.resetAtMs) {
         const resetAtMs = nowMs + windowMs;
         buckets.set(identityKey, { count: 1, resetAtMs });
-        return {
-          allowed: true,
-          remaining: maxRequests - 1,
-          resetAtMs,
-          retryAfterSeconds: 0,
-        };
+        return { allowed: true, remaining: maxRequests - 1, resetAtMs, retryAfterSeconds: 0 };
       }
       if (existing.count >= maxRequests) {
         return {
@@ -154,12 +149,7 @@ export function createKvRateLimiter(config: KvRateLimiterConfig): FeedbackRateLi
     } else {
       await persistKvCount(key, next, ttlSeconds, nowMs, resetAtMs);
     }
-    return {
-      allowed: true,
-      remaining: maxRequests - next,
-      resetAtMs,
-      retryAfterSeconds: 0,
-    };
+    return { allowed: true, remaining: maxRequests - next, resetAtMs, retryAfterSeconds: 0 };
   };
 
   return {

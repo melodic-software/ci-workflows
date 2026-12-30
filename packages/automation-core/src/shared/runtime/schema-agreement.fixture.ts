@@ -4,18 +4,12 @@ import { compileAutomationSchema } from "#shared/runtime/automation-schema.fixtu
 const validate = compileAutomationSchema();
 
 const VERSION_1 = { schemaVersion: 1 };
-const stage = (id: string, entry: object) => ({
-  ...VERSION_1,
-  stages: { [id]: entry },
-});
+const stage = (id: string, entry: object) => ({ ...VERSION_1, stages: { [id]: entry } });
 const executionStage = (entry: object) => ({
   ...VERSION_1,
   execution: { stages: { "code-review": entry } },
 });
-const capability = (entry: object) => ({
-  ...VERSION_1,
-  capabilities: { explore: entry },
-});
+const capability = (entry: object) => ({ ...VERSION_1, capabilities: { explore: entry } });
 const activity = (entry: unknown) => capability({ activities: { comment: entry } });
 
 const rejectionsOf = (outcome: ReturnType<typeof parseAutomationConfig>) =>

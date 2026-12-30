@@ -76,10 +76,7 @@ export async function stageContextFiles({
     }
   }
   if (prefetchedRecords.length > 0 || decision.context.context_repos.length > 0) {
-    const manifest = buildContextManifest({
-      contextRepos: [],
-      prefetchedUrls: prefetchedRecords,
-    });
+    const manifest = buildContextManifest({ contextRepos: [], prefetchedUrls: prefetchedRecords });
     writeFileSync(
       path.join(params.contextDir, "MANIFEST.json"),
       `${JSON.stringify(manifest, null, 2)}\n`,

@@ -65,11 +65,7 @@ export async function listOpenRecurring({ call, repo }) {
 export const HELD = "needs an operator's confirmation (requires_operator_confirmation)";
 const ISSUE_TYPE = "Task";
 
-const entryOf = (row, isDue) => ({
-  id: row.id,
-  next_due: row.next_due,
-  due: isDue,
-});
+const entryOf = (row, isDue) => ({ id: row.id, next_due: row.next_due, due: isDue });
 
 function classifyRow({ row, today, scheduleMode, inputMode }) {
   const problem = rowProblem(row);

@@ -15,7 +15,7 @@ inputs:
       Optional when `options-json` supplies `needs-status`, which wins over a
       `toJSON(needs)` value; empty without `needs-status` fails closed.
     required: false
-    default: ''
+    default: ""
   draft:
     description: >-
       `refuse` fails a draft pull request; `allow` passes it. Any other value
@@ -27,7 +27,7 @@ inputs:
       When `'true'`, fail this action after job aggregation if the draft
       policy check fails (`draft: refuse` on a draft pull request). Set to
       `'false'` to inspect `outputs.draft` without failing this step.
-    default: 'true'
+    default: "true"
   options-json:
     description: >-
       Optional compact JSON object (`<= 21,000` chars) consolidating policy and
@@ -39,7 +39,7 @@ inputs:
       differs from `scope-job`, that job's own result never counts; when it
       matches `scope-job` (single combined preflight job), the job stays in
       `needs-status` so change-detection outputs and failures still apply.
-    default: '{}'
+    default: "{}"
 
 outputs:
   draft:
@@ -69,7 +69,7 @@ runs:
       env:
         DRAFT_POLICY: ${{ steps.resolve.outputs.draft }}
         EVENT_DRAFT: ${{ github.event.pull_request.draft }}
-        CONTRACT_ONLY: 'false'
+        CONTRACT_ONLY: "false"
       run: bash "$GITHUB_ACTION_PATH/draft.sh"
 
     - name: Aggregate lane results

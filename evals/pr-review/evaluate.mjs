@@ -21,10 +21,7 @@ const SUMMARY_SCHEMA = "schemas/v1/eval-summary.schema.json";
 const FIXTURE_FILES = ["revert-cases.json", "silent-revert-cases.json", "clean-controls.json"];
 export const EVAL_MODES = Object.freeze(["deterministic", "live"]);
 
-export const DEFAULT_EVAL_THRESHOLDS = Object.freeze({
-  minRecall: 0.85,
-  minPrecision: 0.85,
-});
+export const DEFAULT_EVAL_THRESHOLDS = Object.freeze({ minRecall: 0.85, minPrecision: 0.85 });
 
 export function loadValidatedFixtureCollections({
   fixturesDir = FIXTURES_DIR,
@@ -75,10 +72,7 @@ function resolveVerdictProvider({
       'mode "live" requires verdictProvider, verdictsByCaseId, or --verdicts-file <path>',
     );
   }
-  return createRecordedVerdictProvider({
-    verdictsByCaseId: verdicts,
-    expectedHeadSha,
-  });
+  return createRecordedVerdictProvider({ verdictsByCaseId: verdicts, expectedHeadSha });
 }
 
 export function runPrReviewOutcomeEvals({
@@ -105,15 +99,9 @@ export function runPrReviewOutcomeEvals({
     expectedHeadSha,
   });
   const startNano = BigInt(Date.now()) * 1_000_000n;
-  const collections = loadValidatedFixtureCollections({
-    fixturesDir,
-    schemaFile,
-  });
+  const collections = loadValidatedFixtureCollections({ fixturesDir, schemaFile });
 
-  const scored = evaluateFixtureCases({
-    collections,
-    verdictProvider: provider,
-  });
+  const scored = evaluateFixtureCases({ collections, verdictProvider: provider });
   const metrics = computeEvalMetrics({
     truePositives: scored.truePositives,
     falsePositives: scored.falsePositives,
@@ -146,10 +134,7 @@ export function runPrReviewOutcomeEvals({
   assertValidEvalSummary(summary);
 
   const endNano = BigInt(Date.now()) * 1_000_000n;
-  const traceCtx = deriveTraceContext({
-    runId: String(runId),
-    stage: "eval-review-pipeline",
-  });
+  const traceCtx = deriveTraceContext({ runId: String(runId), stage: "eval-review-pipeline" });
   const otelRecord = buildOtlpSpanRecord({
     traceparent: traceCtx.traceparent,
     spanName: "automation.evals.pr-review",

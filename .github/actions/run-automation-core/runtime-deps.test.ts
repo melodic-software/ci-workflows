@@ -23,9 +23,7 @@ const REPO_ROOT = path.resolve(ACTION_DIR, "../../..");
 function createCleanRunnerTree(tmp: string): string {
   const cleanRoot = path.join(tmp, "repo");
   mkdirSync(path.join(cleanRoot, ".github", "actions"), { recursive: true });
-  mkdirSync(path.join(cleanRoot, "packages", "automation-core"), {
-    recursive: true,
-  });
+  mkdirSync(path.join(cleanRoot, "packages", "automation-core"), { recursive: true });
   cpSync(path.join(REPO_ROOT, "package.json"), path.join(cleanRoot, "package.json"));
   cpSync(path.join(REPO_ROOT, "package-lock.json"), path.join(cleanRoot, "package-lock.json"));
   cpSync(
@@ -202,10 +200,7 @@ test("install-provider-cli.sh handles missing credentials, preinstalled codex/ge
       ["gemini", { HAS_GEMINI_CREDENTIAL: "true" }, 1],
       ["opencode", { HAS_CLAUDE_CREDENTIAL: "true" }, 1],
     ] as const) {
-      const run = installProviderCli(tmp, {
-        PROVIDER_NAME: provider,
-        ...env,
-      });
+      const run = installProviderCli(tmp, { PROVIDER_NAME: provider, ...env });
       assert.equal(run.status, status, `${provider} (${JSON.stringify(env)})`);
       assert.equal(run.ghPath, "");
       assert.equal(run.npmLog, "");
@@ -226,11 +221,7 @@ test("install-provider-cli.sh handles missing credentials, preinstalled codex/ge
     ] as const) {
       const run = spawnSync("bash", [path.join(ACTION_DIR, "install-provider-cli.sh")], {
         encoding: "utf8",
-        env: {
-          PATH: basePath,
-          PROVIDER_NAME: provider,
-          ...credEnv,
-        },
+        env: { PATH: basePath, PROVIDER_NAME: provider, ...credEnv },
       });
       assert.equal(run.status, 0, `${provider} preinstalled should exit 0: ${run.stderr}`);
     }
@@ -325,9 +316,7 @@ test("run-cli.sh provisions and resolves Ajv runtime deps on clean runners witho
     const structuredMatch = /^structured-output-file=(.+)$/mu.exec(outText);
     assert.ok(structuredMatch?.[1]);
     assert.equal(existsSync(structuredMatch[1]), true);
-    assert.deepEqual(JSON.parse(readFileSync(structuredMatch[1], "utf8")), {
-      verdict: "pass",
-    });
+    assert.deepEqual(JSON.parse(readFileSync(structuredMatch[1], "utf8")), { verdict: "pass" });
 
     const cachedRes = spawnSync("bash", [path.join(cleanActionDir, "ensure-runtime-deps.sh")], {
       cwd: cleanRoot,
@@ -354,9 +343,7 @@ test("ensure-runtime-deps.sh returns cached $RUNNER_TEMP deps via .ready fast-pa
     const lockHash = lockHashOf(cleanRoot);
     const readyDir = path.join(depsCache, lockHash);
     mkdirSync(path.join(readyDir, "node_modules", "ajv"), { recursive: true });
-    mkdirSync(path.join(readyDir, "node_modules", "ajv-formats"), {
-      recursive: true,
-    });
+    mkdirSync(path.join(readyDir, "node_modules", "ajv-formats"), { recursive: true });
     writeFileSync(path.join(readyDir, ".ready"), "", "utf8");
 
     writeFileSync(
