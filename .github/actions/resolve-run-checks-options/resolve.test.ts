@@ -336,7 +336,6 @@ test("only the calling workflow sets the options that the automation.json schema
     managedFilesGuardStandardsRef: "other-branch",
     zizmorPaths: "docs",
     zizmorFailOnSeverity: "never",
-    zizmorRequireLockfile: "false",
   };
   const automation = JSON.stringify({ schemaVersion: 1, checks: { runChecks: options } });
   withTempRepo({ "automation.json": automation }, (dir) => {
