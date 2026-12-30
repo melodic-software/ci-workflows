@@ -291,11 +291,7 @@ function createTerminalExecutor(
       return;
     }
     execCtx.transportResponse = await withFileCommandLock(
-      {
-        baseEnv: input.baseEnv,
-        cliDir: input.cliDir,
-        extraDirs: input.isolationLockDirs,
-      },
+      { baseEnv: input.baseEnv, cliDir: input.cliDir, extraDirs: input.isolationLockDirs },
       async (lockedTargets) => {
         if (lockedTargets.length === 0) {
           return transport.execute(execCtx.transportRequest);

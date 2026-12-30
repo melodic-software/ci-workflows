@@ -248,10 +248,7 @@ describe("Primary & Overflow Budget Meters", () => {
       apiBaseUrl: "https://api.ubicloud.test",
       fetchImpl: async (input, init) => {
         const headers = new Headers(init?.headers);
-        configuredCalls.push({
-          url: String(input),
-          auth: headers.get("authorization"),
-        });
+        configuredCalls.push({ url: String(input), auth: headers.get("authorization") });
         return new Response(
           JSON.stringify({
             status: "current",
@@ -262,9 +259,7 @@ describe("Primary & Overflow Budget Meters", () => {
             total: 45,
             projected_total: 52,
           }),
-          {
-            status: 200,
-          },
+          { status: 200 },
         );
       },
     });
@@ -325,9 +320,7 @@ describe("Hollywood Principle, month rollover, and primary outage fail-closed gu
       apiBaseUrl: "https://api.ubicloud.test",
       fetchImpl: async () => {
         overflowCalls += 1;
-        return new Response(JSON.stringify({ net_amount: "40.00" }), {
-          status: 200,
-        });
+        return new Response(JSON.stringify({ net_amount: "40.00" }), { status: 200 });
       },
     });
 
@@ -525,12 +518,7 @@ describe("Hollywood Principle, month rollover, and primary outage fail-closed gu
           adapterId: "ubicloud-invoice",
           readOverflowBilling: async () => {
             overflowQueries += 1;
-            return {
-              ok: true,
-              configured: true,
-              spendUsd: 40,
-              source: "ubicloud-invoice",
-            };
+            return { ok: true, configured: true, spendUsd: 40, source: "ubicloud-invoice" };
           },
         },
       },
@@ -551,12 +539,7 @@ describe("Hollywood Principle, month rollover, and primary outage fail-closed gu
           adapterId: "wrong-adapter",
           readOverflowBilling: async () => {
             mismatchedCalled += 1;
-            return {
-              ok: true,
-              configured: true,
-              spendUsd: 0,
-              source: "wrong-adapter",
-            };
+            return { ok: true, configured: true, spendUsd: 0, source: "wrong-adapter" };
           },
         },
       },

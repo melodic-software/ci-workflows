@@ -124,9 +124,7 @@ test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
   fs.writeFileSync(
     path.join(guardrailsDir, "pre-commit-content.sh"),
     "#!/usr/bin/env bash\nexit 0\n",
-    {
-      mode: 0o755,
-    },
+    { mode: 0o755 },
   );
   fs.writeFileSync(path.join(fakeBin, "gitleaks"), "#!/usr/bin/env bash\nexit 0\n", {
     mode: 0o755,

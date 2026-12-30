@@ -89,9 +89,7 @@ test("a sync commit whose message names no standards commit fails", async () => 
 test("a commit authored by anyone but the sync App fails, named", async () => {
   const other = "1111111111111111111111111111111111111111";
   const result = await runCommits(
-    fakeGithub({
-      commits: [commit(other, { login: "some-contributor" }), commit(HEAD_SHA)],
-    }),
+    fakeGithub({ commits: [commit(other, { login: "some-contributor" }), commit(HEAD_SHA)] }),
   );
   assertFailed(result, `commit ${other}: author some-contributor`);
 });
@@ -105,11 +103,7 @@ test("a commit with no linked GitHub account fails", async () => {
 
 test("the bot login with another author email fails", async () => {
   assertFailed(
-    await runCommits(
-      fakeGithub({
-        commits: [commit(HEAD_SHA, { email: "someone@example.com" })],
-      }),
-    ),
+    await runCommits(fakeGithub({ commits: [commit(HEAD_SHA, { email: "someone@example.com" })] })),
     `commit ${HEAD_SHA}: author email someone@example.com`,
   );
 });
@@ -117,9 +111,7 @@ test("the bot login with another author email fails", async () => {
 test("a verified commit with a committer other than web-flow fails", async () => {
   assertFailed(
     await runCommits(
-      fakeGithub({
-        commits: [commit(HEAD_SHA, { committer: "some-contributor" })],
-      }),
+      fakeGithub({ commits: [commit(HEAD_SHA, { committer: "some-contributor" })] }),
     ),
     `commit ${HEAD_SHA}: committer some-contributor, not web-flow`,
   );
@@ -128,9 +120,7 @@ test("a verified commit with a committer other than web-flow fails", async () =>
 test("an unverified commit fails, named", async () => {
   assertFailed(
     await runCommits(
-      fakeGithub({
-        commits: [commit(HEAD_SHA, { verified: false, reason: "unsigned" })],
-      }),
+      fakeGithub({ commits: [commit(HEAD_SHA, { verified: false, reason: "unsigned" })] }),
     ),
     `commit ${HEAD_SHA}: signature verified=false, reason unsigned`,
   );
@@ -352,9 +342,7 @@ test("shared files keep their modes and must both be regular files", () => {
 });
 
 test("content of another standards commit than the checked-out one fails", () => {
-  const fx = fixture({
-    mutateStandards: (s) => write(s, "src/config.txt", "config v3\n"),
-  });
+  const fx = fixture({ mutateStandards: (s) => write(s, "src/config.txt", "config v3\n") });
   assertRejected(verify(fx), fx.sha, `managed/config.txt: differs from apply at ${fx.sha}`);
 });
 
@@ -374,9 +362,7 @@ test("a changed path outside the managed destinations fails, named", () => {
 });
 
 test("a deletion fails, named", () => {
-  const fx = fixture({
-    mutateHead: (t) => fs.rmSync(path.join(t, "README.md")),
-  });
+  const fx = fixture({ mutateHead: (t) => fs.rmSync(path.join(t, "README.md")) });
   assertRejected(verify(fx), fx.sha, "README.md: deleted; sync never deletes");
 });
 
@@ -446,16 +432,12 @@ test("a move from a retired path to a managed one with the same bytes passes", (
 });
 
 test("managed bytes that differ from apply fail, named", () => {
-  const fx = fixture({
-    mutateHead: (t) => write(t, "managed/config.txt", "config v2 tampered\n"),
-  });
+  const fx = fixture({ mutateHead: (t) => write(t, "managed/config.txt", "config v2 tampered\n") });
   assertRejected(verify(fx), fx.sha, `managed/config.txt: differs from apply at ${fx.sha}`);
 });
 
 test("a managed mode that differs from apply fails, named", () => {
-  const fx = fixture({
-    mutateHead: (t) => fs.chmodSync(path.join(t, "managed/tool.sh"), 0o644),
-  });
+  const fx = fixture({ mutateHead: (t) => fs.chmodSync(path.join(t, "managed/tool.sh"), 0o644) });
   assertRejected(verify(fx), fx.sha, `managed/tool.sh: differs from apply at ${fx.sha}`);
 });
 
@@ -580,9 +562,7 @@ test("an enrolled repository is checked whatever the letter case of its name", (
 });
 
 test("the standards repository passes as the source of the managed files", () => {
-  const result = spawnScript(fixture(), "run.sh", {
-    REPOSITORY: "melodic-software/standards",
-  });
+  const result = spawnScript(fixture(), "run.sh", { REPOSITORY: "melodic-software/standards" });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /is the source of the managed files/u);
 });

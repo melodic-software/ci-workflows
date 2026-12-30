@@ -160,12 +160,7 @@ async function main(env = process.env, gatePath = null) {
   return 0;
 }
 
-module.exports = {
-  DEFAULT_GATE,
-  checkImports,
-  main,
-  scanPaths,
-};
+module.exports = { DEFAULT_GATE, checkImports, main, scanPaths };
 
 if (require.main === module) {
   main().then(

@@ -83,22 +83,12 @@ test("the sync branch opened by anyone else gets the hand-edit check", () => {
 });
 
 test("a user login matching the App name without [bot] is not sync", () => {
-  assert.equal(
-    mode({
-      PR_AUTHOR: "melodic-standards-sync",
-    }),
-    "hand-edit",
-  );
+  assert.equal(mode({ PR_AUTHOR: "melodic-standards-sync" }), "hand-edit");
 });
 
 test("a non-PR run is not sync", () => {
   assert.equal(
-    mode({
-      PR_AUTHOR: "",
-      PR_HEAD_REF: "",
-      PR_HEAD_REPO: "",
-      PR_BASE_REPO: "",
-    }),
+    mode({ PR_AUTHOR: "", PR_HEAD_REF: "", PR_HEAD_REPO: "", PR_BASE_REPO: "" }),
     "hand-edit",
   );
 });
@@ -273,9 +263,7 @@ test("the last step removes every checkout the guard adds, also after a failure,
   const checkouts = steps.map((s) => s.with?.path).filter(Boolean);
   assert.ok(checkouts.length > 0);
   for (const checkout of checkouts) {
-    fs.mkdirSync(path.join(workspace, checkout, ".github"), {
-      recursive: true,
-    });
+    fs.mkdirSync(path.join(workspace, checkout, ".github"), { recursive: true });
   }
   execFileSync("bash", ["-e", "-o", "pipefail", "-c", last.run], {
     env: { ...process.env, GITHUB_WORKSPACE: workspace },
