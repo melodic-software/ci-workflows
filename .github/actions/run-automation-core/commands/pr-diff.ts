@@ -268,8 +268,8 @@ function writeContextFolder(
   writeFolder(folder, {
     "pr-context.json": renderPrContext(pullRequest, plan),
     "partition-summary.json": renderPartitionSummary(pullRequest, plan),
+    ...Object.fromEntries(plan.partitions.map((p) => [p.diffFile, p.diffText])),
     ...(onlyPartition && {
-      "pr.diff": onlyPartition.diffText,
       "manifest.json": JSON.stringify(onlyPartition.manifest, null, 2),
     }),
   });

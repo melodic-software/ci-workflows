@@ -221,6 +221,14 @@ test("select-diff-paths and partition-pr-diff write path lists and one context p
     dirs.map((d) => read(path.join(partitionsOutDir, d, "pr-context.json"))),
     dirs.map(() => contextText),
   );
+  const summary = JSON.parse(read(path.join(contextOutDir, "partition-summary.json")));
+  const wholeDiff = summary.partitions
+    .map(({ diffFile }: { diffFile: string }) => read(path.join(contextOutDir, diffFile)))
+    .join("");
+  assert.deepEqual(
+    files.filter((file) => !wholeDiff.includes(`+++ b/${file}\n`)),
+    [],
+  );
   const risk = JSON.parse(read(riskInputOutFile));
   assert.deepEqual(risk.skipPaths, ["docs/**"]);
   assert.deepEqual(risk.escalateOn, ["size"]);
