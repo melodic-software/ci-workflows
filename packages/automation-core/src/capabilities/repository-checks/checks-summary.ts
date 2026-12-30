@@ -2,41 +2,6 @@ import { DEFAULT_CONFIG_PATH } from "#shared/configuration/index.ts";
 import { CHECK_SEVERITIES, type StageReport } from "#shared/kernel/index.ts";
 import { renderStageStepSummary } from "#shared/presentation/index.ts";
 
-export const DEFAULT_PARALLEL_CHECK_IDS: readonly string[] = Object.freeze([
-  "typos",
-  "gitleaks",
-  "editorconfig",
-  "markdown",
-  "shellcheck",
-  "actionlint",
-  "exec-bit",
-  "machine-specific-paths",
-  "eol-renormalize",
-  "comment-hygiene",
-  "lychee-offline",
-  "max-file-lines",
-  "policy-ratchets",
-  "osv-scanner",
-  "biome",
-  "ruff",
-  "golangci",
-  "knip",
-  "ast-grep",
-  "ty",
-  "hadolint",
-  "yamllint",
-  "tombi",
-  "gdscript",
-  "sqruff",
-  "jq",
-  "gltf",
-  "tsc",
-  "pyright",
-  "shfmt",
-  "psscriptanalyzer",
-  "dotnet-format",
-]);
-
 export interface EvaluateChecksOutcomeParams {
   readonly configPath?: string;
   readonly outcomes: Readonly<Record<string, string | undefined>>;

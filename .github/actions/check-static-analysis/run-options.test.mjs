@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
+import { STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 
 import { resolveStaticAnalysisEnv } from "./run.mjs";
 

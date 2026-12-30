@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
+import { STATIC_ANALYSIS_TOOL_SETTINGS, STATIC_ANALYSIS_TOOLS } from "#shared/kernel/index.ts";
 import { findRepoRoot } from "#shared/runtime/automation-schema.fixture.ts";
 import {
   capability,
@@ -89,6 +90,19 @@ test("the loader reads no setting that the schema lacks", () => {
         });
   for (const document of LOADED) parseAutomationConfig({ raw: watch(document) });
   assert.deepEqual([...unknown], []);
+});
+
+test("the schema has the switch, the mode and the settings of every static-analysis tool", () => {
+  const { checks } = LOADER_SCHEMA.schema.properties;
+  const runChecks = LOADER_SCHEMA.schema.$defs.runChecksConfig.properties;
+  const { tools } = checks.properties.staticAnalysis.properties;
+  const lacking = [
+    ...STATIC_ANALYSIS_TOOL_SETTINGS.flatMap((name) => [name, `${name}Mode`]).filter(
+      (name) => !Object.hasOwn(runChecks, name),
+    ),
+    ...STATIC_ANALYSIS_TOOLS.filter((tool) => !Object.hasOwn(tools.properties, tool)),
+  ];
+  assert.deepEqual(lacking, []);
 });
 
 const EFFORT_STAGES = Object.keys(DEFAULT_STAGE_ROUTING);
