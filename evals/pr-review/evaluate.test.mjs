@@ -16,10 +16,7 @@ function buildRecordedVerdictsMap(headSha = SYNTHETIC_HEAD_SHA) {
   const map = {};
   for (const collection of collections) {
     for (const item of collection.cases) {
-      map[item.id] = {
-        head_sha: headSha,
-        ...item.simulatedClassifierVerdict,
-      };
+      map[item.id] = { head_sha: headSha, ...item.simulatedClassifierVerdict };
     }
   }
   return map;
@@ -27,9 +24,7 @@ function buildRecordedVerdictsMap(headSha = SYNTHETIC_HEAD_SHA) {
 
 test("deterministic mode passes baseline across all validated fixtures", () => {
   assert.deepEqual(EVAL_MODES, ["deterministic", "live"]);
-  const { summary, otelRecord } = runPrReviewOutcomeEvals({
-    mode: "deterministic",
-  });
+  const { summary, otelRecord } = runPrReviewOutcomeEvals({ mode: "deterministic" });
   assert.equal(summary.mode, "deterministic");
   assert.equal(summary.baselinePass, true);
   assert.equal(summary.recall, 1);
@@ -44,10 +39,7 @@ test("live mode scores recorded verdicts from JSON and JSONL files", () => {
     const map = buildRecordedVerdictsMap();
     const jsonPath = path.join(tmpDir, "verdicts.json");
     fs.writeFileSync(jsonPath, JSON.stringify(map), "utf8");
-    const jsonRun = runPrReviewOutcomeEvals({
-      mode: "live",
-      verdictsFile: jsonPath,
-    });
+    const jsonRun = runPrReviewOutcomeEvals({ mode: "live", verdictsFile: jsonPath });
     assert.equal(jsonRun.summary.mode, "live");
     assert.equal(jsonRun.summary.baselinePass, true);
     assert.equal(jsonRun.summary.recall, 1);
@@ -60,10 +52,7 @@ test("live mode scores recorded verdicts from JSON and JSONL files", () => {
     fs.writeFileSync(jsonlPath, `${lines.join("\n")}\n`, "utf8");
     const loaded = loadRecordedVerdictsFile(jsonlPath);
     assert.equal(Object.keys(loaded).length, Object.keys(map).length);
-    const jsonlRun = runPrReviewOutcomeEvals({
-      mode: "live",
-      verdictsFile: jsonlPath,
-    });
+    const jsonlRun = runPrReviewOutcomeEvals({ mode: "live", verdictsFile: jsonlPath });
     assert.equal(jsonlRun.summary.baselinePass, true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -76,10 +65,7 @@ test("live mode fails closed on missing or SHA-mismatched verdicts", () => {
     .cases[0].id;
   map[cleanId] = { ...map[cleanId], head_sha: "f".repeat(40) };
 
-  const { summary } = runPrReviewOutcomeEvals({
-    mode: "live",
-    verdictsByCaseId: map,
-  });
+  const { summary } = runPrReviewOutcomeEvals({ mode: "live", verdictsByCaseId: map });
   assert.equal(summary.baselinePass, false);
   assert.equal(summary.falsePositives, 1);
   assert.equal(summary.failures[0].id, cleanId);
@@ -91,16 +77,10 @@ test("live mode rejects missing positive verdicts instead of crediting fail-clos
   for (const collection of collections) {
     if (collection.category !== "cleanControls") continue;
     for (const item of collection.cases) {
-      cleanOnly[item.id] = {
-        head_sha: SYNTHETIC_HEAD_SHA,
-        ...item.simulatedClassifierVerdict,
-      };
+      cleanOnly[item.id] = { head_sha: SYNTHETIC_HEAD_SHA, ...item.simulatedClassifierVerdict };
     }
   }
-  const { summary } = runPrReviewOutcomeEvals({
-    mode: "live",
-    verdictsByCaseId: cleanOnly,
-  });
+  const { summary } = runPrReviewOutcomeEvals({ mode: "live", verdictsByCaseId: cleanOnly });
   assert.equal(summary.baselinePass, false);
   assert.equal(summary.truePositives, 0);
   assert.ok(summary.falseNegatives > 0);

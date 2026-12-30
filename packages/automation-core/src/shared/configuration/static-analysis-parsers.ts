@@ -216,8 +216,5 @@ export function parseStaticAnalysisChecksConfig(
   );
   const mode = parseStaticAnalysisMode(raw, "checks.staticAnalysis", rejections);
   const tools = parseStaticAnalysisToolsMap(raw.tools, rejections);
-  return {
-    ...(mode === undefined ? {} : { mode }),
-    ...(tools === undefined ? {} : { tools }),
-  };
+  return { ...(mode === undefined ? {} : { mode }), ...(tools === undefined ? {} : { tools }) };
 }

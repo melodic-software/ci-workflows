@@ -96,9 +96,7 @@ describe("feedback-ingress multi-repo routing and authenticated attachment GET",
         teamDomain: "https://scopetest.cloudflareaccess.com",
         policyAud: "aud-scope",
         fetchImpl: fetchJwks,
-        subjectAllowedRepositories: {
-          "alice@melodicsoftware.com": ["acme/alpha"],
-        },
+        subjectAllowedRepositories: { "alice@melodicsoftware.com": ["acme/alpha"] },
       },
       resolveSink: () => ({
         name: "noop",

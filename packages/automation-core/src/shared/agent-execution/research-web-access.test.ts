@@ -73,12 +73,7 @@ async function runStage(toolProfile: "readonly-research" | "readonly-inspect", e
       problems: JSON.stringify(written.harnessProblems ?? []),
     };
   });
-  return outcome as {
-    status: string;
-    failureClass?: string;
-    hasReport: boolean;
-    problems: string;
-  };
+  return outcome as { status: string; failureClass?: string; hasReport: boolean; problems: string };
 }
 
 test("research that opened a page keeps its report, also after single failed requests", async () => {

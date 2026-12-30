@@ -42,11 +42,7 @@ function intersectChecks(first: readonly string[], second: readonly string[]): r
 }
 
 function unconfirmed(reason: string): FailureConfirmationResult {
-  return Object.freeze({
-    confirmed: false,
-    reason,
-    overlappingChecks: Object.freeze([]),
-  });
+  return Object.freeze({ confirmed: false, reason, overlappingChecks: Object.freeze([]) });
 }
 
 export function confirmPersistentFailure(

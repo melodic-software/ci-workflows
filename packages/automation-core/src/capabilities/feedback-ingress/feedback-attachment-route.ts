@@ -125,10 +125,6 @@ export async function serveAuthenticatedAttachment(ctx: AttachmentGetContext): P
   }
   return new Response(toArrayBuffer(blob.bytes), {
     status: 200,
-    headers: {
-      ...ctx.cors,
-      ...ATTACHMENT_SECURITY_HEADERS,
-      "content-type": blob.mimeType,
-    },
+    headers: { ...ctx.cors, ...ATTACHMENT_SECURITY_HEADERS, "content-type": blob.mimeType },
   });
 }

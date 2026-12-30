@@ -21,12 +21,7 @@ test("evaluateWorkAdmission FSM enforces dependency ordering, holds, single-owne
   };
 
   const candidates: AdmissionCandidateInput[] = [
-    {
-      workItemId: asWorkItemId("101"),
-      state: "open",
-      priority: "low",
-      workStatus: "ready",
-    },
+    { workItemId: asWorkItemId("101"), state: "open", priority: "low", workStatus: "ready" },
     {
       workItemId: asWorkItemId("102"),
       state: "open",
@@ -48,12 +43,7 @@ test("evaluateWorkAdmission FSM enforces dependency ordering, holds, single-owne
       labels: ["session-owned"],
       workStatus: "ready",
     },
-    {
-      workItemId: asWorkItemId("104"),
-      state: "open",
-      priority: "high",
-      workStatus: "ready",
-    },
+    { workItemId: asWorkItemId("104"), state: "open", priority: "high", workStatus: "ready" },
     {
       workItemId: asWorkItemId("105"),
       state: "open",
@@ -61,12 +51,7 @@ test("evaluateWorkAdmission FSM enforces dependency ordering, holds, single-owne
       workStatus: "ready",
       cooldownUntilIso: "2026-12-15T00:00:00Z",
     },
-    {
-      workItemId: asWorkItemId("106"),
-      state: "open",
-      priority: "medium",
-      workStatus: "ready",
-    },
+    { workItemId: asWorkItemId("106"), state: "open", priority: "medium", workStatus: "ready" },
   ];
 
   const first = evaluateWorkAdmission({
@@ -93,10 +78,7 @@ test("evaluateWorkAdmission FSM enforces dependency ordering, holds, single-owne
     policy,
     candidates,
     openPullRequests: [{ prNumber: 55, body: "Closes #99", headRef: "automation/slot-1" }],
-    activeWork: first.admitted.map((d) => ({
-      workItemId: d.workItemId,
-      slotId: d.slotId,
-    })),
+    activeWork: first.admitted.map((d) => ({ workItemId: d.workItemId, slotId: d.slotId })),
     nowIso: "2026-12-13T12:00:00Z",
   });
   const rerunById = new Map(rerun.decisions.map((d) => [d.workItemId, d]));
@@ -182,11 +164,7 @@ test("evaluateWorkAdmission satisfies property-based FSM invariants across 200 r
       headRef: `automation/slot-${idx + 1}`,
     }));
 
-    const result = evaluateWorkAdmission({
-      policy,
-      candidates,
-      openPullRequests,
-    });
+    const result = evaluateWorkAdmission({ policy, candidates, openPullRequests });
 
     const reversed = evaluateWorkAdmission({
       policy,
@@ -222,10 +200,7 @@ test("evaluateWorkAdmission satisfies property-based FSM invariants across 200 r
       policy,
       candidates,
       openPullRequests,
-      activeWork: result.admitted.map((d) => ({
-        workItemId: d.workItemId,
-        slotId: d.slotId,
-      })),
+      activeWork: result.admitted.map((d) => ({ workItemId: d.workItemId, slotId: d.slotId })),
     });
     for (const id of result.admittedWorkItemIds) {
       assert.ok(!rerun.admittedWorkItemIds.includes(id));

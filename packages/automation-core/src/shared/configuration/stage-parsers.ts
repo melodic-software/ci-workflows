@@ -49,11 +49,7 @@ const SPEC_VERIFY_MODES: readonly StageMode[] = ["off", "advisory", "enforcing"]
 
 const STAGE_MODES: readonly StageMode[] = [...SPEC_VERIFY_MODES, "deterministic", "tiered", "llm"];
 
-const WORK_TYPE_SPEC = {
-  allowed: WORK_TYPES,
-  label: "work type",
-  notAFix: DEFAULT_THEN_APPLIES,
-};
+const WORK_TYPE_SPEC = { allowed: WORK_TYPES, label: "work type", notAFix: DEFAULT_THEN_APPLIES };
 
 const PROFILE_KEYS: ReadonlySet<string> = new Set([
   "workType",
@@ -77,11 +73,7 @@ export const STAGE_MAX_TURNS_RANGE = Object.freeze({ min: 1, max: 200 });
 export const STAGE_TIMEOUT_MINUTES_RANGE = Object.freeze({ min: 1, max: 75 });
 const ACTIVE_AUTHOR_COOLDOWN_RANGE = { min: 0, max: 1440 };
 
-const EFFORT_SPEC = {
-  allowed: EFFORT_ESCALATION,
-  label: "effort",
-  notAFix: DEFAULT_THEN_APPLIES,
-};
+const EFFORT_SPEC = { allowed: EFFORT_ESCALATION, label: "effort", notAFix: DEFAULT_THEN_APPLIES };
 
 function parseStageProfile(
   raw: unknown,
@@ -127,9 +119,7 @@ function readStageEscalateOn(params: {
   readonly warnings: ConfigWarning[];
 }): readonly string[] | undefined {
   const { rawStage, stageId, path, base, rejections, warnings } = params;
-  const parsed = readOptionalStringArray(rawStage, "escalateOn", path, rejections, {
-    minItems: 1,
-  });
+  const parsed = readOptionalStringArray(rawStage, "escalateOn", path, rejections, { minItems: 1 });
   if (parsed === undefined) {
     return base;
   }
@@ -293,9 +283,7 @@ export function parseStageConfigurations(
   readonly policyStages: Readonly<Record<string, StagePolicyEntry>>;
   readonly executionStages: Readonly<Record<string, StageExecutionConfig>>;
 } {
-  const policyStages: Record<string, StagePolicyEntry> = {
-    ...DEFAULT_AUTOMATION_CONFIG.stages,
-  };
+  const policyStages: Record<string, StagePolicyEntry> = { ...DEFAULT_AUTOMATION_CONFIG.stages };
   const executionStages = buildCanonicalExecutionStages(baseExecutionStages);
   for (const [stageId, execConfig] of Object.entries(baseExecutionStages)) {
     const canonicalId = normalizeStageKey(stageId);

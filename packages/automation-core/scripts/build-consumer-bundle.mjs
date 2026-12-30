@@ -283,9 +283,7 @@ export function checkConsumerTargets(
       errors.push(...diffManifestMetadata(manifestResult.manifest, contracts.manifest));
     }
     const ignoreNames = expectManifest ? new Set(["manifest.json"]) : new Set();
-    for (const err of diffDirectory(targets.resolverDir, contracts.modules, {
-      ignoreNames,
-    })) {
+    for (const err of diffDirectory(targets.resolverDir, contracts.modules, { ignoreNames })) {
       errors.push(`resolver: ${err}`);
     }
   }
@@ -357,9 +355,7 @@ function runVerifyManifestOnly(opts) {
   if (!opts.resolverDir) {
     throw new Error("--verify-manifest-only requires --resolver-dir.");
   }
-  const result = verifyManifestOnDisk(opts.resolverDir, {
-    checkPurity: opts.checkPurity,
-  });
+  const result = verifyManifestOnDisk(opts.resolverDir, { checkPurity: opts.checkPurity });
   if (!result.ok) {
     for (const err of result.errors) process.stderr.write(`ERROR: ${err}\n`);
     return 1;
@@ -387,10 +383,7 @@ export function main(argv = process.argv.slice(2)) {
     checkPurity: opts.checkPurity,
     tscPath: opts.tscPath,
   });
-  const targets = {
-    resolverDir: opts.resolverDir,
-    schemasDir: opts.schemasDir,
-  };
+  const targets = { resolverDir: opts.resolverDir, schemasDir: opts.schemasDir };
   const summary = summarizeRun(opts, contracts);
   if (opts.mode === "sync") {
     syncConsumerTargets(targets, contracts);

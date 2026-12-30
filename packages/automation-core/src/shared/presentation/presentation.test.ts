@@ -67,20 +67,8 @@ test("sticky card uses automation marker, partition vocabulary, short SHA, prove
       resolvedModelId: "claude-sonnet-5-5",
       rubricHash: "998877665544",
     },
-    partitions: [
-      {
-        partition: "part-1",
-        outcome: "pass",
-        findingsCount: 0,
-        summary: "All good",
-      },
-    ],
-    links: [
-      {
-        label: "Workflow Run",
-        url: "https://github.com/org/repo/actions/runs/1",
-      },
-    ],
+    partitions: [{ partition: "part-1", outcome: "pass", findingsCount: 0, summary: "All good" }],
+    links: [{ label: "Workflow Run", url: "https://github.com/org/repo/actions/runs/1" }],
     detailsBody: "No findings reported.",
   });
 

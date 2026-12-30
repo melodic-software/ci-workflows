@@ -282,16 +282,11 @@ export interface GardeningConfig {
 }
 
 export interface ImplementationConfig {
-  readonly inlineRefine: {
-    readonly enabled: boolean;
-  };
+  readonly inlineRefine: { readonly enabled: boolean };
 }
 
 export interface SimplificationConfig {
-  readonly cadence: {
-    readonly kind: SimplifyCadenceKind;
-    readonly threshold: number;
-  };
+  readonly cadence: { readonly kind: SimplifyCadenceKind; readonly threshold: number };
   readonly trigger: SimplifyTrigger;
   readonly everyMerges: number;
   readonly intervalHours: number;

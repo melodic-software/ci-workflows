@@ -53,11 +53,7 @@ function parsePipPins(text: string): Map<string, ParsedPipPin> | null {
     if (!match) return null;
     const key = normalizePipName(match[1] ?? "");
     if (pins.has(key)) return null;
-    pins.set(key, {
-      name: match[1] ?? "",
-      extras: match[2] ?? "",
-      version: match[3] ?? "",
-    });
+    pins.set(key, { name: match[1] ?? "", extras: match[2] ?? "", version: match[3] ?? "" });
   }
   return pins;
 }
@@ -185,14 +181,8 @@ function planLaggingDirectoryUpdate(params: {
       headline: `chore(deps): sync ${bumpedPin.name}==${bumpedPin.version} lockstep pin in ${params.laggingDir}`,
       summary: `Synced ${params.laggingDir} ${bumpedPin.name} (${laggingPin.version} -> ${bumpedPin.version}) from ${params.bumpedDir}`,
       updates: [
-        {
-          path: `${params.laggingDir}/requirements.in`,
-          contents: nextLaggingIn,
-        },
-        {
-          path: `${params.laggingDir}/requirements.txt`,
-          contents: params.bumpedTxt,
-        },
+        { path: `${params.laggingDir}/requirements.in`, contents: nextLaggingIn },
+        { path: `${params.laggingDir}/requirements.txt`, contents: params.bumpedTxt },
       ],
     };
   }

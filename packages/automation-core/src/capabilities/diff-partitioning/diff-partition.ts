@@ -90,10 +90,7 @@ function collectClassifiedFiles(
   files: readonly DiffFileInput[],
   patchesByPath: ReadonlyMap<string, string> | Readonly<Record<string, string>>,
   verifiedCopyMap?: ReadonlyMap<string, string> | Readonly<Record<string, string>>,
-): {
-  readonly allFiles: readonly ClassifiedDiffFile[];
-  readonly prePatchReviewableCount: number;
-} {
+): { readonly allFiles: readonly ClassifiedDiffFile[]; readonly prePatchReviewableCount: number } {
   const getPatch = (p: string): string =>
     patchesByPath instanceof Map
       ? (patchesByPath.get(p) ?? "")
@@ -129,9 +126,7 @@ function collectClassifiedFiles(
   }
   const blobDeduped = deduplicateSyncedPluginCopies(Object.freeze([...deduped.values()]));
   const prePatchReviewableCount = blobDeduped.filter((f) => f.category === "reviewable").length;
-  const allFiles = deduplicateIdenticalPatchCopies(blobDeduped, {
-    verifiedCopyMap,
-  });
+  const allFiles = deduplicateIdenticalPatchCopies(blobDeduped, { verifiedCopyMap });
   return { allFiles, prePatchReviewableCount };
 }
 
@@ -141,10 +136,7 @@ function buildDedupedSummary(allFiles: readonly ClassifiedDiffFile[]): DedupedSu
     Object.freeze(allFiles.filter((f) => categories.includes(f.category)).map((f) => f.filename));
   const renamesIn = (category: DiffFileCategory) =>
     Object.freeze(
-      filesIn(category).map((f) => ({
-        filename: f.filename,
-        old_filename: f.oldFilename,
-      })),
+      filesIn(category).map((f) => ({ filename: f.filename, old_filename: f.oldFilename })),
     );
   return Object.freeze({
     pure_renames: renamesIn("pure_rename"),
@@ -273,14 +265,7 @@ export function partitionPrDiff({
 
   const dedupedSummary = buildDedupedSummary(allFiles);
   const riskInputFiles = buildRiskInputFiles(allFiles);
-  const prMeta: PartitionPrMeta = {
-    prNumber,
-    headSha,
-    baseRef,
-    mergeBase,
-    title,
-    body,
-  };
+  const prMeta: PartitionPrMeta = { prNumber, headSha, baseRef, mergeBase, title, body };
   const totalReviewableBytes = reviewable.reduce((s, f) => s + f.patchBytes, 0);
   const base = {
     dedupedSummary,

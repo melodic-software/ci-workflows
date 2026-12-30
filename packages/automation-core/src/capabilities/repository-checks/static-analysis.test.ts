@@ -12,14 +12,7 @@ function finding(
   code: string,
   overrides: Partial<StaticAnalysisFinding> = {},
 ): StaticAnalysisFinding {
-  return {
-    tool: "ruff",
-    file: "src/app.py",
-    line: 1,
-    code,
-    message: code,
-    ...overrides,
-  };
+  return { tool: "ruff", file: "src/app.py", line: 1, code, message: code, ...overrides };
 }
 
 function compare(

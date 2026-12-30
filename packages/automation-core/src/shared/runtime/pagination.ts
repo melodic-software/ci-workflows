@@ -83,10 +83,7 @@ function appendBoundedItems<T>(
   }
   const room = maxItems - target.length;
   target.push(...incoming.slice(0, room));
-  return {
-    reachedCap: target.length >= maxItems,
-    droppedItems: incoming.length > room,
-  };
+  return { reachedCap: target.length >= maxItems, droppedItems: incoming.length > room };
 }
 
 function normalizeLimit(raw: number | undefined, fallback: number): number {
@@ -167,9 +164,6 @@ export async function paginateRestList<T>(
   return paginateGraphqlConnection(async (nextUrl, pageIndex) => {
     const page = await fetchPage({ nextUrl, page: pageIndex + 1 });
     const next = parseNextLink(page.linkHeader);
-    return {
-      nodes: page.items,
-      pageInfo: { hasNextPage: next !== null, endCursor: next },
-    };
+    return { nodes: page.items, pageInfo: { hasNextPage: next !== null, endCursor: next } };
   }, options);
 }

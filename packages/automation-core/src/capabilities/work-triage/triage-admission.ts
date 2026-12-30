@@ -91,12 +91,7 @@ export function evaluateWorkTriageAdmission(
       hasAcceptanceCriteria,
     };
   }
-  return {
-    admitted: true,
-    outcome: "ready",
-    reasons: [],
-    hasAcceptanceCriteria,
-  };
+  return { admitted: true, outcome: "ready", reasons: [], hasAcceptanceCriteria };
 }
 
 function classifyWorkType(

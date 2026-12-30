@@ -255,10 +255,7 @@ test("run-automation-core/handoff-contract.cjs judgeLeg classifies rate-limit, c
               resetsAt: 1767225600,
             },
           },
-          {
-            type: "assistant",
-            message: { content: [{ type: "text", text: "Continuing work." }] },
-          },
+          { type: "assistant", message: { content: [{ type: "text", text: "Continuing work." }] } },
         ],
         leg: { leg: "subscription" },
         exitCode: 1,

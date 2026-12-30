@@ -179,10 +179,7 @@ function parseCodexStatePayload(payload: string): CodexBodyParseResult {
   }
   return Object.freeze({
     found: true,
-    state: Object.freeze({
-      code_review: code.value,
-      security_review: sec.value,
-    }),
+    state: Object.freeze({ code_review: code.value, security_review: sec.value }),
     error: "",
   });
 }

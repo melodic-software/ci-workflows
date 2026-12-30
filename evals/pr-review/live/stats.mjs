@@ -11,10 +11,7 @@ export function wilson(p, n) {
   const denominator = 1 + z2 / n;
   const center = (p + z2 / (2 * n)) / denominator;
   const half = (Z95 / denominator) * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n));
-  return {
-    low: Math.max(0, center - half),
-    high: Math.min(1, center + half),
-  };
+  return { low: Math.max(0, center - half), high: Math.min(1, center + half) };
 }
 
 export function signFlipTest(diffs) {

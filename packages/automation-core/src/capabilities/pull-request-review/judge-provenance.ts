@@ -29,11 +29,7 @@ export function selectReducedJudgeProvenance(params: {
       active: params.securityVerdict !== "skip",
       provenance: params.securityProvenance,
     },
-    {
-      key: "spec-verify",
-      active: params.specStatus !== "skip",
-      provenance: params.specProvenance,
-    },
+    { key: "spec-verify", active: params.specStatus !== "skip", provenance: params.specProvenance },
   ];
   for (const candidate of candidates) {
     if (!candidate.active || candidate.provenance !== "") continue;

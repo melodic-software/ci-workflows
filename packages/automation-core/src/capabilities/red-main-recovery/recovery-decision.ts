@@ -131,10 +131,7 @@ export function decideRedMainRecovery(input: RecoveryDecisionInput): RecoveryDec
   const culpritIsRevert = isRevertCommit(input.culprit.message);
   const reasons = collectRollbackBlockers(input, culpritIsRevert);
   if (reasons.length === 0) {
-    return Object.freeze({
-      decision: "auto-revert",
-      reasons: Object.freeze([]),
-    });
+    return Object.freeze({ decision: "auto-revert", reasons: Object.freeze([]) });
   }
 
   const needsHuman = input.revertsInLast24h >= input.config.dailyCap || culpritIsRevert;

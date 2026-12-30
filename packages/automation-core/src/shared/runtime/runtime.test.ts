@@ -56,10 +56,7 @@ High-cardinality histogram buckets are intentionally deferred.
 
   assert.equal(kb.rules.length, 2);
   const byPath = matchOutOfScopeProposal(
-    {
-      title: "Refactor legacy parser",
-      paths: ["packages/legacy-shim/src/index.mjs"],
-    },
+    { title: "Refactor legacy parser", paths: ["packages/legacy-shim/src/index.mjs"] },
     kb,
   );
   assert.equal(byPath.matched, true);
@@ -141,17 +138,9 @@ test("retry helpers honor Retry-After, x-ratelimit-reset, jitter, monotonic timi
 test("pagination prevents silent truncation and detects cursor loops", async () => {
   const full = await paginateGraphqlConnection(async (after) => {
     if (after === null) {
-      return {
-        nodes: [1, 2],
-        pageInfo: { hasNextPage: true, endCursor: "c1" },
-        totalCount: 3,
-      };
+      return { nodes: [1, 2], pageInfo: { hasNextPage: true, endCursor: "c1" }, totalCount: 3 };
     }
-    return {
-      nodes: [3],
-      pageInfo: { hasNextPage: false, endCursor: "c2" },
-      totalCount: 3,
-    };
+    return { nodes: [3], pageInfo: { hasNextPage: false, endCursor: "c2" }, totalCount: 3 };
   });
   assert.equal(full.truncated, false);
   assert.equal(full.stopReason, "completed");
@@ -185,10 +174,7 @@ test("pagination prevents silent truncation and detects cursor loops", async () 
 
   const restResult = await paginateRestList(async ({ page }) => {
     if (page === 1) {
-      return {
-        items: ["x"],
-        linkHeader: '<https://api.github.com/items?page=2>; rel="next"',
-      };
+      return { items: ["x"], linkHeader: '<https://api.github.com/items?page=2>; rel="next"' };
     }
     return { items: ["y"], linkHeader: null };
   });

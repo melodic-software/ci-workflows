@@ -193,9 +193,7 @@ interface CheckedOtlpEndpoint {
 
 function settleBefore<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
-    signal.addEventListener("abort", () => reject(signal.reason), {
-      once: true,
-    });
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
     work.then(resolve, reject);
   });
 }
@@ -316,10 +314,7 @@ export async function exportOtlpPayload(
   const fetchFn = options.fetchFn ?? sendToChecked(endpoint);
   const response = await fetchFn(endpoint.url.toString(), {
     method: "POST",
-    headers: {
-      "content-type": "application/json",
-      ...(options.headers ?? {}),
-    },
+    headers: { "content-type": "application/json", ...(options.headers ?? {}) },
     body: JSON.stringify(options.payload),
     signal,
     redirect: "error",

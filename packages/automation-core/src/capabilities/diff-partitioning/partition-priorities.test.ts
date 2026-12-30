@@ -43,11 +43,7 @@ test("partitionPrDiff keeps Trojan-horse hunks, Tier-A files, and Tier-B code fi
     [tierBCode.filename]: patchFor(tierBCode.filename, mechanicalHunk(10, "## S0")),
   };
 
-  const result = partitionPrDiff({
-    files,
-    patchesByPath,
-    requireFullPatches: true,
-  });
+  const result = partitionPrDiff({ files, patchesByPath, requireFullPatches: true });
   assert.equal(result.tier, 1);
   assert.equal(result.coverageMode, "full");
   assert.equal(result.summary.totalFiles, 403);
@@ -88,11 +84,7 @@ test("partitionPrDiff still assigns Tier 3 when 400 same-shape Tier-C markdown f
     ]),
   );
 
-  const result = partitionPrDiff({
-    files,
-    patchesByPath,
-    requireFullPatches: true,
-  });
+  const result = partitionPrDiff({ files, patchesByPath, requireFullPatches: true });
   assert.equal(result.tier, 3);
   assert.equal(result.coverageMode, "risk-prioritized");
   assert.equal(result.summary.reviewableFiles, 400);
@@ -124,11 +116,7 @@ test("selectPathsForPatchFetch and partitionPrDiff collapse 350 uniform Tier-C d
     ]),
   );
 
-  const result = partitionPrDiff({
-    files,
-    patchesByPath,
-    requireFullPatches: true,
-  });
+  const result = partitionPrDiff({ files, patchesByPath, requireFullPatches: true });
   assert.equal(result.tier, 1);
   assert.equal(result.coverageMode, "full");
   assert.equal(result.summary.reviewableFiles, 1);
@@ -162,11 +150,7 @@ test("partitionPrDiff never collapses renames or overwrites oldFilename when a s
     files.map((f) => [f.filename, patchFor(f.filename, hunk)]),
   );
 
-  const result = partitionPrDiff({
-    files,
-    patchesByPath,
-    requireFullPatches: true,
-  });
+  const result = partitionPrDiff({ files, patchesByPath, requireFullPatches: true });
   assert.equal(result.summary.reviewableFiles, 2);
   assert.equal(result.dedupedSummary.copies_unchanged.length, 0);
   const gateEntry = result.riskInputFiles.find((f) => f.filename === "docs/b.md");
@@ -189,11 +173,7 @@ test("partitionPrDiff keeps agent, command, skill, and prompt markdown files un-
     promptDocs.map((f) => [f.filename, patchFor(f.filename, hunk)]),
   );
 
-  const result = partitionPrDiff({
-    files: promptDocs,
-    patchesByPath,
-    requireFullPatches: true,
-  });
+  const result = partitionPrDiff({ files: promptDocs, patchesByPath, requireFullPatches: true });
   assert.equal(result.summary.reviewableFiles, 5);
   assert.equal(result.dedupedSummary.copies_unchanged.length, 1);
   assert.deepEqual(
@@ -225,11 +205,7 @@ test("partitionPrDiff separates relative-link Tier-C markdown hunks by directory
     files.map((f) => [f.filename, patchFor(f.filename, hunk)]),
   );
 
-  const result = partitionPrDiff({
-    files,
-    patchesByPath,
-    requireFullPatches: true,
-  });
+  const result = partitionPrDiff({ files, patchesByPath, requireFullPatches: true });
   assert.equal(result.summary.reviewableFiles, 2);
   assert.equal(result.dedupedSummary.copies_unchanged.length, 2);
   assert.deepEqual(

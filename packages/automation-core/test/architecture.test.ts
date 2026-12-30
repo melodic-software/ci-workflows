@@ -91,11 +91,7 @@ const RETIRED_SYMBOL_PATTERN = new RegExp(
 
 function walkFiles(
   dir: string,
-  {
-    includeTests = false,
-  }: {
-    readonly includeTests?: boolean;
-  } = {},
+  { includeTests = false }: { readonly includeTests?: boolean } = {},
 ): string[] {
   if (!existsSync(dir)) return [];
   const out: string[] = [];
@@ -143,10 +139,8 @@ function isNodeBuiltin(spec: string): boolean {
 function resolveSelfReference(packageRoot: string, spec: string): string | null {
   const manifestFile = path.join(packageRoot, "package.json");
   if (!existsSync(manifestFile)) return null;
-  const manifest: {
-    readonly name: string;
-    readonly exports: Readonly<Record<string, string>>;
-  } = JSON.parse(readFileSync(manifestFile, "utf8"));
+  const manifest: { readonly name: string; readonly exports: Readonly<Record<string, string>> } =
+    JSON.parse(readFileSync(manifestFile, "utf8"));
   if (spec !== manifest.name && !spec.startsWith(`${manifest.name}/`)) {
     return null;
   }
@@ -906,10 +900,7 @@ test("Rule 9: every non-barrel automation-core/src module has at least one produ
     srcRoot: SRC_ROOT,
     allowlist: TEST_ONLY_MODULE_ALLOWLIST,
   });
-  assert.deepEqual(report, {
-    unreferencedModules: [],
-    staleAllowlistEntries: [],
-  });
+  assert.deepEqual(report, { unreferencedModules: [], staleAllowlistEntries: [] });
 });
 
 test("dead-module audit catches barrel-re-exported test-only modules and accepts production callers", (t) => {
@@ -922,11 +913,7 @@ test("dead-module audit catches barrel-re-exported test-only modules and accepts
   };
   write(
     "package.json",
-    JSON.stringify({
-      imports: {
-        "#automation-core": "./packages/automation-core/src/index.ts",
-      },
-    }),
+    JSON.stringify({ imports: { "#automation-core": "./packages/automation-core/src/index.ts" } }),
   );
   write("packages/automation-core/package.json", JSON.stringify({ name: "@example/core" }));
   write(

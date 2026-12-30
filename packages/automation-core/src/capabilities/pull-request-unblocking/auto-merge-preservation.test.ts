@@ -42,11 +42,7 @@ test("snapshotPrAutoMergeState normalizes GraphQL pullRequest nodes and eval pay
       isInMergeQueue: false,
       autoMergeRequest: null,
     }),
-    {
-      pullRequestId: "PR_kwDO456",
-      isInMergeQueue: false,
-      autoMergeEnabled: false,
-    },
+    { pullRequestId: "PR_kwDO456", isInMergeQueue: false, autoMergeEnabled: false },
   );
 
   assert.deepEqual(
@@ -108,10 +104,7 @@ test("rearmAutoMergeAfterPush re-arms enabled PRs, skips disabled PRs without po
   const okPort = {
     async enableAutoMerge(input: AutoMergeRearmInput) {
       calls.push(input);
-      return {
-        enabledAt: "2026-12-21T14:50:00Z",
-        mergeMethod: input.mergeMethod,
-      };
+      return { enabledAt: "2026-12-21T14:50:00Z", mergeMethod: input.mergeMethod };
     },
   };
 
@@ -140,11 +133,7 @@ test("rearmAutoMergeAfterPush re-arms enabled PRs, skips disabled PRs without po
 
   let disabledCalled = false;
   const skipped = await rearmAutoMergeAfterPush({
-    state: {
-      pullRequestId: "PR_kwDO200",
-      isInMergeQueue: false,
-      autoMergeEnabled: false,
-    },
+    state: { pullRequestId: "PR_kwDO200", isInMergeQueue: false, autoMergeEnabled: false },
     newHeadOid: NEW_SHA,
     port: {
       async enableAutoMerge() {

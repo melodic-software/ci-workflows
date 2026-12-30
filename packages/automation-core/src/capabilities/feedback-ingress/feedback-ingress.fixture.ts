@@ -49,11 +49,8 @@ function createMemoryFs() {
 async function createHandlerFixture() {
   const nowMs = 1_800_000_000_000;
   const nowSec = Math.floor(nowMs / 1000);
-  const ghCalls: Array<{
-    readonly url: string;
-    readonly method: string;
-    readonly body: unknown;
-  }> = [];
+  const ghCalls: Array<{ readonly url: string; readonly method: string; readonly body: unknown }> =
+    [];
   const mockGhFetch = async (url: string, init?: RequestInit) => {
     ghCalls.push({
       url,
@@ -62,9 +59,7 @@ async function createHandlerFixture() {
     });
     if (url.includes("/contents/")) {
       return new Response(
-        JSON.stringify({
-          content: { html_url: "https://github.com/acme/demo/blob/main/att.png" },
-        }),
+        JSON.stringify({ content: { html_url: "https://github.com/acme/demo/blob/main/att.png" } }),
         { status: 201 },
       );
     }

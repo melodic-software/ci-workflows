@@ -12,17 +12,8 @@ import type {
 const STAGE_VERDICT_PRIORITY: Readonly<
   Record<ValidatePartitionReviewParams["stage"], Readonly<Record<string, number>>>
 > = Object.freeze({
-  "code-review": Object.freeze({
-    fail: 4,
-    "changes-requested": 3,
-    escalate: 2,
-    pass: 1,
-  }),
-  "security-review": Object.freeze({
-    fail: 3,
-    escalate: 2,
-    pass: 1,
-  }),
+  "code-review": Object.freeze({ fail: 4, "changes-requested": 3, escalate: 2, pass: 1 }),
+  "security-review": Object.freeze({ fail: 3, escalate: 2, pass: 1 }),
 });
 
 const BLOCKED_PASS_VERDICT = Object.freeze({
@@ -54,12 +45,7 @@ function failPartition(
   reason: string,
   findings: readonly ReviewFindingRecord[] = [],
 ): PartitionValidationResult {
-  return Object.freeze({
-    ok: false,
-    verdict: "fail",
-    reason,
-    findings: Object.freeze(findings),
-  });
+  return Object.freeze({ ok: false, verdict: "fail", reason, findings: Object.freeze(findings) });
 }
 
 function checkPartitionBinding(
@@ -172,11 +158,7 @@ export function reducePartitionLane(params: {
   } = params;
   if (partitions.length === 0) {
     failureReasons.push(`${lane}: no partitions present in summary`);
-    return {
-      verdict: "fail",
-      missingPartitionIds: [],
-      hasNonMissingFailure: true,
-    };
+    return { verdict: "fail", missingPartitionIds: [], hasNonMissingFailure: true };
   }
   const priorityTable = STAGE_VERDICT_PRIORITY[lane];
   let worstPriority = 0;

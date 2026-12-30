@@ -277,8 +277,5 @@ export function verifyUpstreamPromptSnapshots(
     verifySingleSnapshot(fileName, lock, snapshotMap, errors);
   }
 
-  return Object.freeze({
-    ok: errors.length === 0,
-    errors: Object.freeze(errors),
-  });
+  return Object.freeze({ ok: errors.length === 0, errors: Object.freeze(errors) });
 }

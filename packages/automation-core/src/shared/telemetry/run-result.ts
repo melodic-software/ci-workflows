@@ -61,27 +61,15 @@ export function resolveCostAttribution(params: {
   readonly explicitSource?: CostSource | undefined;
 }): AgentExecutionCost {
   if (params.explicitSource !== undefined) {
-    return Object.freeze({
-      amountUsd: params.costUsd ?? null,
-      source: params.explicitSource,
-    });
+    return Object.freeze({ amountUsd: params.costUsd ?? null, source: params.explicitSource });
   }
   if (params.authMode === "oauth-secret" || params.authMode === "local-session") {
-    return Object.freeze({
-      amountUsd: params.costUsd ?? null,
-      source: "subscription-included",
-    });
+    return Object.freeze({ amountUsd: params.costUsd ?? null, source: "subscription-included" });
   }
   if (typeof params.costUsd === "number" && Number.isFinite(params.costUsd)) {
-    return Object.freeze({
-      amountUsd: params.costUsd,
-      source: "cli-reported",
-    });
+    return Object.freeze({ amountUsd: params.costUsd, source: "cli-reported" });
   }
-  return Object.freeze({
-    amountUsd: null,
-    source: "unknown",
-  });
+  return Object.freeze({ amountUsd: null, source: "unknown" });
 }
 
 function normalizeUsage(usage: AgentUsage): AgentUsage {

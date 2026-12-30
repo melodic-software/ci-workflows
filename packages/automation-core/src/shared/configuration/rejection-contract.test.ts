@@ -60,11 +60,7 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
 });
 
 test("stage policy inherits every execution stage field, in a stable key order", () => {
-  const inherited = {
-    mode: "advisory",
-    escalateOn: ["schema"],
-    skipPaths: ["docs/**"],
-  };
+  const inherited = { mode: "advisory", escalateOn: ["schema"], skipPaths: ["docs/**"] };
   const outcome = parseAutomationConfig({
     schemaVersion: 1,
     execution: { stages: { "merge-risk": inherited } },
@@ -97,9 +93,7 @@ test("capabilities keep every setting they are given, leave a missing value out,
     "capabilities | Expected capabilities to be an object, found a list with 0 item(s). Fix: write its settings in braces, as schemas/v1/automation.schema.json in melodic-software/ci-workflows names them. Not a fix: deleting it, because none of its settings then apply | invalid-object",
   ]);
   assert.deepEqual(
-    rejectionsFor({
-      capabilities: { explore: true, "run-checks": { enabled: "false" } },
-    }),
+    rejectionsFor({ capabilities: { explore: true, "run-checks": { enabled: "false" } } }),
     [
       "capabilities.explore | Expected capability to be an object, found true. Fix: write its settings in braces, as schemas/v1/automation.schema.json in melodic-software/ci-workflows names them. Not a fix: deleting it, because none of its settings then apply | invalid-object",
       'capabilities.run-checks.enabled | Expected true or false, found "false". Fix: write true or false without quotes. Not a fix: deleting the setting, because the default then applies | invalid-boolean',
@@ -111,9 +105,7 @@ test("a capability and its activities take exactly the keys of the schema, and b
   const { properties } = JSON.parse(
     readFileSync(path.join(findRepoRoot(), "schemas/v1/automation.schema.json"), "utf8"),
   ).$defs.capabilityPolicy;
-  const withCapability = (entry: object) => ({
-    capabilities: { "recover-red-main": entry },
-  });
+  const withCapability = (entry: object) => ({ capabilities: { "recover-red-main": entry } });
   const withActivity = (entry: object) =>
     withCapability({ activities: { "push-red-main-revert": entry } });
   const everyKeyOf = (schemaProperties: object) =>
@@ -326,9 +318,7 @@ test("the loader words a rule about a name as its schema describes it", () => {
     [
       execution.properties.mcpServers.items.properties.envSecretRefs.items,
       {
-        execution: {
-          mcpServers: [{ name: "a", transport: "stdio", envSecretRefs: ["not one"] }],
-        },
+        execution: { mcpServers: [{ name: "a", transport: "stdio", envSecretRefs: ["not one"] }] },
       },
     ],
     [reviewers.properties.trustedBots.items, { reviewers: { trustedBots: ["not one"] } }],

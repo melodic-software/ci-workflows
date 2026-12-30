@@ -42,11 +42,7 @@ export function reduceSpecVerifyStage(params: {
   readonly degradation?: DegradationContextInput | undefined;
   readonly failureReasons: string[];
   readonly degradedReasons: string[];
-}): {
-  readonly specStatus: string;
-  readonly specProvenance: string;
-  readonly verifyHold: boolean;
-} {
+}): { readonly specStatus: string; readonly specProvenance: string; readonly verifyHold: boolean } {
   if (params.specSkip && !params.runSpecVerify) {
     return { specStatus: "skip", specProvenance: "", verifyHold: false };
   }
@@ -70,11 +66,7 @@ export function reduceSpecVerifyStage(params: {
     });
     if (specTier3.degraded) {
       if (specTier3.reason) params.degradedReasons.push(specTier3.reason);
-      return {
-        specStatus: "skip",
-        specProvenance: specTier3.provenance,
-        verifyHold: false,
-      };
+      return { specStatus: "skip", specProvenance: specTier3.provenance, verifyHold: false };
     }
   }
   return { specStatus: "hold", specProvenance: "", verifyHold: true };

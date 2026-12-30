@@ -69,10 +69,7 @@ export function buildCanonicalExecutionStages(
   }
   for (const [stageId, execConfig] of Object.entries(baseExecutionStages)) {
     const canonicalId = normalizeStageKey(stageId);
-    executionStages[canonicalId] = {
-      ...(executionStages[canonicalId] ?? {}),
-      ...execConfig,
-    };
+    executionStages[canonicalId] = { ...(executionStages[canonicalId] ?? {}), ...execConfig };
   }
   return executionStages;
 }
@@ -92,10 +89,7 @@ export function resolveStageEnabledAndMode(params: {
   readonly path: string;
   readonly allowedModes: readonly NonNullable<StagePolicyEntry["mode"]>[];
   readonly rejections: Rejection[];
-}): {
-  readonly enabled: boolean | undefined;
-  readonly mode: StageExecutionConfig["mode"];
-} {
+}): { readonly enabled: boolean | undefined; readonly mode: StageExecutionConfig["mode"] } {
   const explicitEnabled = readOptionalBoolean(
     params.rawStage,
     "enabled",
@@ -105,11 +99,7 @@ export function resolveStageEnabledAndMode(params: {
   const explicitMode = readOptionalEnumValue(
     params.rawStage.mode,
     `${params.path}.mode`,
-    {
-      allowed: params.allowedModes,
-      label: "stage mode",
-      notAFix: DEFAULT_THEN_APPLIES,
-    },
+    { allowed: params.allowedModes, label: "stage mode", notAFix: DEFAULT_THEN_APPLIES },
     params.rejections,
   );
   let enabled = params.base.enabled;

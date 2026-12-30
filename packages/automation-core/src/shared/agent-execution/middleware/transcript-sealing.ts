@@ -59,10 +59,7 @@ export function sealLanePayload(
 ): SealedEnvelope {
   const publicKey = parseSealPublicKey(recipientKey);
   const ephemeral = crypto.generateKeyPairSync("x25519");
-  const sharedSecret = crypto.diffieHellman({
-    privateKey: ephemeral.privateKey,
-    publicKey,
-  });
+  const sharedSecret = crypto.diffieHellman({ privateKey: ephemeral.privateKey, publicKey });
   const salt = crypto.randomBytes(16);
   const iv = crypto.randomBytes(12);
   const derivedKey = deriveSealKey(sharedSecret, salt);

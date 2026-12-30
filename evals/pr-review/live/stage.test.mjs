@@ -80,10 +80,7 @@ async function createCase(repo, { baseFiles, baseMode, headFiles }) {
 const respond = (value) => ({ ok: true, json: async () => value });
 async function fetchImpl(url, { headers }) {
   assert.equal(headers.authorization, "Bearer secret-token");
-  const texts = {
-    "pulls/5": { title: TITLE, body: BODY },
-    "issues/7": { body: ISSUE_BODY },
-  };
+  const texts = { "pulls/5": { title: TITLE, body: BODY }, "issues/7": { body: ISSUE_BODY } };
   return respond(texts[url.split("/").slice(-2).join("/")]);
 }
 
@@ -330,9 +327,7 @@ const FAILURES = [
   {
     name: "an edited linked issue",
     failureClass: "source-drift",
-    change: {
-      linkedIssues: [{ number: 7, bodySha256: sha256Hex("another body") }],
-    },
+    change: { linkedIssues: [{ number: 7, bodySha256: sha256Hex("another body") }] },
   },
   {
     name: "a commit that cannot be fetched",

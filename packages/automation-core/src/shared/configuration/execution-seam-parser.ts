@@ -189,13 +189,7 @@ export function parseExecutionSeam(
     rejections,
     warnings,
   });
-  applyStageMap({
-    rawMap: raw.stages,
-    path: "execution.stages",
-    stages,
-    rejections,
-    warnings,
-  });
+  applyStageMap({ rawMap: raw.stages, path: "execution.stages", stages, rejections, warnings });
 
   return {
     defaultHarness,

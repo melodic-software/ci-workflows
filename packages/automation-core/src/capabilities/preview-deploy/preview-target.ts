@@ -1,9 +1,6 @@
 import { stripBiDiControlChars } from "#shared/presentation/index.ts";
 
-export const PREVIEW_TARGET_KINDS = Object.freeze({
-  pullRequest: "pr",
-  issue: "issue",
-} as const);
+export const PREVIEW_TARGET_KINDS = Object.freeze({ pullRequest: "pr", issue: "issue" } as const);
 export type PreviewTargetKind = (typeof PREVIEW_TARGET_KINDS)[keyof typeof PREVIEW_TARGET_KINDS];
 
 const TARGET_NUMBER_RE = /^[1-9][0-9]{0,9}$/u;

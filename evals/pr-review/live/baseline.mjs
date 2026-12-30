@@ -13,10 +13,7 @@ const caseFile = (file, label) => file.replace(/\.json$/u, `.${label}s.json`);
 export function readBaseline(file) {
   const summary = readJson(file);
   if (summary.cases) return summary;
-  return {
-    ...summary,
-    cases: LABELS.flatMap((label) => readJson(caseFile(file, label)).cases),
-  };
+  return { ...summary, cases: LABELS.flatMap((label) => readJson(caseFile(file, label)).cases) };
 }
 
 export function writeBaseline(summary, dir = BASELINE_DIR) {

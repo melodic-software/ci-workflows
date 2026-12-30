@@ -30,14 +30,7 @@ test("writeGithubOutputs appends formatted outputs, skips undefined, normalizes 
   const file = path.join(dir, "github-output.txt");
   try {
     writeGithubOutputs(
-      {
-        single: "abc",
-        num: 42,
-        flag: true,
-        empty: null,
-        skipped: undefined,
-        body: "a\nb",
-      },
+      { single: "abc", num: 42, flag: true, empty: null, skipped: undefined, body: "a\nb" },
       file,
     );
     const written = readFileSync(file, "utf8");

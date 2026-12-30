@@ -27,10 +27,7 @@ export type SchemaValidateFn = (
   data: unknown,
 ) =>
   | Promise<{ readonly valid: boolean; readonly errors: readonly string[] }>
-  | {
-      readonly valid: boolean;
-      readonly errors: readonly string[];
-    };
+  | { readonly valid: boolean; readonly errors: readonly string[] };
 
 export interface ExecutionRoutingInput {
   readonly workType: WorkType;

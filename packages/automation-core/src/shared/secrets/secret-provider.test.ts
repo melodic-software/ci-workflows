@@ -29,12 +29,8 @@ test("collectSecretValues recursively extracts nested structured fields while pr
     envVar: "CLAUDE_CODE_OAUTH_TOKEN",
     secretName: "CLAUDE_CODE_OAUTH_TOKEN",
     value: "Bearer top-secret-token-1234",
-    extraEnv: {
-      OPENAI_API_KEY: "sk-extra-5678",
-    },
-    headers: {
-      authorization: "Bearer header-secret-xyz",
-    },
+    extraEnv: { OPENAI_API_KEY: "sk-extra-5678" },
+    headers: { authorization: "Bearer header-secret-xyz" },
     metadata,
   };
 
@@ -78,19 +74,13 @@ test("the token broker accepts plain HTTP only for an allowed exact loopback hos
       brokerUrl,
       oidcToken: "oidc-jwt",
       allowInsecureLocalHttp,
-      fetchFn: async (url) => ({
-        ok: true,
-        status: 200,
-        text: async () => `token-from ${url}`,
-      }),
+      fetchFn: async (url) => ({ ok: true, status: 200, text: async () => `token-from ${url}` }),
     });
 
   for (const host of ["[::1]", "127.0.0.1", "localhost"]) {
     const url = `http://${host}:8080/token`;
     assert.equal((await exchange(url, true)).value, `token-from ${url}`);
-    await assert.rejects(() => exchange(url, false), {
-      code: "SECRET_BROKER_URL_INVALID",
-    });
+    await assert.rejects(() => exchange(url, false), { code: "SECRET_BROKER_URL_INVALID" });
   }
   for (const host of ["[::2]", "[::ffff:127.0.0.1]", "127.0.0.2"]) {
     await assert.rejects(() => exchange(`http://${host}:8080/token`, true), {
@@ -115,10 +105,7 @@ test("resolveSecretCredential resolves env provider for plaintext, JSON, and sel
     envVar: "CUSTOM_JSON_CRED",
     secretName: "CUSTOM_JSON_CRED",
     env: {
-      CUSTOM_JSON_CRED: JSON.stringify({
-        token: "tok-123",
-        headers: { "x-api-key": "hdr-456" },
-      }),
+      CUSTOM_JSON_CRED: JSON.stringify({ token: "tok-123", headers: { "x-api-key": "hdr-456" } }),
     },
   });
   assert.equal(structured.value, "tok-123");
@@ -149,10 +136,7 @@ test("resolveSecretCredential supports vault-exec and custom-command without she
       return {
         stdout: JSON.stringify({
           data: {
-            data: {
-              apiKey: "vault-secret-gemini",
-              extraEnv: { GOOGLE_CLOUD_PROJECT: "proj-1" },
-            },
+            data: { apiKey: "vault-secret-gemini", extraEnv: { GOOGLE_CLOUD_PROJECT: "proj-1" } },
           },
         }),
         stderr: "",
@@ -280,10 +264,7 @@ test("collectSecretValues extracts nested leaves from preserved JSON auth docume
     secretName: "kv/data/automation/codex",
     preserveJsonDocument: true,
     command: ["vault", "kv", "get", "-format=json", "kv/automation/codex"],
-    executor: async () => ({
-      stdout: JSON.stringify({ data: { data: authDoc } }),
-      stderr: "",
-    }),
+    executor: async () => ({ stdout: JSON.stringify({ data: { data: authDoc } }), stderr: "" }),
   });
   assert.deepEqual(JSON.parse(resolved.value), authDoc);
 

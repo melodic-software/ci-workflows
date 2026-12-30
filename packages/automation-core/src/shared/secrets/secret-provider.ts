@@ -15,10 +15,7 @@ const execFileAsync = promisify(execFile);
 export type SecretCommandExecutor = (
   command: string,
   args: readonly string[],
-  options: {
-    readonly env: Readonly<Record<string, string>>;
-    readonly timeoutMs: number;
-  },
+  options: { readonly env: Readonly<Record<string, string>>; readonly timeoutMs: number },
 ) => Promise<{ readonly stdout: string; readonly stderr: string }>;
 
 export type SecretHttpFetch = (

@@ -10,11 +10,7 @@ test("buildGithubApiHeaders sets standard GitHub REST headers and omits empty op
   });
 
   assert.deepEqual(
-    buildGithubApiHeaders({
-      token: "tok_123",
-      jsonBody: true,
-      userAgent: "example-agent",
-    }),
+    buildGithubApiHeaders({ token: "tok_123", jsonBody: true, userAgent: "example-agent" }),
     {
       Accept: GITHUB_JSON_ACCEPT,
       "X-GitHub-Api-Version": GITHUB_API_VERSION,
@@ -33,8 +29,6 @@ test("buildGithubApiHeaders trims token and userAgent and supports custom accept
       accept: "application/vnd.github.raw+json",
       includeApiVersion: false,
     }),
-    {
-      Accept: "application/vnd.github.raw+json",
-    },
+    { Accept: "application/vnd.github.raw+json" },
   );
 });

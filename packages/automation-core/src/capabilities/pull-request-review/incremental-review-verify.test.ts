@@ -64,12 +64,7 @@ test("prior review candidates require the canonical workflow and a matching bran
 });
 
 test("classifyReviewRunOrigin classifies pr-head, base-branch-trusted, and invalid runs", () => {
-  const baseRun = {
-    id: 1,
-    run_attempt: 1,
-    path: REVIEW_CALLER_PATH,
-    head_branch: "main",
-  };
+  const baseRun = { id: 1, run_attempt: 1, path: REVIEW_CALLER_PATH, head_branch: "main" };
   assert.equal(classifyReviewRunOrigin({ ...baseRun, event: "pull_request" }, "main"), "pr-head");
   assert.equal(
     classifyReviewRunOrigin({ ...baseRun, event: "pull_request_target" }, "main"),

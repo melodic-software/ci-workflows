@@ -106,11 +106,7 @@ test("a refused document changes no other outcome", async () => {
   const auth = await runLeg("spec-verify", [...REFUSED, AUTH_FAILED], 1);
   assert.equal(auth.runResult.failureClass, "auth");
 
-  const accepted = {
-    type: "result",
-    subtype: "success",
-    structured_output: { verdict: "pass" },
-  };
+  const accepted = { type: "result", subtype: "success", structured_output: { verdict: "pass" } };
   const corrected = await runLeg("spec-verify", [...REFUSED, accepted], 0);
   assert.equal(corrected.runResult.status, "pass");
   assert.equal(corrected.runResult.failureClass, undefined);

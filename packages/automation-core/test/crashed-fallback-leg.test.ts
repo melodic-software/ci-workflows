@@ -17,10 +17,7 @@ for (const lane of LANES) {
       test(`${lane} fails when its fallback ends ${result} without a failure class on ${partitions.length} partition(s)`, () => {
         const failureClasses = Object.fromEntries(partitions.map((id) => [id, "rate-limit"]));
         const reduced = reduceReviewLane(lane, [RATE_LIMITED, { leg: "fallback", result }], {
-          partitions: partitions.map((partitionId) => ({
-            id: partitionId.slice(1),
-            partitionId,
-          })),
+          partitions: partitions.map((partitionId) => ({ id: partitionId.slice(1), partitionId })),
           codexFallback: {
             codePartitionFailureClasses: failureClasses,
             securityPartitionFailureClasses: failureClasses,

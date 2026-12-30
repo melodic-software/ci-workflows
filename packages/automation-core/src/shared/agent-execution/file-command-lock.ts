@@ -282,11 +282,7 @@ export async function withFileCommandLock<T>(
     }
   } finally {
     if (tamperError !== undefined) {
-      const unneutralized = neutralizeTamperedArtifacts({
-        snapshots,
-        actionsDir,
-        tamperedPaths,
-      });
+      const unneutralized = neutralizeTamperedArtifacts({ snapshots, actionsDir, tamperedPaths });
       if (unneutralized.length > 0) {
         tamperError = new SecurityGuardError(
           "LOCK_TARGET_TAMPERED",

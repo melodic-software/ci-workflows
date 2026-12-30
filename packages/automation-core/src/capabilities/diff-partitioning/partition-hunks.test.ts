@@ -15,24 +15,9 @@ test("partitionPrDiff deduplicates identical hunk patches even without git blob 
   const copies = Array.from({ length: 39 }, (_, i) => `plugins/p${i}/lib/a.mjs`);
   const files = [
     { filename: "lib/a.mjs", status: "M", additions: 1, deletions: 1 },
-    ...copies.map((filename) => ({
-      filename,
-      status: "M",
-      additions: 1,
-      deletions: 1,
-    })),
-    {
-      filename: "plugins/one-byte-diff/lib/a.mjs",
-      status: "M",
-      additions: 1,
-      deletions: 1,
-    },
-    {
-      filename: "plugins/added-not-modified/lib/a.mjs",
-      status: "A",
-      additions: 1,
-      deletions: 1,
-    },
+    ...copies.map((filename) => ({ filename, status: "M", additions: 1, deletions: 1 })),
+    { filename: "plugins/one-byte-diff/lib/a.mjs", status: "M", additions: 1, deletions: 1 },
+    { filename: "plugins/added-not-modified/lib/a.mjs", status: "A", additions: 1, deletions: 1 },
   ];
   const patchesByPath: Record<string, string> = {
     "lib/a.mjs": patchFor("lib/a.mjs", hunk),
@@ -44,11 +29,7 @@ test("partitionPrDiff deduplicates identical hunk patches even without git blob 
     "plugins/added-not-modified/lib/a.mjs": patchFor("plugins/added-not-modified/lib/a.mjs", hunk),
   };
 
-  const result = partitionPrDiff({
-    files,
-    patchesByPath,
-    requireFullPatches: true,
-  });
+  const result = partitionPrDiff({ files, patchesByPath, requireFullPatches: true });
   assert.equal(result.tier, 1);
   assert.equal(result.coverageMode, "full");
   assert.equal(result.summary.totalFiles, 42);
@@ -84,11 +65,7 @@ test("partitionPrDiff refuses unverified differing-blob copies and unrelated sam
     ),
   };
 
-  const result = partitionPrDiff({
-    files,
-    patchesByPath,
-    requireFullPatches: true,
-  });
+  const result = partitionPrDiff({ files, patchesByPath, requireFullPatches: true });
   assert.equal(result.summary.reviewableFiles, 3);
   assert.equal(result.dedupedSummary.copies_unchanged.length, 0);
   const reviewed = result.partitions[0]?.manifest.required_files_reviewed ?? [];
@@ -236,11 +213,7 @@ test("selectPathsForPatchFetch and partitionPrDiff collapse 400 identical Tier-C
     ]),
   );
 
-  const result = partitionPrDiff({
-    files,
-    patchesByPath,
-    requireFullPatches: true,
-  });
+  const result = partitionPrDiff({ files, patchesByPath, requireFullPatches: true });
   assert.equal(result.tier, 1);
   assert.equal(result.coverageMode, "full");
   assert.equal(result.summary.totalFiles, 400);

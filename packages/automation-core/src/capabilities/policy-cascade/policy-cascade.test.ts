@@ -95,9 +95,7 @@ test("evaluateBreakGlassEligibility blocks self-edits and grants trusted red-mai
 });
 
 test("mergePolicyCascade composes org -> repo (with owner-threat-model fallback) -> touched nested policies only", () => {
-  const plan = buildPolicyDiscoveryPlan({
-    changedFiles: ["packages/billing/charge.ts"],
-  });
+  const plan = buildPolicyDiscoveryPlan({ changedFiles: ["packages/billing/charge.ts"] });
   assert.deepEqual(plan.nestedCandidatePaths, [
     "packages/REVIEW-POLICY.md",
     "packages/billing/REVIEW-POLICY.md",
@@ -121,18 +119,11 @@ test("mergePolicyCascade composes org -> repo (with owner-threat-model fallback)
         content: "Billing strict invariant",
         sha: "333",
       },
-      {
-        path: "packages/untouched/REVIEW-POLICY.md",
-        content: "Should be excluded",
-        sha: "444",
-      },
+      { path: "packages/untouched/REVIEW-POLICY.md", content: "Should be excluded", sha: "444" },
     ],
     touchedDirectories: plan.touchedDirectories,
     selfEdit: plan.selfEdit,
-    breakGlass: evaluateBreakGlassEligibility({
-      labels: [],
-      policySelfEdit: false,
-    }),
+    breakGlass: evaluateBreakGlassEligibility({ labels: [], policySelfEdit: false }),
   });
 
   assert.equal(fallbackMerged.usedFallbackThreatModel, true);
@@ -143,23 +134,14 @@ test("mergePolicyCascade composes org -> repo (with owner-threat-model fallback)
   assert.doesNotMatch(fallbackMerged.markdown, /Should be excluded/u);
 
   const repoPreferred = mergePolicyCascade({
-    orgDefaults: {
-      path: "standards/review/policy-defaults.md",
-      content: "Org Risk Axis",
-    },
-    repoPolicy: {
-      path: "docs/review/policy.md",
-      content: "Canonical 4-Axis Repo Policy",
-    },
+    orgDefaults: { path: "standards/review/policy-defaults.md", content: "Org Risk Axis" },
+    repoPolicy: { path: "docs/review/policy.md", content: "Canonical 4-Axis Repo Policy" },
     fallbackThreatModel: {
       path: "docs/review/owner-threat-model.md",
       content: "Legacy Owner Threat Model",
     },
     selfEdit: detectPolicySelfEdit(["docs/review/policy.md"]),
-    breakGlass: evaluateBreakGlassEligibility({
-      labels: ["break-glass"],
-      policySelfEdit: true,
-    }),
+    breakGlass: evaluateBreakGlassEligibility({ labels: ["break-glass"], policySelfEdit: true }),
   });
 
   assert.equal(repoPreferred.usedFallbackThreatModel, false);
@@ -185,10 +167,7 @@ test("mergePolicyCascade reports each policy layer's size in UTF-8 bytes", () =>
   const merged = mergePolicyCascade({
     repoPolicy: { path: "docs/review/policy.md", content: "Règle 🚀" },
     selfEdit: detectPolicySelfEdit([]),
-    breakGlass: evaluateBreakGlassEligibility({
-      labels: [],
-      policySelfEdit: false,
-    }),
+    breakGlass: evaluateBreakGlassEligibility({ labels: [], policySelfEdit: false }),
   });
   assert.deepEqual(
     merged.sources.map((source) => source.bytes),

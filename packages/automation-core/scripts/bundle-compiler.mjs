@@ -257,9 +257,7 @@ export function collectResolverSources(sourceRoot, { slices = [], checkPurity = 
       }
       tsModules.set(
         file.relPath,
-        transformSourceModule(file.relPath, readFileSync(absFile, "utf8"), {
-          checkPurity,
-        }),
+        transformSourceModule(file.relPath, readFileSync(absFile, "utf8"), { checkPurity }),
       );
       sourcePaths.push(file.repoPath);
     }
@@ -281,11 +279,7 @@ export function compileResolverBundle(
   try {
     writeFileSync(join(stageDir, "package.json"), '{"type":"module"}\n', "utf8");
     const tsconfig = {
-      compilerOptions: {
-        ...BASE_TSC_OPTIONS,
-        rootDir,
-        outDir: "./out",
-      },
+      compilerOptions: { ...BASE_TSC_OPTIONS, rootDir, outDir: "./out" },
       include: ["src/shared/**/*.ts"],
     };
     writeFileSync(

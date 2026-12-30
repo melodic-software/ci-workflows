@@ -26,12 +26,7 @@ const SHA_HEAD = "4".repeat(40);
 test("extractFailingCheckNames omits aggregate CI Status wrapper when specific jobs fail", () => {
   const checks = extractFailingCheckNames([
     { id: 1, name: "CI Status", conclusion: "failure" },
-    {
-      id: 2,
-      name: "Unit Tests",
-      conclusion: "failure",
-      failedSteps: ["npm test"],
-    },
+    { id: 2, name: "Unit Tests", conclusion: "failure", failedSteps: ["npm test"] },
     { id: 3, name: "Lint", conclusion: "success" },
   ]);
   assert.deepEqual(checks, ["Unit Tests", "Unit Tests: npm test"]);
@@ -42,11 +37,7 @@ test("extractFailingCheckNames omits aggregate CI Status wrapper when specific j
 
 test("confirmPersistentFailure and attributeRedMainCulprit isolate unique green-to-red transition", () => {
   const confirmed = confirmPersistentFailure(
-    {
-      attempt: 1,
-      conclusion: "failure",
-      failingChecks: ["Unit Tests", "Lint"],
-    },
+    { attempt: 1, conclusion: "failure", failingChecks: ["Unit Tests", "Lint"] },
     { attempt: 2, conclusion: "failure", failingChecks: ["Unit Tests"] },
   );
   assert.equal(confirmed.confirmed, true);
@@ -71,16 +62,8 @@ test("confirmPersistentFailure and attributeRedMainCulprit isolate unique green-
 
   const statusCulprit = classifyCommitStatus({
     conclusion: "failure",
-    firstAttempt: {
-      attempt: 1,
-      conclusion: "failure",
-      failingChecks: ["Unit Tests"],
-    },
-    latestAttempt: {
-      attempt: 2,
-      conclusion: "failure",
-      failingChecks: ["Unit Tests"],
-    },
+    firstAttempt: { attempt: 1, conclusion: "failure", failingChecks: ["Unit Tests"] },
+    latestAttempt: { attempt: 2, conclusion: "failure", failingChecks: ["Unit Tests"] },
     headFailingChecks: ["Unit Tests"],
     requireConfirmedRerun: true,
   });
@@ -89,11 +72,7 @@ test("confirmPersistentFailure and attributeRedMainCulprit isolate unique green-
   const attr = attributeRedMainCulprit({
     baseGreenSha: SHA_GREEN,
     range: range ?? [],
-    statusesBySha: {
-      [SHA_MID]: "green",
-      [SHA_CULPRIT]: statusCulprit,
-      [SHA_HEAD]: "red",
-    },
+    statusesBySha: { [SHA_MID]: "green", [SHA_CULPRIT]: statusCulprit, [SHA_HEAD]: "red" },
   });
   assert.equal(attr.culpritSha, SHA_CULPRIT);
 });
@@ -180,12 +159,7 @@ test("decideRedMainRecovery enforces caps, age limits, revert loops, and clean a
 test("evaluateClearedDemotionIssues closes issues whose failing SHA is an ancestor of a newer green tip", () => {
   const result = evaluateClearedDemotionIssues({
     openDemotionIssues: [
-      {
-        number: 10,
-        title: "Red main",
-        failingSha: SHA_CULPRIT,
-        createdAt: "2026-12-22T10:00:00Z",
-      },
+      { number: 10, title: "Red main", failingSha: SHA_CULPRIT, createdAt: "2026-12-22T10:00:00Z" },
       {
         number: 11,
         title: "Newer red main",

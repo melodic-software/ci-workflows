@@ -65,11 +65,7 @@ function resolveAllowedRawOwnerSet(options?: PrefetchUrlValidationOptions): Read
 function tokenizeListInput(
   raw: string | readonly string[] | undefined,
   label: string,
-): {
-  readonly ok: boolean;
-  readonly items: readonly unknown[];
-  readonly error: string;
-} {
+): { readonly ok: boolean; readonly items: readonly unknown[]; readonly error: string } {
   if (raw === undefined || raw === "") return { ok: true, items: [], error: "" };
   if (Array.isArray(raw)) return { ok: true, items: [...raw], error: "" };
   const trimmed = String(raw).trim();
@@ -81,11 +77,7 @@ function tokenizeListInput(
     const parsed: unknown = JSON.parse(trimmed);
     return Array.isArray(parsed)
       ? { ok: true, items: parsed, error: "" }
-      : {
-          ok: false,
-          items: [],
-          error: `${label} JSON must be an array of strings`,
-        };
+      : { ok: false, items: [], error: `${label} JSON must be an array of strings` };
   } catch {
     return { ok: false, items: [], error: `${label} JSON is malformed` };
   }
@@ -111,11 +103,7 @@ function decodeAllowedHostsInput(raw: string | readonly string[] | undefined): {
     const parsed: unknown = JSON.parse(trimmed);
     return Array.isArray(parsed)
       ? { ok: true, items: parsed, error: "" }
-      : {
-          ok: false,
-          items: [],
-          error: "allowedPrefetchHosts JSON must be an array of hostnames",
-        };
+      : { ok: false, items: [], error: "allowedPrefetchHosts JSON must be an array of hostnames" };
   } catch {
     return { ok: false, items: [], error: "allowedPrefetchHosts JSON is malformed" };
   }
@@ -170,11 +158,7 @@ function validateContextRepoItem(
   currentOwner: string,
 ): { readonly ok: boolean; readonly slug: string; readonly error: string } {
   if (typeof item !== "string") {
-    return {
-      ok: false,
-      slug: "",
-      error: "context-repos entries must be strings",
-    };
+    return { ok: false, slug: "", error: "context-repos entries must be strings" };
   }
   const cleaned = stripBiDiControlChars(item).trim();
   if (cleaned === "") return { ok: true, slug: "", error: "" };
@@ -199,11 +183,7 @@ function validateContextRepoItem(
 export function parseContextRepos(
   raw: string | readonly string[] | undefined,
   currentRepository: string,
-): {
-  readonly ok: boolean;
-  readonly repos: readonly string[];
-  readonly error: string;
-} {
+): { readonly ok: boolean; readonly repos: readonly string[]; readonly error: string } {
   const tokenized = tokenizeListInput(raw, "context-repos");
   if (!tokenized.ok) return { ok: false, repos: [], error: tokenized.error };
   const [currentOwner = ""] = currentRepository.split("/");
@@ -269,11 +249,7 @@ function validateSinglePrefetchUrl(
   rawUrl: string,
   extraAllowedHosts?: ReadonlySet<string> | readonly string[],
   options?: PrefetchUrlValidationOptions,
-): {
-  readonly ok: boolean;
-  readonly normalized: string;
-  readonly error: string;
-} {
+): { readonly ok: boolean; readonly normalized: string; readonly error: string } {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -285,11 +261,7 @@ function validateSinglePrefetchUrl(
     };
   }
   if (parsed.protocol !== "https:") {
-    return {
-      ok: false,
-      normalized: "",
-      error: `prefetch-urls entry "${rawUrl}" must use https:`,
-    };
+    return { ok: false, normalized: "", error: `prefetch-urls entry "${rawUrl}" must use https:` };
   }
   if (parsed.username !== "" || parsed.password !== "") {
     return {
@@ -320,11 +292,7 @@ export function parsePrefetchUrls(
   raw: string | readonly string[] | undefined,
   extraAllowedHosts?: string | readonly string[] | undefined,
   options?: PrefetchUrlValidationOptions,
-): {
-  readonly ok: boolean;
-  readonly urls: readonly string[];
-  readonly error: string;
-} {
+): { readonly ok: boolean; readonly urls: readonly string[]; readonly error: string } {
   const parsedExtraHosts = parseAllowedPrefetchHosts(extraAllowedHosts);
   if (!parsedExtraHosts.ok) return { ok: false, urls: [], error: parsedExtraHosts.error };
   const extraHostSet =
@@ -336,11 +304,7 @@ export function parsePrefetchUrls(
 
   for (const item of tokenized.items) {
     if (typeof item !== "string") {
-      return {
-        ok: false,
-        urls: [],
-        error: "prefetch-urls entries must be strings",
-      };
+      return { ok: false, urls: [], error: "prefetch-urls entries must be strings" };
     }
     const cleaned = stripBiDiControlChars(item).trim();
     if (cleaned === "") continue;

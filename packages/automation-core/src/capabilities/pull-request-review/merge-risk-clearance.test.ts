@@ -62,10 +62,7 @@ test("a prior release never clears a fresh blocking finding", () => {
 });
 
 test("a warnings-only security escalation is advisory with or without an owner release", () => {
-  const warned = {
-    ...basePass,
-    securityVerdictsByPartition: review("escalate", "warning"),
-  };
+  const warned = { ...basePass, securityVerdictsByPartition: review("escalate", "warning") };
   for (const options of [{}, { ownerRelease }, { ownerRelease, dependabotTier: "review" }]) {
     const result = reducePrPipelineVerdicts({ ...warned, ...options });
     assert.equal(result.pipelineOutcome, "pass");

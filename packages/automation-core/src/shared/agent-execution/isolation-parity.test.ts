@@ -204,11 +204,7 @@ test("runtime-isolation verifies ambient env, managed settings, sudo/docker/bwra
     let passedTargets: readonly string[] = [];
     await withFileCommandLock(
       {
-        baseEnv: {
-          GITHUB_ENV: ghEnv,
-          GITHUB_OUTPUT: ghOutput,
-          RUNNER_WORKSPACE: runnerWork,
-        },
+        baseEnv: { GITHUB_ENV: ghEnv, GITHUB_OUTPUT: ghOutput, RUNNER_WORKSPACE: runnerWork },
         cliDir,
       },
       async (targets) => {

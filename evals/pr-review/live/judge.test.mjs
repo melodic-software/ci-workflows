@@ -49,9 +49,7 @@ test("an answer that skips or repeats a finding is a judge failure", async (t) =
       promptPath: path.join(dir, "prompt.md"),
       invoke: async () => ({
         failureClass: "",
-        structuredOutput: {
-          matches: indexes.map((index) => ({ index, sameDefect: false })),
-        },
+        structuredOutput: { matches: indexes.map((index) => ({ index, sameDefect: false })) },
       }),
     });
   assert.equal((await judge([1, 0])).failureClass, "");

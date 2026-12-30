@@ -82,10 +82,7 @@ test("only comments marked trusted are selected or read for a triage marker", ()
       body: "<!-- automation-work-triage -->\nNot marked trusted",
       created_at: "2026-12-13T03:00:00Z",
     }),
-  ].map((comment) => ({
-    ...comment,
-    authorTrusted: ["2", "3"].includes(comment.id),
-  }));
+  ].map((comment) => ({ ...comment, authorTrusted: ["2", "3"].includes(comment.id) }));
 
   const selected = selectWorkItemComments(comments);
   assert.equal(selected.length, 2);

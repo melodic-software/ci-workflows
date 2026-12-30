@@ -76,12 +76,7 @@ export function parseWorkItemId(rawId: string | number): WorkItemId {
 }
 
 export function toWorkItemRef(snapshot: WorkItemSnapshot): WorkItemRef {
-  return {
-    provider: snapshot.provider,
-    id: snapshot.id,
-    url: snapshot.url,
-    title: snapshot.title,
-  };
+  return { provider: snapshot.provider, id: snapshot.id, url: snapshot.url, title: snapshot.title };
 }
 
 interface IssueContext {

@@ -19,9 +19,7 @@ async function runWith(response: {
   const outputDir = path.join(tempRoot, "out");
   fs.mkdirSync(outputDir, { recursive: true });
   try {
-    const pipeline = createExecutionPipeline({
-      processExecutor: async () => response,
-    });
+    const pipeline = createExecutionPipeline({ processExecutor: async () => response });
     const report = await pipeline.run({
       runId: "gh-run-200",
       capability: "pull-request-review",
@@ -94,11 +92,7 @@ test("a non-zero exit before the first turn records the first stderr error line"
 });
 
 test("the recorded stderr line is bounded so the persisted problem keeps it", async () => {
-  const report = await runWith({
-    exitCode: 1,
-    stderr: `Error: ${"x".repeat(1000)}`,
-    stdout: "",
-  });
+  const report = await runWith({ exitCode: 1, stderr: `Error: ${"x".repeat(1000)}`, stdout: "" });
   const line = (report.runResult.harnessProblems ?? []).find(
     (p): p is string => typeof p === "string" && p.startsWith("harness exited"),
   );
@@ -135,11 +129,7 @@ test("a non-zero exit after turns adds no zero-turn problem", async () => {
   const report = await runWith({
     exitCode: 1,
     stderr: "Error: late failure",
-    stdout: JSON.stringify({
-      type: "result",
-      subtype: "error_during_execution",
-      num_turns: 3,
-    }),
+    stdout: JSON.stringify({ type: "result", subtype: "error_during_execution", num_turns: 3 }),
   });
   assert.equal(report.outcome.turnsUsed, 3);
   assert.equal(

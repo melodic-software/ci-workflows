@@ -87,10 +87,7 @@ function buildJsonMcpServerMap(
       };
       continue;
     }
-    map[entry.name] = {
-      type: entry.transport,
-      url: entry.url,
-    };
+    map[entry.name] = { type: entry.transport, url: entry.url };
   }
   return map;
 }

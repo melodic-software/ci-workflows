@@ -21,14 +21,8 @@ export interface ValidateSemanticClassifierOutputParams {
 }
 
 export type SemanticClassifierValidationResult =
-  | {
-      readonly ok: true;
-      readonly verdict: SemanticClassifierVerdictRecord;
-    }
-  | {
-      readonly ok: false;
-      readonly reason: string;
-    };
+  | { readonly ok: true; readonly verdict: SemanticClassifierVerdictRecord }
+  | { readonly ok: false; readonly reason: string };
 
 export interface EvaluateSemanticClassifierGateParams {
   readonly mode: SemanticClassifierMode;

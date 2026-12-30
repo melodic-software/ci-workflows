@@ -53,9 +53,7 @@ test("splitPatchIntoLineBoundedChunks enforces byte bounds across large hunks", 
 test("partitionPrDiff assigns Tier 1 full, Tier 2 partitioned, and Tier 3 risk-prioritized", () => {
   const tier1 = partitionPrDiff({
     files: [{ filename: "src/app.ts", additions: 3, deletions: 1 }],
-    patchesByPath: {
-      "src/app.ts": patchFor("src/app.ts", "@@ -1 +1 @@\n-a\n+b\n"),
-    },
+    patchesByPath: { "src/app.ts": patchFor("src/app.ts", "@@ -1 +1 @@\n-a\n+b\n") },
   });
   assert.equal(tier1.tier, 1);
   assert.equal(tier1.coverageMode, "full");
@@ -158,11 +156,7 @@ test("selectPathsForPatchFetch and partitionPrDiff deduplicate blob-identical sy
   const patchesByPath = Object.fromEntries(
     selection.pathsToFetch.map((p) => [p, patchFor(p, hunk)]),
   );
-  const result = partitionPrDiff({
-    files: combined,
-    patchesByPath,
-    requireFullPatches: true,
-  });
+  const result = partitionPrDiff({ files: combined, patchesByPath, requireFullPatches: true });
   assert.equal(result.tier, 1);
   assert.equal(result.coverageMode, "full");
   assert.equal(result.summary.totalFiles, 344);
@@ -299,9 +293,7 @@ test("selectPathsForPatchFetch and partitionPrDiff collapse banner-shifted synce
       "plugins/diverged/lib/prerequisites.mjs": divergedPatch,
       ".changes/plugin-00/chore-sync-prereq.md": fragPatch,
     },
-    verifiedCopyMap: {
-      "plugins/plugin-00/lib/prerequisites.mjs": "lib/prerequisites.mjs",
-    },
+    verifiedCopyMap: { "plugins/plugin-00/lib/prerequisites.mjs": "lib/prerequisites.mjs" },
     requireFullPatches: true,
   });
 

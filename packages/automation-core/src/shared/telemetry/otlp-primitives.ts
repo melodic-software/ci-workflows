@@ -241,9 +241,7 @@ export function buildOtlpSpanRecord(params: {
     resourceSpans: [
       Object.freeze({
         resource: Object.freeze({
-          attributes: toOtlpAttributes({
-            "service.name": params.serviceName ?? "automation-core",
-          }),
+          attributes: toOtlpAttributes({ "service.name": params.serviceName ?? "automation-core" }),
         }),
         scopeSpans: [
           Object.freeze({

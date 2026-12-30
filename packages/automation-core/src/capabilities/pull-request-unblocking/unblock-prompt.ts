@@ -88,12 +88,7 @@ export function buildUnblockPrompt(input: UnblockPromptInput): UnblockPromptArti
     ? `${truncateUtf8ToBytes(rawPrompt, maxBytes - utf8ByteLength(PROMPT_CUT_NOTE))}${PROMPT_CUT_NOTE}`
     : rawPrompt;
 
-  return {
-    promptText,
-    bytes: utf8ByteLength(promptText),
-    truncated,
-    includedCheckNames,
-  };
+  return { promptText, bytes: utf8ByteLength(promptText), truncated, includedCheckNames };
 }
 
 export function renderUnblockStatusComment(input: {
@@ -113,12 +108,7 @@ export function renderUnblockStatusComment(input: {
     heading: `Unblock Pull Request - ${input.outcome}`,
     outcome: stickyOutcome,
     sha: input.sha,
-    meta: {
-      pr: input.prNumber,
-      sha: input.sha,
-      outcome: input.outcome,
-      attempt: input.attempt,
-    },
+    meta: { pr: input.prNumber, sha: input.sha, outcome: input.outcome, attempt: input.attempt },
     summary: input.summary,
     ...(input.judgeProvenance === undefined ? {} : { judgeProvenance: input.judgeProvenance }),
     ...(input.links === undefined ? {} : { links: input.links }),

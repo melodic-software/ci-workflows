@@ -75,9 +75,7 @@ async function orFail(failureClass, what, action) {
   try {
     return await action();
   } catch (error) {
-    throw new StagingError(failureClass, `${what}: ${error.message}`, {
-      cause: error,
-    });
+    throw new StagingError(failureClass, `${what}: ${error.message}`, { cause: error });
   }
 }
 
@@ -113,10 +111,7 @@ async function fetchMetadata(caseDef, api) {
   const linkedIssues = [];
   for (const { number, bodySha256 } of caseDef.linkedIssues) {
     const issue = await fetchPublicJson(`${repo}/issues/${number}`, api);
-    linkedIssues.push({
-      number,
-      body: recordedText(issue.body, bodySha256, `issue #${number}`),
-    });
+    linkedIssues.push({ number, body: recordedText(issue.body, bodySha256, `issue #${number}`) });
   }
   return {
     pullNumber: caseDef.pr,
@@ -340,11 +335,7 @@ async function stageInto(caseDir, caseDef, { lane, git, standardsRoot, overrides
   const partitions = [];
   for (const { partitionId, coverage, sources } of planPartitions(env, lane, matrix)) {
     const workingDir = path.join(caseDir, partitionId);
-    const manifest = await checkoutPartition(git, env, {
-      repo: caseDef.repo,
-      workingDir,
-      sources,
-    });
+    const manifest = await checkoutPartition(git, env, { repo: caseDef.repo, workingDir, sources });
     partitions.push({ partitionId, workingDir, coverage, manifest });
   }
   fs.rmSync(stagingDir, { recursive: true });

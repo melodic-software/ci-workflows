@@ -59,11 +59,7 @@ test("summarizeFindings stays under the environment variable limit, dropping the
   const wide = "\u0001".repeat(600);
   const result = summarizeFindings(
     [{ severity: "critical", message: wide, remediation: wide }],
-    Array.from({ length: 60 }, () => ({
-      severity: "warning",
-      message: wide,
-      suggestion: wide,
-    })),
+    Array.from({ length: 60 }, () => ({ severity: "warning", message: wide, suggestion: wide })),
   );
   assert.ok(result.length > 0 && result.length < 50);
   assert.equal(result[0]?.severity, "critical");

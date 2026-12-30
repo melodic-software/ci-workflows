@@ -80,11 +80,7 @@ test("runPrePushVerificationGate enforces failure rejection, timeout, and staged
       readStagedTreeHash: () => "tree-1",
       runCommand: ({ env }) => {
         assert.equal(env.GH_TOKEN, undefined);
-        return {
-          status: 1,
-          stdout: "",
-          stderr: "comment-lint: disallowed comment on src/a.ts:4",
-        };
+        return { status: 1, stdout: "", stderr: "comment-lint: disallowed comment on src/a.ts:4" };
       },
     },
   });

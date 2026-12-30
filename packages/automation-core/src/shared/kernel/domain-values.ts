@@ -318,10 +318,7 @@ export const KEBAB_CASE_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
 export const ISO_DATE_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/u;
 export const BYTES_PER_KB = 1024;
 
-export const CONWIP_DEFAULTS = Object.freeze({
-  LOW_WATER: 10,
-  HIGH_WATER: 25,
-});
+export const CONWIP_DEFAULTS = Object.freeze({ LOW_WATER: 10, HIGH_WATER: 25 });
 
 export const CHECK_SEVERITIES = Object.freeze({
   ERROR: "error" as const,
