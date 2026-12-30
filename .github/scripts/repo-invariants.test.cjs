@@ -496,10 +496,10 @@ test("internal helper workflows (_*.yml) never request OIDC id-token: write or i
       `${rel} must not declare top-level id-token: write (innermost reusable workflow overrides OIDC job_workflow_ref; extract a composite action under .github/actions/ instead)`,
     );
     for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
-      assert.notEqual(
-        job?.permissions?.["id-token"],
-        "write",
-        `${rel}#${jobId} must not declare id-token: write (extract a composite action under .github/actions/ so OIDC job_workflow_ref stays bound to the allowlisted caller workflow)`,
+      const isBoundToCalledWorkflow = /^\$\/\.github\/workflows\/(?!_)/u.test(job?.uses ?? "");
+      assert.ok(
+        isBoundToCalledWorkflow || job?.permissions?.["id-token"] !== "write",
+        `${rel}#${jobId} must not declare id-token: write unless it calls a public workflow of this repository (OIDC job_workflow_ref names the innermost workflow; extract a composite action under .github/actions/ instead)`,
       );
       for (const ref of collectCompositeUses(job?.steps)) {
         assert.equal(
