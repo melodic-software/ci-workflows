@@ -240,10 +240,8 @@ try {
     Write-Output ("Analyzing $total embedded run: block(s); a reported line is the line" +
         ' in the action.yml it was extracted from.')
 
-    if (-not $env:RUNNER_TEMP) {
-        $env:RUNNER_TEMP = $workdir
-    }
-    $standards = & bash $downloadStandards
+    $downloads = $env:RUNNER_TEMP ? $env:RUNNER_TEMP : $workdir
+    $standards = & env "RUNNER_TEMP=$downloads" bash $downloadStandards
     if ($LASTEXITCODE -ne 0) {
         Write-Annotation -Message 'the settings could not be downloaded from melodic-software/standards.'
         exit 2
