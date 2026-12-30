@@ -44,6 +44,7 @@ const PROTECTED_PATHS: readonly string[] = Object.freeze([
   "packages/automation-core/src/shared/kernel/hard-billing-paths.ts",
   "packages/automation-core/src/shared/kernel/routine-paths.ts",
   "standards/review/**",
+  "vendor/playwright/**",
   "vendor/yaml.min.cjs",
 ]);
 
