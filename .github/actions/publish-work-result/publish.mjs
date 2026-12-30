@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
+import { harnessProblemTexts } from "#automation-core/telemetry";
+
 import { mergeHarnessProblems } from "../../scripts/automation-harness-problems.mjs";
 import { resolvePublishEnv } from "./publish-env.mjs";
 import { publishReadyWork } from "./ready-work.mjs";
@@ -318,11 +320,7 @@ export async function publishWork({
   if (hasArtifact && !pushWorkFailed && !isCheckpoint && resolveOutcome !== "failure") {
     const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
     status = normalizeWorkStatus(data.status);
-    if (Array.isArray(data.harness_problems)) {
-      harnessProblems = data.harness_problems.filter(
-        (p) => typeof p === "string" && p.trim() !== "",
-      );
-    }
+    harnessProblems = harnessProblemTexts(data.harness_problems);
     summary = String(data.summary || "").trim();
     if (status === "ready") {
       ({ status, prNumber, summary, issueAction } = await publishReadyWork({

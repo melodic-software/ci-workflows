@@ -49,10 +49,6 @@
         "minLength": 1
       }
     },
-    "harness_problems": {
-      "type": "array",
-      "maxItems": 10,
-      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
-    }
+    "harness_problems": { "$ref": "../../shared/telemetry/harness-problems.schema.json" }
   }
 }

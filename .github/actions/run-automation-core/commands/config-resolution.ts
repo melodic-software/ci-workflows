@@ -265,6 +265,9 @@ export function buildResolvedConfigOutputs(params: {
     ),
     "telemetry-otel": String(params.config.telemetry.otel),
     "telemetry-sink": params.config.telemetry.sink,
+    "harness-problem-issues": params.config.telemetry.harnessProblemIssues.enabled
+      ? JSON.stringify(params.config.telemetry.harnessProblemIssues)
+      : "",
     "reviewers-trusted-bots": JSON.stringify(params.config.reviewers.trustedBots),
     "check-tools": JSON.stringify(params.config.checks.tools),
     "checks-pre-pr-command": params.config.checks.prePrCommand ?? "",

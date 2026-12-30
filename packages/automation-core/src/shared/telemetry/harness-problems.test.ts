@@ -3,8 +3,10 @@ import test from "node:test";
 
 import {
   deduplicateHarnessProblems,
+  fingerprintHarnessProblem,
   formatHarnessProblemText,
   type HarnessProblemInput,
+  harnessProblemTexts,
   isHarnessProblemInput,
   sanitizeHarnessProblems,
   sanitizeHarnessProblemV1,
@@ -12,6 +14,58 @@ import {
 } from "./index.ts";
 
 const PRIVATE_PATH = "/home/<user>/work/private-repo/secret.ts";
+
+for (const [name, subjects] of [
+  [
+    "a file",
+    [
+      "GUIDE.md",
+      "`guide.md`",
+      "docs/GUIDE.md",
+      "./GUIDE.md:12",
+      "/home/<user>/work/repo/GUIDE.md",
+      "C:\\work\\repo\\GUIDE.md",
+      "GUIDE.md (repository root)",
+    ],
+  ],
+  ["a numbered file", ["part-01.diff", "context/part-12.diff"]],
+  [
+    "a host",
+    ["registry.example.org", "registry.example.org:443", "https://registry.example.org/a"],
+  ],
+  ["a command", ["npm run check", "npm  run check", "`npm run check`"]],
+] as const) {
+  test(`every spelling of ${name} has one fingerprint`, () => {
+    const prints = new Set(subjects.map(fingerprintHarnessProblem));
+    assert.equal(prints.size, 1);
+    assert.match([...prints][0] ?? "", /^[0-9a-f]{16}$/u);
+  });
+}
+
+test("different subjects have different fingerprints, and an unusable one has none", () => {
+  const subjects = ["GUIDE.md", "GUIDE.txt", "npm run check", "npm run test", "part-1.diff"];
+  assert.equal(new Set(subjects.map(fingerprintHarnessProblem)).size, subjects.length);
+  for (const unusable of [undefined, "", " / ", "404", "[REDACTED_HOST]"]) {
+    assert.equal(fingerprintHarnessProblem(unusable), undefined, unusable);
+  }
+});
+
+test("a subject keeps its name and loses private details", () => {
+  const subjectOf = (subject: unknown) =>
+    sanitizeHarnessProblemV1({ category: "environment", subject, summary: "missing" })?.subject;
+  assert.equal(subjectOf(PRIVATE_PATH), "secret.ts");
+  assert.equal(subjectOf("https://build.corp/x?token=1"), "[REDACTED_HOST]");
+  assert.equal(subjectOf(7), undefined);
+});
+
+test("harnessProblemTexts reads strings and objects and drops the rest", () => {
+  const object = { category: "timeout", subject: "npm test", summary: "stopped" };
+  assert.deepEqual(harnessProblemTexts(["plain", object, 7, { summary: " " }, " "]), [
+    "plain",
+    "[timeout] stopped",
+  ]);
+  assert.deepEqual(harnessProblemTexts("plain"), []);
+});
 
 test("an absolute path in tool is redacted on every output path", () => {
   const entry = { category: "tool-error", tool: PRIVATE_PATH, summary: "read failed" } as const;

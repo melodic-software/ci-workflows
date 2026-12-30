@@ -21,4 +21,4 @@ Decide whether a pull request requires human owner sign-off and whether follow-u
 3. If `policyGovernance.policySelfEdit` is `true`, always set `humanReviewRequired: true`, `scopeDeltaChanged: true`, and `breakGlassApproved: false`.
 4. Set `scopeDeltaChanged: false` only when follow-up commits strictly address review feedback, formatting, or tests without altering original intent, architecture, or risk boundaries; set `true` otherwise or when no prior approval exists.
 5. Bind `head_sha` to the exact 40-hex commit SHA from `classifier-context.json`. Set `axis: "none"` when `humanReviewRequired` is `false`.
-6. Report broken harness/context issues via `report_harness_problem` (mid-run, if available) and `harness_problems`; omit `harness_problems` otherwise. Emit exactly one JSON object matching the supplied output schema, with no extra prose.
+6. Report broken harness/context issues via `report_harness_problem` (mid-run, if available) and `harness_problems`, with the affected file, command, host or tool as `subject`; omit `harness_problems` otherwise. Emit exactly one JSON object matching the supplied output schema, with no extra prose.

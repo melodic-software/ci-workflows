@@ -1,10 +1,12 @@
 export { appendJsonlRecord } from "#shared/runtime/index.ts";
 
 export { deduplicateHarnessProblems } from "./harness-problem-dedupe.ts";
+export { fingerprintHarnessProblem } from "./harness-problem-fingerprint.ts";
 export {
   formatHarnessProblemText,
   HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
   type HarnessProblemInput,
+  harnessProblemTexts,
   isHarnessProblemInput,
   MAX_TELEMETRY_HARNESS_PROBLEM_LEN,
   MAX_TELEMETRY_HARNESS_PROBLEMS,

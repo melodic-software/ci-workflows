@@ -1,4 +1,4 @@
-import type { StageReport } from "#shared/kernel/index.ts";
+import type { HarnessProblemEntry, StageReport } from "#shared/kernel/index.ts";
 import {
   formatShortSha,
   renderPrBriefing,
@@ -15,7 +15,7 @@ export interface SimplifyAgentOutput {
   readonly verification_command: string;
   readonly verification_passed: boolean;
   readonly summary: string;
-  readonly harness_problems?: readonly string[] | undefined;
+  readonly harness_problems?: readonly HarnessProblemEntry[] | undefined;
 }
 
 export interface EvaluateSimplifyResultInput {

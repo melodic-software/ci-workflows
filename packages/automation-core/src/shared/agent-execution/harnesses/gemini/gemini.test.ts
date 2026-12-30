@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { activeKillSwitch, resolveEffectiveSwitches } from "#shared/configuration/index.ts";
 import { type AgentInvocation, SecurityGuardError } from "#shared/kernel/index.ts";
+import { readOutputSchema } from "#shared/runtime/index.ts";
 
 import {
   createExecutionPipeline,
@@ -40,10 +41,7 @@ test("geminiDriver registers with google provider and runs end-to-end with chunk
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "gemini-driver-"));
   const adHocSchemaPath = path.join(PACKAGE_ROOT, "src/capabilities/ad-hoc/ad-hoc.schema.json");
-  const adHocSchema = JSON.parse(fs.readFileSync(adHocSchemaPath, "utf8")) as Record<
-    string,
-    unknown
-  >;
+  const adHocSchema = readOutputSchema(adHocSchemaPath);
 
   const secretKey = "AIzaSyGeminiPipelineSecretToken123456";
   const payloadJson = JSON.stringify({

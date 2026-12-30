@@ -73,4 +73,4 @@ runs:
       with:
         github-token: ${{ inputs.github-token }}
         script: >-
-          await require(require("node:path").join(process.env.ACTION_PATH, "report.cjs")).runWithBudget({ github, context, core, actionPath: process.env.ACTION_PATH });
+          await require(require("node:path").join(process.env.ACTION_PATH, "report.cjs")).runWithBudget({ github, context, core });

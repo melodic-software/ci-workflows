@@ -292,10 +292,17 @@ export interface SimplificationConfig {
   readonly intervalHours: number;
 }
 
+export interface HarnessProblemIssuesConfig {
+  readonly enabled: boolean;
+  readonly threshold: number;
+  readonly windowDays: number;
+}
+
 export interface TelemetryConfig {
   readonly otel: boolean;
   readonly stepSummary: boolean;
   readonly sink: TelemetrySink;
+  readonly harnessProblemIssues: HarnessProblemIssuesConfig;
 }
 
 export interface DependabotConfig {

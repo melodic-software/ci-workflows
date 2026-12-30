@@ -6,6 +6,7 @@ import {
   type ResolvedAutomationConfig,
 } from "#shared/kernel/index.ts";
 import { globMatchesPath, sha256ShortHex } from "#shared/runtime/index.ts";
+import { harnessProblemTexts } from "#shared/telemetry/index.ts";
 
 export interface MutantCandidate {
   readonly id: string;
@@ -301,11 +302,8 @@ export function normalizeRawMutantCandidates(raw: unknown): {
 } {
   if (!isPlainObject(raw)) return { mutants: [], harnessProblems: [] };
   const rawMutants: readonly unknown[] = Array.isArray(raw.mutants) ? raw.mutants : [];
-  const problems: readonly unknown[] = Array.isArray(raw.harness_problems)
-    ? raw.harness_problems
-    : [];
   return {
     mutants: rawMutants.filter(isPlainObject).map(parseMutantCandidate),
-    harnessProblems: problems.filter((v): v is string => typeof v === "string"),
+    harnessProblems: harnessProblemTexts(raw.harness_problems),
   };
 }

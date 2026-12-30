@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "array",
+  "maxItems": 10,
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["category", "subject", "summary"],
+    "properties": {
+      "category": {
+        "type": "string",
+        "enum": [
+          "tool-error",
+          "environment",
+          "context-missing",
+          "permission-denied",
+          "schema-error",
+          "timeout",
+          "silent-degradation",
+          "other"
+        ],
+        "description": "Closed category describing the harness problem."
+      },
+      "subject": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "The one file, command, host or tool that is missing or broken, by name only, such as AGENTS.md or registry.npmjs.org. Name the first when several are. Not the tool that met the problem, and no explanation."
+      },
+      "summary": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300,
+        "description": "Concise description of the harness or environment problem."
+      }
+    }
+  }
+}

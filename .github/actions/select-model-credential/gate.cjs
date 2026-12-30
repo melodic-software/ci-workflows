@@ -282,5 +282,6 @@ module.exports = {
   judgeMarkers,
   main,
   markerName,
+  markers,
   parseReset,
 };

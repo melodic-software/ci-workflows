@@ -341,18 +341,7 @@
         "intervalHours": { "type": "integer", "minimum": 1, "maximum": 720 }
       }
     },
-    "telemetry": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "otel": { "type": "boolean" },
-        "stepSummary": { "type": "boolean" },
-        "sink": {
-          "enum": ["step-summary", "jsonl-artifact", "otlp-http"],
-          "default": "jsonl-artifact"
-        }
-      }
-    },
+    "telemetry": { "$ref": "./telemetry.schema.json" },
     "dependabot": {
       "type": "object",
       "additionalProperties": false,

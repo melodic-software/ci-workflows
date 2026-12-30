@@ -15,6 +15,7 @@ import {
   SecurityGuardError,
   type WorkItemRef,
 } from "#shared/kernel/index.ts";
+import { readOutputSchema } from "#shared/runtime/index.ts";
 
 import { DEFAULT_COMMAND_TIMEOUT_MS } from "./constants.ts";
 import { DEFAULT_HARNESS_REGISTRY, type HarnessRegistry } from "./harnesses/registry.ts";
@@ -128,7 +129,7 @@ function loadJsonSchema(
   if (schemaPath === undefined || schemaPath.trim() === "" || !fs.existsSync(schemaPath)) {
     return undefined;
   }
-  return JSON.parse(fs.readFileSync(schemaPath, "utf8")) as Readonly<Record<string, unknown>>;
+  return readOutputSchema(schemaPath);
 }
 
 function loadPromptText(input: RunAgentPipelineInput): string {

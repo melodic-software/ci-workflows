@@ -13,6 +13,7 @@ import type {
 export interface HarnessProblemV1 {
   readonly category: HarnessProblemCategory;
   readonly tool?: string | undefined;
+  readonly subject?: string | undefined;
   readonly silentFailure?: boolean | undefined;
   readonly summary: string;
   readonly runId?: string | undefined;

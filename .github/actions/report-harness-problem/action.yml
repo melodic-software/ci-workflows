@@ -1,0 +1,73 @@
+name: Report Harness Problem
+description: >-
+  Opens one issue once agents in several runs name the same affected subject.
+  `collect` reads the report files of the agent stages of this run and lists
+  each fingerprint once. `report` uploads a marker artifact named
+  after the fingerprint, counts the runs that uploaded one within the window,
+  and opens an issue at the threshold through `report-failure-issue`. It adds
+  nothing to an issue that is open. Run `report` for one fingerprint at a time
+  in a concurrency group, or two runs can each open an issue. Needs no checkout.
+
+inputs:
+  command:
+    description: "`collect` or `report`."
+    required: true
+  reports-dir:
+    description: For `collect`, the directory with the downloaded report files.
+    required: false
+    default: ""
+  problem:
+    description: For `report`, one item of the `problems` output.
+    required: false
+    default: "{}"
+  settings:
+    description: For `report`, the resolved `telemetry.harnessProblemIssues` settings as JSON.
+    required: false
+    default: "{}"
+  github-token:
+    description: "For `report`, a token with `actions: read` and `issues: write`."
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  problems:
+    description: "From `collect`: JSON array with one problem for each fingerprint, or empty."
+    value: ${{ steps.run.outputs.problems }}
+
+runs:
+  using: composite
+  steps:
+    - name: Stage the marker
+      id: marker
+      if: ${{ inputs.command == 'report' }}
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        COMMAND: stage
+        PROBLEM: ${{ inputs.problem }}
+      with:
+        script: >-
+          await require(require("node:path").join(process.env.ACTION_PATH, "report.cjs")).run({ core });
+
+    - name: Upload the marker of this run
+      if: ${{ inputs.command == 'report' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.marker.outputs.name }}
+        path: ${{ steps.marker.outputs.path }}
+        retention-days: 30
+        overwrite: true
+
+    - name: Run the command
+      id: run
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        COMMAND: ${{ inputs.command }}
+        REPORTS_DIR: ${{ inputs.reports-dir }}
+        PROBLEM: ${{ inputs.problem }}
+        SETTINGS: ${{ inputs.settings }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: >-
+          await require(require("node:path").join(process.env.ACTION_PATH, "report.cjs")).run({ github, context, core });
