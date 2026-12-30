@@ -7,12 +7,12 @@ on:
         description: Outcome of a full review (`pass`, `hold` or `fail`), or empty when none ran.
         required: false
         type: string
-        default: ''
+        default: ""
       head-sha:
         description: 40-hex head commit that was reviewed; defaults to the commit of the `workflow_run` event.
         required: false
         type: string
-        default: ''
+        default: ""
 
 permissions: {}
 
