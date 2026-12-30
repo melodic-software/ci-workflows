@@ -193,14 +193,14 @@ import path from "node:path";
 export function run(root, commands, { earlierList }) {
   const read = name => fs.readFileSync(path.join(root, name), "utf8");
   const list = JSON.parse(read("${LIST}"));
-  const starter = read("${STARTER}");
+  const starter = fs.existsSync(path.join(root, "${STARTER}")) ? read("${STARTER}") : undefined;
   fs.writeFileSync(new URL("${CHECKED}", import.meta.url), JSON.stringify({ commands, list, starter, earlierList }));
   fs.mkdirSync(path.join(root, ".shared-files", ".tool"), { recursive: true });
-  if ([list.tool, ...list.homes].some(entry => entry.commit === "${UNMERGED}")) {
+  if ([list.tool, ...list.homes].some(entry => entry?.commit === "${UNMERGED}")) {
     process.stderr.write("${OFF_BRANCH}");
     return 1;
   }
-  if (starter !== ${JSON.stringify(ORIGINAL)} && starter !== ${JSON.stringify(UPDATED)}) {
+  if (list.tool && starter !== ${JSON.stringify(ORIGINAL)} && starter !== ${JSON.stringify(UPDATED)}) {
     process.stderr.write("${WRONG_STARTER}");
     return 1;
   }
@@ -249,6 +249,31 @@ for (const [name, list, starter] of [
     });
   });
 }
+
+const withoutTool = (text) => JSON.stringify({ ...JSON.parse(text), tool: undefined });
+const LIST_ONLY = { [LIST]: withoutTool(BASE_FILES[LIST]) };
+
+test("a shared files update passes in a repository that has the list without a starter", () => {
+  const list = withoutTool(HOME_UPDATE);
+  const fx = sharedFixture({ [LIST]: list }, LIST_ONLY);
+  const result = verify(fx);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(checked(fx))), {
+    commands: [COMMAND],
+    list: JSON.parse(list),
+    earlierList: LIST_ONLY[LIST],
+  });
+});
+
+test("the sync cannot add a starter to a list without one", () => {
+  const fx = sharedFixture({ [LIST]: withoutTool(HOME_UPDATE), [STARTER]: UPDATED }, LIST_ONLY);
+  assertRejected(verify(fx), fx.sha, STARTER, "sync can only modify existing root files");
+});
+
+test("shared files refuse a list whose named tool has no starter", () => {
+  const fx = sharedFixture({ [LIST]: HOME_UPDATE }, { [LIST]: BASE_FILES[LIST] });
+  assertRejected(verify(fx), fx.sha, `  - ${LIST}:`, WRONG_STARTER);
+});
 
 const outside = (text) => text.replace("/tools", "/outside");
 const starterProblem = `${STARTER} changed without a change to tool.commit`;
