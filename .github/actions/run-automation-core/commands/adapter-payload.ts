@@ -20,7 +20,7 @@ import {
 } from "#automation-core/types";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
-import { readPayload } from "./payload.ts";
+import { readPayload, splitNonEmptyLines } from "./payload.ts";
 import { MODELS_BY_HARNESS } from "./shared.ts";
 
 export { toNonEmptyStrings as toStringArray } from "./payload.ts";
@@ -182,13 +182,6 @@ export function parseStrictBoolean(raw: unknown, name: string): boolean | undefi
     "INVALID_SECURITY_SWITCH",
     `${name} must be boolean true/false or "true"/"false" (got ${JSON.stringify(raw)})`,
   );
-}
-
-function splitNonEmptyLines(text: string | undefined): string[] {
-  return String(text ?? "")
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter(Boolean);
 }
 
 export function parsePluginDirs(raw: unknown): readonly string[] {
