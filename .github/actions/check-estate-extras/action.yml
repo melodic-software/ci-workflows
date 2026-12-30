@@ -32,16 +32,6 @@ inputs:
       `enforcing` mode too.
     required: false
     default: ''
-  sqruff-version:
-    description: >-
-      Not used here. dotfiles and the cloud setup of standards read this line
-      until they use `check-static-analysis/install-sqruff.sh`.
-    required: false
-    default: 0.45.0
-  sqruff-sha256:
-    description: Not used here. Kept as long as `sqruff-version`.
-    required: false
-    default: 473b68200b1e041472f9b7dadcc363f5962b50b09c3d00feafe98afb154c0421
 
 outputs:
   judged:
