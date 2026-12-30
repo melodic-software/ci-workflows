@@ -57,7 +57,7 @@ function prepareBlockedRead(mode: "bwrap" | "external" = "bwrap") {
 
 test("claude-code driver refuses the sandboxed read block when the runner's RUNNER_TEMP is outside the read-blocked roots", () => {
   for (const runnerTemp of [
-    "/home/runner/work/_temp", // machine-path:allow https://docs.github.com/en/actions/reference/workflows-and-actions/variables
+    "/home/runner/work/_temp", // https://docs.github.com/en/actions/reference/workflows-and-actions/variables
     "/mnt/runner/_temp",
     "",
   ]) {
