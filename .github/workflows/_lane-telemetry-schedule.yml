@@ -1,0 +1,43 @@
+name: Lane Telemetry Schedule
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  verify-trigger:
+    name: Verify Trigger
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+    cache-mode: none
+    uses: $/.github/workflows/verify-trigger.yml
+    with:
+      run-when-disabled: false
+
+  analyze-telemetry:
+    name: Analyze Telemetry
+    needs: [verify-trigger]
+    if: ${{ !cancelled() && vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
+    concurrency:
+      group: on-telemetry-schedule-refused-${{ (github.event_name == 'workflow_dispatch') != (needs.verify-trigger.outputs.proceed == 'true') }}
+      cancel-in-progress: false
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      issues: write
+    uses: $/.github/workflows/analyze-telemetry.yml
+    with:
+      verify-proceed: ${{ needs.verify-trigger.outputs.proceed || 'false' }}
+      lookback-days: ${{ github.event.inputs['lookback-days'] || '14' }}
+      config-path: automation.json
+      broker-url: ${{ vars.LANES_BROKER_URL }}
+      broker-audience: ${{ vars.LANES_BROKER_AUDIENCE }}
+      traceparent: ${{ needs.verify-trigger.outputs.traceparent }}

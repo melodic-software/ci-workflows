@@ -1,0 +1,175 @@
+name: Run Automation Lanes
+
+on:
+  workflow_call:
+    inputs:
+      lanes:
+        description: Lanes that are on, with a space before and after each.
+        type: string
+        required: true
+    secrets:
+      AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
+      ISSUE_LANE_CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
+
+permissions: {}
+
+jobs:
+  run-command-label:
+    name: Command Label
+    if: >-
+      contains(inputs.lanes, ' command-label ')
+      && (github.event.inputs.lane == 'command-label'
+      || github.event.action == 'labeled')
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      issues: write
+    uses: $/.github/workflows/_lane-command-label.yml
+    secrets:
+      AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+
+  run-gardening-schedule:
+    name: Gardening Schedule
+    if: >-
+      contains(inputs.lanes, ' gardening-schedule ')
+      && (github.event.inputs.lane == 'gardening-schedule'
+      || startsWith(github.event.schedule, '17 6 '))
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      issues: read
+      pull-requests: read
+    uses: $/.github/workflows/_lane-gardening-schedule.yml
+    secrets:
+      AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+
+  run-issue-triage:
+    name: Issue Triage
+    if: >-
+      contains(inputs.lanes, ' issue-triage ')
+      && (github.event.inputs.lane == 'issue-triage'
+      || github.event.action == 'opened'
+      || github.event.action == 'reopened')
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      issues: write
+    uses: $/.github/workflows/_lane-issue-triage.yml
+    secrets:
+      ISSUE_LANE_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.ISSUE_LANE_CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+      AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN }}
+
+  run-pull-request-unblock:
+    name: Pull Request Unblock
+    if: >-
+      contains(inputs.lanes, ' pull-request-unblock ')
+      && (github.event.inputs.lane == 'pull-request-unblock'
+      || github.event_name == 'workflow_run')
+    cache-mode: none
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      issues: read
+      pull-requests: read
+    uses: $/.github/workflows/_lane-pull-request-unblock.yml
+    secrets:
+      AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+
+  run-red-main-recovery:
+    name: Red Main Recovery
+    if: >-
+      contains(inputs.lanes, ' red-main-recovery ')
+      && (github.event.inputs.lane == 'red-main-recovery'
+      || (github.event.workflow_run.name == 'PR Require Checks' && github.event.workflow_run.head_branch == 'main'))
+    cache-mode: none
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    uses: $/.github/workflows/_lane-red-main-recovery.yml
+
+  run-telemetry-schedule:
+    name: Telemetry Schedule
+    if: >-
+      contains(inputs.lanes, ' telemetry-schedule ')
+      && (github.event.inputs.lane == 'telemetry-schedule'
+      || startsWith(github.event.schedule, '13 5 '))
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      issues: write
+    uses: $/.github/workflows/_lane-telemetry-schedule.yml
+
+  run-work-admission:
+    name: Work Admission
+    if: >-
+      contains(inputs.lanes, ' work-admission ')
+      && (github.event.inputs.lane == 'work-admission'
+      || startsWith(github.event.schedule, '23 4 ')
+      || (github.event.workflow_run.name == 'PR Require Checks' && github.event.workflow_run.head_branch == 'main'))
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      issues: write
+    uses: $/.github/workflows/_lane-work-admission.yml
+
+  run-work-admission-after-triage:
+    name: Work Admission After Triage
+    needs: [run-issue-triage]
+    if: >-
+      contains(inputs.lanes, ' work-admission ')
+      && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      && (github.event.repository.private != true || vars.CI_BUDGET_ACTIVE_TIER == 'tier-0-ghec')
+    concurrency:
+      group: on-work-admission-admission
+      cancel-in-progress: false
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    uses: $/.github/workflows/admit-work-items.yml
+    with:
+      issue-number: ""
+      options-json: ${{ format('{{"config-path":"automation.json","broker-url":{0},"broker-audience":{1},"traceparent":""}}', toJSON(vars.LANES_BROKER_URL || ''), toJSON(vars.LANES_BROKER_AUDIENCE || '')) }}
+
+  run-work-implement:
+    name: Work Implement
+    if: >-
+      contains(inputs.lanes, ' work-implement ')
+      && (github.event.inputs.lane == 'work-implement'
+      || github.event.action == 'field_added'
+      || (github.event.workflow_run.name == 'PR Require Checks' && github.event.workflow_run.head_branch == 'main'))
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      issues: read
+    uses: $/.github/workflows/_lane-work-implement.yml
+    secrets:
+      AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}

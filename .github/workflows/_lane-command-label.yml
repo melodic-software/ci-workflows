@@ -1,0 +1,71 @@
+name: Lane Command Label
+
+on:
+  workflow_call:
+    secrets:
+      AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
+
+permissions: {}
+
+jobs:
+  verify-trigger:
+    name: Verify Trigger
+    if: >-
+      github.event.sender.type != 'Bot' &&
+      (github.event_name != 'issues' || github.event.label.name == 'needs-exploration' || github.event.label.name == 'needs-research')
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+    uses: $/.github/workflows/verify-trigger.yml
+    with:
+      options-json: '{"app-label":"needs-exploration,needs-research"}'
+      run-when-disabled: false
+
+  explore:
+    name: Explore
+    needs: [verify-trigger]
+    if: >-
+      needs.verify-trigger.outputs.proceed == 'true' &&
+      (github.event.inputs['command-label'] || github.event.label.name) == 'needs-exploration'
+    concurrency:
+      group: on-command-label-${{ github.event.inputs['issue-number'] || github.event.issue.number || github.run_id }}-explore
+      cancel-in-progress: false
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    uses: $/.github/workflows/explore.yml
+    with:
+      issue-number: ${{ github.event.inputs['issue-number'] || format('{0}', github.event.issue.number) }}
+      options-json: ${{ format('{{"command-label":"needs-exploration","role":"automations","config-path":"automation.json","broker-url":{0},"broker-audience":{1},"traceparent":{2}}}', toJSON(vars.LANES_BROKER_URL), toJSON(vars.LANES_BROKER_AUDIENCE), toJSON(needs.verify-trigger.outputs.traceparent)) }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+
+  research:
+    name: Research
+    needs: [verify-trigger]
+    if: >-
+      needs.verify-trigger.outputs.proceed == 'true' &&
+      (github.event.inputs['command-label'] || github.event.label.name) == 'needs-research'
+    concurrency:
+      group: on-command-label-${{ github.event.inputs['issue-number'] || github.event.issue.number || github.run_id }}-research
+      cancel-in-progress: false
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    uses: $/.github/workflows/research.yml
+    with:
+      issue-number: ${{ github.event.inputs['issue-number'] || format('{0}', github.event.issue.number) }}
+      options-json: ${{ format('{{"command-label":"needs-research","role":"automations","config-path":"automation.json","broker-url":{0},"broker-audience":{1},"traceparent":{2}}}', toJSON(vars.LANES_BROKER_URL), toJSON(vars.LANES_BROKER_AUDIENCE), toJSON(needs.verify-trigger.outputs.traceparent)) }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
