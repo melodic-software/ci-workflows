@@ -9,6 +9,8 @@ ref="${STANDARDS_REF:-main}"
 url="${STANDARDS_URL:-https://github.com/melodic-software/standards.git}"
 root="${STANDARDS_DIR:-${RUNNER_TEMP:?RUNNER_TEMP is not set}/ci-workflows-standards}"
 
+[[ ! -e $root/.git ]] ||
+  standards_fail "STANDARDS_DIR=$root is a Git working tree, but this script keeps its downloads in that folder. It wrote nothing. Fix: unset STANDARDS_DIR for this command, or set it to a folder for the downloads. Not a fix: deleting .git."
 mkdir -p "$root"
 if [[ $ref =~ ^[0-9a-f]{40}$ ]]; then
   sha="$ref"
