@@ -7,11 +7,13 @@ import { parseComplexipyFindings } from "#automation-core/checks";
 import { everyFinding } from "./file-findings.mjs";
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
-import { resolveUvTool } from "./pinned-tool.mjs";
+import { readRequirementsVersion, resolveUvTool } from "./pinned-tool.mjs";
 import { requireStandardsFile } from "./standards-config.mjs";
 
-const PINNED_COMPLEXIPY_VERSION = "9.0.0";
-export const COMPLEXIPY = { binary: "complexipy", version: PINNED_COMPLEXIPY_VERSION };
+export const COMPLEXIPY = {
+  binary: "complexipy",
+  version: readRequirementsVersion("check-static-analysis/tools", "complexipy"),
+};
 const SHARED_CONFIG = "components/complexipy/complexipy.toml";
 
 function withCacheOutsideRepository(run) {

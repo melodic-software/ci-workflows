@@ -17,6 +17,7 @@ from runtime import BumpError, RunContext, parse_date
 
 TARGETS_MARKER = re.compile(r"<!-- version-bump-targets: (.*?) -->")
 MERGEABLE_TRIES = 5
+SHOWN_LENGTH = 200
 MERGEABLE_WAIT = 3.0
 REVIEW_LANES = ("claude-review", "claude-security-review")
 LANE_AUTHORS = ("github-actions[bot]", "melodic-automation-lanes[bot]")
@@ -77,6 +78,10 @@ def manifest_table(rows: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def shown(value: str) -> str:
+    return value if len(value) <= SHOWN_LENGTH else f"{value[:SHOWN_LENGTH]}..."
+
+
 def pr_body(
     bump: dict[str, Any],
     rows: list[dict[str, Any]],
@@ -96,7 +101,7 @@ def pr_body(
         for r in rows
     ) + manifest_table(rows)
     changes = "\n".join(
-        f"- `{e['path']}`: `{e['old']}` -> `{e['new']}`"
+        f"- `{e['path']}`: `{shown(e['old'])}` -> `{shown(e['new'])}`"
         for r in rows
         for e in r["edits"]
     )

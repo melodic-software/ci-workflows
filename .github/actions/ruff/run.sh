@@ -4,6 +4,7 @@ set -euo pipefail
 PATHS="${PATHS:-.}"
 : "${CONFIG:?}"
 EXCLUDE="${EXCLUDE:-}"
+VERSION="${VERSION:-$(sed -nE 's/^ruff==([^ ]+) .*/\1/p' "${BASH_SOURCE[0]%/*}/ruff-requirements.txt")}"
 : "${VERSION:?}"
 
 if [[ ! -f "$CONFIG" ]]; then

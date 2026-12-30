@@ -9,7 +9,7 @@ import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
 import { baseFile } from "./git-snapshots.mjs";
 import { runScanner } from "./npm-provisioner.mjs";
 import { createPackageFolders } from "./pinned-packages.mjs";
-import { resolveUvTool } from "./pinned-tool.mjs";
+import { readRequirementsVersion, resolveUvTool } from "./pinned-tool.mjs";
 import {
   parseRequiresPythonTargetVersion,
   parseTomlStringEntries,
@@ -17,8 +17,10 @@ import {
 } from "./ruff.mjs";
 import { requireInStandardsIfSet } from "./standards-config.mjs";
 
-const PINNED_TY_VERSION = "1.5.0";
-export const TY = { binary: "ty", version: PINNED_TY_VERSION };
+export const TY = {
+  binary: "ty",
+  version: readRequirementsVersion("check-static-analysis/tools", "ty"),
+};
 
 export function buildTyEnv(standardsDir, env) {
   const cfgPath = requireInStandardsIfSet("ty", standardsDir, "components", "ty", "ty.toml");

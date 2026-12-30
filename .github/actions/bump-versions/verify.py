@@ -256,8 +256,17 @@ class Verifier:
             )
         return value
 
+    def _requirement_hashes(self) -> str:
+        source = self.tool["source"]
+        listed = sources.source_type(source).hashes
+        if listed is None:
+            raise BumpError(f"source type {source['type']} lists no hash of every file")
+        return " ".join(f"--hash={value}" for value in listed(self.release))
+
     def digest(self, spec: dict[str, Any], version: str, path: str = "") -> str:
         algo = spec.get("algo", "sha256")
+        if spec.get("everyFile"):
+            return self._requirement_hashes()
         if "asset" in spec:
             value = lookup_sum(
                 self.checksums(), policy_mod.fill(spec["asset"], version, path), algo
@@ -276,7 +285,9 @@ class Verifier:
         elif "manifest" in spec:
             value = self._digest_manifest(spec)
         else:
-            raise BumpError("a digest names no asset, url, download, oci or manifest")
+            raise BumpError(
+                "a digest names no everyFile, asset, url, download, oci or manifest"
+            )
         return apply_case(value, spec.get("case"))
 
     def _require_release_sum(self, file: Path, name: str) -> None:

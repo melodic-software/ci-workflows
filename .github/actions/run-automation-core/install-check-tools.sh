@@ -48,6 +48,10 @@ read_pinned_js_constant() {
   read_pinned_assignment "$1" "^const[[:space:]]+$2[[:space:]]*="
 }
 
+read_requirements_version() {
+  awk -F '==| ' 'NR == 1 { print $2 }' "$1"
+}
+
 version_ge_flag() {
   local have="${1#v}"
   local want="${2#v}"
@@ -100,7 +104,7 @@ tool_satisfies_floor() {
       have="$( (cd "$probe_dir" && shfmt --version) 2>/dev/null | awk 'NR == 1 { print $1 }' || true)"
       ;;
     ruff)
-      want="$(read_action_default "$actions_root/ruff/action.yml" version)"
+      want="$(pinned_uv_version ruff)"
       have="$( (cd "$probe_dir" && ruff --version) 2>/dev/null | awk 'NR == 1 { print $2 }' || true)"
       ;;
     markdownlint-cli2)
@@ -257,14 +261,20 @@ install_uv_tool() {
 
 install_ruff_tool() {
   local version
-  version="$(read_action_default "$actions_root/ruff/action.yml" version)"
+  version="$(pinned_uv_version ruff)"
   install_uv_tool "ruff" "ruff" "$version"
 }
 
 pinned_uv_version() {
   local file="$1.mjs"
-  if [[ "$1" == gdtoolkit ]]; then file="gdscript.mjs"; fi
-  read_pinned_js_constant "$actions_root/check-static-analysis/tools/$file" "PINNED_${1^^}_VERSION"
+  case "$1" in
+    ruff) read_requirements_version "$actions_root/ruff/ruff-requirements.txt" ;;
+    ty | complexipy) read_requirements_version "$actions_root/check-static-analysis/tools/$1-requirements.txt" ;;
+    *)
+      if [[ "$1" == gdtoolkit ]]; then file="gdscript.mjs"; fi
+      read_pinned_js_constant "$actions_root/check-static-analysis/tools/$file" "PINNED_${1^^}_VERSION"
+      ;;
+  esac
 }
 
 install_zip_tool() {

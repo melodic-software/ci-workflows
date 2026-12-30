@@ -1,16 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
 import temporaryDirectories from "../../scripts/temporary-directories.cjs";
-import workflowYaml from "../../scripts/workflow-yaml.cjs";
 import { writeFiles } from "../check-static-analysis/git-fixture.mjs";
+import { RUFF } from "../check-static-analysis/tools/ruff.mjs";
 
 const ACTION = import.meta.dirname;
-const VERSION = workflowYaml.parseWorkflow(fs.readFileSync(path.join(ACTION, "action.yml"), "utf8"))
-  .inputs.version.default;
 const UP017 = /datetime-timezone-utc|UP017/u;
 
 const APP = "import datetime as dt\n\nprint(dt.datetime.now(dt.timezone.utc))\n";
@@ -29,7 +26,7 @@ function flagsUp017(cwd, config, command, args) {
   const { status, stdout, stderr } = spawnSync(command, args, {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, CONFIG: config, VERSION, RUFF_NO_CACHE: "true" },
+    env: { ...process.env, CONFIG: config, VERSION: "", RUFF_NO_CACHE: "true" },
   });
   const flagged = UP017.test(stdout);
   assert.equal(status, flagged ? 1 : 0, `${stdout}${stderr}`);
@@ -38,7 +35,7 @@ function flagsUp017(cwd, config, command, args) {
 
 function assertActionAgreesWithDiscovery({ files, config, flagged }) {
   const cwd = project(files);
-  assert.equal(flagsUp017(cwd, config, "uvx", [`ruff@${VERSION}`, "check", "."]), flagged);
+  assert.equal(flagsUp017(cwd, config, "uvx", [`ruff@${RUFF.version}`, "check", "."]), flagged);
   assert.equal(flagsUp017(cwd, config, "bash", [path.join(ACTION, "run.sh")]), flagged);
 }
 
@@ -65,7 +62,7 @@ test("a missing config names the path, the fix and what is not a fix", () => {
   const { status, stdout } = spawnSync("bash", [path.join(ACTION, "run.sh")], {
     cwd: project({ "app.py": APP }),
     encoding: "utf8",
-    env: { ...process.env, CONFIG: "config/ruff.toml", VERSION },
+    env: { ...process.env, CONFIG: "config/ruff.toml", VERSION: "" },
   });
   assert.equal(status, 2);
   assert.match(

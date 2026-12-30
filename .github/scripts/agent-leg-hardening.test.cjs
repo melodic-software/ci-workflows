@@ -720,7 +720,7 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
   const markdownlintPin = "7.8.9";
   const floors = {
     shellcheck: ["0.10.0", (version) => `version: ${version}`],
-    ruff: [actionPin("ruff"), (version) => `ruff ${version}`],
+    ruff: [TOOL_PINS.ruff.version, (version) => `ruff ${version}`],
     "markdownlint-cli2": [
       markdownlintPin,
       (version) => `markdownlint-cli2 v${version} (markdownlint v0.1.0)`,

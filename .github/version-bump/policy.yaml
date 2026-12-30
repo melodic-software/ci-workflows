@@ -284,9 +284,13 @@ tools:
   ruff:
     class: third-party
     line: any-minor
-    file: .github/actions/ruff/action.yml
-    version: .inputs.version.default
+    file: .github/actions/ruff/ruff-requirements.txt
+    version: { regex: '^ruff==([0-9]+\.[0-9]+\.[0-9]+) --hash=' }
     source: { type: pypi, package: ruff }
+    fields:
+      - path:
+          { regex: "^ruff==[0-9.]+ (--hash=sha256:[0-9a-f]{64}(?: --hash=sha256:[0-9a-f]{64})*)$" }
+        digest: { everyFile: true }
 
   psscriptanalyzer:
     class: third-party
@@ -416,9 +420,15 @@ tools:
     class: third-party
     trustTier: community
     line: major
-    file: .github/actions/check-static-analysis/tools/complexipy.mjs
-    version: { regex: '^const PINNED_COMPLEXIPY_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$' }
+    file: .github/actions/check-static-analysis/tools/complexipy-requirements.txt
+    version: { regex: '^complexipy==([0-9]+\.[0-9]+\.[0-9]+) --hash=' }
     source: { type: pypi, package: complexipy }
+    fields:
+      - path:
+          {
+            regex: "^complexipy==[0-9.]+ (--hash=sha256:[0-9a-f]{64}(?: --hash=sha256:[0-9a-f]{64})*)$",
+          }
+        digest: { everyFile: true }
 
   gdtoolkit-static-analysis:
     class: third-party
@@ -440,9 +450,13 @@ tools:
     class: third-party
     trustTier: ecosystem
     line: major
-    file: .github/actions/check-static-analysis/tools/ty.mjs
-    version: { regex: '^const PINNED_TY_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$' }
+    file: .github/actions/check-static-analysis/tools/ty-requirements.txt
+    version: { regex: '^ty==([0-9]+\.[0-9]+\.[0-9]+) --hash=' }
     source: { type: pypi, package: ty }
+    fields:
+      - path:
+          { regex: "^ty==[0-9.]+ (--hash=sha256:[0-9a-f]{64}(?: --hash=sha256:[0-9a-f]{64})*)$" }
+        digest: { everyFile: true }
 
   yamllint-static-analysis:
     class: third-party

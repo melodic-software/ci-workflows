@@ -14,6 +14,7 @@ class RegistryVerifier(Protocol):
     policy: dict[str, Any]
     work: Path
     ctx: RunContext
+    tool: dict[str, Any]
 
     def download(self, url: str) -> Path: ...
 
@@ -37,6 +38,7 @@ Lister = Callable[
 Dater = Callable[[dict[str, Any], Release, RunContext], Release]
 Linker = Callable[[dict[str, Any], Release], str]
 RegistryCheck = Callable[[RegistryVerifier, dict[str, Any], Release], str]
+HashList = Callable[[Release], list[str]]
 ManifestDiff = Callable[
     [dict[str, Any], str, Release, RunContext], list[dict[str, str]]
 ]
@@ -53,3 +55,4 @@ class SourceType:
     changes: ManifestDiff | None = None
     ecosystem: str | None = None
     checks_signature: bool = False
+    hashes: HashList | None = None

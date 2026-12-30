@@ -17,6 +17,11 @@ export function readActionVersion(action) {
   return inputs.version.default;
 }
 
+export function readRequirementsVersion(folder, tool) {
+  const text = fs.readFileSync(path.join(ACTIONS_DIR, folder, `${tool}-requirements.txt`), "utf8");
+  return new RegExp(`^${tool}==(\\S+) --hash=`, "mu").exec(text)[1];
+}
+
 export const readInstallerVersion = (installer) =>
   /^version="(.+)"$/mu.exec(fs.readFileSync(installer, "utf8"))[1];
 

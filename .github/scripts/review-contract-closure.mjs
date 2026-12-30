@@ -34,6 +34,9 @@ const COMPUTED_LOADS = new Map([
   ],
 ]);
 const STATIC_ANALYSIS_TOOLS = ".github/actions/check-static-analysis/tools";
+const TOOL_REQUIREMENTS = ["ty", "complexipy"].map(
+  (tool) => `${STATIC_ANALYSIS_TOOLS}/${tool}-requirements.txt`,
+);
 const COMPUTED_SHELL_PATHS = new Map([
   [
     `${CORE_ACTION}/install-check-tools.sh`,
@@ -47,10 +50,11 @@ const COMPUTED_SHELL_PATHS = new Map([
       ["/$action_name/action.yml", [".github/actions/pyright/action.yml"]],
       [
         "/check-static-analysis/tools/$file",
-        ["ast-grep", "biome", "complexipy", "gdscript", "knip", "tombi", "ty", "yamllint"].map(
+        ["ast-grep", "biome", "gdscript", "knip", "tombi", "yamllint"].map(
           (tool) => `${STATIC_ANALYSIS_TOOLS}/${tool}.mjs`,
         ),
       ],
+      ["/check-static-analysis/tools/$1-requirements.txt", TOOL_REQUIREMENTS],
     ]),
   ],
   [
@@ -61,7 +65,11 @@ const COMPUTED_SHELL_PATHS = new Map([
 const COMPUTED_CODE_PATHS = new Map([
   [
     `${STATIC_ANALYSIS_TOOLS}/pinned-tool.mjs`,
-    [".github/actions/install-golangci-lint/action.yml", ".github/actions/ruff/action.yml"],
+    [
+      ".github/actions/install-golangci-lint/action.yml",
+      ".github/actions/ruff/ruff-requirements.txt",
+      ...TOOL_REQUIREMENTS,
+    ],
   ],
 ]);
 const MODULES_WITH_KNOWN_LOCATION_USES = new Set([

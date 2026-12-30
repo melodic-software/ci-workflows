@@ -17,8 +17,8 @@ inputs:
       replacing them.
     default: ""
   version:
-    description: Exact Ruff version to run.
-    default: 0.17.8
+    description: Exact Ruff version to run. Empty runs the version in ruff-requirements.txt.
+    default: ""
   python-version:
     description: Exact Python patch version uv provisions for the ephemeral tool environment.
     default: "3.14.11"

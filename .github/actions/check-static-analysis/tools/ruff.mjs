@@ -9,13 +9,13 @@ import { shellQuote } from "#scripts/merge-action-options";
 
 import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
-import { readActionVersion, resolveUvTool } from "./pinned-tool.mjs";
+import { readRequirementsVersion, resolveUvTool } from "./pinned-tool.mjs";
 import { findInStandards } from "./standards-config.mjs";
 import { parseTomlStringEntries } from "./toml-strings.mjs";
 
 export { parseTomlStringEntries };
 
-export const RUFF = { binary: "ruff", version: readActionVersion("ruff") };
+export const RUFF = { binary: "ruff", version: readRequirementsVersion("ruff", "ruff") };
 const COMPLEXITY_RULE_CODES = Object.freeze(["C901", "PLR0913"]);
 const LINT_CODES_BY_FORMAT_CODE = Object.freeze({
   "invalid-syntax": ["invalid-syntax"],

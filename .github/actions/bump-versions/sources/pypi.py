@@ -93,6 +93,10 @@ def provenance_changes(
     return []
 
 
+def hashes(rel: Release) -> list[str]:
+    return sorted(f"sha256:{f['digests']['sha256']}" for f in _meta(rel).files)
+
+
 def verify(verifier: RegistryVerifier, source: dict[str, Any], rel: Release) -> str:
     package = source["package"]
     meta = _meta(rel)
@@ -113,10 +117,17 @@ def verify(verifier: RegistryVerifier, source: dict[str, Any], rel: Release) -> 
         ):
             raise BumpError(f"PyPI's JSON and simple APIs disagree on {f['filename']}")
     attested = sum(1 for f in listed.values() if f.get("provenance"))
+    pinned = any(
+        f.get("digest", {}).get("everyFile") for f in verifier.tool.get("fields", [])
+    )
+    use = (
+        "The pin carries all of them, so an install checks them again"
+        if pinned
+        else "The pin carries no hash, so the digest is checked at bump time only"
+    )
     return (
         f"PyPI: {len(files)} files, each with a sha256 the JSON and simple APIs agree on; "
-        f"{attested} with a PEP 740 attestation. The pin carries no hash, so the digest is "
-        "checked at bump time only"
+        f"{attested} with a PEP 740 attestation. {use}"
     )
 
 
@@ -127,4 +138,5 @@ SOURCE = SourceType(
     verify=verify,
     changes=provenance_changes,
     ecosystem="pip",
+    hashes=hashes,
 )

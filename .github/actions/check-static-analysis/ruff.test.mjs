@@ -42,15 +42,15 @@ test("parseRequiresPythonTargetVersion maps PEP 440 [project].requires-python fl
   }
 });
 
-test("ruff without a ruff on PATH runs the version the ruff action pins", (t) => {
+test("ruff without a ruff on PATH runs the version of its requirements file", (t) => {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-bin-"));
   t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
-  const action = fs.readFileSync(
-    path.join(import.meta.dirname, "..", "ruff", "action.yml"),
+  const requirements = fs.readFileSync(
+    path.join(import.meta.dirname, "..", "ruff", "ruff-requirements.txt"),
     "utf8",
   );
   fs.writeFileSync(path.join(bin, "uvx"), "#!/bin/sh\n", { mode: 0o755 });
-  const [, pinned] = action.match(/^ {2}version:\n(?: {4}.*\n)*? {4}default: (\S+)$/mu);
+  const [, pinned] = requirements.match(/^ruff==(\S+) /u);
   assert.deepEqual(resolveRuffInvocation(bin, "", { PATH: bin }).cmd, ["uvx", `ruff@${pinned}`]);
 });
 
