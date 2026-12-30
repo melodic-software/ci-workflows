@@ -117,6 +117,45 @@ test("a major update needs a clean verdict and proof of the review", async () =>
   assert.deepEqual(proven.mutations, MERGED);
 });
 
+test("a community update needs proof of the review", async () => {
+  const name = "docker/login-action";
+  const community = {
+    message: MINOR.replaceAll(DEPENDENCY, name),
+    pulls: [pull(7, { title: `build: bump ${name} from 6.0.0 to 6.1.0` })],
+  };
+  const refused = await run({ ...community, unproven: "no review run was found" });
+  assert.deepEqual(refused.mutations, []);
+  assert.match(
+    refused.log,
+    /login-action is a community update and awaits a clean AI review verdict: no review run was found/u,
+  );
+  assert.deepEqual((await run(community)).mutations, MERGED);
+});
+
+for (const [label, options, readStandards, reason] of [
+  [
+    "whose standards setting cannot be read",
+    { errors: { content: httpError(500, "Server Error") } },
+    undefined,
+    /automation\.json could not be read at the base: Server Error/u,
+  ],
+  [
+    "whose policy is not valid",
+    {},
+    () => ({ text: "{" }),
+    /policy\.json is not a readable dependabot policy/u,
+  ],
+]) {
+  test(`nothing merges in a repository ${label}`, async () => {
+    const { counts, mutations, log } = await run(options, (step) =>
+      runOperation({ ...step, readStandards: readStandards ?? step.readStandards }),
+    );
+    assert.deepEqual(mutations, []);
+    assert.deepEqual(counts, { queued: 0, skipped: 1, failed: 0 });
+    assert.match(log, reason);
+  });
+}
+
 const FAILS_GATE = { title: "other" };
 const LISTED = [{ filename: ".github/workflows/on-pull-request-review.yml" }];
 const DISARMED = [["disablePullRequestAutoMerge", "PR_7", undefined]];
