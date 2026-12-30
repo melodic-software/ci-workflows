@@ -317,7 +317,7 @@ jobs:
 
       - name: Install the repository's locked packages
         if: ${{ steps.opts.outputs.export-patch == 'true' || inputs.stage == 'spec-verify' || inputs.install-packages == true }}
-        continue-on-error: ${{ inputs.stage == 'pull-request-unblocking' || steps.opts.outputs.prior-patch-artifact != '' }}
+        continue-on-error: ${{ inputs.stage == 'pull-request-unblocking' || steps.opts.outputs.prior-patch-artifact != '' || steps.opts.outputs.checkout-ref != '' }}
         timeout-minutes: 20
         uses: $/.github/actions/install-agent-packages
 
