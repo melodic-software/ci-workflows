@@ -74,6 +74,14 @@ export function selectMcpServersForStage(
   );
 }
 
+export function hideEnvFromServers(
+  entries: readonly ResolvedMcpServerEntry[],
+  names: readonly string[],
+): readonly ResolvedMcpServerEntry[] {
+  const blanks = Object.fromEntries(names.map((name) => [name, ""]));
+  return entries.map((entry) => ({ ...entry, env: { ...blanks, ...entry.env } }));
+}
+
 function buildJsonMcpServerMap(
   entries: readonly ResolvedMcpServerEntry[],
 ): Record<string, Record<string, unknown>> {

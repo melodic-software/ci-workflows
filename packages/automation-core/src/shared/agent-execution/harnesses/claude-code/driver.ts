@@ -14,7 +14,7 @@ import {
   harnessTempBase,
 } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
-import { writeMcpConfigForHarness } from "../mcp-config.ts";
+import { hideEnvFromServers, writeMcpConfigForHarness } from "../mcp-config.ts";
 import type {
   HarnessDriver,
   HarnessManagedSettingsCheckInput,
@@ -37,6 +37,8 @@ import {
   resolveClaudeAllowedDomains,
   resolveSandboxReadOnlyPaths,
   runnerRootDenyRead,
+  secretEnvNames,
+  subprocessScrub,
   underReadBlockedRoot,
 } from "./runner-root.ts";
 import { handleClaudeEvent, parseClaudeLiveLogLine } from "./stream-claude.ts";
@@ -274,7 +276,11 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
           stage,
           runId: input.runId,
         });
-      const mcpConfigPath = writeMcpConfigForHarness(layout, mcpEntries);
+      const hiddenEnvNames = secretEnvNames(invocation.credential);
+      const mcpConfigPath = writeMcpConfigForHarness(
+        layout,
+        hideEnvFromServers(mcpEntries, hiddenEnvNames),
+      );
 
       const settingsRelativePath = "home/.claude/settings.json";
       // Absolute sandbox paths: https://code.claude.com/docs/en/settings-reference#sandbox-path-prefixes
@@ -309,6 +315,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
             sandboxEnabled,
             allowedDomains,
             denyRead,
+            secretEnvNames: hiddenEnvNames,
             readOnlyPaths,
             permissionMode: invocation.permissionMode,
             blockOutsideReads: confinesReads(invocation),
@@ -363,7 +370,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
           ...(Number.isFinite(deadlineMs)
             ? { AUTOMATION_DEADLINE_EPOCH_MS: String(deadlineMs) }
             : {}),
-          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
+          ...subprocessScrub(sandboxEnabled),
           ...webLimits.env,
           CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",
           // 1-hour writes cost more and help only past 5 idle minutes: https://code.claude.com/docs/en/prompt-caching#cache-lifetime
