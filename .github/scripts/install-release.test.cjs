@@ -177,19 +177,14 @@ test("raw installs are bounded, exact-path verified, and idempotent", (t) => {
   const first = calls.slice(0, calls.length / 2);
   assert.equal(first[0], "-q");
   assert.ok(!first.includes("--request"));
+  // curl's --retry skips connection errors such as exit 56 without --retry-all-errors:
+  // https://curl.se/docs/manpage.html#--retry-all-errors
   for (const expected of [
-    "--proto",
-    "=https",
-    "--proto-redir",
-    "--connect-timeout",
-    "--max-time",
-    "--retry",
-    // curl's --retry skips connection errors such as exit 56 without this flag:
-    // https://curl.se/docs/manpage.html#--retry-all-errors
-    "--retry-all-errors",
-    "--retry-max-time",
+    "--proto =https --proto-redir =https",
+    "--connect-timeout 10 --max-time 120",
+    "--retry 8 --retry-all-errors --retry-max-time 300",
   ])
-    assert.ok(first.includes(expected), `missing curl argument ${expected}`);
+    assert.ok(first.join(" ").includes(expected), `missing curl arguments ${expected}`);
   // --retry-delay disables curl's exponential backoff:
   // https://curl.se/docs/manpage.html#--retry
   assert.ok(!first.includes("--retry-delay"));

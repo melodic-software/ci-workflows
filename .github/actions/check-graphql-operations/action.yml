@@ -1,13 +1,13 @@
 name: Check Graphql Operations
 description: >-
   Validate the GraphQL operations committed in the caller's tracked JS, shell,
-  workflow and Python files against GitHub's public schema, which this
-  repository owns at schemas/github/. GitHub rejects an invalid operation only
+  workflow and Python files against GitHub's public schema, which the action
+  downloads as schema.json names it. GitHub rejects an invalid operation only
   at run time, after the lane that sends it has started. Fails when an
   operation does not validate, or when the sites the check cannot read differ
   from the caller's allowlist. When an operation needs a newer field, replace
-  the schema with https://docs.github.com/public/fpt/schema.docs.graphql,
-  compressed with `gzip -9 -n`.
+  the commit in url and the sha256 in schema.json together. The newest commits:
+  https://github.com/github/docs/commits/main/src/graphql/data/fpt/schema.docs.graphql.
 
 inputs:
   root:
