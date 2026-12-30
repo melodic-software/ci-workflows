@@ -182,6 +182,12 @@ jq:
 gltf:
   **/*.glb
   **/*.gltf
+  **/*.bin
+  **/*.png
+  **/*.jpg
+  **/*.jpeg
+  **/*.webp
+  **/*.ktx2
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml

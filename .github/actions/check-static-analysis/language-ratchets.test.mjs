@@ -365,6 +365,52 @@ for (const mode of ["enforcing", "auto"]) {
   });
 }
 
+for (const mode of ["enforcing", "auto"]) {
+  test(`gltf ${mode} mode blocks an unchanged model when the change deletes, moves or damages a file that it names`, (t) => {
+    const onePixel = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const withBuffer = (uri) => describeModel({ buffers: [{ uri, byteLength: 4 }] });
+    const withTexture = (uri) => describeModel({ images: [{ uri }] });
+    const { dir, check } = change(t, {
+      base: {
+        "models/deleted.bin": "1234",
+        "models/moved.bin": "123456789",
+        "models/four bytes.bin": "1234",
+        "models/kept.bin": "1234",
+        "models/skin.png": onePixel,
+        "models/deleted.gltf": withBuffer("deleted.bin"),
+        "models/moved.gltf": withBuffer("moved.bin"),
+        "models/packed.glb": packModel(withBuffer("four%20bytes.bin")),
+        "models/kept.gltf": withBuffer("kept.bin"),
+        "models/painted.gltf": withTexture("skin.png"),
+        "models/old.gltf": withBuffer("absent.bin"),
+        "models/broken.gltf": "{",
+      },
+      remove: ["models/deleted.bin"],
+      rename: [["models/moved.bin", "models/other.bin"]],
+      edit: {
+        "models/four bytes.bin": "1",
+        "models/kept.bin": "4321",
+        "models/skin.png": onePixel.subarray(0, 20),
+      },
+    });
+    for (const [folder, prefix] of [
+      ["", "models/"],
+      ["models", ""],
+    ]) {
+      const { blockingFindings } = check({ tool: "gltf", mode, rootDir: path.join(dir, folder) });
+      assert.deepEqual(locate(blockingFindings).sort(), [
+        [`${prefix}deleted.gltf`, "IO_ERROR"],
+        [`${prefix}moved.gltf`, "IO_ERROR"],
+        [`${prefix}packed.glb`, "BUFFER_BYTE_LENGTH_MISMATCH"],
+        [`${prefix}painted.gltf`, "IMAGE_UNEXPECTED_EOS"],
+      ]);
+    }
+  });
+}
+
 test("gltf reports an extension that it cannot check, and passes", (t) => {
   const { check } = change(t, {
     edit: { "new.gltf": describeModel({ extensionsUsed: ["ACME_x"] }) },
