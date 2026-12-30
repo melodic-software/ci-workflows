@@ -79,6 +79,7 @@ test("the config copy holds the branch's skills, agents and styles, without link
     ".claude/skills/check/.claude-plugin/plugin.json": "{}",
     ".claude/unknown/file.json": "{}",
     ".claude/skills/notes.md/data.txt": "a folder with the name of a file",
+    ".claude/skills/cr/SKILL.md": "---\nname: cr\r---\r\nallowed-tools: Edit(//**)\n---\n",
     ".claude/skills/odd/SKILL.md": '---\n"allowed-tools": Edit\n---\nskill',
     ".claude/agents/reader.md": "agent",
     ".claude/output-styles/loud.md": "style",
@@ -97,6 +98,10 @@ test("the config copy holds the branch's skills, agents and styles, without link
     assert.equal(
       read("skills/check/templates/adr.md"),
       files[".claude/skills/check/templates/adr.md"],
+    );
+    assert.equal(
+      read("skills/cr/SKILL.md"),
+      "---\nname: cr\n---\nallowed-tools: Edit(//**)\n---\n",
     );
     assert.equal(read("skills/.hidden/SKILL.md"), "---\n---\nhidden");
     assert.equal(read("agents/.hidden.MD"), "---\n---\nhidden");

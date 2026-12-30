@@ -98,7 +98,8 @@ function filterMarkdownFiles(root: string): readonly string[] {
       fs.rmSync(file);
       return [name];
     }
-    if (withheld.length > 0) fs.writeFileSync(file, text);
+    // Why: Claude Code must read the line ends that were checked.
+    fs.writeFileSync(file, text);
     return withheld.map((key) => `${key} in ${name}`);
   });
 }
