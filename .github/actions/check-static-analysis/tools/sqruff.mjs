@@ -7,13 +7,13 @@ import { everyFinding } from "./file-findings.mjs";
 import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
 import { SQL_PATTERN } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
-import { readActionVersion, resolvePinnedTool } from "./pinned-tool.mjs";
+import { readInstallerVersion, resolvePinnedTool } from "./pinned-tool.mjs";
 import { requireStandardsFile } from "./standards-config.mjs";
 
-const ACTION_WITH_THE_PIN = "check-estate-extras";
+const INSTALLER = path.join(import.meta.dirname, "../install-sqruff.sh");
 export const SQRUFF = {
   binary: "sqruff",
-  version: readActionVersion(ACTION_WITH_THE_PIN, "sqruff-version"),
+  version: readInstallerVersion(INSTALLER),
 };
 const SHARED_CONFIG = "components/lefthook/sqruff.cfg";
 const SQRUFF_CONFIG_FILES = [
