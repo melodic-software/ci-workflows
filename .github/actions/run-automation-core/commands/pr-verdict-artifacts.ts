@@ -289,7 +289,7 @@ export function resolveSemanticClassifierOutcomeFromPayload(
   const raw = asRecord(payload.semanticClassifier);
   if (!raw?.run) return undefined;
   return evaluateSemanticClassifierGate({
-    mode: raw.mode === "off" || raw.mode === "enforcing" ? raw.mode : "advisory",
+    mode: raw.mode === "off" || raw.mode === "advisory" ? raw.mode : "enforcing",
     expectedHeadSha: headSha,
     rawOutput: classifierArtifactData,
     policySelfEdit: Boolean(raw.policySelfEdit),

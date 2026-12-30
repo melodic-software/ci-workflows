@@ -102,8 +102,7 @@
     "code-tidying": { "enabled": false },
     "merge-risk": {
       "semanticClassifier": {
-        "enabled": true,
-        "mode": "advisory"
+        "enabled": true
       }
     },
     "pull-request-unblocking": { "enabled": true },

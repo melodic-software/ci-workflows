@@ -248,7 +248,7 @@ function buildSemanticClassifierPlan(env, rawFile, workflowModifiedSkip, isAutoT
   });
   const policyPlan = buildPolicyDiscoveryPlan({ changedFiles });
   const cfg = env.CLASSIFIER_STAGE_CONFIG ? JSON.parse(env.CLASSIFIER_STAGE_CONFIG) : {};
-  const mode = cfg.mode === "off" || cfg.mode === "enforcing" ? cfg.mode : "advisory";
+  const mode = cfg.mode === "off" || cfg.mode === "advisory" ? cfg.mode : "enforcing";
   const run =
     !workflowModifiedSkip &&
     env.ALL_AI_DISABLED !== "true" &&

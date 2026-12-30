@@ -51,7 +51,7 @@ export const DEFAULT_POLICY_CASCADE_CONFIG: PolicyCascadeConfig = Object.freeze(
 
 export const DEFAULT_SEMANTIC_CLASSIFIER_CONFIG: SemanticClassifierConfig = Object.freeze({
   enabled: true,
-  mode: "advisory",
+  mode: "enforcing",
   confidenceThreshold: 0.7,
   allowScopeDeltaCarryForward: true,
 });
