@@ -111,6 +111,14 @@ export function validateSemanticClassifierOutput(
   });
 }
 
+/** A repository cannot switch the check off for a change of the review rules. */
+export function resolveModeForChange(
+  mode: SemanticClassifierMode,
+  policySelfEdit: boolean,
+): SemanticClassifierMode {
+  return policySelfEdit ? "enforcing" : mode;
+}
+
 function holdStatusForMode(mode: SemanticClassifierMode): "hold" | "advisory-hold" {
   return mode === "enforcing" ? "hold" : "advisory-hold";
 }
@@ -124,10 +132,12 @@ function evaluateValidatedVerdict(params: {
 }): SemanticClassifierOutcome {
   const { mode, verdict, threshold, policySelfEdit, breakGlassEligible } = params;
   const breakGlassApplied = !policySelfEdit && breakGlassEligible && verdict.breakGlassApproved;
-  const meetsThreshold =
-    verdict.humanReviewRequired && (policySelfEdit || verdict.confidence >= threshold);
+  const isSure = verdict.confidence >= threshold;
+  const isInDoubt =
+    policySelfEdit && !verdict.humanReviewRequired && (!isSure || verdict.axis !== "none");
+  const asksPerson = isInDoubt || (verdict.humanReviewRequired && (policySelfEdit || isSure));
 
-  if (meetsThreshold && !breakGlassApplied) {
+  if (asksPerson && !breakGlassApplied) {
     return Object.freeze({
       mode,
       status: holdStatusForMode(mode),
@@ -137,7 +147,7 @@ function evaluateValidatedVerdict(params: {
       scopeDeltaChanged: verdict.scopeDeltaChanged,
       policySelfEdit,
       breakGlassApplied: false,
-      reason: `semantic classifier flagged ${verdict.axis} (confidence=${verdict.confidence.toFixed(2)}): ${verdict.rationale}`,
+      reason: `semantic classifier ${isInDoubt ? "is not sure about a changed review rule:" : "flagged"} ${verdict.axis} (confidence=${verdict.confidence.toFixed(2)}): ${verdict.rationale}`,
     });
   }
 
@@ -164,8 +174,9 @@ export function evaluateSemanticClassifierGate(
   const threshold = params.confidenceThreshold ?? 0.7;
   const policySelfEdit = Boolean(params.policySelfEdit);
   const breakGlassEligible = Boolean(params.breakGlassEligible);
+  const mode = resolveModeForChange(params.mode, policySelfEdit);
 
-  if (params.mode === "off") {
+  if (mode === "off") {
     return Object.freeze({
       mode: "off",
       status: "skip",
@@ -186,8 +197,8 @@ export function evaluateSemanticClassifierGate(
 
   if (!validation.ok) {
     return Object.freeze({
-      mode: params.mode,
-      status: holdStatusForMode(params.mode),
+      mode,
+      status: holdStatusForMode(mode),
       humanReviewRequired: true,
       axis: policySelfEdit ? "security-critical" : "none",
       confidence: 0,
@@ -199,7 +210,7 @@ export function evaluateSemanticClassifierGate(
   }
 
   return evaluateValidatedVerdict({
-    mode: params.mode,
+    mode,
     verdict: validation.verdict,
     threshold,
     policySelfEdit,

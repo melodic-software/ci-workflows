@@ -4,7 +4,10 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { buildSemanticClassifierContext } from "#automation-core/capabilities/merge-risk-classifier";
+import {
+  buildSemanticClassifierContext,
+  resolveModeForChange,
+} from "#automation-core/capabilities/merge-risk-classifier";
 import {
   buildPolicyDiscoveryPlan,
   evaluateBreakGlassEligibility,
@@ -241,20 +244,19 @@ function buildSemanticClassifierPlan(env, rawFile, workflowModifiedSkip, isAutoT
   });
   const policyPlan = buildPolicyDiscoveryPlan({ changedFiles });
   const cfg = env.CLASSIFIER_STAGE_CONFIG ? JSON.parse(env.CLASSIFIER_STAGE_CONFIG) : {};
-  const mode = resolveSemanticClassifierMode(cfg.mode);
+  const { policySelfEdit } = policyPlan.selfEdit;
+  const mode = resolveModeForChange(resolveSemanticClassifierMode(cfg.mode), policySelfEdit);
   const run =
     !workflowModifiedSkip &&
     env.ALL_AI_DISABLED !== "true" &&
-    Boolean(cfg.enabled) &&
-    mode !== "off" &&
-    (!isAutoTier || policyPlan.selfEdit.policySelfEdit) &&
+    (policySelfEdit || (Boolean(cfg.enabled) && mode !== "off" && !isAutoTier)) &&
     stageSelected(env, "merge-risk-classifier");
   return {
     run,
     json: JSON.stringify({
       run,
       mode,
-      policySelfEdit: policyPlan.selfEdit.policySelfEdit,
+      policySelfEdit,
       breakGlassEligible: false,
       ...(typeof cfg.confidenceThreshold === "number"
         ? { confidenceThreshold: cfg.confidenceThreshold }

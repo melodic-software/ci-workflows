@@ -58,10 +58,15 @@ test("detectPolicySelfEdit covers every review prompt override", () => {
   }
 });
 
-test("detectPolicySelfEdit covers the file that chooses the organization standards", () => {
-  const selfEdit = detectPolicySelfEdit(["docs/conventions/source-control.yaml"]);
-  assert.equal(selfEdit.policySelfEdit, true);
-  assert.deepEqual(selfEdit.matchedPaths, ["docs/conventions/source-control.yaml"]);
+test("detectPolicySelfEdit covers the choice of the standards and the rules on who may merge", () => {
+  for (const file of [
+    "docs/conventions/source-control.yaml",
+    "standards/process/autonomy-boundaries.md",
+  ]) {
+    const selfEdit = detectPolicySelfEdit([file]);
+    assert.equal(selfEdit.policySelfEdit, true, file);
+    assert.deepEqual(selfEdit.matchedPaths, [file]);
+  }
 });
 
 test("evaluateBreakGlassEligibility blocks self-edits and grants trusted red-main reverts", () => {

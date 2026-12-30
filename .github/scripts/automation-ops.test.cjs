@@ -221,6 +221,33 @@ test("pr-plan-stages computes policySelfEdit from RUNNER_TEMP/pr-raw.tsv and fai
   assert.equal(classifier.policySelfEdit, true);
   assert.equal(classifier.run, true);
 
+  const planned = (config, more = {}) => {
+    const file = path.join(tmpDir, "switched.out");
+    fs.writeFileSync(file, "", "utf8");
+    stageWorkflowPayload("pr-plan-stages", {
+      ...PLAN_ALL_STAGES,
+      CLASSIFIER_STAGE_CONFIG: JSON.stringify(config),
+      RUNNER_TEMP: tmpDir,
+      GITHUB_OUTPUT: file,
+      ...more,
+    });
+    const { run, mode } = JSON.parse(
+      /^semantic-classifier-json=(.*)$/mu.exec(fs.readFileSync(file, "utf8"))[1],
+    );
+    return { run, mode };
+  };
+  for (const config of [{}, { enabled: false, mode: "off" }, { enabled: true, mode: "advisory" }]) {
+    assert.deepEqual(planned(config), { run: true, mode: "enforcing" });
+    assert.equal(planned(config, { ALL_AI_DISABLED: "true" }).run, false);
+  }
+  fs.writeFileSync(
+    path.join(tmpDir, "pr-raw.tsv"),
+    ":100644 100644 aaaa bbbb M\0src/a.ts\0",
+    "utf8",
+  );
+  assert.equal(planned({ enabled: false, mode: "off" }).run, false);
+  assert.deepEqual(planned({ enabled: true, mode: "advisory" }), { run: true, mode: "advisory" });
+
   const missingDir = makeTemporaryDirectory("plan-stages-missing-raw-");
   assert.throws(
     () =>

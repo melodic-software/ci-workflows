@@ -414,6 +414,19 @@ for (const [how, labelEvents, expected] of [
   });
 }
 
+test("a changed review rule is held when the merge-risk check gave no answer", async (t) => {
+  const { write, reduce } = fixture(t);
+  write("code", pass);
+  write("security", pass);
+  const outcomeOf = async (semanticClassifier, more) =>
+    (await reduce({ semanticClassifier, ...more })).pipelineOutcome;
+  for (const mode of ["off", "advisory", "enforcing"]) {
+    assert.equal(await outcomeOf({ run: false, mode, policySelfEdit: true }), hold);
+    assert.equal(await outcomeOf({ run: true, mode, policySelfEdit: true }), hold);
+    assert.equal(await outcomeOf({ run: false, mode, policySelfEdit: false }), pass);
+  }
+});
+
 test("an accepted release is still known in the next review but does not clear a new escalation", async (t) => {
   const { resolve, write, reduce, reviewStateOutFile } = fixture(t);
   write("code", pass);
