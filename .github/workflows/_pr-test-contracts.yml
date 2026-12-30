@@ -34,6 +34,12 @@ jobs:
           - name: Download standards for contract and policy tests
             id: standards
             uses: $/.github/actions/download-standards
+          - name: Install gitleaks for the machine path tests
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            timeout-minutes: 5
+            uses: $/.github/actions/gitleaks
+            with:
+              install-only: 'true'
           - name: Install the pinned PSScriptAnalyzer
             if: ${{ !contains(inputs.skipped, ',powershell,') }}
             run: pwsh -File .github/actions/psscriptanalyzer/Ensure-Pssa.ps1 -AnalyzerVersion "$(yq '.inputs.analyzer-version.default' .github/actions/psscriptanalyzer/action.yml)"
@@ -152,6 +158,11 @@ jobs:
             env:
               REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
             run: bash .github/actions/check-max-file-lines/enforcement.test.sh
+          - name: Test which home folders the machine path check finds
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            env:
+              REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
+            run: bash .github/actions/check-machine-paths/check-machine-specific-paths.test.sh
           - name: Test that shell files are found by the rule of standards
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             env:
