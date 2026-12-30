@@ -259,6 +259,7 @@ jobs:
 
       - name: Tell the agent about the shared files
         if: ${{ steps.shared-files.outcome == 'failure' || steps.shared-files.outputs.found == 'true' }}
+        continue-on-error: true
         uses: $/.github/actions/run-automation-script
         env:
           SHARED_FILES_OUTCOME: ${{ steps.shared-files.outcome }}

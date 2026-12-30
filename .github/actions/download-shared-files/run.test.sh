@@ -33,9 +33,15 @@ export function run(root, [command, ref]) {
   } else {
     fs.appendFileSync(process.env.FETCHED, `${command} ${path.resolve(root)}\n`);
   }
-  const { GH_TOKEN, GITHUB_TOKEN, GH_CONFIG_DIR } = process.env;
-  if (GH_TOKEN || GITHUB_TOKEN || fs.existsSync(path.join(GH_CONFIG_DIR, "hosts.yml"))) {
+  const { GH_TOKEN, GITHUB_TOKEN, GH_CONFIG_DIR, HOME } = process.env;
+  const { stdout: helpers } = spawnSync("git", ["config", "--get-all", "credential.helper"], { encoding: "utf8" });
+  const logins = [path.join(GH_CONFIG_DIR, "hosts.yml"), path.join(HOME, ".netrc")];
+  if (GH_TOKEN || GITHUB_TOKEN || helpers || logins.some((file) => fs.existsSync(file))) {
     process.stderr.write("the tool has a login\n");
+    return 1;
+  }
+  if (spawnSync("git", ["-C", root, "status"]).status !== 0) {
+    process.stderr.write("the tool cannot use the checkout\n");
     return 1;
   }
   if (spawnSync("git", ["ls-remote", pathToFileURL(process.env.LOCAL_REPOSITORY).href]).status === 0) {
@@ -51,6 +57,10 @@ git init -q "$LOCAL_REPOSITORY"
 export GH_TOKEN=login GITHUB_TOKEN=login GH_CONFIG_DIR="$temporary_directory/login"
 mkdir -- "$GH_CONFIG_DIR"
 printf 'github.com:\n' >"$GH_CONFIG_DIR/hosts.yml"
+export HOME="$GH_CONFIG_DIR"
+printf 'machine github.com login test\n' >"$HOME/.netrc"
+printf '[credential]\n\thelper = global\n[safe]\n\tdirectory = *\n' >"$temporary_directory/global-settings"
+printf '[credential]\n\thelper = system\n' >"$temporary_directory/system-settings"
 
 new_repository() {
   repository="$(mktemp -d "$temporary_directory/repository.XXXXXX")"
@@ -111,6 +121,22 @@ for folder in .git/hooks nested/.GIT 'git~1/hooks'; do
   run fetch
   [[ $rc -eq 1 && $output == *'names a folder of Git as a target'* && ! -s $FETCHED ]] || fail "target $folder: exit $rc ($output)"
 done
+
+new_repository
+add_list -h '{"homes": [{"to": ".git/hooks"}]}'
+run fetch
+[[ $rc -eq 1 && $output == *'names a folder of Git as a target'* && ! -s $FETCHED ]] || fail "a list whose path starts like an option: exit $rc ($output)"
+
+new_repository
+add_list $'app\n' '{}'
+run fetch
+[[ $rc -eq 0 && $(<"$FETCHED") == "check-commits $repository/app"$'\n\n'"fetch $repository/app" ]] || fail "a folder name that ends in a line break: exit $rc ($output)"
+
+new_repository
+add_list . '{}'
+GIT_CONFIG_GLOBAL="$temporary_directory/global-settings" GIT_CONFIG_SYSTEM="$temporary_directory/system-settings" \
+  GIT_CONFIG_NOSYSTEM=0 GIT_TEST_ASSUME_DIFFERENT_OWNER=1 run fetch
+[[ $rc -eq 0 ]] || fail "a runner with logins in its Git settings and a checkout of another owner: exit $rc ($output)"
 
 new_repository
 add_list . '{"homes": [{"to": ".shared-files/a.git"}]}'

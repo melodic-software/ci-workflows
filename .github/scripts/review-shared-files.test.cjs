@@ -12,6 +12,7 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const ACTION = "$/.github/actions/download-shared-files";
 const SCRIPT = "agent-stage-describe-shared-files.sh";
+const DISPATCH = path.join(__dirname, "../actions/run-automation-script/dispatch-bash.sh");
 const readYaml = (file) => parseWorkflow(fs.readFileSync(path.join(__dirname, "..", file), "utf8"));
 
 const agentSteps = readYaml("workflows/_execute-agent.yml").jobs["run-agent"].steps;
@@ -36,20 +37,21 @@ test("a target chosen by the pull request cannot reach the trusted context folde
   assert.ok(cleared > agentSteps.indexOf(download));
 });
 
-test("a failed fetch does not stop the review", () => {
+test("a failure around the shared files does not stop the review", () => {
   const context = readYaml("actions/collect-pr-review-context/action.yml").runs.steps;
   const compare = context.find(({ uses }) => uses === ACTION);
-  for (const step of [download, compare]) assert.equal(step["continue-on-error"], true);
+  for (const step of [download, compare, tell]) assert.equal(step["continue-on-error"], true);
 });
 
 function tellAgent(outcome, found) {
   const steps = { "shared-files": { outcome, outputs: { found } } };
   if (!evaluate(tell.if, { steps })) return null;
   const checkout = makeTemporaryDirectory("review-shared-files-");
-  execFileSync("bash", [path.join(__dirname, SCRIPT)], {
+  execFileSync("bash", [DISPATCH], {
     cwd: checkout,
     env: {
       ...process.env,
+      AUTOMATION_SCRIPT: tell.with.script,
       SHARED_FILES_OUTCOME: evaluate(tell.env.SHARED_FILES_OUTCOME, { steps }),
     },
   });
