@@ -225,3 +225,15 @@ test("normalize-pr-body shows hidden comments and pings nobody", async () => {
   assert.match(body, /hidden.*maintainer/u);
   assert.doesNotMatch(body, /<!--|@maintainer/u);
 });
+
+test("normalize-pr-body never leaves a shortened issue number at the cut", async () => {
+  for (const reference of ["#123456", "https://github.com/acme/demo/issues/123456"]) {
+    const { "pr-body": body = "" } = await run("normalize-pr-body", {
+      body: `${"x".repeat(65_526 - reference.length)}\nCloses ${reference}`,
+      issueNumber: 123_456,
+      verificationNote: "tested",
+    });
+    assert.ok(body.startsWith("Closes #123456\n\nx"));
+    assert.doesNotMatch(body.slice(1), /Closes \S*\d/u);
+  }
+});

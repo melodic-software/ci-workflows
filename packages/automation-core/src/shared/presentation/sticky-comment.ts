@@ -269,7 +269,9 @@ function renderDetailsBlock(input: StickyCardInput): readonly string[] {
 
 export function boundCommentBody(body: string, maxLength = MAX_COMMENT_LENGTH): string {
   if (body.length <= maxLength) return body;
-  const kept = body.slice(0, maxLength - CUT_NOTICE.length).replace(/\p{Surrogate}$/u, "");
+  const kept = body
+    .slice(0, maxLength - CUT_NOTICE.length)
+    .replace(/(?:\p{Surrogate}|(?<!\d)\d+)$/u, "");
   return `${kept}${CUT_NOTICE}`;
 }
 
