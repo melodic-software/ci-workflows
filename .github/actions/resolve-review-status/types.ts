@@ -27,6 +27,7 @@ export interface Policy {
 export type Pull = DependabotPull & { changed_files: number; labels: { name: string }[] };
 export type PullReader = Reader & { standardsDir: string; pull: Pull };
 export interface CommitStatus {
+  target_url?: string | null;
   context: string;
   state: string;
   description: string | null;
@@ -35,11 +36,24 @@ export interface CommitStatus {
 export interface Verdict {
   state: State;
   description: string;
+  approvalEnvironment?: string;
+}
+export interface RunApproval {
+  state: string;
+  user: User | null;
+  environments: { name: string }[];
+}
+export interface ApprovalAnswer {
+  runId: string;
+  result: string;
 }
 export type Report = Verdict & { prNumber: number; sha: string };
 export type ReportRequest = Reader & {
   reviewOutcome: string;
   headSha: string;
+  approvalEnvironment: string;
+  approvalAnswer: ApprovalAnswer | null;
+  trustedPeople: ReadonlySet<number>;
   mergeGroup: { ref: string; sha: string } | null;
   statusWriterId: number;
   standardsDir: string;

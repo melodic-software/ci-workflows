@@ -45,6 +45,9 @@ outputs:
   allowed-tools:
     description: Resolved `allowed-tools` option.
     value: ${{ steps.resolve.outputs.allowed-tools }}
+  approval-environment:
+    description: Resolved `approval-environment` option.
+    value: ${{ steps.resolve.outputs.approval-environment }}
   artifact-name:
     description: Resolved `artifact-name` option.
     value: ${{ steps.resolve.outputs.artifact-name }}

@@ -403,6 +403,16 @@ function writeReviewThreads(threadsFile, threads, overlapFile, openPrs) {
   }
 }
 
+async function holdForPerson(target, { env, reduced }) {
+  if (!reduced.mergeRiskHold) return NO_REVIEW_HOLD;
+  // Why: only a release that the comment offers may be answered by one approval.
+  if (env.APPROVAL_ENVIRONMENT && reduced.releaseOffered) {
+    target.core.setOutput("approval-environment", env.APPROVAL_ENVIRONMENT);
+    return { hold: { sha: env.HEAD_SHA, labelEventId: "" }, holdError: "" };
+  }
+  return tryApplyReviewHold({ ...target, headSha: env.HEAD_SHA });
+}
+
 export async function publishPrVerdict({ github, context, core, env = process.env }) {
   const checkedBase = checkedBaseRef(context, env);
   let livePr = null;
@@ -431,10 +441,9 @@ export async function publishPrVerdict({ github, context, core, env = process.en
   const prNum = Number(env.PR_NUMBER || "0");
   const hasPullRequest = Number.isInteger(prNum) && prNum > 0;
   const target = { github, repo: context.repo, core, prNum, livePr };
-  const { hold, holdError } =
-    hasPullRequest && reduced.mergeRiskHold
-      ? await tryApplyReviewHold({ ...target, headSha: env.HEAD_SHA })
-      : NO_REVIEW_HOLD;
+  const { hold, holdError } = hasPullRequest
+    ? await holdForPerson(target, { env, reduced })
+    : NO_REVIEW_HOLD;
   const loadedComments = hasPullRequest
     ? await publishVerdictComment({ target, context, env, reduced, verdict, hold })
     : null;

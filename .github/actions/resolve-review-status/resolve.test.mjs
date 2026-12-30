@@ -7,7 +7,7 @@ import { after, describe, test } from "node:test";
 
 import { DEPENDABOT_USER_ID, WEB_FLOW_USER_ID } from "#automation-core/code-hosting";
 
-import { resolveReport } from "./resolve.mjs";
+import { describeReport, resolveReport } from "./resolve.mjs";
 
 const require = createRequire(import.meta.url);
 const {
@@ -105,12 +105,18 @@ const labeled = (scenario = {}, name = "needs-human") => ({
   pr: { ...(scenario.pr ?? pullBy(HUMAN, "feat/change")), labels: [{ name }] },
 });
 
+const REVIEWED = { protection_rules: [{ type: "required_reviewers", reviewers: [{}] }] };
+
 const report = ({
   pr = pullBy(HUMAN, "feat/change"),
   commits = [],
   files = [],
   statuses = [],
   reviewOutcome = "",
+  approvalEnvironment = "",
+  approvalAnswer = null,
+  approvals = [],
+  environment = REVIEWED,
   mergeGroup = null,
   hasPassedReview = () => false,
 }) => {
@@ -121,6 +127,8 @@ const report = ({
     [/\/pulls\/\d+\/files/u, files],
     [/\/pulls\/\d+$/u, pr],
     [/\/comments/u, []],
+    [/\/actions\/runs\/77\/approvals$/u, approvals],
+    [/\/environments\/merge-approval$/u, environment],
   ];
   const request = async (route) => {
     const answer = answers.find(([pattern]) => pattern.test(route));
@@ -134,8 +142,11 @@ const report = ({
     repository: REPO,
     headSha: HEAD,
     reviewOutcome,
+    approvalEnvironment,
+    approvalAnswer,
     mergeGroup,
     statusWriterId: LANES.id,
+    trustedPeople: new Set([HUMAN.id]),
     standardsDir,
     hasPassedReview,
   });
@@ -277,6 +288,103 @@ describe("the status on the head commit", () => {
   }
 });
 
+describe("the approval of a held merge", () => {
+  const ENVIRONMENT = "merge-approval";
+  const approval = (state, name = ENVIRONMENT, user = HUMAN) => ({
+    state,
+    user,
+    environments: [{ name }],
+  });
+  const waiting = {
+    ...status(LANES, "pending", CONTEXT, "Waits for approval"),
+    target_url: `https://github.com/${REPO}/actions/runs/77`,
+  };
+  const approved = [approval("approved")];
+  const answer = (result, approvals, scenario = {}) =>
+    report({
+      approvalEnvironment: ENVIRONMENT,
+      approvalAnswer: { runId: "77", result },
+      approvals,
+      statuses: [waiting],
+      ...scenario,
+    });
+
+  test("is asked for a hold", async () => {
+    assert.deepEqual(await report({ reviewOutcome: "hold", approvalEnvironment: ENVIRONMENT }), {
+      prNumber: NUMBER,
+      sha: HEAD,
+      state: "pending",
+      description: "Waits for approval",
+      approvalEnvironment: ENVIRONMENT,
+    });
+  });
+
+  for (const [name, scenario] of [
+    ["a review that passed", { reviewOutcome: "pass" }],
+    ["a review that failed", { reviewOutcome: "fail" }],
+    ["a hold by label", labeled({ reviewOutcome: "hold" })],
+    ["a pass under the label", labeled({ reviewOutcome: "pass" })],
+  ]) {
+    test(`is not asked for ${name}`, async () => {
+      const decided = await report({ ...scenario, approvalEnvironment: ENVIRONMENT });
+      assert.equal(decided.approvalEnvironment, undefined);
+    });
+  }
+
+  for (const result of ["success", "failure", "cancelled", "skipped"]) {
+    for (const [history, approvals] of [
+      ["approved", approved],
+      ["approved by an untrusted account", [approval("approved", ENVIRONMENT, { id: 999 })]],
+      ["approved by a trusted bot", [approval("approved", ENVIRONMENT, LANES)]],
+      [
+        "approved again by an untrusted account after a trusted answer",
+        [...approved, approval("approved", ENVIRONMENT, { id: 999 })],
+      ],
+      ["rejected", [approval("rejected")]],
+      ["approved in another environment", [approval("approved", "production")]],
+      ["unanswered", []],
+    ]) {
+      const expected = { "success approved": "success", "failure rejected": "failure" };
+      const state = expected[`${result} ${history}`] ?? "refused";
+      test(`is ${state} when the job ends as ${result} and the request is ${history}`, async () => {
+        const decided = await answer(result, approvals).catch(({ message }) => ({
+          state: message.startsWith("No trusted person answered") ? "refused" : message,
+        }));
+        assert.equal(decided.state, state);
+      });
+    }
+  }
+
+  test("does not count for a newer head commit", async () => {
+    const pr = pullBy(HUMAN, "x", { head: { sha: GROUP, ref: "x", repo: { full_name: REPO } } });
+    assert.equal(await answer("success", approved, { pr }), null);
+  });
+
+  for (const [name, newest] of [
+    ["a later review of the commit failed", status(LANES, "failure")],
+    ["a later review of the commit passed", status(LANES, "success")],
+    [
+      "another run asks for the approval now",
+      { ...waiting, target_url: "https://x/actions/runs/78" },
+    ],
+  ]) {
+    test(`does not count when ${name}`, async () => {
+      assert.equal(await answer("success", approved, { statuses: [newest, waiting] }), null);
+    });
+  }
+
+  test("does not count when the environment lost its reviewer", async () => {
+    await assert.rejects(
+      answer("success", approved, { environment: { protection_rules: [] } }),
+      /No trusted person answered/u,
+    );
+  });
+
+  test("does not override the label", async () => {
+    assert.deepEqual(await answer("success", approved, labeled()), LABEL_HOLD);
+  });
+});
+
 describe("the status on the commit of a merge group", () => {
   const mergeGroup = { ref: `gh-readonly-queue/main/pr-${NUMBER}-${GROUP}`, sha: GROUP };
 
@@ -315,4 +423,9 @@ describe("the status on the commit of a merge group", () => {
       /is not the branch of a merge group/u,
     );
   });
+});
+
+test("an answer that is not recorded gives a warning, a missing review does not", () => {
+  assert.match(describeReport(null, true), /^::warning::The answer was not recorded/u);
+  assert.equal(describeReport(null, false), "No review status to report");
 });
