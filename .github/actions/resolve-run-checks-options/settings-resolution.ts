@@ -14,6 +14,7 @@ import {
   CHECK_TOGGLE_KEYS,
   type CheckMode,
   coerceBoolean,
+  coerceCommentExclusions,
   coerceCommentLintMaxFindings,
   coerceCommentLintScope,
   coerceGlobList,
@@ -202,6 +203,7 @@ function resolveToggles(
 }
 
 const STRING_COERCERS: Readonly<Record<string, (value: unknown, label: string) => string>> = {
+  "comment-hygiene-exclude": coerceCommentExclusions,
   "comment-lint-scope": coerceCommentLintScope,
   "comment-lint-max-findings": coerceCommentLintMaxFindings,
 };

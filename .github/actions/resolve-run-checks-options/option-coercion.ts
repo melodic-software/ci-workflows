@@ -150,6 +150,21 @@ export function coerceGlobList(value: unknown, separator: string, label: string)
   throw new Error(`${label} must be a string or array of strings`);
 }
 
+export function coerceCommentExclusions(value: unknown, label: string): string {
+  if (typeof value === "string") return value;
+  const globs = coerceGlobList(value, "\n", label).split("\n");
+  const spaced = globs.find((glob) => /\s/u.test(glob));
+  if (spaced !== undefined) {
+    throw new Error(
+      `conventions.commentPolicy.exclude holds "${spaced}", a glob with a space, which the marker scan cannot read. Fix: name the files with a glob without a space, or rename the folder. Not a fix: "?" or "*" for the space where it also matches other files.`,
+    );
+  }
+  return globs
+    .filter((glob) => glob !== "")
+    .map((glob) => `:(exclude,glob)${glob}`)
+    .join(" ");
+}
+
 export function configCandidates(configPath: string): readonly string[] {
   return configPath === "automation.json"
     ? ["automation.json", ".github/automation.json"]
@@ -243,12 +258,21 @@ export function parseJsonLayer(
   return normalizeObjectKeys(parsed);
 }
 
+function commentPolicyExclude(doc: Readonly<Record<string, unknown>> | undefined): unknown {
+  const policy = isRecord(doc?.conventions) ? doc.conventions.commentPolicy : undefined;
+  return isRecord(policy) ? policy.exclude : undefined;
+}
+
 export function extractRepositoryLayer(
   doc: Readonly<Record<string, unknown>> | undefined,
 ): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(extractAutomationLayer(doc)).filter(([key]) => !CALLER_ONLY_OPTIONS.has(key)),
+  const ownSettings = Object.entries(extractAutomationLayer(doc)).filter(
+    ([key]) => !CALLER_ONLY_OPTIONS.has(key),
   );
+  return {
+    ...Object.fromEntries(ownSettings),
+    "comment-hygiene-exclude": commentPolicyExclude(doc) ?? "",
+  };
 }
 
 export function listRepositorySwitches(

@@ -120,7 +120,7 @@ outputs:
     description: Effective boolean toggle (`true` or `false`) for `check-comment-markers`.
     value: ${{ steps.resolve.outputs.comment-hygiene }}
   comment-hygiene-exclude:
-    description: Effective exclusion pathspec for `check-comment-markers`.
+    description: Effective exclusion pathspec for `check-comment-markers`, from `conventions.commentPolicy.exclude`.
     value: ${{ steps.resolve.outputs.comment-hygiene-exclude }}
   lychee-offline:
     description: Effective boolean toggle (`true` or `false`) for `lychee-offline`.
