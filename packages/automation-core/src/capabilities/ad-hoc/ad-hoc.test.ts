@@ -152,20 +152,25 @@ test("parseIssueArtifactRef validates syntax and escapes all angle brackets incl
   assert.doesNotMatch(doc, /<\/UNTRUSTED-ISSUE-ARTIFACT/u);
 });
 
-test("task instructions are BiDi-stripped and length-bounded", () => {
-  const longText = `\u202E${"x".repeat(MAX_TASK_INSTRUCTIONS_CHARS + 500)}`;
-  const decision = prepareAdHocContext({
-    eventName: "workflow_dispatch",
-    capability: "custom",
-    mode: "readonly",
-    taskInstructions: longText,
-    headSha: "c".repeat(40),
-    repository: "melodic-software/ci-workflows",
-    runId: "7",
-  });
-  assert.equal(decision.ok, true);
-  assert.equal(decision.context?.task_instructions.length, MAX_TASK_INSTRUCTIONS_CHARS);
-  assert.equal(decision.context?.task_instructions.includes("\u202E"), false);
+test("task instructions reach the agent whole or stop the run", () => {
+  const prepare = (taskInstructions: string) =>
+    prepareAdHocContext({
+      eventName: "workflow_dispatch",
+      capability: "custom",
+      mode: "readonly",
+      taskInstructions,
+      headSha: "c".repeat(40),
+      repository: "melodic-software/ci-workflows",
+      runId: "7",
+    });
+  const longest = "x".repeat(MAX_TASK_INSTRUCTIONS_CHARS);
+
+  assert.equal(prepare(`\u{202e}${longest}`).context?.task_instructions, longest);
+
+  const tooLong = prepare(`${longest}y`);
+  assert.equal(tooLong.ok, false);
+  assert.equal(tooLong.context, null);
+  assert.match(tooLong.errors.join(), /4001 characters, more than the limit of 4000/u);
 });
 
 test("ad-hoc-draft grants write effects in Claude driver while ad-hoc stays strictly read-only", () => {
