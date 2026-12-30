@@ -146,10 +146,7 @@ function handleRenderTriageComment(ctx: CommandExecutionContext): CommandResult 
   });
   writeRequestedOutputFile(payload, body);
   return {
-    outputs: {
-      "result-json": JSON.stringify({ length: body.length }),
-      "comment-body": body,
-    },
+    outputs: { "result-json": JSON.stringify({ length: body.length }), "comment-body": body },
     summaryMarkdown: "",
   };
 }
@@ -164,11 +161,7 @@ function handlePreclassifyWorkTriage(ctx: CommandExecutionContext): CommandResul
   const deterministicFeature = hasFeatureType || (pre.workType === "feature" && hasFeatureLabel);
   return {
     outputs: {
-      "result-json": JSON.stringify({
-        ...pre,
-        trusted,
-        deterministicFeature,
-      }),
+      "result-json": JSON.stringify({ ...pre, trusted, deterministicFeature }),
       "deterministic-feature": String(deterministicFeature),
       "preclassify-reason": hasFeatureType
         ? `native-issue-type=Feature, workType=${pre.workType}, level=${pre.recommendedLevel}`

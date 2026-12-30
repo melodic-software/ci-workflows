@@ -107,9 +107,7 @@ function findReasonToLeave(pull, { name, headChanged }) {
     };
   }
   if (!pull.headRefOid) {
-    return {
-      warning: `No head oid for ${name}; not arming auto-merge without a head check.`,
-    };
+    return { warning: `No head oid for ${name}; not arming auto-merge without a head check.` };
   }
   return undefined;
 }

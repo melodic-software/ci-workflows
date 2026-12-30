@@ -113,16 +113,8 @@ async function readCredit(env, lines, fetchImpl, now) {
 const SELECT_OPTION_SPECS = [
   { key: "leg", envVar: "INPUT_LEG", defaultValue: "" },
   { key: "role", envVar: "INPUT_ROLE", defaultValue: "" },
-  {
-    key: "credential-set",
-    envVar: "INPUT_CREDENTIAL_SET",
-    defaultValue: "false",
-  },
-  {
-    key: "fallback-set",
-    envVar: "INPUT_FALLBACK_SET",
-    defaultValue: "false",
-  },
+  { key: "credential-set", envVar: "INPUT_CREDENTIAL_SET", defaultValue: "false" },
+  { key: "fallback-set", envVar: "INPUT_FALLBACK_SET", defaultValue: "false" },
   { key: "key-off", envVar: "INPUT_KEY_OFF", defaultValue: "" },
   { key: "selected", envVar: "INPUT_SELECTED", defaultValue: "" },
   { key: "reason", envVar: "INPUT_REASON", defaultValue: "" },

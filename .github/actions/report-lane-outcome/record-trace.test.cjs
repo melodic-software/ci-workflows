@@ -43,12 +43,7 @@ function recordWithJobId(jobId) {
       outcome: "failure",
       failureClass: "rate-limit",
       credential: "REVIEWS_CLAUDE_CODE_OAUTH_TOKEN",
-      context: runContext({
-        runId: "7",
-        runAttempt: "1",
-        job: "run-agent",
-        jobId,
-      }),
+      context: runContext({ runId: "7", runAttempt: "1", job: "run-agent", jobId }),
     },
   ).record;
 }

@@ -63,12 +63,7 @@ export function prepareCapabilityInstructions({
   assertRegularFile(lockPath, UPSTREAM_PROMPT_LOCK_FILENAME);
   const lock = parseUpstreamPromptLock(readFileSync(lockPath, "utf8"));
   const snapshots = requiredFiles.map((fileName) => readSnapshotRecord(upstreamDir, fileName));
-  const content = renderCapabilityInstructions({
-    capability,
-    mode,
-    lock,
-    snapshots,
-  });
+  const content = renderCapabilityInstructions({ capability, mode, lock, snapshots });
   if (content === null) return null;
 
   return {

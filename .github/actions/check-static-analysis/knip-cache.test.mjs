@@ -19,9 +19,7 @@ const FIXTURE = {
   "knip.json": JSON.stringify({ entry: ["src/index.mjs"], project: ["src/**/*.mjs"] }),
   "tsconfig.json": JSON.stringify({ extends: ["./config/strict"] }),
   "config/strict.json": JSON.stringify({ extends: "./paths.json" }),
-  "config/paths.json": JSON.stringify({
-    compilerOptions: { paths: { "@/*": ["../src/a/*"] } },
-  }),
+  "config/paths.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["../src/a/*"] } } }),
   "src/index.mjs":
     'import "#part";\nimport "@/m.mjs";\nimport { used } from "./lib.mjs";\nused();\n',
   "src/lib.mjs": "export const used = () => {};\n",

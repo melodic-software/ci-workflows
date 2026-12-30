@@ -116,16 +116,10 @@ export const MERGE_RULES: Readonly<Record<string, MergeRule>> = {
   "markdown-globs": { within: "markdown", merge: pathsInEither(" ") },
   "markdown-extra-globs": { within: "markdown", merge: pathsInEither(" ") },
   "shell-globs": { within: "shell-globs", merge: pathsInEither("\n") },
-  "shell-extra-exclude-codes": {
-    within: "shell-globs",
-    merge: exclusionsWithinBase(","),
-  },
+  "shell-extra-exclude-codes": { within: "shell-globs", merge: exclusionsWithinBase(",") },
   "typos-exclude": { within: "typos", merge: globExclusionsWithinBase },
   "typos-paths": { within: "typos", merge: pathsInEither(" ") },
-  "editorconfig-exclude": {
-    within: "editorconfig",
-    merge: exclusionsWithinBase(" "),
-  },
+  "editorconfig-exclude": { within: "editorconfig", merge: exclusionsWithinBase(" ") },
   "machine-specific-paths-exclude": {
     within: "machine-specific-paths",
     merge: exclusionsWithinBase(" ", excludesNoMoreThan),
@@ -134,23 +128,14 @@ export const MERGE_RULES: Readonly<Record<string, MergeRule>> = {
     within: "comment-hygiene",
     merge: exclusionsWithinBase(" ", excludesNoMoreThan),
   },
-  "lychee-offline-exclude": {
-    within: "lychee-offline",
-    merge: exclusionsWithinBase(" "),
-  },
+  "lychee-offline-exclude": { within: "lychee-offline", merge: exclusionsWithinBase(" ") },
   [COMMENT_SCOPE_KEY]: { within: "comment-lint", merge: keepBase },
   "comment-lint-max-findings": { within: "comment-lint", merge: lowestCeiling },
-  "managed-files-guard-standards-ref": {
-    within: "managed-files-guard",
-    merge: keepBase,
-  },
+  "managed-files-guard-standards-ref": { within: "managed-files-guard", merge: keepBase },
   "zizmor-paths": { within: "zizmor", merge: keepBase },
   "zizmor-fail-on-severity": { within: "zizmor", merge: keepBase },
   "zizmor-require-lockfile": { within: "zizmor", merge: keepBase },
-  "workflow-policies": {
-    within: "zizmor",
-    merge: strictestOf(WORKFLOW_POLICY_MODES),
-  },
+  "workflow-policies": { within: "zizmor", merge: strictestOf(WORKFLOW_POLICY_MODES) },
   traceparent: { within: "traceparent", merge: keepBase },
 };
 
@@ -160,10 +145,7 @@ function mergeRule(key: string, headValue: string): MergeRule {
     return { within: key.slice(0, -"-mode".length), merge: strictestMode };
   }
   if (key.endsWith("-exclude")) {
-    return {
-      within: key.slice(0, -"-exclude".length),
-      merge: staticAnalysisExclusionsWithinBase,
-    };
+    return { within: key.slice(0, -"-exclude".length), merge: staticAnalysisExclusionsWithinBase };
   }
   if (headValue === "true" || headValue === "false") {
     return { within: key, merge: onInEither };

@@ -39,9 +39,7 @@ function openRepo(files) {
 
 function createDivergedRepo() {
   const { dir, gitEnv, git, commitFiles } = openRepo({
-    "biome.json": JSON.stringify({
-      linter: { enabled: true, rules: { recommended: true } },
-    }),
+    "biome.json": JSON.stringify({ linter: { enabled: true, rules: { recommended: true } } }),
     "ruff.toml": '[lint]\nselect = ["F"]\n',
     "src/untouched.mjs": "export function legacy(x) { if (x == x) return x; debugger; }\n",
     "src/pr.mjs": "export const value = 1;\n",
@@ -52,10 +50,7 @@ function createDivergedRepo() {
 
   git("checkout", "-q", "-b", "pr-branch");
   commitFiles(
-    {
-      "src/pr.mjs": "export const value = 2;\n",
-      "scripts/pr.py": "def keep():\n    return 2\n",
-    },
+    { "src/pr.mjs": "export const value = 2;\n", "scripts/pr.py": "def keep():\n    return 2\n" },
     "P1",
   );
 
@@ -142,9 +137,7 @@ test("shallow synthetic PR merge commit resolves HEAD^1 when merge-base is absen
   const wsDepth2 = path.join(tmp, "ws-depth2");
   const wsDepth1 = path.join(tmp, "ws-depth1");
   const origin = openRepo({
-    "biome.json": JSON.stringify({
-      linter: { enabled: true, rules: { recommended: true } },
-    }),
+    "biome.json": JSON.stringify({ linter: { enabled: true, rules: { recommended: true } } }),
     "src/untouched.mjs": "export function legacy(x) { if (x == x) return x; debugger; }\n",
     "src/pr.mjs": "export const value = 1;\n",
   });
@@ -200,12 +193,7 @@ test("compareKnipConfig compares with moving refs/remotes/origin/main rather tha
 
     git("checkout", "-q", "main");
     const m1 = commitFiles(
-      {
-        "knip.json": JSON.stringify({
-          entry: ["src/index.mjs"],
-          ignore: ["dist/**"],
-        }),
-      },
+      { "knip.json": JSON.stringify({ entry: ["src/index.mjs"], ignore: ["dist/**"] }) },
       "M1",
     );
     git("update-ref", "refs/remotes/origin/main", m1);

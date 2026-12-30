@@ -82,9 +82,7 @@ test("readBasePolicy reads automation.json first, overrides legacy YAML when set
   const context = { repo: { owner: "melodic-software", repo: "example" } };
   const pr = { base: { sha: BASE } };
 
-  const fromAutomation = makeGithub({
-    [AUTOMATION_CONFIG_PATH]: NAMES_STANDARDS_JSON,
-  });
+  const fromAutomation = makeGithub({ [AUTOMATION_CONFIG_PATH]: NAMES_STANDARDS_JSON });
   const okAutomation = await readBasePolicy({
     github: fromAutomation.github,
     context,
@@ -130,11 +128,7 @@ test("readBasePolicy reads automation.json first, overrides legacy YAML when set
 
   const brokenRead = makeGithub(
     {},
-    {
-      [AUTOMATION_CONFIG_PATH]: Object.assign(new Error("Bad Gateway"), {
-        status: 502,
-      }),
-    },
+    { [AUTOMATION_CONFIG_PATH]: Object.assign(new Error("Bad Gateway"), { status: 502 }) },
   );
   const failRead = await readBasePolicy({
     github: brokenRead.github,

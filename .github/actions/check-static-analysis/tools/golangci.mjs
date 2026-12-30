@@ -78,10 +78,7 @@ function withMeasure(finding) {
       `golangci: cannot read the function and its complexity from the gocyclo finding "${finding.message}", so it cannot be compared with the base branch. Fix: match the text of golangci-lint ${GOLANGCI_LINT.version} in withMeasure (ci-workflows, check-static-analysis/tools/golangci.mjs). Not a fix: skipping gocyclo findings`,
     );
   }
-  return {
-    ...finding,
-    measure: { subject: subject.replaceAll("`", ""), value: Number(value) },
-  };
+  return { ...finding, measure: { subject: subject.replaceAll("`", ""), value: Number(value) } };
 }
 
 function runGolangciInModule({ repoRoot, moduleDir, packages, configPath, binary, env }) {
@@ -195,11 +192,7 @@ export function checkGolangci(ctx) {
       ? moduleDirs.filter((dir) => changedModuleDirs.has(dir))
       : moduleDirs;
   if (scannedDirs.length === 0) {
-    return evaluateStaticAnalysisRatchet({
-      tool: "golangci",
-      findings: [],
-      mode,
-    });
+    return evaluateStaticAnalysisRatchet({ tool: "golangci", findings: [], mode });
   }
 
   const configPath = resolveGolangciConfig(rootDir, standardsDir);
@@ -211,37 +204,17 @@ export function checkGolangci(ctx) {
   const everyPackage = (dirs) => dirs.map((moduleDir) => ({ moduleDir, packages: EVERY_PACKAGE }));
   const findings = scan(rootDir, everyPackage(scannedDirs));
   const evaluate = (baseFindings) =>
-    evaluateStaticAnalysisRatchet({
-      tool: "golangci",
-      findings,
-      baseFindings,
-      maxFindings,
-      mode,
-    });
+    evaluateStaticAnalysisRatchet({ tool: "golangci", findings, baseFindings, maxFindings, mode });
   if (mode !== "auto" || !changedGo?.length || findings.length === 0) {
     return evaluate();
   }
 
   const evaluateAgainst = (selectBaseTargets) =>
-    evaluate(
-      scanBaseModules(ctx, {
-        findings,
-        moduleDirs,
-        scannedDirs,
-        scan,
-        selectBaseTargets,
-      }),
-    );
+    evaluate(scanBaseModules(ctx, { findings, moduleDirs, scannedDirs, scan, selectBaseTargets }));
   const comparedFiles = [...findings.map(({ file }) => file), ...changedGo];
   try {
     const compared = evaluateAgainst((baseModuleDirs, baseDir) =>
-      basePackagesOf({
-        files: comparedFiles,
-        snapshot,
-        baseDir,
-        moduleDirs: baseModuleDirs,
-        env,
-      }),
+      basePackagesOf({ files: comparedFiles, snapshot, baseDir, moduleDirs: baseModuleDirs, env }),
     );
     if (compared.ok) return compared;
   } catch (error) {

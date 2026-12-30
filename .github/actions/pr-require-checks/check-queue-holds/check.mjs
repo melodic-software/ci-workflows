@@ -168,9 +168,7 @@ function checkBaselineOnly({ gh, repository, prNumber, baselineOnlyFiles }) {
   const allowed = new Set(baselineOnlyFiles);
   const pr = gh.rest(`repos/${repository}/pulls/${prNumber}`);
   const files = flattenPages(
-    gh.rest(`repos/${repository}/pulls/${prNumber}/files?per_page=100`, {
-      paginate: true,
-    }),
+    gh.rest(`repos/${repository}/pulls/${prNumber}/files?per_page=100`, { paginate: true }),
   );
   if (files.length === 0 || files.length !== pr.changed_files) return false;
   return files.every(
@@ -199,14 +197,9 @@ function resolveLinkedIssues({ gh, repository, prObj }) {
   if (closing.totalCount === 0) {
     for (const num of extractRefsIssues(prObj.body)) {
       const labelObjects = flattenPages(
-        gh.rest(`repos/${repository}/issues/${num}/labels?per_page=100`, {
-          paginate: true,
-        }),
+        gh.rest(`repos/${repository}/issues/${num}/labels?per_page=100`, { paginate: true }),
       );
-      issues.push({
-        number: num,
-        labels: labelObjects.map((l) => String(l.name ?? "")),
-      });
+      issues.push({ number: num, labels: labelObjects.map((l) => String(l.name ?? "")) });
     }
   }
   return { totalClosing: closing.totalCount, issues };
@@ -281,11 +274,7 @@ function evaluateBotIssuePolicies({
     return reasons;
   }
   const prNumber = prObj.number;
-  const { totalClosing, issues } = resolveLinkedIssues({
-    gh,
-    repository,
-    prObj,
-  });
+  const { totalClosing, issues } = resolveLinkedIssues({ gh, repository, prObj });
   if (
     options.requireLinkedIssueForApp &&
     isAutomationApp &&
@@ -344,14 +333,7 @@ export function evaluateQueuedPr({ gh, repository, prObj, options, trustedHumans
   if (authorType === "User") return reasons;
 
   reasons.push(
-    ...evaluateBotIssuePolicies({
-      gh,
-      repository,
-      prObj,
-      options,
-      trustedHumans,
-      isAutomationApp,
-    }),
+    ...evaluateBotIssuePolicies({ gh, repository, prObj, options, trustedHumans, isAutomationApp }),
   );
   return reasons;
 }
@@ -389,11 +371,7 @@ export function checkQueueHolds({ gh, githubRef, repository, options }) {
     throw new Error(`check-queue-holds: cannot parse pull request number from ref '${githubRef}'`);
   }
   const [owner, repo] = repository.split("/");
-  const queueRaw = gh.queryMergeQueue({
-    o: owner,
-    r: repo,
-    b: parsedRef.branch,
-  });
+  const queueRaw = gh.queryMergeQueue({ o: owner, r: repo, b: parsedRef.branch });
   const scope = extractQueueScope(queueRaw, parsedRef.ownPr, options.checkUpstreamEntries);
   if (!scope) {
     const notice = requireMergeGroupExit({

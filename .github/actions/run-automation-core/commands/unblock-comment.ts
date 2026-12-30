@@ -36,21 +36,14 @@ export function handleRenderUnblockComment(ctx: CommandExecutionContext): Comman
     outcome,
     ...omitUndefined({ sha }),
     ...pickFields(payload, "string", ["summary"]),
-    meta: {
-      status,
-      round: Number(payload.round ?? 0),
-      ...(sha ? { sha } : {}),
-    },
+    meta: { status, round: Number(payload.round ?? 0), ...(sha ? { sha } : {}) },
     ...(bulletItems.length > 0 ? { detailsSummary: "Details", bulletItems } : {}),
   });
   const body = [rendered, ...markers].filter((part) => part !== undefined).join("\n");
 
   writeRequestedOutputFile(payload, body);
   return {
-    outputs: {
-      "result-json": JSON.stringify({ length: body.length }),
-      "comment-body": body,
-    },
+    outputs: { "result-json": JSON.stringify({ length: body.length }), "comment-body": body },
     summaryMarkdown: "",
   };
 }

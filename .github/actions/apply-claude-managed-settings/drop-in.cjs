@@ -18,9 +18,7 @@ function readDropIn(file, name, { read = fs.readFileSync } = {}) {
   try {
     settings = JSON.parse(read(file, "utf8"));
   } catch (error) {
-    return {
-      problem: `drop-in-file ${file} is not readable JSON (${error.message})`,
-    };
+    return { problem: `drop-in-file ${file} is not readable JSON (${error.message})` };
   }
   if (settings === null || typeof settings !== "object" || Array.isArray(settings)) {
     return { problem: `drop-in-file ${file} is not a JSON object` };

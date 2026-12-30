@@ -147,13 +147,7 @@ for (const [name, world] of [
 for (const [name, finding] of [
   ["no finding", undefined],
   ["a finding on another commit", { ...FINDING, original_commit_id: "b".repeat(40) }],
-  [
-    "a code finding",
-    {
-      ...FINDING,
-      body: FINDING.body.replace("security-review", "code-review"),
-    },
-  ],
+  ["a code finding", { ...FINDING, body: FINDING.body.replace("security-review", "code-review") }],
   [
     "the marker from another account",
     { ...FINDING, user: { id: 5, login: "octocat", type: "User" } },
@@ -262,9 +256,7 @@ test("an absent or non-boolean securityFindingOnHead fails closed on sensitive c
         codexFallback,
       }),
     );
-    const ctx = {
-      payloadFile,
-    } as unknown as Parameters<typeof handleAwaitCodexFallback>[0];
+    const ctx = { payloadFile } as unknown as Parameters<typeof handleAwaitCodexFallback>[0];
     return reduceVerdicts(ctx);
   };
 

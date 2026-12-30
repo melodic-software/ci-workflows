@@ -42,12 +42,7 @@ test("listChangedFiles writes current and previous filenames for renamed files",
       ];
     },
   };
-  await listChangedFiles({
-    github,
-    context: CONTEXT,
-    core,
-    env: { RUNNER_TEMP: tempDir },
-  });
+  await listChangedFiles({ github, context: CONTEXT, core, env: { RUNNER_TEMP: tempDir } });
   assert.equal(warnings.length, 0);
   assert.equal(outputs.failed, "false");
   assert.equal(outputs.path, path.join(tempDir, "change-detection-files.txt"));
@@ -74,12 +69,7 @@ test("listChangedFiles fails open when PR file listing hits the 3,000-file API c
       }));
     },
   };
-  await listChangedFiles({
-    github,
-    context: CONTEXT,
-    core,
-    env: { RUNNER_TEMP: tempDir },
-  });
+  await listChangedFiles({ github, context: CONTEXT, core, env: { RUNNER_TEMP: tempDir } });
   assert.equal(outputs.failed, "true");
   assert.equal(outputs.path, undefined);
   assert.equal(warnings.length, 1);
@@ -96,12 +86,7 @@ test("listChangedFiles fails open with warning when GitHub API throws", async ()
       throw new Error("secondary rate limit");
     },
   };
-  await listChangedFiles({
-    github,
-    context: CONTEXT,
-    core,
-    env: { RUNNER_TEMP: tempDir },
-  });
+  await listChangedFiles({ github, context: CONTEXT, core, env: { RUNNER_TEMP: tempDir } });
   assert.equal(outputs.failed, "true");
   assert.equal(outputs.path, undefined);
   assert.equal(warnings.length, 1);
@@ -113,12 +98,7 @@ const MERGE_GROUP_HEAD = "b".repeat(40);
 const MERGE_GROUP_CONTEXT = {
   eventName: "merge_group",
   repo: { owner: "melodic-software", repo: "ci-workflows" },
-  payload: {
-    merge_group: {
-      base_sha: MERGE_GROUP_BASE,
-      head_sha: MERGE_GROUP_HEAD,
-    },
-  },
+  payload: { merge_group: { base_sha: MERGE_GROUP_BASE, head_sha: MERGE_GROUP_HEAD } },
 };
 
 test("listChangedFiles uses compareCommitsWithBasehead on merge_group and includes previous_filename", async () => {
@@ -135,10 +115,7 @@ test("listChangedFiles uses compareCommitsWithBasehead on merge_group and includ
           return {
             data: {
               files: [
-                {
-                  filename: "src/new-name.js",
-                  previous_filename: "src/old-name.js",
-                },
+                { filename: "src/new-name.js", previous_filename: "src/old-name.js" },
                 { filename: "docs/guide.md" },
               ],
             },
@@ -271,9 +248,7 @@ test("listChangedFiles fails open on merge_group when the comparison has no file
   const tempDir = makeTemporaryDirectory("detect-changes-mg-none-");
   const { core, outputs, warnings } = createFakeCore();
   await listChangedFiles({
-    github: {
-      rest: { repos: { compareCommitsWithBasehead: async () => ({}) } },
-    },
+    github: { rest: { repos: { compareCommitsWithBasehead: async () => ({}) } } },
     context: MERGE_GROUP_CONTEXT,
     core,
     env: { RUNNER_TEMP: tempDir },

@@ -111,9 +111,7 @@ function standardsNamed(sourceControl) {
     return {};
   } catch (error) {
     const stderr = isObject(error) ? String(error.stderr ?? "").trim() : "";
-    return {
-      failure: `${stderr || errorMessage(error)}, so no dependabot policy is read`,
-    };
+    return { failure: `${stderr || errorMessage(error)}, so no dependabot policy is read` };
   }
 }
 
@@ -575,13 +573,7 @@ const callerInputs = (env) => ({
 
 /** @param {GateTarget & PullUpdates & { readStandards: ReadStandards }} target */
 async function gateAtBase({ github, context, pr, env, readStandards, updates, listCommits }) {
-  const policy = await readBasePolicy({
-    github,
-    context,
-    pr,
-    env,
-    readStandards,
-  });
+  const policy = await readBasePolicy({ github, context, pr, env, readStandards });
   if ("failure" in policy) return failureReason(policy.failure);
   const resolved = resolvePolicyInputs(
     callerInputs(env),
@@ -629,10 +621,7 @@ async function runEvent({ github, context, core, env, readStandards = readStanda
 async function resolveTargetPullRequest({ github, context, env }) {
   /** @param {number} pullNumber */
   const getPull = async (pullNumber) => {
-    const { data } = await github.rest.pulls.get({
-      ...context.repo,
-      pull_number: pullNumber,
-    });
+    const { data } = await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber });
     return data;
   };
   const explicitNumber = Number.parseInt(String(env.PR_NUMBER ?? "").trim(), 10);
@@ -679,11 +668,7 @@ async function runReviewEvent({ github, context, core, env, readStandards = read
     core.notice("Auto-merge review trigger skipped: no matching open Dependabot PR.");
     return;
   }
-  const commits = await listPrCommits({
-    github,
-    context,
-    pullNumber: pr.number,
-  });
+  const commits = await listPrCommits({ github, context, pullNumber: pr.number });
   const updates = parseCommitMetadata(commits.at(-1)?.commit?.message, pr.head?.ref);
   const reason =
     updates === null

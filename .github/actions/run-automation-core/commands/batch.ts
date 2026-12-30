@@ -107,9 +107,7 @@ export function buildStepContext(
     ...(typeof step.promptFile === "string" ? { promptFile: step.promptFile } : {}),
     ...(typeof step.jsonSchemaFile === "string" ? { jsonSchemaFile: step.jsonSchemaFile } : {}),
     ...(typeof step.allowWorkspaceOverride === "boolean"
-      ? {
-          allowWorkspaceOverride: base.allowWorkspaceOverride && step.allowWorkspaceOverride,
-        }
+      ? { allowWorkspaceOverride: base.allowWorkspaceOverride && step.allowWorkspaceOverride }
       : {}),
     payloadFile:
       typeof step.payloadFile === "string"
@@ -151,10 +149,7 @@ export function finalizeBatchResult(executed: readonly ExecutedBatchStep[]): Com
   }
 
   return {
-    outputs: {
-      ...mergedOutputs,
-      "result-json": JSON.stringify({ results }),
-    },
+    outputs: { ...mergedOutputs, "result-json": JSON.stringify({ results }) },
     summaryMarkdown: summaries.length > 0 ? `${summaries.join("\n\n")}\n` : "",
     alwaysSummarize: executed.some((item) => item.alwaysSummarize),
   };

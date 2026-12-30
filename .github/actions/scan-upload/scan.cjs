@@ -135,9 +135,7 @@ function scanPaths({ scanLeak, hitFingerprint }, entries, { telemetry = false } 
     if (entry === "") continue;
     if (entry.startsWith("!") || /[*?[\]{}]/u.test(entry)) {
       return {
-        withheld: {
-          label: "a glob or exclude pattern, which the scan cannot follow",
-        },
+        withheld: { label: "a glob or exclude pattern, which the scan cannot follow" },
         warned,
         files,
       };

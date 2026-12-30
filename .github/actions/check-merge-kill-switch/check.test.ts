@@ -7,14 +7,12 @@ import test from "node:test";
 import { evaluateMergeKillSwitch, main } from "./check.ts";
 
 test("evaluateMergeKillSwitch enables merge only when both ORG_ON and REPO_ON are true", () => {
-  assert.deepEqual(
-    evaluateMergeKillSwitch({
-      ORG_ON: "true",
-      REPO_ON: "true",
-      PR_NUMBER: "42",
-    }),
-    { enabled: true, skipStatus: "", skipReason: "", summaryMarkdown: "" },
-  );
+  assert.deepEqual(evaluateMergeKillSwitch({ ORG_ON: "true", REPO_ON: "true", PR_NUMBER: "42" }), {
+    enabled: true,
+    skipStatus: "",
+    skipReason: "",
+    summaryMarkdown: "",
+  });
   for (const env of [
     { ORG_ON: "false", REPO_ON: "true", PR_NUMBER: "42" },
     { ORG_ON: "true", REPO_ON: "", PR_NUMBER: "42" },

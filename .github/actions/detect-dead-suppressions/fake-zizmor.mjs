@@ -44,10 +44,7 @@ function findingsIn(file) {
           ignored: false,
           locations: [
             {
-              symbolic: {
-                kind: "Primary",
-                key: { Local: { verbatim_path: file } },
-              },
+              symbolic: { kind: "Primary", key: { Local: { verbatim_path: file } } },
               concrete: { location: { start_point: { row, column: 2 } } },
             },
           ],

@@ -29,12 +29,7 @@ function flagsUp017(cwd, config, command, args) {
   const { status, stdout, stderr } = spawnSync(command, args, {
     cwd,
     encoding: "utf8",
-    env: {
-      ...process.env,
-      CONFIG: config,
-      VERSION,
-      RUFF_NO_CACHE: "true",
-    },
+    env: { ...process.env, CONFIG: config, VERSION, RUFF_NO_CACHE: "true" },
   });
   const flagged = UP017.test(stdout);
   assert.equal(status, flagged ? 1 : 0, `${stdout}${stderr}`);
@@ -86,10 +81,7 @@ for (const { root, nested, flagged } of [
 ]) {
   for (const { config, extending } of [
     { config: "sub/pyproject.toml", extending: {} },
-    {
-      config: "sub/ruff.toml",
-      extending: { "sub/ruff.toml": 'extend = "pyproject.toml"\n' },
-    },
+    { config: "sub/ruff.toml", extending: { "sub/ruff.toml": 'extend = "pyproject.toml"\n' } },
   ]) {
     test(`${config} keeps its own requires-python ${nested} over ${root} at the root`, () => {
       assertActionAgreesWithDiscovery({

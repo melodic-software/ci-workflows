@@ -203,13 +203,7 @@ export async function resolveContextRepoIds({
   const ids = [];
   for (const slug of repos) {
     ids.push(
-      await fetchSingleContextRepoId({
-        apiUrl,
-        token,
-        slug,
-        callerVisibility: caller,
-        fetchImpl,
-      }),
+      await fetchSingleContextRepoId({ apiUrl, token, slug, callerVisibility: caller, fetchImpl }),
     );
   }
   return ids;

@@ -150,12 +150,7 @@ function resolveValidatedPlan(env) {
   if (!relayResolution.ok) {
     throw new Error(`Invalid preview-deploy intake relay config: ${relayResolution.error}`);
   }
-  return {
-    plan,
-    descriptor,
-    downloadArtifactName,
-    intakeRelay: relayResolution.config,
-  };
+  return { plan, descriptor, downloadArtifactName, intakeRelay: relayResolution.config };
 }
 
 function describePlan(plan) {

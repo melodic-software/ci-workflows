@@ -94,9 +94,6 @@ export function createExplainer(rootDir, roots) {
         ? `knip finds nothing that uses this file. Fix: if nothing does, delete it. If a workflow, a shell script or a computed path uses it, ${adviseEntry(finding.file)}. An "entry" list replaces knip's defaults, so it must also name the files that the package starts from, such as its index file. Not a fix: naming a file there that nothing uses.`
         : finding.message;
     if (workspaces === "" || !CODES_ABOUT_USE.has(finding.code)) return { ...finding, message };
-    return {
-      ...finding,
-      message: `${message}${message.endsWith(".") ? "" : "."}${workspaces}`,
-    };
+    return { ...finding, message: `${message}${message.endsWith(".") ? "" : "."}${workspaces}` };
   };
 }

@@ -205,10 +205,7 @@ function handleNormalizePrBody(ctx: CommandExecutionContext): CommandResult {
   );
   writeRequestedOutputFile(payload, body);
   return {
-    outputs: {
-      "result-json": JSON.stringify({ body }),
-      "pr-body": body,
-    },
+    outputs: { "result-json": JSON.stringify({ body }), "pr-body": body },
     summaryMarkdown: "",
   };
 }

@@ -55,11 +55,7 @@ function world() {
       LIVE_REPOSITORIES: "o/rules",
     },
     event: {
-      merge_group: {
-        head_ref: `refs/heads/${GROUP_BRANCH}`,
-        head_sha: GROUP,
-        base_sha: BASE,
-      },
+      merge_group: { head_ref: `refs/heads/${GROUP_BRANCH}`, head_sha: GROUP, base_sha: BASE },
     },
     trusted: new Set([9]),
     earlier,
@@ -84,10 +80,7 @@ function world() {
         number: 3,
         head: { sha: HEAD, ref: "feat/x", repo: { id: 5, full_name: "o/r" } },
       },
-      [COMMIT_RUNS]: {
-        total_count: 1,
-        workflow_runs: [earlier],
-      },
+      [COMMIT_RUNS]: { total_count: 1, workflow_runs: [earlier] },
       [`${REPO}/pulls`]: [
         { number: 3, head: { sha: HEAD }, closed_at: null },
         { number: 2, head: { sha: id("9") }, closed_at: at(6) },
@@ -107,10 +100,7 @@ function world() {
 
 function find(state) {
   const answers = {
-    [`${REPO}/actions/runs/7/jobs`]: {
-      total_count: state.jobs.length,
-      jobs: state.jobs,
-    },
+    [`${REPO}/actions/runs/7/jobs`]: { total_count: state.jobs.length, jobs: state.jobs },
     ...state.answers,
   };
   return detectEarlierPass({
@@ -216,11 +206,7 @@ const refusals = {
   "a newer run that failed": [
     answer(COMMIT_RUNS, (a) => {
       a.total_count = 2;
-      a.workflow_runs.push({
-        ...a.workflow_runs[0],
-        run_number: 71,
-        conclusion: "failure",
-      });
+      a.workflow_runs.push({ ...a.workflow_runs[0], run_number: 71, conclusion: "failure" });
     }),
     /newest run .* did not pass/u,
   ],
@@ -337,9 +323,7 @@ const refusals = {
   ],
   "a history longer than one page": [
     (s) => {
-      s.answers[`${REPO}/issues/3/events`] = Array(100).fill({
-        event: "labeled",
-      });
+      s.answers[`${REPO}/issues/3/events`] = Array(100).fill({ event: "labeled" });
     },
     /history could not be read/u,
   ],
@@ -386,10 +370,7 @@ const refusals = {
   ],
   "jobs on a second page": [
     (s) => {
-      s.answers[`${REPO}/actions/runs/7/jobs`] = {
-        total_count: 101,
-        jobs: s.jobs,
-      };
+      s.answers[`${REPO}/actions/runs/7/jobs`] = { total_count: 101, jobs: s.jobs };
     },
     /jobs of run 7 could not be read/u,
   ],
@@ -425,14 +406,8 @@ test("mutually exclusive run-checks single and split layouts are accepted only w
   const singleMode = world();
   singleMode.jobs.push(
     { name: "PR Run Checks / Core Checks", conclusion: "skipped" },
-    {
-      name: "PR Run Checks / Run Repository Code Checks",
-      conclusion: "skipped",
-    },
-    {
-      name: "PR Run Checks / Run Checks Single / Checks",
-      conclusion: "success",
-    },
+    { name: "PR Run Checks / Run Repository Code Checks", conclusion: "skipped" },
+    { name: "PR Run Checks / Run Checks Single / Checks", conclusion: "success" },
   );
   assert.equal(await find(singleMode), "https://github.com/o/r/actions/runs/7");
 
@@ -450,10 +425,7 @@ test("mutually exclusive run-checks single and split layouts are accepted only w
   const missingSingle = world();
   missingSingle.jobs.push(
     { name: "PR Run Checks / Core Checks", conclusion: "skipped" },
-    {
-      name: "PR Run Checks / Run Repository Code Checks",
-      conclusion: "skipped",
-    },
+    { name: "PR Run Checks / Run Repository Code Checks", conclusion: "skipped" },
   );
   await assert.rejects(find(missingSingle), /did not complete: PR Run Checks \/ Core Checks/u);
 
@@ -506,12 +478,8 @@ test("same-repository reusable workflows match only when unchanged between base 
     { path: `o/r/${calledWorkflow}@${GROUP}`, sha: GROUP },
     ...structuredClone(shared),
   ];
-  sameRepo.answers[`${REPO}/contents/${calledWorkflow}?ref=${BASE}`] = {
-    sha: id("4"),
-  };
-  sameRepo.answers[`${REPO}/contents/${calledWorkflow}?ref=${GROUP}`] = {
-    sha: id("4"),
-  };
+  sameRepo.answers[`${REPO}/contents/${calledWorkflow}?ref=${BASE}`] = { sha: id("4") };
+  sameRepo.answers[`${REPO}/contents/${calledWorkflow}?ref=${GROUP}`] = { sha: id("4") };
   assert.equal(await find(sameRepo), "https://github.com/o/r/actions/runs/7");
 
   const changedCalledWorkflow = structuredClone(sameRepo);

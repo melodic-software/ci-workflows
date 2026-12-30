@@ -18,10 +18,8 @@ export * from "./termination-signals.mjs";
 
 function assertNotBareRepository(rootDir) {
   const finds = (...config) =>
-    spawnSync("git", [...config, "rev-parse", "--git-dir"], {
-      cwd: rootDir,
-      stdio: "ignore",
-    }).status === 0;
+    spawnSync("git", [...config, "rev-parse", "--git-dir"], { cwd: rootDir, stdio: "ignore" })
+      .status === 0;
   if (finds() && !finds("-c", "safe.bareRepository=explicit")) {
     throw new Error("the root directory is a bare git repository");
   }
@@ -50,10 +48,7 @@ function buildRepoSnapshot(rootDir, data) {
   };
 
   const atCurrentPaths = (baseFindings) =>
-    baseFindings.map((item) => ({
-      ...item,
-      file: renames.get(item.file) ?? item.file,
-    }));
+    baseFindings.map((item) => ({ ...item, file: renames.get(item.file) ?? item.file }));
 
   return {
     baseRef,
@@ -87,10 +82,7 @@ export function serializeRepoSnapshot(snapshot) {
 
 export function hydrateRepoSnapshot(rootDir, serialized) {
   if (!serialized) return null;
-  return buildRepoSnapshot(rootDir, {
-    ...serialized,
-    renames: new Map(serialized.renames),
-  });
+  return buildRepoSnapshot(rootDir, { ...serialized, renames: new Map(serialized.renames) });
 }
 
 export function createRepoSnapshot(rootDir, rawBaseRef) {

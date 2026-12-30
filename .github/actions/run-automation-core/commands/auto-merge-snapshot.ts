@@ -130,10 +130,7 @@ function extractLabels(
         return typeof rec?.name === "string" ? rec.name : "";
       })
       .filter(Boolean);
-    return {
-      labels,
-      truncated: isExplicitTrue(pageInfo?.hasNextPage) || nodes === null,
-    };
+    return { labels, truncated: isExplicitTrue(pageInfo?.hasNextPage) || nodes === null };
   }
   if (!Array.isArray(rawLabels)) {
     return { labels: [], truncated: false };
@@ -151,10 +148,7 @@ function extractLabels(
 function extractThreads(
   prRec: Readonly<Record<string, unknown>>,
   payload: Readonly<Record<string, unknown>>,
-): {
-  readonly unresolvedThreads: ReviewThreadIR[];
-  readonly truncated: boolean;
-} {
+): { readonly unresolvedThreads: ReviewThreadIR[]; readonly truncated: boolean } {
   const conn = asRecord(prRec.reviewThreads);
   if (conn !== null) {
     const pageInfo = asRecord(conn.pageInfo);

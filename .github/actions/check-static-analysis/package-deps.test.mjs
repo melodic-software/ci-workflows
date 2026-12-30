@@ -68,10 +68,7 @@ test("two installs of the same packages at the same time leave one complete copy
 
 test("lockfileProblem accepts only public registry tarballs with sha512 integrity hashes", () => {
   const lock = (entry) =>
-    JSON.stringify({
-      lockfileVersion: 3,
-      packages: { "": {}, "node_modules/x": entry },
-    });
+    JSON.stringify({ lockfileVersion: 3, packages: { "": {}, "node_modules/x": entry } });
   const tarball = "https://registry.npmjs.org/x/-/x-1.0.0.tgz";
   const notTarball = "node_modules/x is not a public npm registry tarball with an integrity hash";
 
@@ -105,10 +102,7 @@ test("lockfileProblem accepts only public registry tarballs with sha512 integrit
       lockfileProblem(
         JSON.stringify({
           lockfileVersion: 3,
-          packages: {
-            "": {},
-            [key]: { resolved: tarball, integrity: INTEGRITY },
-          },
+          packages: { "": {}, [key]: { resolved: tarball, integrity: INTEGRITY } },
         }),
       ),
       `${key} is not a node_modules path`,
@@ -290,15 +284,9 @@ test("installTouchedPackageDependencies installs only from base-branch manifests
     "local/package.json": "{}",
     "local/package-lock.json": JSON.stringify({
       lockfileVersion: 3,
-      packages: {
-        "": {},
-        "node_modules/y": { resolved: "file:../y", link: true },
-      },
+      packages: { "": {}, "node_modules/y": { resolved: "file:../y", link: true } },
     }),
-    "offline/package.json": JSON.stringify({
-      name: "offline",
-      dependencies: { z: "1.0.0" },
-    }),
+    "offline/package.json": JSON.stringify({ name: "offline", dependencies: { z: "1.0.0" } }),
     "offline/package-lock.json": JSON.stringify({
       name: "offline",
       lockfileVersion: 3,
@@ -382,11 +370,7 @@ test("installTouchedPackageDependencies installs only from base-branch manifests
         "symdir/a.ts",
         "gone/removed.ts",
       ],
-      {
-        ...process.env,
-        npm_config_offline: "true",
-        RUNNER_TEMP: runnerTemp,
-      },
+      { ...process.env, npm_config_offline: "true", RUNNER_TEMP: runnerTemp },
       { log: (line) => lines.push(line) },
     );
 
@@ -407,9 +391,7 @@ test("installTouchedPackageDependencies installs only from base-branch manifests
       "newpkg",
     ]) {
       assert.equal(
-        fs.lstatSync(path.join(dir, pkg, "node_modules"), {
-          throwIfNoEntry: false,
-        }),
+        fs.lstatSync(path.join(dir, pkg, "node_modules"), { throwIfNoEntry: false }),
         undefined,
         pkg,
       );
@@ -610,11 +592,7 @@ test("installTouchedPackageDependencies rechecks the budget after probing npm", 
 });
 
 test("installTouchedPackageDependencies shares a two-minute budget across packages", () => {
-  const dir = tree({
-    "pkg/package.json": "{}",
-    "pkg/package-lock.json": "{}",
-    "pkg/a.ts": "",
-  });
+  const dir = tree({ "pkg/package.json": "{}", "pkg/package-lock.json": "{}", "pkg/a.ts": "" });
   const run = (times) => {
     const clock = [...times];
     const lines = [];

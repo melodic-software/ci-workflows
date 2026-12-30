@@ -12,10 +12,7 @@ async function partition(
   body: string,
   linkedIssues?: unknown,
   title = "fix: linked criteria",
-): Promise<{
-  risk: Record<string, unknown>;
-  context: Record<string, unknown>;
-}> {
+): Promise<{ risk: Record<string, unknown>; context: Record<string, unknown> }> {
   const rawFile = path.join(tmp, "raw.tsv");
   const numstatFile = path.join(tmp, "numstat.tsv");
   writeFileSync(

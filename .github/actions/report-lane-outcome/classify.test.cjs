@@ -118,9 +118,7 @@ test("a status present but null is treated as absent, so the substring pass runs
   assertClass(
     "null status with auth text",
     "auth",
-    resultMessage(null, {
-      errors: [DIAGNOSTIC, apiErrorBody("authentication_error")],
-    }),
+    resultMessage(null, { errors: [DIAGNOSTIC, apiErrorBody("authentication_error")] }),
   );
 });
 
@@ -191,13 +189,7 @@ test("a run that used every turn classifies as max-turns", () => {
 
 test("a success result is not a turn stop, however many turns it reports", () => {
   writeExecution([
-    {
-      type: "result",
-      subtype: "success",
-      is_error: false,
-      num_turns: 16,
-      duration_ms: 65265,
-    },
+    { type: "result", subtype: "success", is_error: false, num_turns: 16, duration_ms: 65265 },
   ]);
   assert.equal(classifyExecutionFile(executionFile).failureClass, "other");
   assertClass("429 after many turns", "rate-limit", resultMessage(429, { num_turns: 16 }));
@@ -210,9 +202,7 @@ test("a step that ran its whole budget classifies as timeout, file or not", () =
   assert.equal(missing.failureClass, "timeout");
   assert.equal(missing.reviewDetail, "(no execution file was produced)");
 
-  const projected = classifyExecutionFile(writeExecution(resultMessage(429)), {
-    timedOut: true,
-  });
+  const projected = classifyExecutionFile(writeExecution(resultMessage(429)), { timedOut: true });
   assert.equal(projected.failureClass, "timeout");
   assert.equal(JSON.parse(projected.reviewDetail).class, "timeout");
 });
@@ -252,9 +242,7 @@ test("a failed Bun install with no execution file classifies as install-failed",
   );
 
   assert.equal(
-    classifyExecutionFile(writeExecution(resultMessage(429)), {
-      installFailed: true,
-    }).failureClass,
+    classifyExecutionFile(writeExecution(resultMessage(429)), { installFailed: true }).failureClass,
     "rate-limit",
   );
 });
@@ -385,23 +373,12 @@ test("record facts: resets only on a limit stop, unknown and malformed values om
     resetsWindow: "seven_day",
   };
   const credential = "CLAUDE_CODE_OAUTH_TOKEN";
-  const limited = recordOf(run, {
-    failureClass: "rate-limit",
-    maxTurns: "15",
-    credential,
-  });
-  assert.deepEqual(limited.resets, {
-    at: "2026-01-01T00:00:00Z",
-    window: "seven_day",
-  });
+  const limited = recordOf(run, { failureClass: "rate-limit", maxTurns: "15", credential });
+  assert.deepEqual(limited.resets, { at: "2026-01-01T00:00:00Z", window: "seven_day" });
   assert.equal(limited.turns, 16);
   assert.equal(limited.maxTurns, 15);
   assert.deepEqual(limited.models, ["claude-sonnet-5"]);
-  const auth = recordOf(run, {
-    failureClass: "auth",
-    maxTurns: "15",
-    credential,
-  });
+  const auth = recordOf(run, { failureClass: "auth", maxTurns: "15", credential });
   assert.equal("resets" in auth, false);
   assert.equal(auth.maxTurns, 15);
   const capless = recordOf(
@@ -619,9 +596,7 @@ test("credit-stop: never when the model could have written the text", () => {
       stopMessages({
         extraAssistant: {
           type: "assistant",
-          message: {
-            content: [{ type: "text", text: "Credit balance is too low" }],
-          },
+          message: { content: [{ type: "text", text: "Credit balance is too low" }] },
         },
       }),
       options,
@@ -686,11 +661,7 @@ test("record facts: error facts ride on the record only on a failure", () => {
 
 test("credit-stop: a 403 is never a credit stop, whatever its text", () => {
   for (const error of ["billing_error", "invalid_request"]) {
-    const messages = stopMessages({
-      status: 403,
-      error,
-      text: "Your credit balance is too low",
-    });
+    const messages = stopMessages({ status: 403, error, text: "Your credit balance is too low" });
     assert.equal(isCreditStop(messages, { exitCode: 1 }), false, error);
     assert.equal(classifyStop(messages, { detectCreditStop: true, exitCode: 1 }), "auth", error);
   }
@@ -713,27 +684,15 @@ test("lane record: the credential's kind and role come from the secret name", ()
   for (const [secret, expected] of [
     [
       "AUTOMATIONS_CLAUDE_API_KEY",
-      {
-        secret: "AUTOMATIONS_CLAUDE_API_KEY",
-        kind: "api-key",
-        role: "AUTOMATIONS",
-      },
+      { secret: "AUTOMATIONS_CLAUDE_API_KEY", kind: "api-key", role: "AUTOMATIONS" },
     ],
     [
       "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN",
-      {
-        secret: "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN",
-        kind: "oauth-token",
-        role: "AUTOMATIONS",
-      },
+      { secret: "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN", kind: "oauth-token", role: "AUTOMATIONS" },
     ],
     [
       "PR_REVIEW_CLAUDE_CODE_OAUTH_TOKEN",
-      {
-        secret: "PR_REVIEW_CLAUDE_CODE_OAUTH_TOKEN",
-        kind: "oauth-token",
-        role: "PR_REVIEW",
-      },
+      { secret: "PR_REVIEW_CLAUDE_CODE_OAUTH_TOKEN", kind: "oauth-token", role: "PR_REVIEW" },
     ],
     ["CLAUDE_CODE_OAUTH_TOKEN", { secret: "CLAUDE_CODE_OAUTH_TOKEN", kind: "oauth-token" }],
   ]) {
@@ -788,29 +747,17 @@ test("lane record: error facts, resets and max turns on a failure; at most 8 mod
     lane: "intake-triage",
     outcome: "failure",
     class: "auth",
-    credential: {
-      secret: "AUTOMATIONS_CLAUDE_API_KEY",
-      kind: "api-key",
-      role: "AUTOMATIONS",
-    },
+    credential: { secret: "AUTOMATIONS_CLAUDE_API_KEY", kind: "api-key", role: "AUTOMATIONS" },
     error: { type: "permission_error", requestId: "req_fake0000000000000000" },
     turns: 1,
     maxTurns: 30,
     models: ["m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8"],
   });
   const limited = recordOf(
-    {
-      turns: null,
-      models: [],
-      resetsAt: "2026-01-01T00:00:00Z",
-      resetsWindow: "five_hour",
-    },
+    { turns: null, models: [], resetsAt: "2026-01-01T00:00:00Z", resetsWindow: "five_hour" },
     { failureClass: "rate-limit", credential: "CLAUDE_CODE_OAUTH_TOKEN" },
   );
-  assert.deepEqual(limited.resets, {
-    at: "2026-01-01T00:00:00Z",
-    window: "five_hour",
-  });
+  assert.deepEqual(limited.resets, { at: "2026-01-01T00:00:00Z", window: "five_hour" });
 });
 
 test("lane record: past 1,024 characters the models list is dropped", () => {
@@ -855,16 +802,8 @@ test("rate-limit windows: the max utilization per window, its newest status and 
       { type: "result", num_turns: 1 },
     ]),
     {
-      five_hour: {
-        utilization: 0.82,
-        resetsAt: "2026-01-01T01:00:00Z",
-        status: "allowed",
-      },
-      seven_day: {
-        utilization: null,
-        resetsAt: "2026-01-02T00:00:00Z",
-        status: "allowed",
-      },
+      five_hour: { utilization: 0.82, resetsAt: "2026-01-01T01:00:00Z", status: "allowed" },
+      seven_day: { utilization: null, resetsAt: "2026-01-02T00:00:00Z", status: "allowed" },
     },
   );
 });
@@ -882,11 +821,7 @@ test("rate-limit windows: only the documented windows, statuses and 0-1 fraction
       windowEvent("rejected", "seven_day_sonnet", 1, "soon"),
     ]),
     {
-      overage: {
-        utilization: null,
-        resetsAt: "2026-01-01T00:00:00Z",
-        status: "allowed",
-      },
+      overage: { utilization: null, resetsAt: "2026-01-01T00:00:00Z", status: "allowed" },
       seven_day_sonnet: { utilization: 1, resetsAt: null, status: "rejected" },
     },
   );
@@ -921,12 +856,7 @@ test("the leg log gives the leg's token usage and windows, from its last record"
       },
     ),
     {
-      usage: {
-        input: 12,
-        output: 3400,
-        cacheRead: 2_345_678,
-        cacheCreation: 9100,
-      },
+      usage: { input: 12, output: 3400, cacheRead: 2_345_678, cacheCreation: 9100 },
       windows: {
         five_hour: {
           utilization: 0.82,
@@ -949,19 +879,12 @@ test("the leg log's values are re-checked: a forged value is dropped, the rest k
         cache_creation_input_tokens: 7,
       },
       rate_limits: {
-        "evil\n::error::x": {
-          utilization: 0.5,
-          resets_at: null,
-          status: "allowed",
-        },
+        "evil\n::error::x": { utilization: 0.5, resets_at: null, status: "allowed" },
         five_hour: { utilization: 2, resets_at: "tomorrow", status: "allowed" },
         seven_day: { utilization: 0.3, resets_at: null, status: "ok" },
       },
     }),
-    {
-      usage: { cacheCreation: 7 },
-      windows: { five_hour: { status: "allowed" } },
-    },
+    { usage: { cacheCreation: 7 }, windows: { five_hour: { status: "allowed" } } },
   );
   const none = { usage: null, windows: null };
   assert.deepEqual(legLog({ usage: {}, rate_limits: {} }), none);
@@ -972,18 +895,9 @@ test("the leg log's values are re-checked: a forged value is dropped, the rest k
 });
 
 test("lane record: usage and windows ride on the record", () => {
-  const usage = {
-    input: 12,
-    output: 3400,
-    cacheRead: 2_345_678,
-    cacheCreation: 9100,
-  };
+  const usage = { input: 12, output: 3400, cacheRead: 2_345_678, cacheCreation: 9100 };
   const windows = {
-    five_hour: {
-      utilization: 0.82,
-      resetsAt: "2026-01-01T00:00:00Z",
-      status: "allowed_warning",
-    },
+    five_hour: { utilization: 0.82, resetsAt: "2026-01-01T00:00:00Z", status: "allowed_warning" },
   };
   const { record } = successReport({ turns: 3, models: [], usage, windows });
   assert.deepEqual(record.usage, usage);
@@ -1002,11 +916,7 @@ test("lane record: past 1,024 characters models go first, then usage, and the re
   const windows = Object.fromEntries(
     ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "overage"].map((w) => [
       w,
-      {
-        utilization: 0.99,
-        resetsAt: "2026-01-01T00:00:00Z",
-        status: "allowed_warning",
-      },
+      { utilization: 0.99, resetsAt: "2026-01-01T00:00:00Z", status: "allowed_warning" },
     ]),
   );
   const small = successReport(
@@ -1052,16 +962,8 @@ test("rate-limit windows read the snake_case form as well as the camelCase one",
       windowEvent("allowed", "seven_day", 0.2, NEW_YEAR + 86400),
     ]),
     {
-      five_hour: {
-        utilization: 0.77,
-        resetsAt: "2026-01-01T01:00:00Z",
-        status: "allowed_warning",
-      },
-      seven_day: {
-        utilization: 0.2,
-        resetsAt: "2026-01-02T00:00:00Z",
-        status: "allowed",
-      },
+      five_hour: { utilization: 0.77, resetsAt: "2026-01-01T01:00:00Z", status: "allowed_warning" },
+      seven_day: { utilization: 0.2, resetsAt: "2026-01-02T00:00:00Z", status: "allowed" },
     },
   );
 });
@@ -1077,9 +979,7 @@ test("resets and its window come from a rejected event in either field form", ()
 
 const shellUse = (id, name = "Bash") => ({
   type: "assistant",
-  message: {
-    content: [{ type: "tool_use", id, name, input: { command: "gh pr diff 7" } }],
-  },
+  message: { content: [{ type: "tool_use", id, name, input: { command: "gh pr diff 7" } }] },
 });
 const shellResult = (id, isError) => ({
   type: "user",
@@ -1098,11 +998,7 @@ const runResult = (denied = []) => ({
   type: "result",
   subtype: "success",
   is_error: false,
-  permission_denials: denied.map((id) => ({
-    tool_name: "Bash",
-    tool_use_id: id,
-    tool_input: {},
-  })),
+  permission_denials: denied.map((id) => ({ tool_name: "Bash", tool_use_id: id, tool_input: {} })),
 });
 
 const calls = (ids, ok = []) =>
@@ -1134,9 +1030,7 @@ const DENIED_TEXTS = [
 ];
 const textResult = (id, text) => ({
   type: "user",
-  message: {
-    content: [{ type: "tool_result", tool_use_id: id, content: text, is_error: true }],
-  },
+  message: { content: [{ type: "tool_result", tool_use_id: id, content: text, is_error: true }] },
 });
 
 test("a denied call left off permission_denials is still not counted, by its CLI denial text", () => {

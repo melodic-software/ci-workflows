@@ -141,10 +141,7 @@ async function readRepositoryPage(github, page) {
   const response = await github.request("GET /installation/repositories", {
     page,
     per_page: PAGE_SIZE,
-    headers: {
-      accept: "application/vnd.github+json",
-      "x-github-api-version": "2026-03-10",
-    },
+    headers: { accept: "application/vnd.github+json", "x-github-api-version": "2026-03-10" },
     request: { timeout: REQUEST_TIMEOUT_MILLISECONDS },
   });
   const data = response?.data;

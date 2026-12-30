@@ -52,11 +52,7 @@ test("buildSyncPreparedTree stages a same-size rewrite made in the same second a
 
   const outputFile = path.join(dir, "out");
   const rc = buildSyncPreparedTree(
-    {
-      ...env,
-      GIT_INDEX_FILE: path.join(dir, "throwaway"),
-      GITHUB_OUTPUT: outputFile,
-    },
+    { ...env, GIT_INDEX_FILE: path.join(dir, "throwaway"), GITHUB_OUTPUT: outputFile },
     { cwd: target },
   );
 

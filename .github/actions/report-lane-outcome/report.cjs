@@ -56,26 +56,10 @@ const REPORT_OUTCOME_OPTION_SPECS = [
   { key: "log-file", envVar: "LOG_FILE", defaultValue: "" },
   { key: "lane", envVar: "LANE_NAME", defaultValue: "" },
   { key: "step-started-at", envVar: "STEP_STARTED_AT", defaultValue: "" },
-  {
-    key: "step-timeout-minutes",
-    envVar: "STEP_TIMEOUT_MINUTES",
-    defaultValue: "",
-  },
-  {
-    key: "require-completion",
-    envVar: "REQUIRE_COMPLETION",
-    defaultValue: "",
-  },
-  {
-    key: "detect-failed-shell",
-    envVar: "DETECT_FAILED_SHELL",
-    defaultValue: "",
-  },
-  {
-    key: "failed-shell-min-calls",
-    envVar: "FAILED_SHELL_MIN_CALLS",
-    defaultValue: "3",
-  },
+  { key: "step-timeout-minutes", envVar: "STEP_TIMEOUT_MINUTES", defaultValue: "" },
+  { key: "require-completion", envVar: "REQUIRE_COMPLETION", defaultValue: "" },
+  { key: "detect-failed-shell", envVar: "DETECT_FAILED_SHELL", defaultValue: "" },
+  { key: "failed-shell-min-calls", envVar: "FAILED_SHELL_MIN_CALLS", defaultValue: "3" },
   { key: "completion", envVar: "COMPLETION", defaultValue: "" },
   { key: "completion-class", envVar: "COMPLETION_CLASS", defaultValue: "" },
   { key: "credential", envVar: "CREDENTIAL", defaultValue: "" },
@@ -84,16 +68,8 @@ const REPORT_OUTCOME_OPTION_SPECS = [
   { key: "max-turns", envVar: "MAX_TURNS", defaultValue: "" },
   { key: "lane-id", envVar: "LANE_ID", defaultValue: "" },
   { key: "handoff", envVar: "HANDOFF", defaultValue: "" },
-  {
-    key: "known-failure-class",
-    envVar: "KNOWN_FAILURE_CLASS",
-    defaultValue: "",
-  },
-  {
-    key: "parent-traceparent",
-    envVar: "PARENT_TRACEPARENT",
-    defaultValue: "",
-  },
+  { key: "known-failure-class", envVar: "KNOWN_FAILURE_CLASS", defaultValue: "" },
+  { key: "parent-traceparent", envVar: "PARENT_TRACEPARENT", defaultValue: "" },
 ];
 
 function failureHeadline({ failureClass, lane, outcome }) {
@@ -138,10 +114,7 @@ function readReport(env) {
     fallbackReason: env.FALLBACK_REASON ?? "",
     minShellCalls: env.FAILED_SHELL_MIN_CALLS ?? "",
     completionClass: env.COMPLETION_CLASS || "incomplete",
-    runRecord: {
-      ...runRecordFromMessages(messages ?? []),
-      ...readLegLog(env.LOG_FILE ?? ""),
-    },
+    runRecord: { ...runRecordFromMessages(messages ?? []), ...readLegLog(env.LOG_FILE ?? "") },
   };
 }
 
@@ -289,10 +262,7 @@ function reportFailed(core, report, context, now) {
 }
 
 function reportLaneOutcome({ core, env: rawEnv = process.env, now = Date.now }) {
-  const env = mergeActionOptions({
-    env: rawEnv,
-    specs: REPORT_OUTCOME_OPTION_SPECS,
-  });
+  const env = mergeActionOptions({ env: rawEnv, specs: REPORT_OUTCOME_OPTION_SPECS });
   const problem = findOptionProblem(env);
   if (problem !== null) {
     core.setFailed(problem);
@@ -313,6 +283,4 @@ function reportLaneOutcome({ core, env: rawEnv = process.env, now = Date.now }) 
   }
 }
 
-module.exports = {
-  reportLaneOutcome,
-};
+module.exports = { reportLaneOutcome };

@@ -27,10 +27,7 @@ function openPr(overrides = {}) {
     draft: false,
     labels: [],
     base: { ref: "main", sha: SHA_B, repo: { default_branch: "main" } },
-    head: {
-      sha: SHA_A,
-      repo: { full_name: REPO, id: Number(REPO_ID) },
-    },
+    head: { sha: SHA_A, repo: { full_name: REPO, id: Number(REPO_ID) } },
     ...overrides,
   };
 }
@@ -68,18 +65,9 @@ test("validateDispatchedPullRequest accepts an open, non-draft, unheld, same-rep
   const res = validateDispatchedPullRequest(
     openPr({
       user: MEMBER,
-      head: {
-        sha: SHA_A,
-        ref: "feat/demo",
-        repo: { full_name: REPO, id: Number(REPO_ID) },
-      },
+      head: { sha: SHA_A, ref: "feat/demo", repo: { full_name: REPO, id: Number(REPO_ID) } },
     }),
-    {
-      repository: REPO,
-      repositoryId: REPO_ID,
-      prNumber: "42",
-      inputHeadSha: SHA_A,
-    },
+    { repository: REPO, repositoryId: REPO_ID, prNumber: "42", inputHeadSha: SHA_A },
   );
   assert.deepEqual(res, {
     proceed: true,
@@ -152,11 +140,7 @@ function syncOptions({
       sender,
       pull_request: openPr({
         user: author,
-        head: {
-          sha: SHA_A,
-          ref,
-          repo: { full_name: REPO, id: Number(REPO_ID) },
-        },
+        head: { sha: SHA_A, ref, repo: { full_name: REPO, id: Number(REPO_ID) } },
         ...pr,
       }),
     },
@@ -223,9 +207,7 @@ test("a sync pull request is reviewed when GitHub does not answer for the exempt
 });
 
 const docs = (count) =>
-  Array.from({ length: count }, (_, index) => ({
-    filename: `docs/${index}.md`,
-  }));
+  Array.from({ length: count }, (_, index) => ({ filename: `docs/${index}.md` }));
 
 for (const [name, files, changedFiles, expected] of [
   ["every file is exempt", [{ filename: "docs/x.md" }, { filename: "a.lock" }], 2, NOT_REVIEWED],
@@ -441,12 +423,7 @@ for (const [name, pull, reason] of [
 
 test("the start of a review fails when the list cannot be read", async (t) => {
   await assert.rejects(
-    run(t, {
-      user: MEMBER,
-      sender: MEMBER,
-      association: "MEMBER",
-      STANDARDS_DIR: "",
-    }),
+    run(t, { user: MEMBER, sender: MEMBER, association: "MEMBER", STANDARDS_DIR: "" }),
     /trusted-actor list cannot be read/u,
   );
 });
@@ -477,11 +454,7 @@ test("a dispatched review does not need the list", async (t) => {
 });
 
 test("stop outputs clear pr-author and head-ref", async (t) => {
-  const result = await run(t, {
-    user: OUTSIDER,
-    sender: OUTSIDER,
-    association: "NONE",
-  });
+  const result = await run(t, { user: OUTSIDER, sender: OUTSIDER, association: "NONE" });
   assert.equal(result.proceed, "false");
   assert.equal(result.prAuthor, "");
   assert.equal(result.headRef, "");
@@ -511,10 +484,7 @@ test("unlabeling needs-human triggers review re-evaluation while unsupported iss
       action: "created",
       sender: MEMBER,
       issue: { number: 23758, pull_request: {} },
-      comment: {
-        body: "Please review this again.",
-        author_association: "OWNER",
-      },
+      comment: { body: "Please review this again.", author_association: "OWNER" },
     },
     trustedIds: new Set([MEMBER.id]),
   });
@@ -584,9 +554,7 @@ test("allowWorkflowRun: false fails closed on workflow_run without calling the A
         allowWorkflowRun: false,
         repository: REPO,
         repositoryId: REPO_ID,
-        payload: {
-          workflow_run: { event: "pull_request", conclusion: "success" },
-        },
+        payload: { workflow_run: { event: "pull_request", conclusion: "success" } },
       },
       async () => {
         called = true;

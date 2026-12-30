@@ -73,11 +73,7 @@ async function evaluateFetchedState({ pullRequest, labels = [], env }) {
     headRepository: repository,
     baseRepository: repository,
     labels: { pageInfo: { hasNextPage: false }, nodes: labels },
-    reviewThreads: {
-      totalCount: 0,
-      pageInfo: { hasNextPage: false, endCursor: null },
-      nodes: [],
-    },
+    reviewThreads: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
     ...pullRequest,
   };
   await reconcile.fetchState({
@@ -101,12 +97,7 @@ test("fetchState writes normalized payload JSON from GraphQL PR state", async ()
       calls.push({ query, variables });
       return {
         repository: {
-          pullRequest: {
-            id: "PR_kwDO123",
-            state: "OPEN",
-            isDraft: false,
-            headRefOid: "abc123",
-          },
+          pullRequest: { id: "PR_kwDO123", state: "OPEN", isDraft: false, headRefOid: "abc123" },
         },
       };
     },
@@ -137,12 +128,7 @@ test("fetchState writes normalized payload JSON from GraphQL PR state", async ()
     pipelineOutcome: "pass",
     verifyHold: false,
     headSha: "abc123",
-    pullRequest: {
-      id: "PR_kwDO123",
-      state: "OPEN",
-      isDraft: false,
-      headRefOid: "abc123",
-    },
+    pullRequest: { id: "PR_kwDO123", state: "OPEN", isDraft: false, headRefOid: "abc123" },
   });
 });
 
@@ -178,9 +164,7 @@ test("fetchState keeps a verdict only for the base branch it was given", async (
         async graphql(query) {
           calls.push(query);
           return {
-            repository: {
-              pullRequest: { id: "PR_1", state: "OPEN", baseRefName: liveBase },
-            },
+            repository: { pullRequest: { id: "PR_1", state: "OPEN", baseRefName: liveBase } },
           };
         },
       },
@@ -253,10 +237,7 @@ test("arm enables auto-merge and records enabledAt in summary", async () => {
       seen.push({ query, variables });
       return {
         enablePullRequestAutoMerge: {
-          pullRequest: {
-            id: "PR_1",
-            autoMergeRequest: { enabledAt: "2026-12-09T18:00:00Z" },
-          },
+          pullRequest: { id: "PR_1", autoMergeRequest: { enabledAt: "2026-12-09T18:00:00Z" } },
         },
       };
     },
@@ -267,10 +248,7 @@ test("arm enables auto-merge and records enabledAt in summary", async () => {
     env: {
       PR_NUMBER: "7",
       HEAD_SHA: "deadbeef",
-      MUTATION_INPUT: JSON.stringify({
-        pullRequestId: "PR_1",
-        expectedHeadOid: "deadbeef",
-      }),
+      MUTATION_INPUT: JSON.stringify({ pullRequestId: "PR_1", expectedHeadOid: "deadbeef" }),
     },
   });
   assert.equal(outputs["auto-merge-status"], "armed");
@@ -293,10 +271,7 @@ test("arm downgrades clean/unstable status errors to skipped without throwing", 
     env: {
       PR_NUMBER: "9",
       HEAD_SHA: "cafebabe",
-      MUTATION_INPUT: JSON.stringify({
-        pullRequestId: "PR_9",
-        expectedHeadOid: "cafebabe",
-      }),
+      MUTATION_INPUT: JSON.stringify({ pullRequestId: "PR_9", expectedHeadOid: "cafebabe" }),
     },
   });
   assert.equal(outputs["auto-merge-status"], "skipped");
@@ -344,10 +319,7 @@ test("arm writes sanitized failure summary and rethrows unexpected GraphQL error
       env: {
         PR_NUMBER: "11",
         HEAD_SHA: "01234567",
-        MUTATION_INPUT: JSON.stringify({
-          pullRequestId: "PR_11",
-          expectedHeadOid: "01234567",
-        }),
+        MUTATION_INPUT: JSON.stringify({ pullRequestId: "PR_11", expectedHeadOid: "01234567" }),
       },
     }),
     /Resource not accessible/u,
@@ -371,9 +343,7 @@ test("enqueue, merge, dequeue, and disarm set expected statuses and summaries", 
     {
       fn: "merge",
       mutation: /mergePullRequest/u,
-      response: {
-        mergePullRequest: { pullRequest: { id: "PR_12", merged: true } },
-      },
+      response: { mergePullRequest: { pullRequest: { id: "PR_12", merged: true } } },
       expectedStatus: "merged",
       heading: "Squash-Merged: PR #12",
       lastRow: ["Head SHA", "`abcd1234`"],
@@ -389,9 +359,7 @@ test("enqueue, merge, dequeue, and disarm set expected statuses and summaries", 
     {
       fn: "disarm",
       mutation: /disablePullRequestAutoMerge/u,
-      response: {
-        disablePullRequestAutoMerge: { pullRequest: { number: 12 } },
-      },
+      response: { disablePullRequestAutoMerge: { pullRequest: { number: 12 } } },
       expectedStatus: "disarmed",
       heading: "Auto-Merge Disarmed: PR #12",
       lastRow: ["Reason", "verify hold"],
@@ -487,10 +455,7 @@ test("fetchState output round-trips through evaluate-auto-merge to arm, enqueue,
       expectedStatus: "armed",
       graphqlReply: {
         enablePullRequestAutoMerge: {
-          pullRequest: {
-            id: "PR_rt",
-            autoMergeRequest: { enabledAt: "2026-12-15T10:00:00Z" },
-          },
+          pullRequest: { id: "PR_rt", autoMergeRequest: { enabledAt: "2026-12-15T10:00:00Z" } },
         },
       },
     },
@@ -502,9 +467,7 @@ test("fetchState output round-trips through evaluate-auto-merge to arm, enqueue,
       fn: "enqueue",
       mutationPattern: /enqueuePullRequest/u,
       expectedStatus: "enqueued",
-      graphqlReply: {
-        enqueuePullRequest: { mergeQueueEntry: { id: "MQE_rt" } },
-      },
+      graphqlReply: { enqueuePullRequest: { mergeQueueEntry: { id: "MQE_rt" } } },
     },
     {
       name: "merge when CLEAN without merge queue",
@@ -514,9 +477,7 @@ test("fetchState output round-trips through evaluate-auto-merge to arm, enqueue,
       fn: "merge",
       mutationPattern: /mergePullRequest/u,
       expectedStatus: "merged",
-      graphqlReply: {
-        mergePullRequest: { pullRequest: { id: "PR_rt", merged: true } },
-      },
+      graphqlReply: { mergePullRequest: { pullRequest: { id: "PR_rt", merged: true } } },
     },
   ]) {
     const evalRes = await evaluateFetchedState({
@@ -528,12 +489,7 @@ test("fetchState output round-trips through evaluate-auto-merge to arm, enqueue,
         mergeQueue: scenario.mergeQueue,
         autoMergeRequest: null,
       },
-      env: {
-        PR_NUMBER: "42",
-        MERGE_ENABLED: "true",
-        PIPELINE_OUTCOME: "pass",
-        HEAD_SHA: headSha,
-      },
+      env: { PR_NUMBER: "42", MERGE_ENABLED: "true", PIPELINE_OUTCOME: "pass", HEAD_SHA: headSha },
     });
     assert.equal(evalRes.outputs[scenario.flag], "true", scenario.name);
 
@@ -555,10 +511,7 @@ test("fetchState output round-trips through evaluate-auto-merge to arm, enqueue,
     });
     assert.equal(outputs["auto-merge-status"], scenario.expectedStatus);
     assert.match(seen[0].query, scenario.mutationPattern);
-    assert.deepEqual(seen[0].variables, {
-      pullRequestId: "PR_rt",
-      expectedHeadOid: headSha,
-    });
+    assert.deepEqual(seen[0].variables, { pullRequestId: "PR_rt", expectedHeadOid: headSha });
   }
 });
 
@@ -692,9 +645,7 @@ test("dequeue posts idempotent sticky diagnostic when needs-human unblock commen
   const dequeue = (core) =>
     reconcile.dequeue({
       github,
-      context: {
-        repo: { owner: "melodic-software", repo: "claude-code-plugins" },
-      },
+      context: { repo: { owner: "melodic-software", repo: "claude-code-plugins" } },
       core,
       env: {
         PR_NUMBER: "22672",

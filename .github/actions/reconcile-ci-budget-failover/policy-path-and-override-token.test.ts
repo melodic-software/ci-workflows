@@ -623,10 +623,6 @@ describe("public-repo repositoryOverrides leak guard", () => {
     const parsedDecision = JSON.parse(decisionLine.slice("decision-json=".length)) as {
       policyProvenance?: { source: string; policyPath: string; sha256: string };
     };
-    assert.deepEqual(parsedDecision.policyProvenance, {
-      source: "external",
-      policyPath,
-      sha256,
-    });
+    assert.deepEqual(parsedDecision.policyProvenance, { source: "external", policyPath, sha256 });
   });
 });

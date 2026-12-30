@@ -27,8 +27,6 @@ export async function recordCodexSecurityFinding(params: {
       SECURITY_FINDING_REGEX.test(String(body)),
   );
   const complete = list.ok && list.complete;
-  addCodexFallbackFields(params.payloadFile, {
-    securityFindingOnHead: found || !complete,
-  });
+  addCodexFallbackFields(params.payloadFile, { securityFindingOnHead: found || !complete });
   return list.ok ? (complete ? "" : "too many comments") : list.error;
 }

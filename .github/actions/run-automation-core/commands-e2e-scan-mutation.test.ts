@@ -165,11 +165,7 @@ test("scan-architecture commands ingest optional telemetry hotspots, strip/seal 
         telemetryAvailable: true,
         headSha: "1234567890abcdef1234567890abcdef12345678",
         existingIssues: [
-          {
-            number: 99,
-            state: "open",
-            title: "[Architecture] Existing issue already tracked",
-          },
+          { number: 99, state: "open", title: "[Architecture] Existing issue already tracked" },
         ],
       },
     });
@@ -321,10 +317,7 @@ test("mutation-testing commands run consumer suite, enforce per-partition git di
     const execRes = await executeCommandAsync({
       command: "execute-mutation-partition",
       workspaceDir: tmpDir,
-      payload: {
-        partitionSpecFile: specFile,
-        receiptOutputFile: receiptFile,
-      },
+      payload: { partitionSpecFile: specFile, receiptOutputFile: receiptFile },
     });
     assert.equal(execRes.outputs["partition-git-diff-clean"], "true");
     assert.equal(execRes.outputs["evaluated-count"], "2");
@@ -340,11 +333,7 @@ test("mutation-testing commands run consumer suite, enforce per-partition git di
     const triagePrep = await executeCommandAsync({
       command: "prepare-survivor-triage",
       workspaceDir: tmpDir,
-      payload: {
-        baseSha,
-        headSha,
-        receiptFiles: [receiptFile],
-      },
+      payload: { baseSha, headSha, receiptFiles: [receiptFile] },
     });
     assert.equal(triagePrep.outputs["diff-survivors-count"], "1");
 
@@ -412,10 +401,7 @@ test("mutation-testing commands run consumer suite, enforce per-partition git di
         executeCommandAsync({
           command: "execute-mutation-partition",
           workspaceDir: tmpDir,
-          payload: {
-            partitionSpecFile: specFile,
-            receiptOutputFile: receiptFile,
-          },
+          payload: { partitionSpecFile: specFile, receiptOutputFile: receiptFile },
         }),
       /git diff --quiet HEAD/i,
     );
@@ -432,10 +418,7 @@ test("build-mutation-partitions seals only budget-retained mutants so capped run
       JSON.stringify({
         schemaVersion: 1,
         stages: {
-          mutationTesting: {
-            coveringTestCommand: "node --test src/math.test.mjs",
-            maxMutants: 1,
-          },
+          mutationTesting: { coveringTestCommand: "node --test src/math.test.mjs", maxMutants: 1 },
         },
       }),
     );
@@ -507,10 +490,7 @@ test("build-mutation-partitions seals only budget-retained mutants so capped run
       readFileSync(path.join(partitionsDir, "generation-chain.v1.json"), "utf8"),
     ) as {
       readonly mutants: readonly { readonly id: string }[];
-      readonly rejectedMutants: readonly {
-        readonly id: string;
-        readonly reason: string;
-      }[];
+      readonly rejectedMutants: readonly { readonly id: string; readonly reason: string }[];
     };
     assert.deepEqual(
       genDoc.mutants.map((m) => m.id),
@@ -603,10 +583,7 @@ test("mutation planning keeps changed files whose diff is large or whose name is
     JSON.stringify({
       schemaVersion: 1,
       stages: {
-        "mutation-testing": {
-          coveringTestCommand: "npm test",
-          mutateGlobs: ["src/**/*.mjs"],
-        },
+        "mutation-testing": { coveringTestCommand: "npm test", mutateGlobs: ["src/**/*.mjs"] },
       },
     }),
   );
@@ -651,10 +628,7 @@ test("mutation planning keeps changed files whose diff is large or whose name is
 });
 
 for (const [problem, range] of Object.entries({
-  "a base commit that is not in the clone": {
-    baseSha: "1".repeat(40),
-    headSha: "HEAD",
-  },
+  "a base commit that is not in the clone": { baseSha: "1".repeat(40), headSha: "HEAD" },
   "a first commit without a parent": {},
 })) {
   test(`the mutation plan fails on ${problem} instead of reporting no changed files`, async (t) => {

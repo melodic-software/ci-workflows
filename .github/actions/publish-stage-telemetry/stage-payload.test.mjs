@@ -231,9 +231,7 @@ test("buildTelemetryPayload parses cacheCreationTokens, stopReason, and fallback
   assert.equal(zeroPayload.stopReason, undefined);
   assert.equal(zeroPayload.fallbackReason, undefined);
 
-  const invalidPayload = agentStagePayload({
-    CACHE_CREATION_TOKENS: "-42",
-  });
+  const invalidPayload = agentStagePayload({ CACHE_CREATION_TOKENS: "-42" });
   assert.equal(invalidPayload.cacheCreationTokens, undefined);
 });
 
@@ -464,11 +462,7 @@ test("laneRecordLine writes a skipped key leg's lane-outcome record as a notice,
     lane: "upstream-apply-changelog",
     outcome: "skip",
     class: "credit-stop",
-    credential: {
-      secret: "ISSUE_LANE_CLAUDE_API_KEY",
-      kind: "api-key",
-      role: "ISSUE_LANE",
-    },
+    credential: { secret: "ISSUE_LANE_CLAUDE_API_KEY", kind: "api-key", role: "ISSUE_LANE" },
     handoff: true,
     runId: 1234,
     runAttempt: 2,
@@ -550,11 +544,7 @@ test("stage-payload.mjs prints the lane-outcome annotation after staging the pay
   const payloadFile = path.join(dir, "payload.json");
   const run = spawnSync(process.execPath, [path.join(import.meta.dirname, "stage-payload.mjs")], {
     encoding: "utf8",
-    env: {
-      PATH: process.env.PATH,
-      ...SKIPPED_KEY_LEG,
-      PAYLOAD_FILE: payloadFile,
-    },
+    env: { PATH: process.env.PATH, ...SKIPPED_KEY_LEG, PAYLOAD_FILE: payloadFile },
   });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(JSON.parse(fs.readFileSync(payloadFile, "utf8")).taskResult, "skipped");

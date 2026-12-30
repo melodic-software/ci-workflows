@@ -36,13 +36,7 @@ test("D7 ruff ignores a preset in the repository and composes extend-select with
 
 const COMPLEXITY_PRESET = JSON.stringify({
   root: false,
-  linter: {
-    rules: {
-      complexity: {
-        useMaxParams: { level: "error", options: { max: 5 } },
-      },
-    },
-  },
+  linter: { rules: { complexity: { useMaxParams: { level: "error", options: { max: 5 } } } } },
 });
 
 const SIX_PARAMETERS =
@@ -73,10 +67,7 @@ for (const [source, files] of [
   [
     "whose own weaker preset the root config extends",
     {
-      "biome.json": JSON.stringify({
-        root: true,
-        extends: [`./${WEAK_PRESET}`],
-      }),
+      "biome.json": JSON.stringify({ root: true, extends: [`./${WEAK_PRESET}`] }),
       [WEAK_PRESET]: JSON.stringify({ root: false }),
     },
   ],
@@ -134,12 +125,7 @@ test("biome lets a root file change the standards rules but not the complexity p
   assert.deepEqual(
     blockedByStandardsUnder({
       files: { includes: ["**", "!generated"] },
-      linter: {
-        rules: {
-          complexity: { useMaxParams: "off" },
-          suspicious: { noConsole: "off" },
-        },
-      },
+      linter: { rules: { complexity: { useMaxParams: "off" }, suspicious: { noConsole: "off" } } },
     }),
     ["src/report.ts lint/complexity/useMaxParams"],
   );
@@ -176,10 +162,7 @@ test("biome judges the base with the rules of the change that switches a rule on
     "biome.json": '{ "root": true, "linter": { "enabled": false } }\n',
     "src/old.js": "debugger;\n",
   });
-  writeFiles(dir, {
-    "biome.json": '{ "root": true }\n',
-    "src/old.js": "debugger;\nalert();\n",
-  });
+  writeFiles(dir, { "biome.json": '{ "root": true }\n', "src/old.js": "debugger;\nalert();\n" });
 
   const result = checkBiome({ dir, gitEnv });
 
@@ -419,10 +402,7 @@ function changeWithOwnConfigs(subject) {
     tool,
     rootDir: dir,
     baseRef: "HEAD",
-    env: fakeScannerEnv(gitEnv, {
-      ...subject,
-      script: FINDS_PLANTED_UNDER_ORG_RULES,
-    }),
+    env: fakeScannerEnv(gitEnv, { ...subject, script: FINDS_PLANTED_UNDER_ORG_RULES }),
   };
 }
 
@@ -445,11 +425,7 @@ for (const subject of STANDARDS_ONLY_TOOLS) {
 
     test(`${subject.tool} ${mode} mode fails without the standards configuration`, () => {
       assert.throws(
-        () =>
-          runStaticAnalysisCheck({
-            ...changeWithOwnConfigs(subject),
-            mode,
-          }),
+        () => runStaticAnalysisCheck({ ...changeWithOwnConfigs(subject), mode }),
         ({ message }) =>
           message.includes(subject.standardsConfig) && message.includes("STANDARDS_DIR"),
       );
@@ -504,11 +480,7 @@ test("ast-grep auto mode blocks a new violation when the change renames a file t
     baseRef: "HEAD",
     mode: "auto",
     standardsDir,
-    env: fakeScannerEnv(gitEnv, {
-      tool,
-      script: FINDS_PLANTED_IN_PATHS_OR_WHOLE_TREE,
-      finding,
-    }),
+    env: fakeScannerEnv(gitEnv, { tool, script: FINDS_PLANTED_IN_PATHS_OR_WHOLE_TREE, finding }),
   });
 
   assert.equal(result.ok, false);
@@ -544,12 +516,7 @@ test("ty resolves standards defaults, and tools skip cleanly when no matching fi
   assert.equal(tyEnv.APPDATA, path.join(standardsDir, "components"));
 
   for (const tool of ["ty", "hadolint", "yamllint", "tombi"]) {
-    const res = runStaticAnalysisCheck({
-      tool,
-      rootDir: dir,
-      standardsDir,
-      mode: "auto",
-    });
+    const res = runStaticAnalysisCheck({ tool, rootDir: dir, standardsDir, mode: "auto" });
     assert.equal(res.ok, true, `${tool} should skip cleanly on empty repo`);
     assert.equal(res.skipped, true, `${tool} should mark skipped`);
   }
