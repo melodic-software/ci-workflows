@@ -84,10 +84,8 @@ const JOINABLE = GATE_JOINABLE.filter(([label]) => label !== WARN_ONLY);
 
 const STAMP =
   /<!-- rv-gen:(?:escape-helper-v\d+|view-builder-interactive) sha256:[0-9a-f]{64} -->/gu;
-
 const ENTITIES = Object.freeze({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " });
 const codePoint = (n) => (Number.isFinite(n) && n <= 0x10ffff ? String.fromCodePoint(n) : "");
-
 const INVISIBLE = /[\u{200B}-\u{200D}\u{2060}\u{FEFF}\u{AD}]/gu;
 
 function findTagClose(text, start) {
@@ -100,8 +98,7 @@ function findTagClose(text, start) {
 
 function stripTagsOnce(text) {
   let out = "";
-  let i = 0;
-  while (i < text.length) {
+  for (let i = 0; i < text.length; ) {
     const close = text[i] === "<" ? findTagClose(text, i) : -1;
     if (close >= 0) {
       i = close + 1;
@@ -113,17 +110,8 @@ function stripTagsOnce(text) {
   return out;
 }
 
-function stripMarkupTags(text) {
-  let current = text;
-  for (;;) {
-    const next = stripTagsOnce(current);
-    if (next === current) return current;
-    current = next;
-  }
-}
-
 const unescapeOnce = (text) =>
-  stripMarkupTags(
+  stripTagsOnce(
     text
       .normalize("NFKC")
       .replace(INVISIBLE, "")
@@ -148,7 +136,6 @@ const linesOf = (text) =>
   String(text ?? "")
     .split(/\r?\n/u)
     .map((line) => line.replace(STAMP, ""));
-
 const firstIn = (patterns, lines, normalized) => {
   for (let i = 0; i < lines.length; i += 1) {
     for (const [label, re] of patterns) {
@@ -159,14 +146,11 @@ const firstIn = (patterns, lines, normalized) => {
   }
   return null;
 };
-
 const pairs = (lines) => lines.slice(1).map((line, i) => lines[i] + line);
-
 export const firstHit = (patterns, text, fold = normalize) => {
   const lines = linesOf(text);
   return firstIn(patterns, lines, lines.map(fold));
 };
-
 export const findSecret = (text) => {
   const lines = linesOf(text);
   const normalized = lines.map(normalize);
@@ -224,7 +208,6 @@ const JOINABLE_ALL = JOINABLE.map(([label, re]) => [
   re,
   new re.constructor(re.source, `${re.flags.replace("g", "")}g`),
 ]);
-
 const straddles = (left, right) => {
   const joined = left + right;
   for (const [label, re, all] of JOINABLE_ALL) {
@@ -235,7 +218,6 @@ const straddles = (left, right) => {
   }
   return null;
 };
-
 const credentialIn = (text) => {
   for (const line of text.split(/\r?\n/u)) {
     const raw = blockingIn(line);
@@ -281,7 +263,6 @@ const ALPHABET = new Uint8Array(128);
 for (const c of "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/-_") {
   ALPHABET[c.charCodeAt(0)] = 1;
 }
-
 function* encodedRuns(text) {
   let start = 0;
   for (let i = 0; i <= text.length; i += 1) {
@@ -290,10 +271,8 @@ function* encodedRuns(text) {
     start = i + 1;
   }
 }
-
 const textual = (code) =>
   (code >= 0x20 && code < 0x7f) || code > 0x9f || code === 9 || code === 10 || code === 13;
-
 const printable = (bytes) => {
   let text;
   try {
@@ -314,14 +293,12 @@ const printable = (bytes) => {
   }
   return count >= total * 0.9;
 };
-
 function decodeEncodedBody(body, state) {
   let bytes = Buffer.from(body.slice(0, ENCODED_PROBE), "base64");
   if (printable(bytes) && body.length > ENCODED_PROBE) bytes = Buffer.from(body, "base64");
   state.budget -= bytes.length;
   return printable(bytes) ? bytes.toString("latin1") : null;
 }
-
 function scanEncodedRun(run, level, depth, state) {
   for (let offset = 0; offset < 4; offset += 1) {
     if (state.budget < 3) return null;
@@ -336,7 +313,6 @@ function scanEncodedRun(run, level, depth, state) {
   }
   return null;
 }
-
 function scanEncodedLayer(layer, level, depth, state) {
   for (const run of encodedRuns(layer)) {
     const hit = scanEncodedRun(run, level, depth, state);
@@ -344,7 +320,6 @@ function scanEncodedLayer(layer, level, depth, state) {
   }
   return null;
 }
-
 export function encodedLeak(text, { depth = ENCODED_DEPTH, cap = ENCODED_CAP } = {}) {
   return scanEncodedLayer(String(text), 1, depth, { budget: cap });
 }
