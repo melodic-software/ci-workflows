@@ -163,11 +163,6 @@ jobs:
             env:
               REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
             run: bash .github/actions/check-machine-paths/check-machine-specific-paths.test.sh
-          - name: Test that shell files are found by the rule of standards
-            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-            env:
-              REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
-            run: bash .github/actions/_shared/shell-files.test.sh
           - name: Audit this repository with the zizmor action
             id: zizmor
             if: ${{ steps.zizmor-config.outputs.config != '' }}

@@ -1,29 +1,22 @@
 # shellcheck shell=bash
 
-DIRECTORY_PREFIX='([^[:space:]=]*/)?'
-ENV_OPTION_WITH_VALUE='(-u|--unset|-C|--chdir)[[:blank:]]+[^[:space:]]+'
-ENV_ARGUMENT="($ENV_OPTION_WITH_VALUE|-[^[:space:]]+|[^[:space:]=]+=[^[:space:]]*)[[:blank:]]+"
-ENV_JOINED_SPLIT='(-[[:alpha:]]*S|--split-string=)'
-ENV_PREFIX="env[[:blank:]]+($ENV_ARGUMENT|$ENV_JOINED_SPLIT)*$DIRECTORY_PREFIX"
-SHELL_SHEBANG="^#![[:blank:]]*/$DIRECTORY_PREFIX($ENV_PREFIX)?(sh|bash|dash)([[:space:]]|\$)"
-SHELL_DIRECTIVE="^#[[:blank:]]*shellcheck[[:blank:]]([^#]*[[:blank:]])?shell=(sh|bash|dash)([[:space:]]|\$)"
+# shellcheck source=../download-standards/lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../download-standards/lib.sh"
 
-is_shell_file() {
-  local first_line=''
-  case "${1##*/}" in
-    *.sh | *.bash) return 0 ;;
-    *.*) return 1 ;;
-    *) ;;
-  esac
-  [[ -f "$1" && ! -L "$1" ]] || return 1
-  IFS= read -r -n 256 first_line <"$1" || true
-  [[ "$first_line" =~ $SHELL_SHEBANG || "$first_line" =~ $SHELL_DIRECTIVE ]]
+load_shell_file_rule() {
+  local rule
+  ! declare -F is_shell_file >/dev/null || return 0
+  rule="$(standards_own_file components/lefthook/lib/shell-files.sh)" || return 2
+  # shellcheck source=/dev/null
+  source "$rule"
 }
 
 keep_shell_files() {
   local -n shell_candidates="$1"
   local candidate
   local -a shell_files=()
+  ((${#shell_candidates[@]} > 0)) || return 0
+  load_shell_file_rule || return 2
   for candidate in "${shell_candidates[@]}"; do
     if is_shell_file "$candidate"; then
       shell_files+=("$candidate")
