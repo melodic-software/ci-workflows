@@ -102,12 +102,13 @@ async function readDecision(params) {
   const response = await request(`/repos/${repository}/actions/runs/${runId}/approvals`);
   /** @type {RunApproval[]} */
   const approvals = await response.json();
-  const isAnswered = approvals.some(
-    ({ state, user, environments }) =>
-      state === decision &&
-      trustedPeople.has(user?.id ?? 0) &&
-      environments.some(({ name }) => name === approvalEnvironment),
+  const answers = approvals.filter(({ environments }) =>
+    environments.some(({ name }) => name === approvalEnvironment),
   );
+  // Why: a rerun keeps the answers of earlier attempts, so one trusted answer must not vouch for another.
+  const isAnswered =
+    answers.every(({ user }) => trustedPeople.has(user?.id ?? 0)) &&
+    answers.some(({ state }) => state === decision);
   // Why: a job gets through an environment that lost its reviewer, also with an older answer.
   if (!decision || !isAnswered || !(await stillAsksForApproval(params))) {
     throw new Error(

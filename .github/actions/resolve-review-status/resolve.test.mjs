@@ -336,6 +336,10 @@ describe("the approval of a held merge", () => {
       ["approved", approved],
       ["approved by an untrusted account", [approval("approved", ENVIRONMENT, { id: 999 })]],
       ["approved by a trusted bot", [approval("approved", ENVIRONMENT, LANES)]],
+      [
+        "approved again by an untrusted account after a trusted answer",
+        [...approved, approval("approved", ENVIRONMENT, { id: 999 })],
+      ],
       ["rejected", [approval("rejected")]],
       ["approved in another environment", [approval("approved", "production")]],
       ["unanswered", []],
