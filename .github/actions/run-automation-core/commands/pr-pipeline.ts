@@ -65,10 +65,7 @@ function readStandardsPolicy(
   try {
     const repository = (payload.repository as string).toLowerCase();
     const policy = JSON.parse(readFileSync(String(payload.policyFile ?? ""), "utf8")) as {
-      autoMerge: {
-        reviewOnly: readonly ReviewOnlyEntry[];
-        ecosystems?: readonly string[];
-      };
+      autoMerge: { reviewOnly: readonly ReviewOnlyEntry[]; ecosystems?: readonly string[] };
       trustTiers?: Readonly<Record<string, PolicyTrustTier>>;
     };
     const reviewOnly = policy.autoMerge.reviewOnly
@@ -94,10 +91,7 @@ function readStandardsPolicy(
 function extractFilePath(entry: unknown): string {
   if (typeof entry === "string") return entry;
   if (!entry || typeof entry !== "object") return "";
-  const rec = entry as {
-    readonly filename?: unknown;
-    readonly path?: unknown;
-  };
+  const rec = entry as { readonly filename?: unknown; readonly path?: unknown };
   return String(rec.filename ?? rec.path ?? "");
 }
 

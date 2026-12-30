@@ -41,10 +41,7 @@ interface Reviewed {
   readonly minute?: number;
 }
 const row = (label: string, { status = "completed", minute = 0 }: Reviewed) => {
-  const shown = {
-    completed: "✅ **Completed**",
-    running: "🔄 **Running** since",
-  }[status];
+  const shown = { completed: "✅ **Completed**", running: "🔄 **Running** since" }[status];
   return `| ${label} | ${shown} <relative-time datetime="${at(minute)}">${at(minute)}</relative-time> | \`aaaaaaa\` | Manual request |`;
 };
 const stateOf = (code: Reviewed, security: Reviewed) => {
@@ -76,10 +73,7 @@ const receipt = (minute: number) =>
     minute,
   );
 const ourRequests = (minute: number) => REQUESTS.map((body) => comment(OUR_BOT, body, minute));
-const changed = (minute: number, event = "base_ref_changed") => ({
-  event,
-  created_at: at(minute),
-});
+const changed = (minute: number, event = "base_ref_changed") => ({ event, created_at: at(minute) });
 
 interface World {
   readonly comments: readonly ReturnType<typeof comment>[];
@@ -310,10 +304,7 @@ test("a base change during the wait counts", async (t) => {
 });
 
 test("a base change counts when the wait ends early", async (t) => {
-  const world = {
-    comments: [codexSummary(20, { status: "running" }, {})],
-    commentsStop: true,
-  };
+  const world = { comments: [codexSummary(20, { status: "running" }, {})], commentsStop: true };
   const before = await runReview(t, world);
   assert.equal(before.security, "pass");
   const after = await runReview(t, { ...world, lateEvents: [changed(30)] });
@@ -385,10 +376,7 @@ for (const [name, world] of [
   ["a base change has no time", { events: [[{ event: "base_ref_changed", created_at: null }]] }],
 ] as const) {
   test(`no Codex result counts and nothing is requested when ${name}`, async (t) => {
-    const run = await runReview(t, {
-      comments: [codexSummary(20)],
-      ...world,
-    });
+    const run = await runReview(t, { comments: [codexSummary(20)], ...world });
     assert.equal(run.baseChangedAt, null);
     assert.deepEqual(run.posted, []);
     assert.deepEqual([run.code, run.security], ["skip", "skip"]);
@@ -397,29 +385,20 @@ for (const [name, world] of [
 
 test("a Codex state without a review summary is called unreadable", async (t) => {
   const state = codexSummary(20);
-  const run = await runReview(t, {
-    comments: [{ ...state, body: stateOf({}, {}) }],
-  });
+  const run = await runReview(t, { comments: [{ ...state, body: stateOf({}, {}) }] });
   assert.equal(run.reasons.length, 2);
   for (const reason of run.reasons) assert.match(reason, /could not be read$/u);
 });
 
 test("a new result counts when the events can be read after the wait", async (t) => {
-  const run = await runReview(t, {
-    comments: [],
-    answers: [codexSummary(55)],
-    eventsFail: 2,
-  });
+  const run = await runReview(t, { comments: [], answers: [codexSummary(55)], eventsFail: 2 });
   assert.deepEqual(run.posted, [SECURITY_REQUEST]);
   assert.equal(run.baseChangedAt, "");
   assert.deepEqual([run.code, run.security], ["pass", "pass"]);
 });
 
 test("one failed read of the events is tried again", async (t) => {
-  const run = await runReview(t, {
-    comments: [codexSummary(20)],
-    eventsFail: 1,
-  });
+  const run = await runReview(t, { comments: [codexSummary(20)], eventsFail: 1 });
   assert.equal(run.baseChangedAt, "");
   assert.deepEqual([run.code, run.security], ["pass", "pass"]);
 });

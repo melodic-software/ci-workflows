@@ -9,7 +9,7 @@ inputs:
     description: >-
       Project or solution to build (relative to the caller repo). Leave empty to
       build the project/solution in the working directory.
-    default: ''
+    default: ""
   configuration:
     description: Build configuration passed to `dotnet build --configuration`.
     default: Release
@@ -22,7 +22,7 @@ inputs:
       the caller's own global.json, so the installed SDK always matches what
       the caller's repo declares instead of a version hardcoded here. Pass an
       explicit value to override that. With neither, the action fails.
-    default: ''
+    default: ""
   locked-mode:
     description: >-
       Restore in NuGet locked mode (RestoreLockedMode=true): a committed
@@ -34,17 +34,17 @@ inputs:
       packages.lock.json) and is a no-op elsewhere. Set false only to unblock a
       drifted lock file temporarily; the durable fix is regenerating it with
       `dotnet restore --force-evaluate` and committing the result.
-    default: 'true'
+    default: "true"
   cache:
     description: >-
       Set `true` to restore and save the NuGet global packages folder with the
       cache built into `actions/setup-dotnet`. Any other value uses no cache.
-    default: 'false'
+    default: "false"
   cache-dependency-path:
     description: >-
       Glob of the lock files whose content makes up the cache key. Used only
       when `cache` is `true`; the step fails when no file matches.
-    default: '**/packages.lock.json'
+    default: "**/packages.lock.json"
 
 runs:
   using: composite

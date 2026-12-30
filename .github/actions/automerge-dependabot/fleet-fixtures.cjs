@@ -50,10 +50,7 @@ const CI_RULE = {
 const QUEUE_RULE = { type: "merge_queue" };
 const PUBLIC = { visibility: "public" };
 const SOURCE_FILE = { filename: "src/index.js", status: "modified" };
-const WORKFLOW_FILE = {
-  filename: ".github/workflows/ci.yml",
-  status: "modified",
-};
+const WORKFLOW_FILE = { filename: ".github/workflows/ci.yml", status: "modified" };
 
 const pull = (number = 7, overrides = {}) => ({
   number,
@@ -86,10 +83,7 @@ const commitWith = (message, overrides = {}) => ({
   commit: { message, verification: { verified: true, reason: "valid" } },
   ...overrides,
 });
-const labels = (...names) => ({
-  totalCount: names.length,
-  nodes: names.map((name) => ({ name })),
-});
+const labels = (...names) => ({ totalCount: names.length, nodes: names.map((name) => ({ name })) });
 const httpError = (status, message = "secret detail") =>
   Object.assign(new Error(message), { status });
 
@@ -149,11 +143,7 @@ function createReader(options, requestLog) {
   const { errors, contents, states } = options;
   const { client, endpoint, fail } = createEndpoints({ errors, requestLog });
   const stateReads = [...states];
-  const about = {
-    full_name: REPOSITORY,
-    default_branch: "main",
-    ...options.repository,
-  };
+  const about = { full_name: REPOSITORY, default_branch: "main", ...options.repository };
   return Object.assign(client, {
     rest: {
       repos: {
@@ -165,10 +155,7 @@ function createReader(options, requestLog) {
         }),
         compareCommitsWithBasehead: endpoint("compare", ({ basehead }) => {
           assert.equal(basehead, `main...${HEAD}`);
-          return {
-            merge_base_commit: { sha: MERGE_BASE },
-            files: options.files,
-          };
+          return { merge_base_commit: { sha: MERGE_BASE }, files: options.files };
         }),
       },
       pulls: {
@@ -195,10 +182,7 @@ function createReader(options, requestLog) {
       return {
         repository: {
           pullRequest: pullFacts(facts),
-          pullRequests: {
-            pageInfo: { hasNextPage: false },
-            nodes: options.sameBranch,
-          },
+          pullRequests: { pageInfo: { hasNextPage: false }, nodes: options.sameBranch },
         },
       };
     },
@@ -281,11 +265,7 @@ async function run(overrides = {}, operate = runOperation) {
     readStandards: () => ({ text: policyWith(options.reviewOnly), actorsFile }),
     ...(options.realProver ? {} : { createProver: async () => () => async () => options.unproven }),
   };
-  const plan = await operate({
-    github,
-    env: { ...env, OPERATION: "evaluate" },
-    ...shared,
-  });
+  const plan = await operate({ github, env: { ...env, OPERATION: "evaluate" }, ...shared });
   let counts = plan && { ...plan.counts, queued: plan.merges.length };
   if (outputs["has-work"] === "true" && !options.dryRun) {
     options.beforeMerge?.(options);

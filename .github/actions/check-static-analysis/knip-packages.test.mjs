@@ -36,9 +36,7 @@ const MANIFEST = {
   workspaces: ["packages/*"],
 };
 const LOCKED = {
-  "node_modules/demo-package": locked("demo-package", {
-    bin: { "demo-tool": "cli.js" },
-  }),
+  "node_modules/demo-package": locked("demo-package", { bin: { "demo-tool": "cli.js" } }),
   "node_modules/member": { resolved: "packages/member", link: true },
   "packages/member": { devDependencies: { x: "1.0.0" } },
   "packages/member/node_modules/x": locked("x"),
@@ -47,10 +45,7 @@ const FILES = {
   "package.json": JSON.stringify(MANIFEST),
   "package-lock.json": lock(LOCKED),
   "packages/member/package.json": '{"name":"member"}',
-  "knip.json": JSON.stringify({
-    entry: ["src/index.mjs"],
-    project: ["src/**/*.mjs"],
-  }),
+  "knip.json": JSON.stringify({ entry: ["src/index.mjs"], project: ["src/**/*.mjs"] }),
   "src/index.mjs": 'import { used } from "./lib.mjs";\nexport const out = used;\n',
   "src/lib.mjs": "export const used = 1;\n",
 };
@@ -152,9 +147,7 @@ test(
     assert.deepEqual(findings(knip()), []);
     assert.equal(installs().length, 1);
     assert.match(installs()[0], /^ci --ignore-scripts /u);
-    writeFiles(dir, {
-      "src/lib.mjs": "export const used = 1;\nexport const planted = 2;\n",
-    });
+    writeFiles(dir, { "src/lib.mjs": "export const used = 1;\nexport const planted = 2;\n" });
     assert.deepEqual(findings(knip()), ["src/lib.mjs exports"]);
     assertNoPackagesLeft(dir, ["."]);
   },
@@ -259,9 +252,7 @@ test("knip knows the commands of the packages that a workspace declares", POSIX_
     const { dir, knip, installs } = fixture(t, files);
     assert.deepEqual(findings(knip()), []);
     assert.equal(installs().length, 1);
-    writeFiles(dir, {
-      "packages/member/package.json": JSON.stringify({ ...MEMBER, scripts: {} }),
-    });
+    writeFiles(dir, { "packages/member/package.json": JSON.stringify({ ...MEMBER, scripts: {} }) });
     assertFindingsInBothModes(knip, memberFindings("packages/member", 2));
     assertNoPackagesLeft(dir, [".", "packages/member"]);
   }
@@ -561,17 +552,11 @@ test(
 );
 
 test("a tool configuration may import a workspace that the change adds", POSIX_ONLY, (t) => {
-  const { dir, git, knip } = fixture(t, {
-    ...FILES,
-    ...usingVite({}, {}, "export default {};\n"),
-  });
+  const { dir, git, knip } = fixture(t, { ...FILES, ...usingVite({}, {}, "export default {};\n") });
   writeFiles(dir, {
     ...usingVite(
       { fresh: "*" },
-      {
-        "node_modules/fresh": { resolved: "packages/fresh", link: true },
-        "packages/fresh": {},
-      },
+      { "node_modules/fresh": { resolved: "packages/fresh", link: true }, "packages/fresh": {} },
       'import fresh from "fresh";\nexport default fresh;\n',
     ),
     "packages/fresh/package.json": '{"name":"fresh","main":"index.mjs"}',
@@ -651,10 +636,7 @@ test(
       });
       return findings(knip());
     };
-    const upgraded = {
-      ...LOCKED["node_modules/demo-package"],
-      version: "2.0.0",
-    };
+    const upgraded = { ...LOCKED["node_modules/demo-package"], version: "2.0.0" };
     assert.deepEqual(change("new-host", locked("new-host", needsPeer)), []);
     assert.deepEqual(change("demo-package", { ...upgraded, ...needsPeer }), []);
     assert.deepEqual(change("demo-package", upgraded), ["package.json dependencies"]);
@@ -689,10 +671,7 @@ test("a root lockfile may link its workspaces, and their packages still come fro
   for (const [packages, problem] of [
     [{ "node_modules/member": member }, /^node_modules\/member is not a public/u],
     [
-      {
-        "node_modules/member": { resolved: "../member", link: true },
-        "../member": {},
-      },
+      { "node_modules/member": { resolved: "../member", link: true }, "../member": {} },
       /^node_modules\/member is not a public/u,
     ],
     [{ ...LOCKED, "packages/other": {} }, /^packages\/other is not a node_modules path$/u],

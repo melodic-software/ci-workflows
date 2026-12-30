@@ -17,9 +17,7 @@ const isConfigName = (name) => name.startsWith(".markdownlint");
 
 export const isSettingsFile = (name) => isConfigName(name) || name === ".gitignore";
 
-const everyFile = (reason) => ({
-  description: `checks every file, because ${reason}`,
-});
+const everyFile = (reason) => ({ description: `checks every file, because ${reason}` });
 
 function hasSettings(packageJson) {
   if (packageJson === null) return false;

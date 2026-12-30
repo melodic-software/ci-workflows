@@ -9,7 +9,7 @@ inputs:
       exclude flag and treats path arguments as literal (no glob/negation), so
       narrow scope here, or via `files.includes` (with `!` negation) in the
       config.
-    default: '.'
+    default: "."
   config:
     description: >-
       Path to the biome.json ruleset in the caller repo, passed as Biome's
@@ -20,7 +20,7 @@ inputs:
       Exact Biome version to run. Empty (default) derives from an exact
       `@biomejs/biome` pin in the caller root package.json, else
       fallback-version (#377).
-    default: ''
+    default: ""
   fallback-version:
     description: >-
       Reviewed default when version is empty and the caller has no exact
@@ -30,7 +30,7 @@ inputs:
     description: >-
       Exact X.Y.Z Node.js version to set up. Empty (the default) sets up the
       version in this repository's own .node-version.
-    default: ''
+    default: ""
 
 runs:
   using: composite
@@ -46,7 +46,7 @@ runs:
       env:
         VERSION_INPUT: ${{ inputs.version }}
         FALLBACK_VERSION: ${{ inputs.fallback-version }}
-        PACKAGE_NAME: '@biomejs/biome'
+        PACKAGE_NAME: "@biomejs/biome"
         PACKAGE_JSON: package.json
       run: node "$GITHUB_ACTION_PATH/../../scripts/resolve-npm-tool-version.cjs"
 

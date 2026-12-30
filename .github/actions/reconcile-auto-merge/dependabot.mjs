@@ -125,11 +125,7 @@ function checkDependabotGuards({ env, pr, gqlPr }) {
 
 /** @param {Required<Omit<Reconcile, "core">> & Pick<Pull, "pr">} params */
 async function evaluateDependabotPolicy({ github, context, pr, env, readStandards }) {
-  const commits = await gate.listPrCommits({
-    github,
-    context,
-    pullNumber: pr.number,
-  });
+  const commits = await gate.listPrCommits({ github, context, pullNumber: pr.number });
   const updates = gate.parseCommitMetadata(commits.at(-1)?.commit?.message, pr.head?.ref);
   if (updates === null) return "its head commit carries no readable Dependabot metadata";
   const policyEnv = {
@@ -139,13 +135,7 @@ async function evaluateDependabotPolicy({ github, context, pr, env, readStandard
     PACKAGE_AUTO_MERGE: env.PACKAGE_AUTO_MERGE || "true",
     REVIEW_ONLY_DEPENDENCIES: env.REVIEW_ONLY_DEPENDENCIES || "[]",
   };
-  const policy = await gate.readBasePolicy({
-    github,
-    context,
-    pr,
-    env: policyEnv,
-    readStandards,
-  });
+  const policy = await gate.readBasePolicy({ github, context, pr, env: policyEnv, readStandards });
   if ("failure" in policy) return gate.failureReason(policy.failure);
   const resolved = gate.resolvePolicyInputs(
     gate.callerInputs(policyEnv),
@@ -233,10 +223,7 @@ async function applyEligibleOutcome({ github, core, pr, gqlPr }) {
   }
   const hasMergeQueue = Boolean(gqlPr?.mergeQueue?.id);
   if (hasMergeQueue && gqlPr?.mergeStateStatus === "CLEAN") {
-    return enqueuePr(github, {
-      pullRequestId: pr.node_id,
-      expectedHeadOid: pr.head.sha,
-    });
+    return enqueuePr(github, { pullRequestId: pr.node_id, expectedHeadOid: pr.head.sha });
   }
   if (pr.auto_merge) {
     return { status: "already-armed", reason: "", detail: "auto-merge already enabled" };
@@ -280,10 +267,7 @@ export async function reconcileDependabot({
   const env = resolveReconcileEnv(rawEnv);
   const prNumber = Number(env.PR_NUMBER);
   const gqlPr = readGraphqlPr(env.PAYLOAD_FILE);
-  const { data: pr } = await github.rest.pulls.get({
-    ...context.repo,
-    pull_number: prNumber,
-  });
+  const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: prNumber });
 
   const guard = checkDependabotGuards({ env, pr, gqlPr });
   let outcome;

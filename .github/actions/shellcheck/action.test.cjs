@@ -25,19 +25,13 @@ function stepsThatRun(found, given = {}) {
     "shellcheck-cache": { outputs: {} },
   };
   if (found === "true" || given["install-only"] === "true") {
-    outputs["shellcheck-local"].outputs = {
-      "should-restore": "true",
-      "should-save": "true",
-    };
+    outputs["shellcheck-local"].outputs = { "should-restore": "true", "should-save": "true" };
   }
   return steps
     .filter(
       (step) =>
         step.if === undefined ||
-        evaluate(step.if, {
-          inputs: { ...defaults, ...given },
-          steps: outputs,
-        }),
+        evaluate(step.if, { inputs: { ...defaults, ...given }, steps: outputs }),
     )
     .map(({ name }) => name);
 }
@@ -59,10 +53,7 @@ test("a repository with shell scripts restores, installs, saves and runs ShellCh
 
 test("install-only restores, installs and saves ShellCheck without looking for scripts", () => {
   assert.deepEqual(
-    stepsThatRun("", {
-      "install-only": "true",
-      "options-json": '{"severity":"error"}',
-    }),
+    stepsThatRun("", { "install-only": "true", "options-json": '{"severity":"error"}' }),
     [
       "Check local ShellCheck release asset",
       "Restore ShellCheck release asset",
@@ -74,9 +65,7 @@ test("install-only restores, installs and saves ShellCheck without looking for s
 
 function writeExecutable(file, lines) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, ["#!/usr/bin/env bash", ...lines, ""].join("\n"), {
-    mode: 0o755,
-  });
+  fs.writeFileSync(file, ["#!/usr/bin/env bash", ...lines, ""].join("\n"), { mode: 0o755 });
 }
 
 function fixtureWithBadScript() {
@@ -166,10 +155,7 @@ function runAction({ root, repository, mocks, sha256 }, given) {
       );
     }
   }
-  return {
-    next: run("shellcheck --version && command -v shellcheck"),
-    runnerTemp,
-  };
+  return { next: run("shellcheck --version && command -v shellcheck"), runnerTemp };
 }
 
 test("install-only passes over a bad script and leaves the pinned ShellCheck on PATH", () => {

@@ -149,7 +149,7 @@ test("a step that cannot start, cannot fail or runs no test reaches nothing", ()
   const isReachedBy = (step) => unreachedTests([file], { rootDir, steps: [step] }).length === 0;
   const run = `node --test ${file}`;
   const laneCondition = workflowSteps.find(
-    (step) => step.run === "bash .github/actions/_shared/shell-files.test.sh",
+    (step) => step.run === "bash .github/actions/check-max-file-lines/enforcement.test.sh",
   )?.if;
   assert.ok(laneCondition, "expected selector-contract lane condition on contract step");
 

@@ -8,10 +8,10 @@ code-fix-cmd: null
 requires:
   check-cmd:
     - name: the tool that reads the file patterns
-      probe: 'yq --version | grep -qF mikefarah'
+      probe: "yq --version | grep -qF mikefarah"
       hint: "install the mikefarah yq"
     - name: the tool that finds home folders
-      probe: 'command -v gitleaks'
+      probe: "command -v gitleaks"
       hint: "install gitleaks: https://github.com/gitleaks/gitleaks#installing"
     - name: the shared patterns of melodic-software/standards
       probe: 'test -f "${STANDARDS_DIR:-$(git rev-parse --git-path info/lefthook-remotes/standards-main)}/components/comment-hygiene/comment-hygiene-patterns.sh"'

@@ -10,27 +10,27 @@ inputs:
   dead-links-file:
     description: Path to downloaded dead-links.json (mode=parse).
     required: false
-    default: ''
+    default: ""
   download-outcome:
     description: Outcome of actions/download-artifact (mode=parse).
     required: false
-    default: ''
+    default: ""
   run-conclusion:
     description: Upstream workflow_run conclusion (mode=parse).
     required: false
-    default: ''
+    default: ""
   links-json:
     description: Sanitized JSON array of dead link entries (mode=update).
     required: false
-    default: '[]'
+    default: "[]"
   more-count:
     description: Count of dead links omitted above the cap (mode=update).
     required: false
-    default: '0'
+    default: "0"
   demotion-doc-url:
     description: Optional URL to link-demotion guidance cited in the rollup issue body.
     required: false
-    default: ''
+    default: ""
 
 outputs:
   found:
@@ -54,7 +54,7 @@ runs:
         DOWNLOAD: ${{ inputs.download-outcome }}
         DEAD_LINKS: ${{ inputs.dead-links-file }}
         RUN_CONCLUSION: ${{ inputs.run-conclusion }}
-        MAX_LINKS: '50'
+        MAX_LINKS: "50"
       run: bash "$GITHUB_ACTION_PATH/parse-links.sh"
 
     - name: Update dead-link rollup issue

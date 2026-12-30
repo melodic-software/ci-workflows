@@ -99,10 +99,7 @@ test("applyWorkTriage emits Work status 'ready' (2-stage funnel), normalizes leg
       }),
     );
     await ops.applyWorkTriage({
-      github: {
-        ...github,
-        paginate: async () => [{ name: "needs-exploration" }],
-      },
+      github: { ...github, paginate: async () => [{ name: "needs-exploration" }] },
       context: { repo: { owner: "acme", repo: "demo" } },
       core: { warning: () => {}, setOutput: () => {} },
       env: {
@@ -266,10 +263,7 @@ test("stageWorkTriageContext deduplicates comment fetch and forwards openPullReq
         },
       },
       context: { repo: { owner: "acme", repo: "demo" } },
-      core: {
-        setOutput() {},
-        warning: (msg: string) => warnings.push(msg),
-      },
+      core: { setOutput() {}, warning: (msg: string) => warnings.push(msg) },
       env: {
         STANDARDS_DIR,
         ISSUE_NUMBER: "78",

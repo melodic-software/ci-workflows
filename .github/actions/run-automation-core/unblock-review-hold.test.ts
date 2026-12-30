@@ -99,11 +99,7 @@ async function unblock({
     github,
     context,
     core,
-    env: {
-      PR_NUMBER: "7",
-      UNBLOCK_ENABLED: String(enabled),
-      EVAL_PAYLOAD_FILE: payloadFile,
-    },
+    env: { PR_NUMBER: "7", UNBLOCK_ENABLED: String(enabled), EVAL_PAYLOAD_FILE: payloadFile },
   });
   const { outputs } = await executeCommandAsync({
     command: "evaluate-unblock",
@@ -185,10 +181,7 @@ for (const [name, setup] of [
   ["with a human hold label", { labels: ["needs-human"] }],
 ] as const) {
   test(`a review hold ${name} starts no round, posts nothing and adds no label`, async () => {
-    const result = await unblock({
-      comments: [await verdictComment("hold")],
-      ...setup,
-    });
+    const result = await unblock({ comments: [await verdictComment("hold")], ...setup });
     assert.equal(result.starts, false);
     assert.match(result.reason, /^Pull request review is on hold/u);
     assert.equal(result.status, "skipped");
@@ -258,10 +251,7 @@ for (const [name, setup, status, escalationLabel] of [
   ["a human hold label", { labels: ["needs-human"] }, "skipped", ""],
 ] as const) {
   test(`another failing check during a hold keeps the rule for ${name}`, async () => {
-    const { comments = [], ...rest } = {
-      comments: [] as readonly object[],
-      ...setup,
-    };
+    const { comments = [], ...rest } = { comments: [] as readonly object[], ...setup };
     const result = await unblock({
       failing: [VERDICT_JOB, "Test Contracts"],
       comments: [...comments, await verdictComment("hold")],
@@ -333,12 +323,7 @@ test("only our workflow's newest verdict on this head counts as a hold", async (
     ["lanes bot", [{ ...hold, user: { ...BOT, login: "melodic-automation-lanes[bot]" } }], false],
     [
       "person named like the lanes bot",
-      [
-        {
-          ...hold,
-          user: { type: "User", login: "melodic-automation-lanes[bot]" },
-        },
-      ],
+      [{ ...hold, user: { type: "User", login: "melodic-automation-lanes[bot]" } }],
       true,
     ],
     ["person", [{ ...hold, user: { login: "someone", type: "User" } }], true],

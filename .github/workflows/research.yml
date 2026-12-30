@@ -6,7 +6,7 @@ on:
       issue-number:
         description: Positive integer issue number owning the research artifact.
         type: string
-        default: ''
+        default: ""
       role:
         description: Funding role (`automations`).
         type: string
@@ -14,7 +14,7 @@ on:
       options-json:
         description: Optional JSON object of kebab-case workflow option overrides (`work-item-id`, `targets`, `scope`, `command-label`, `model`, `plugin-dirs`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
         type: string
-        default: '{}'
+        default: "{}"
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -36,7 +36,7 @@ on:
         description: Comma-separated past-tense labels emitted (`researched`).
         value: ${{ jobs.publish-investigation.outputs.emitted-events }}
       verify-existing-fix-pivot:
-        description: '`true` when research confirmed an existing fix on default branch.'
+        description: "`true` when research confirmed an existing fix on default branch."
         value: ${{ jobs.publish-investigation.outputs.verify-existing-fix-pivot }}
       pruned:
         description: Deprecated branch-prune flag (always `'false'`).
@@ -63,7 +63,7 @@ jobs:
       issues: read
     outputs:
       enabled: ${{ steps.plan.outputs.enabled }}
-      investigation-branch: ''
+      investigation-branch: ""
       run-research: ${{ steps.plan.outputs.run-research }}
       skip-status: ${{ steps.mint.outputs.skip-status }}
       trusted-issue-context: ${{ steps.stage.outputs.trusted-issue-context || 'false' }}
@@ -97,7 +97,7 @@ jobs:
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
-          allow-preinstalled: 'true'
+          allow-preinstalled: "true"
 
       - name: Resolve workflow options
         id: opts
@@ -126,7 +126,7 @@ jobs:
           command: derive-trace-context
           stage: research
           traceparent: ${{ steps.opts.outputs.traceparent }}
-          write-summary: 'false'
+          write-summary: "false"
           options-json: ${{ format('{{"entity-kind":"issue","entity-id":{0}}}', toJSON(steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id)) }}
 
       - name: Plan research phase
@@ -150,7 +150,7 @@ jobs:
           broker-audience: ${{ steps.opts.outputs.broker-audience }}
           lane: research
           activity: research
-          allow-kill-switch-skip: 'true'
+          allow-kill-switch-skip: "true"
 
       - name: Collect research context
         id: stage
@@ -217,7 +217,7 @@ jobs:
           broker-audience: ${{ needs.resolve-config.outputs.broker-audience }}
           lane: research
           activity: research
-          allow-kill-switch-skip: 'true'
+          allow-kill-switch-skip: "true"
 
       - name: Publish investigation
         id: publish

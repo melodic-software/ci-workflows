@@ -129,11 +129,7 @@ async function recordWorkFailure({
     workStatusTransition: transition,
     rejectedReason: sanitizeInlineText(env.PUSH_REJECTED_REASON || ""),
   });
-  await issueClient.rest.issues.createComment({
-    ...context.repo,
-    issue_number: issueNumber,
-    body,
-  });
+  await issueClient.rest.issues.createComment({ ...context.repo, issue_number: issueNumber, body });
   return { status, summary, issueAction };
 }
 
@@ -294,13 +290,7 @@ async function publishFailure({
     nowMs: now(),
   });
   if (isCheckpoint && (env.PUSHED === "true" || Boolean(env.PATCH_ARTIFACT))) {
-    await upsertCheckpointComment({
-      issueClient,
-      context,
-      issueNumber,
-      env,
-      failureClass,
-    });
+    await upsertCheckpointComment({ issueClient, context, issueNumber, env, failureClass });
   }
   return recorded;
 }

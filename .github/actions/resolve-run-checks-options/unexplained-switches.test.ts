@@ -24,11 +24,7 @@ test("lists each check that is off without a reason, and nothing else", () => {
           biomeMode: "auto",
         },
         staticAnalysis: {
-          tools: {
-            knip: { enabled: false, mode: "auto" },
-            ty: EXPLAINED,
-            ruff: { mode: "auto" },
-          },
+          tools: { knip: { enabled: false, mode: "auto" }, ty: EXPLAINED, ruff: { mode: "auto" } },
         },
       },
     }),
@@ -56,9 +52,7 @@ function runResolver(checks: object) {
 }
 
 test("the resolver warns by name and still passes", () => {
-  const { status, stderr, stdout } = runResolver({
-    runChecks: { typos: false },
-  });
+  const { status, stderr, stdout } = runResolver({ runChecks: { typos: false } });
   assert.equal(status, 0, stderr);
   assert.match(stdout, /^typos=false$/mu);
   assert.match(

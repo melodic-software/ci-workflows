@@ -8,16 +8,16 @@ inputs:
   paths:
     description: Optional space-separated roots to search for shell scripts; empty uses git-tracked discovery.
     required: false
-    default: ''
+    default: ""
   exclude:
     description: Optional space-separated path substrings to skip.
     required: false
-    default: ''
+    default: ""
 
   extra-globs:
     description: Optional Git pathspecs of more shell files to check, one per line.
     required: false
-    default: ''
+    default: ""
 
 outputs:
   judged:
@@ -34,6 +34,6 @@ runs:
         PATHS: ${{ inputs.paths }}
         EXCLUDE: ${{ inputs.exclude }}
         EXTRA_GLOBS: ${{ inputs.extra-globs }}
-        SHFMT_BATCH_SIZE: '40'
-        SHFMT_JOBS: '4'
+        SHFMT_BATCH_SIZE: "40"
+        SHFMT_JOBS: "4"
       run: bash "$GITHUB_ACTION_PATH/run.sh"

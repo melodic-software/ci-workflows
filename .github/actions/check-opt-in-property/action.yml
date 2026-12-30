@@ -7,19 +7,19 @@ inputs:
   opt-in-property:
     description: Org custom property name that enables scheduled runs when set to true.
     required: false
-    default: ''
+    default: ""
   fallback-variable:
     description: Optional repository Actions variable name queried when org custom properties are unavailable.
     required: false
-    default: ''
+    default: ""
   fallback-value:
     description: Optional pre-resolved fallback value (for example from vars.*) used when org custom properties are unavailable.
     required: false
-    default: ''
+    default: ""
   token:
     description: Optional GitHub token with repository Variables read permission when using fallback-variable (defaults to github.token).
     required: false
-    default: ''
+    default: ""
 
 outputs:
   run:

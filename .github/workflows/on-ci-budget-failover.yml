@@ -12,27 +12,27 @@ on:
         description: Optional simulated private Actions spend in USD for drills.
         type: string
         required: false
-        default: ''
+        default: ""
       simulated-overflow-spend:
         description: Optional simulated overflow provider spend in USD for drills.
         type: string
         required: false
-        default: ''
+        default: ""
       target-tier:
         description: Optional manual tier override or rollback target ID.
         type: string
         required: false
-        default: ''
+        default: ""
       override-reason:
         description: Optional operator reason recorded for a manual tier override.
         type: string
         required: false
-        default: ''
+        default: ""
       target-repo:
         description: Optional repository name for isolated canary drills using repository variables.
         type: string
         required: false
-        default: ''
+        default: ""
       cleanup-canary:
         description: Delete the four canary repository variables on target-repo.
         type: boolean
@@ -49,27 +49,27 @@ on:
         description: Optional simulated private Actions spend in USD for drills.
         type: string
         required: false
-        default: ''
+        default: ""
       simulated-overflow-spend:
         description: Optional simulated overflow provider spend in USD for drills.
         type: string
         required: false
-        default: ''
+        default: ""
       target-tier:
         description: Optional manual tier override or rollback target ID.
         type: string
         required: false
-        default: ''
+        default: ""
       override-reason:
         description: Optional operator reason recorded for a manual tier override.
         type: string
         required: false
-        default: ''
+        default: ""
       target-repo:
         description: Optional repository name for isolated canary drills using repository variables (omit only from designated org-scope caller melodic-software/github-iac).
         type: string
         required: false
-        default: ''
+        default: ""
       cleanup-canary:
         description: Delete the four canary repository variables on target-repo.
         type: boolean

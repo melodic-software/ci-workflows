@@ -33,6 +33,7 @@ run_action() {
       FAKE_STATUS_MATCH='' \
       PATH="$fake_bin:$PATH" \
       PATHS='' \
+      RUNNER_TEMP="${RUNNER_TEMP:-$temporary_directory}" \
       "${runner_defaults[@]}" \
       "$@" \
       bash "$action_directory/run.sh" 2>&1

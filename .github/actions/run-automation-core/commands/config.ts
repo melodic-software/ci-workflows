@@ -121,10 +121,7 @@ function handleResolvePrompt(ctx: CommandExecutionContext): CommandResult {
     outputs: {
       "resolved-prompt-file": resolvedPrompt,
       "resolved-schema-file": resolvedSchema,
-      "result-json": JSON.stringify({
-        promptFile: resolvedPrompt,
-        jsonSchemaFile: resolvedSchema,
-      }),
+      "result-json": JSON.stringify({ promptFile: resolvedPrompt, jsonSchemaFile: resolvedSchema }),
     },
     summaryMarkdown: "",
   };
@@ -146,11 +143,7 @@ function handlePlanStageDag(ctx: CommandExecutionContext): CommandResult {
   const stageOrder = Array.isArray(payload.stageOrder)
     ? payload.stageOrder.filter((s): s is string => typeof s === "string")
     : config.pipeline.stageOrder;
-  const plan = planStageExecution({
-    executionMode,
-    stageOrder,
-    enabledStages,
-  });
+  const plan = planStageExecution({ executionMode, stageOrder, enabledStages });
   return {
     outputs: {
       "result-json": JSON.stringify(plan),

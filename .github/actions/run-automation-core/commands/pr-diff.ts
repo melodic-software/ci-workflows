@@ -268,10 +268,8 @@ function writeContextFolder(
   writeFolder(folder, {
     "pr-context.json": renderPrContext(pullRequest, plan),
     "partition-summary.json": renderPartitionSummary(pullRequest, plan),
-    ...(onlyPartition && {
-      "pr.diff": onlyPartition.diffText,
-      "manifest.json": JSON.stringify(onlyPartition.manifest, null, 2),
-    }),
+    ...Object.fromEntries(plan.partitions.map((p) => [p.diffFile, p.diffText])),
+    ...(onlyPartition && { "manifest.json": JSON.stringify(onlyPartition.manifest, null, 2) }),
   });
 }
 
@@ -298,11 +296,7 @@ function resolveReviewArtifact(payload: Payload, prNumber: number, plan: Partiti
 }
 
 function describePartitionPlan(plan: PartitionPlan, artifact: string): CommandResult {
-  const matrix = plan.partitions.map((p) => ({
-    id: p.id,
-    partition_id: p.partitionId,
-    artifact,
-  }));
+  const matrix = plan.partitions.map((p) => ({ id: p.id, partition_id: p.partitionId, artifact }));
   const compactSummary = {
     coverage_mode: plan.coverageMode,
     partitions: plan.partitions.map((p) => ({

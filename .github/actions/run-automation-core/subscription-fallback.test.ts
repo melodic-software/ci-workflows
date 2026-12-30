@@ -181,10 +181,7 @@ const REFUSED: readonly [string, Setup][] = [
   ],
   [
     "an api-key run with only the fallback token",
-    {
-      credentialKind: "api-key",
-      env: { FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: OTHER_TOKEN },
-    },
+    { credentialKind: "api-key", env: { FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: OTHER_TOKEN } },
   ],
   [
     "an api-key run that names its own secret",
@@ -227,26 +224,17 @@ for (const [providerId, harness, model, availabilityVar] of [
         schemaVersion: 1,
         execution: {
           harnesses: ["claude-code", harness],
-          stages: {
-            "ad-hoc": { harness, model },
-          },
+          stages: { "ad-hoc": { harness, model } },
         },
       }),
       "utf8",
     );
 
     const { result: adapterRes, log: adapterLog } = await withEnv(
-      {
-        [availabilityVar]: "false",
-        HAS_CLAUDE_FALLBACK_CREDENTIAL: "true",
-      },
+      { [availabilityVar]: "false", HAS_CLAUDE_FALLBACK_CREDENTIAL: "true" },
       async () =>
         captureStderr(async () =>
-          executeCommandAsync({
-            command: "resolve-adapter",
-            workspaceDir: tmp,
-            stage: "ad-hoc",
-          }),
+          executeCommandAsync({ command: "resolve-adapter", workspaceDir: tmp, stage: "ad-hoc" }),
         ),
     );
     assert.equal(adapterRes.outputs.provider, "anthropic");
@@ -339,10 +327,7 @@ test("provider fallback enforces execution.harnesses allowlist, refuses ANTHROPI
     path.join(googleOnlyDir, "automation.json"),
     JSON.stringify({
       schemaVersion: 1,
-      execution: {
-        defaultHarness: "gemini",
-        harnesses: ["gemini"],
-      },
+      execution: { defaultHarness: "gemini", harnesses: ["gemini"] },
     }),
     "utf8",
   );

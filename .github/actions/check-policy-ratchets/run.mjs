@@ -61,12 +61,7 @@ function runEngine(env) {
   const { status, signal, error, stdout } = spawnSync(
     process.execPath,
     [locateEngine(env.STANDARDS_DIR), ...engineArguments(env)],
-    {
-      encoding: "utf8",
-      env,
-      maxBuffer: MAX_REPORT_BYTES,
-      stdio: ["ignore", "pipe", "inherit"],
-    },
+    { encoding: "utf8", env, maxBuffer: MAX_REPORT_BYTES, stdio: ["ignore", "pipe", "inherit"] },
   );
   const report = parseReport(stdout);
   if (isReportOf(status, report)) return report;

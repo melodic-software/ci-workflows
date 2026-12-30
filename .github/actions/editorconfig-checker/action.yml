@@ -14,7 +14,7 @@ inputs:
       explicit paths to check exactly those files instead — a raw filesystem
       walk that does NOT consult .gitignore (the tool's documented behavior
       when given FILE arguments).
-    default: ''
+    default: ""
   standards-ref:
     description: >-
       Branch or full commit SHA of melodic-software/standards that
@@ -28,7 +28,7 @@ inputs:
       fixtures). Unlike most checks this is one regex, not space-split globs;
       combine multiple patterns with '|'. Additive on top of the config's own
       Exclude list.
-    default: ''
+    default: ""
   version:
     description: Exact editorconfig-checker version to install.
     default: 4.1.0
@@ -44,7 +44,7 @@ inputs:
     default: cbc1a782f7061f06cf58e8667c0b8e6c3e8f502760567e5b4d4198398478f5a3
   install-only:
     description: When `true`, install editorconfig-checker onto PATH without checking any file.
-    default: 'false'
+    default: "false"
 
 outputs:
   judged:
@@ -103,7 +103,7 @@ runs:
         EVENT_NAME: ${{ github.event_name }}
         BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         GH_TOKEN: ${{ github.token }}
-        BASE_SETTINGS: ''
+        BASE_SETTINGS: ""
         STANDARDS_REF: ${{ inputs.standards-ref }}
         EXCLUDE: ${{ inputs.exclude }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

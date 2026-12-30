@@ -116,9 +116,7 @@ function handleReportHarnessProblems(ctx: CommandExecutionContext): CommandResul
   const stage = ctx.stage || "stage";
   const isScan = filtersSecurityDisclosures(stage);
   const collected = readHarnessProblems(
-    {
-      harnessProblems: [...supplemental, ...primary, ...midRunSink],
-    },
+    { harnessProblems: [...supplemental, ...primary, ...midRunSink] },
     isScan ? Number.MAX_SAFE_INTEGER : undefined,
   );
   const problems = isScan

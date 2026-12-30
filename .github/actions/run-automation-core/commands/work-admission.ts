@@ -21,10 +21,7 @@ function parseSubIssuesSummary(raw: unknown): { total: number; completed: number
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const rec = raw as { total?: unknown; completed?: unknown };
   if (typeof rec.total !== "number") return undefined;
-  return {
-    total: rec.total,
-    completed: typeof rec.completed === "number" ? rec.completed : 0,
-  };
+  return { total: rec.total, completed: typeof rec.completed === "number" ? rec.completed : 0 };
 }
 
 function enrichSingleCandidate(

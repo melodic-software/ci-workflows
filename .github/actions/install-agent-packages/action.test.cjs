@@ -45,10 +45,7 @@ test("the NuGet script gets the SDK version, and an SDK that is there is used", 
   const setup = steps.find(({ uses }) => uses?.startsWith("actions/setup-dotnet@"));
   const nuget = steps.find(({ run }) => run?.includes("/nuget.sh"));
   assert.equal(setup.name, "Set up .NET");
-  assert.deepEqual(setup.with, {
-    "check-latest": false,
-    "skip-lts-prepass": true,
-  });
+  assert.deepEqual(setup.with, { "check-latest": false, "skip-lts-prepass": true });
   assert.deepEqual(nuget.env, {
     DOTNET_SDK_VERSION: `\${{ steps.${setup.id}.outputs.dotnet-version }}`,
   });

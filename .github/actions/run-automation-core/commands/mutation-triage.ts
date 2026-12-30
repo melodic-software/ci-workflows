@@ -65,7 +65,8 @@ function handlePrepareSurvivorTriage(ctx: CommandExecutionContext): CommandResul
   const allOutcomes = receipts.flatMap((r) => r.outcomes);
   const diffSurvivors = allOutcomes.filter((o) => o.status === "survived" && o.inChangedDiff);
 
-  const enrichedSurvivors = diffSurvivors.slice(0, MAX_SURVIVOR_TRIAGE_ITEMS).map((s) => ({
+  const triagedSurvivors = diffSurvivors.slice(0, MAX_SURVIVOR_TRIAGE_ITEMS);
+  const enrichedSurvivors = triagedSurvivors.map((s) => ({
     mutantId: s.mutantId,
     path: s.path,
     line: s.line,
@@ -139,9 +140,7 @@ function handleMergeVerifyClassifyMutations(ctx: CommandExecutionContext): Comma
   };
 
   const partitionReceipts = loadPartitionReceipts(payload);
-  const mergeReceipt: MergedExecutionReceipt = buildMergedExecutionReceipt({
-    partitionReceipts,
-  });
+  const mergeReceipt: MergedExecutionReceipt = buildMergedExecutionReceipt({ partitionReceipts });
   const agentTriage = readAgentTriageOutput(payload);
   const allOutcomes = partitionReceipts.flatMap((r) => r.outcomes);
   const classification = classifySurvivingMutants({
@@ -185,12 +184,7 @@ function handleMergeVerifyClassifyMutations(ctx: CommandExecutionContext): Comma
     throw new Error(`Mutation chain integrity check failed: ${chainCheck.errors.join("; ")}`);
   }
 
-  const finalReport = {
-    chain: chainCheck,
-    mergeReceipt,
-    classificationLink,
-    classification,
-  };
+  const finalReport = { chain: chainCheck, mergeReceipt, classificationLink, classification };
   const reportFile = nonBlankString(payload.reportOutputFile);
   if (reportFile !== undefined) writePrettyJsonFile(reportFile, finalReport);
   const summaryFile = nonBlankString(payload.summaryOutputFile);

@@ -180,9 +180,7 @@ test("force=true always runs with skip-reason forced without calling API", async
   assert.equal(fetchCalled, false);
   assert.equal(result.shouldRun, true);
   assert.equal(result.skipReason, "forced");
-  assert.deepEqual(result.matrix, {
-    include: [{ language: "python", build_mode: "none" }],
-  });
+  assert.deepEqual(result.matrix, { include: [{ language: "python", build_mode: "none" }] });
 });
 
 test("skips with rate-limit-budget when x-ratelimit-remaining is below threshold", async () => {
@@ -315,10 +313,7 @@ test("scans a language that has no usable prior analysis", async () => {
     fetchImpl: api({
       analyses: [
         analysis("/language:actions", HEAD_SHA, HOUR_MS),
-        {
-          ...analysis("/language:python", HEAD_SHA, HOUR_MS),
-          error: "upload failed",
-        },
+        { ...analysis("/language:python", HEAD_SHA, HOUR_MS), error: "upload failed" },
       ],
     }),
   });
@@ -449,12 +444,7 @@ for (const [status, message] of [
   test(`skips with code-security-unavailable on HTTP ${status} (${message})`, async () => {
     const result = await scan({
       repository: "example/private-repo",
-      fetchImpl: async () =>
-        mockResponse({
-          status,
-          remaining: "4200",
-          body: { message },
-        }),
+      fetchImpl: async () => mockResponse({ status, remaining: "4200", body: { message } }),
     });
     assert.equal(result.shouldRun, false);
     assert.equal(result.skipReason, "code-security-unavailable");
@@ -465,11 +455,7 @@ for (const [status, message] of [
 test("treats genuine 404 'no analysis found' as no-prior-analysis with shouldRun=true", async () => {
   const result = await scan({
     fetchImpl: async () =>
-      mockResponse({
-        status: 404,
-        remaining: "4200",
-        body: { message: "no analysis found" },
-      }),
+      mockResponse({ status: 404, remaining: "4200", body: { message: "no analysis found" } }),
   });
   assert.equal(result.shouldRun, true);
   assert.equal(result.skipReason, "no-prior-analysis");
@@ -565,10 +551,7 @@ test("main reads DEFAULT_BRANCH and OPTIONS_JSON and action.yml stays within max
     REPOSITORY: "example/repo",
     HEAD_SHA: HEAD_SHA,
     LANGUAGES: '["actions"]',
-    OPTIONS_JSON: JSON.stringify({
-      force: true,
-      "default-branch": "master",
-    }),
+    OPTIONS_JSON: JSON.stringify({ force: true, "default-branch": "master" }),
     GITHUB_OUTPUT: outputPath,
   });
   assert.equal(result.shouldRun, true);
@@ -630,12 +613,7 @@ test("resolves checks.codeql languages and thresholds from automation.json when 
             }),
           });
         }
-        return mockResponse({
-          status: 200,
-          remaining: "1100",
-          limit: "5000",
-          body: [],
-        });
+        return mockResponse({ status: 200, remaining: "1100", limit: "5000", body: [] });
       },
     });
     assert.equal(seenRequests.length, 2);
@@ -670,11 +648,7 @@ test("explicit caller thresholds override checks.codeql values from automation.j
           text: JSON.stringify({
             schemaVersion: 1,
             checks: {
-              codeql: {
-                languages: ["actions"],
-                minRateLimitRemaining: 2000,
-                maxAgeDays: 14,
-              },
+              codeql: { languages: ["actions"], minRateLimitRemaining: 2000, maxAgeDays: 14 },
             },
           }),
         });
@@ -700,18 +674,13 @@ test("derives CodeQL languages from checks.languages and falls back to .github/a
     fetchImpl: async (url) => {
       seenUrls.push(url);
       if (url.includes("/contents/automation.json")) {
-        return mockRawResponse({
-          status: 404,
-          text: '{"message":"Not Found"}',
-        });
+        return mockRawResponse({ status: 404, text: '{"message":"Not Found"}' });
       }
       return mockRawResponse({
         status: 200,
         text: JSON.stringify({
           schemaVersion: 1,
-          checks: {
-            languages: ["typescript", "dotnet", "python", "javascript"],
-          },
+          checks: { languages: ["typescript", "dotnet", "python", "javascript"] },
         }),
       });
     },
@@ -741,9 +710,7 @@ test("defaults to [actions] when neither automation.json nor .github/automation.
   });
   assert.equal(result.shouldRun, true);
   assert.equal(result.skipReason, "forced");
-  assert.deepEqual(result.matrix, {
-    include: [{ language: "actions", build_mode: "none" }],
-  });
+  assert.deepEqual(result.matrix, { include: [{ language: "actions", build_mode: "none" }] });
 });
 
 test("rejects invalid JSON, unsupported checks.codeql languages, non-404 contents errors, and missing token on auto resolution", async () => {
@@ -765,9 +732,7 @@ test("rejects invalid JSON, unsupported checks.codeql languages, non-404 content
         fetchImpl: async () =>
           mockRawResponse({
             status: 200,
-            text: JSON.stringify({
-              checks: { codeql: { languages: ["rust"] } },
-            }),
+            text: JSON.stringify({ checks: { codeql: { languages: ["rust"] } } }),
           }),
       }),
     /unsupported CodeQL language/u,
@@ -790,12 +755,7 @@ test("rejects invalid JSON, unsupported checks.codeql languages, non-404 content
 
   await assert.rejects(
     () =>
-      scan({
-        token: "",
-        repository: "melodic-software/no-token",
-        languages: "",
-        force: "true",
-      }),
+      scan({ token: "", repository: "melodic-software/no-token", languages: "", force: "true" }),
     /token is required/u,
   );
 });

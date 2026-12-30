@@ -56,12 +56,7 @@ function world(
     ran.push(command);
     return cli;
   };
-  return {
-    installDir,
-    urls,
-    ran,
-    run: () => install({ wanted, installDir, spawn, platform }),
-  };
+  return { installDir, urls, ran, run: () => install({ wanted, installDir, spawn, platform }) };
 }
 
 for (const [platform, binary] of [

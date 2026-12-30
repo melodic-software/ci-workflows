@@ -25,7 +25,7 @@ inputs:
     default: ${{ github.base_ref || github.event.merge_group.base_ref }}
   python-version:
     description: Exact Python patch version used for the comment lint.
-    default: '3.14.11'
+    default: "3.14.11"
   token:
     description: >-
       Token for fetching the change and its base from a private repository.
@@ -42,7 +42,7 @@ inputs:
       Optional ratchet ceiling for `scope: repo`: a non-negative integer, where
       findings at or below it pass and findings above it fail, or `unlimited`,
       which lists the findings and passes. Empty fails on any finding.
-    default: ''
+    default: ""
 
 outputs:
   judged:

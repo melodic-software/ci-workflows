@@ -592,8 +592,8 @@ test("the report-ci-status composite runs draft policy and pure lane aggregation
   const aggregateStep = compositeStep("aggregate-results");
   assert.match(aggregateStep, /^ {6}if: \$\{\{ !cancelled\(\) \}\}$/mu);
   assert.match(ciStatusComposite, /^ {2}draft:\n(?: {4}.*\n)*? {4}default: allow$/mu);
-  assert.match(ciStatusComposite, /^ {2}fail-on-draft:\n(?: {4}.*\n)*? {4}default: 'true'$/mu);
-  assert.match(ciStatusComposite, /^ {2}options-json:\n(?: {4}.*\n)*? {4}default: '\{\}'$/mu);
+  assert.match(ciStatusComposite, /^ {2}fail-on-draft:\n(?: {4}.*\n)*? {4}default: "true"$/mu);
+  assert.match(ciStatusComposite, /^ {2}options-json:\n(?: {4}.*\n)*? {4}default: "\{\}"$/mu);
   const parsedReport = parseWorkflow(ciStatusComposite);
   for (const retired of ["step-name", "exempt-authors", "token"]) {
     assert.equal(

@@ -18,7 +18,7 @@ inputs:
   private-repositories:
     description: Optional secret comma- or newline-separated allowlist of private `owner/repo` callers.
     required: false
-    default: ''
+    default: ""
   options-json:
     description: >-
       Optional JSON object configuring zero-leak commit-status reporting and
@@ -26,7 +26,7 @@ inputs:
       `status-context`: string default "Private Callers", `detail-file`:
       optional private-runner local path for unredacted details).
     required: false
-    default: '{}'
+    default: "{}"
   token:
     description: Token with read access to private caller repositories and their branch rulesets.
     required: true
@@ -35,7 +35,7 @@ inputs:
       Optional token with commit-status write access (`statuses:write`) on
       `target-repository` when `report-status` is true; defaults to `token`.
     required: false
-    default: ''
+    default: ""
 
 runs:
   using: composite

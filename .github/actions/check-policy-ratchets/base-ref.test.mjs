@@ -28,11 +28,7 @@ test("the merge_group base ref is normalized to the branch the fetch and checker
   try {
     fs.writeFileSync(output, "");
     execFileSync(process.execPath, [SCRIPT], {
-      env: {
-        ...process.env,
-        BASE_REF: "refs/heads/main",
-        GITHUB_OUTPUT: output,
-      },
+      env: { ...process.env, BASE_REF: "refs/heads/main", GITHUB_OUTPUT: output },
       stdio: "ignore",
     });
     assert.equal(fs.readFileSync(output, "utf8"), "branch=main\n");

@@ -9,7 +9,7 @@ on:
           optional when `options-json` supplies `needs-status`.
         required: false
         type: string
-        default: ''
+        default: ""
       draft:
         description: "`allow` or `refuse` draft pull requests."
         required: false
@@ -19,7 +19,7 @@ on:
         description: "`true` to fail when the draft policy fails."
         required: false
         type: string
-        default: 'true'
+        default: "true"
       options-json:
         description: >-
           Optional compact JSON object carrying policy and scope-aware skip
@@ -28,7 +28,7 @@ on:
           `event-name`).
         required: false
         type: string
-        default: '{}'
+        default: "{}"
     outputs:
       draft:
         description: "The draft step's outcome: `success` or `failure`."

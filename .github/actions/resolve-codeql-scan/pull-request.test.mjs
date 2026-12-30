@@ -318,8 +318,8 @@ test("CodeQL reusable and caller workflows enforce private skip, PR trigger, wee
   assert.match(reusable, /github\/codeql-action\/init@[0-9a-f]{40}/u);
 
   assert.match(caller, /^\s*pull_request:/mu);
-  assert.match(caller, /cron:\s*'15 7 \* \* \*'/u);
-  assert.match(caller, /max-age-days:\s*'6'/u);
+  assert.match(caller, /cron:\s*"15 7 \* \* \*"/u);
+  assert.match(caller, /max-age-days:\s*"6"/u);
   assert.match(
     caller,
     /group:\s*\$\{\{\s*github\.workflow\s*\}\}-\$\{\{\s*github\.event\.pull_request\.number \|\| github\.run_id\s*\}\}/u,

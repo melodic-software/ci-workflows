@@ -15,7 +15,7 @@ inputs:
       Single static-analysis tool to run, by its name in the registry, such as
       `biome` or `ast-grep`.
     required: false
-    default: ''
+    default: ""
   mode:
     description: >-
       Default enforcement mode (`auto`, `enforcing`, or `advisory`). In `auto` mode,
@@ -41,7 +41,7 @@ inputs:
       ratchet-config, base-ref). Secrets such as token must be passed as
       dedicated inputs.
     required: false
-    default: '{}'
+    default: "{}"
 
 outputs:
   outcomes:
@@ -64,7 +64,7 @@ runs:
       env:
         TOOLS_LIST: ${{ inputs.tool }}
         STATIC_ANALYSIS_TOOL: ${{ inputs.tool }}
-        STATIC_ANALYSIS_TOOLS: ''
+        STATIC_ANALYSIS_TOOLS: ""
         BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
         OPT_DEFAULT_BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
         OPTIONS_JSON: ${{ inputs.options-json }}
@@ -79,7 +79,7 @@ runs:
       if: ${{ steps.probe.outputs.needs-uv == 'true' }}
       uses: $/.github/actions/setup-uv
       with:
-        python-version: '3.14.11'
+        python-version: "3.14.11"
 
     - name: Set up Go for golangci
       if: ${{ steps.probe.outputs.needs-go == 'true' }}
@@ -117,9 +117,9 @@ runs:
       shell: bash
       env:
         STATIC_ANALYSIS_TOOL: ${{ inputs.tool }}
-        STATIC_ANALYSIS_TOOLS: ''
+        STATIC_ANALYSIS_TOOLS: ""
         STATIC_ANALYSIS_MODE: ${{ inputs.mode }}
-        INCLUDE_PLUGINS: 'true'
+        INCLUDE_PLUGINS: "true"
         RATCHET_CONFIG: .github/static-analysis-ratchets.json
         BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
         OPT_DEFAULT_BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}

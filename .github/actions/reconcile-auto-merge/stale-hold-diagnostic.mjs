@@ -103,22 +103,12 @@ export async function maybePostStaleNeedsHumanDequeueDiagnostic({ github, contex
   }
 
   try {
-    const comments = await listIssueComments({
-      github,
-      repo,
-      issueNumber: prNumber,
-    });
+    const comments = await listIssueComments({ github, repo, issueNumber: prNumber });
     const staleSha = extractSupersededNeedsHumanSha(comments, normalizedHeadSha);
     if (!staleSha) return;
 
-    const existing = findLatestTrustedStickyComment({
-      comments,
-      markers: [STALE_HOLD_MARKER],
-    });
-    const body = buildStaleHoldDiagnosticBody({
-      staleSha,
-      headSha: normalizedHeadSha,
-    });
+    const existing = findLatestTrustedStickyComment({ comments, markers: [STALE_HOLD_MARKER] });
+    const body = buildStaleHoldDiagnosticBody({ staleSha, headSha: normalizedHeadSha });
     await upsertIssueComment({
       github,
       repo,

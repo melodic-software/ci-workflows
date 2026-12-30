@@ -12,15 +12,15 @@ inputs:
   command:
     description: Optional command override (defaults to checks.statefulVerification.command).
     required: false
-    default: ''
+    default: ""
   mode:
     description: Optional mode override (`tui`, `web`, or `api`).
     required: false
-    default: ''
+    default: ""
   seed-flag:
     description: Optional seed flag override (defaults to checks.statefulVerification.seedFlag).
     required: false
-    default: ''
+    default: ""
   enforcement-mode:
     description: Enforcement mode (`enforcing` or `advisory`).
     required: false
@@ -28,15 +28,15 @@ inputs:
   summary-from-manifest:
     description: When set, validate this evidence-manifest.v1.json and write an allowlist-checked Markdown summary without running verification.
     required: false
-    default: ''
+    default: ""
   summary-out:
     description: Output path for the validated Markdown summary when `summary-from-manifest` is set.
     required: false
-    default: ''
+    default: ""
 
 outputs:
   configured:
-    description: '`true` when stateful verification is configured and executed.'
+    description: "`true` when stateful verification is configured and executed."
     value: ${{ steps.run.outputs.configured }}
   mode:
     description: Effective verification mode (`tui`, `web`, or `api`), or empty.
@@ -54,7 +54,7 @@ outputs:
     description: Path to evidence-manifest.v1.json inside evidence-dir.
     value: ${{ steps.run.outputs.manifest-path }}
   should-fail:
-    description: '`true` when verification failed under enforcing mode.'
+    description: "`true` when verification failed under enforcing mode."
     value: ${{ steps.run.outputs.should-fail }}
   artifact-name:
     description: Canonical Actions artifact name for uploaded evidence, or empty when unconfigured.

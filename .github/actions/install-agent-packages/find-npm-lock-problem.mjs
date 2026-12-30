@@ -67,12 +67,7 @@ function collectNestedLocalFileDeps(targetDir, manifest) {
     for (const [name, spec] of Object.entries(deps)) {
       if (typeof spec !== "string" || !spec.startsWith("file:")) continue;
       if (!isInRepoLocalFileSpec(targetDir, spec)) return null;
-      localDeps.push({
-        field,
-        name,
-        spec,
-        target: normalizeLocalPath(spec.slice("file:".length)),
-      });
+      localDeps.push({ field, name, spec, target: normalizeLocalPath(spec.slice("file:".length)) });
     }
   }
   return localDeps;

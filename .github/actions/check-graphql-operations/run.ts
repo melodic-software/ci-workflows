@@ -22,10 +22,7 @@ function defaultSpawn(
   args: readonly string[],
   options: { readonly env: NodeJS.ProcessEnv; readonly stdio: "inherit" },
 ): Pick<SpawnSyncReturns<string>, "status"> {
-  return spawnSync(command, [...args], {
-    env: options.env,
-    stdio: options.stdio,
-  });
+  return spawnSync(command, [...args], { env: options.env, stdio: options.stdio });
 }
 
 export function runCheckGraphqlOperations(

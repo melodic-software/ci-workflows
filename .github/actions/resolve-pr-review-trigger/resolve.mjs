@@ -109,12 +109,7 @@ export function evaluateReviewTrigger(options) {
   } = options;
 
   if (eventName === "workflow_dispatch") {
-    return evaluateWorkflowDispatch({
-      ref,
-      verifyProceed,
-      inputPrNumber,
-      inputHeadSha,
-    });
+    return evaluateWorkflowDispatch({ ref, verifyProceed, inputPrNumber, inputHeadSha });
   }
   if (eventName !== "pull_request" && eventName !== "pull_request_target") {
     return { proceed: false, reason: "unsupported-event" };
@@ -124,23 +119,13 @@ export function evaluateReviewTrigger(options) {
   if (!pr) {
     return { proceed: false, reason: "missing-pull-request" };
   }
-  const payloadFailure = checkPullRequestPayload({
-    pr,
-    payload,
-    repository,
-    repositoryId,
-  });
+  const payloadFailure = checkPullRequestPayload({ pr, payload, repository, repositoryId });
   if (payloadFailure) return payloadFailure;
 
   const senderLogin = payload.sender?.login ?? "";
   const authorLogin = pr.user?.login ?? "";
   const headRef = pr.head?.ref ?? "";
-  const botFailure = checkBotExclusions({
-    senderLogin,
-    authorLogin,
-    headRef,
-    reviewStandardsSync,
-  });
+  const botFailure = checkBotExclusions({ senderLogin, authorLogin, headRef, reviewStandardsSync });
   if (botFailure) return botFailure;
 
   const dependabotFailure = checkDependabotRouting({
@@ -156,11 +141,7 @@ export function evaluateReviewTrigger(options) {
 
   const untrusted = findUntrusted(pr, payload.sender, trustedIds);
   if (untrusted) {
-    return {
-      proceed: false,
-      reason: `untrusted-${untrusted.role}`,
-      accountId: untrusted.id,
-    };
+    return { proceed: false, reason: `untrusted-${untrusted.role}`, accountId: untrusted.id };
   }
 
   const headSha = String(pr.head?.sha ?? "");
@@ -183,11 +164,7 @@ export function evaluateReviewTrigger(options) {
 async function gateReadyForReview({ decision, options, request }) {
   if (!options.requireChecksForReady || lacksActionsRead(options)) return decision;
   const { repository, runId } = options;
-  const checksPassed = await hasPassedChecksRun({
-    request,
-    repository,
-    headSha: decision.headSha,
-  });
+  const checksPassed = await hasPassedChecksRun({ request, repository, headSha: decision.headSha });
   if (!checksPassed) {
     return { proceed: false, reason: "checks-not-successful" };
   }
@@ -227,11 +204,7 @@ export async function resolveReviewTrigger(options, request) {
         ...options,
         request,
         validate: (pr) =>
-          validateDispatchedPullRequest(pr, {
-            repository,
-            repositoryId,
-            prNumber: pr.number,
-          }),
+          validateDispatchedPullRequest(pr, { repository, repositoryId, prNumber: pr.number }),
       });
     }
     return resolveWorkflowRunReview({ ...options, request });
@@ -242,11 +215,7 @@ export async function resolveReviewTrigger(options, request) {
     eventName === "pull_request" &&
     finalDecision.reason === STANDARDS_SYNC_STOP &&
     payload.pull_request &&
-    (await standardsSyncNeedsReview({
-      request,
-      repository,
-      pullRequest: payload.pull_request,
-    }))
+    (await standardsSyncNeedsReview({ request, repository, pullRequest: payload.pull_request }))
   ) {
     finalDecision = evaluateReviewTrigger({ ...options, reviewStandardsSync: true });
   }
@@ -259,11 +228,7 @@ export async function resolveReviewTrigger(options, request) {
 export function createRequest({ apiUrl, token }) {
   return async (route, accept = "application/vnd.github+json") => {
     const response = await fetch(`${apiUrl}${route}`, {
-      headers: {
-        accept,
-        authorization: `Bearer ${token}`,
-        "x-github-api-version": "2022-11-28",
-      },
+      headers: { accept, authorization: `Bearer ${token}`, "x-github-api-version": "2022-11-28" },
     });
     if (!response.ok) {
       const { status } = response;
@@ -276,14 +241,7 @@ export function createRequest({ apiUrl, token }) {
 /** @param {string} reason @param {string | undefined} outputFile */
 function writeStopOutputs(reason, outputFile) {
   writeGithubOutputs(
-    {
-      proceed: "false",
-      reason,
-      "pr-number": "",
-      "head-sha": "",
-      "pr-author": "",
-      "head-ref": "",
-    },
+    { proceed: "false", reason, "pr-number": "", "head-sha": "", "pr-author": "", "head-ref": "" },
     outputFile,
   );
 }

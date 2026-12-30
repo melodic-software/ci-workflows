@@ -22,9 +22,7 @@ exit 1
 const ratchets = (tools) => JSON.stringify({ tools });
 const AUTOMATION = "automation.json";
 const automation = (mode) =>
-  JSON.stringify({
-    checks: { staticAnalysis: { tools: { yamllint: { mode } } } },
-  });
+  JSON.stringify({ checks: { staticAnalysis: { tools: { yamllint: { mode } } } } });
 
 function repoWithOneOldFinding(t, baseRatchets, baseFiles = {}) {
   const { dir, gitEnv, git } = initFixtureRepo({
@@ -39,11 +37,7 @@ function repoWithOneOldFinding(t, baseRatchets, baseFiles = {}) {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(bin, { recursive: true, force: true });
   });
-  const env = {
-    ...gitEnv,
-    PATH: `${bin}:${gitEnv.PATH ?? ""}`,
-    STANDARDS_DIR: bin,
-  };
+  const env = { ...gitEnv, PATH: `${bin}:${gitEnv.PATH ?? ""}`, STANDARDS_DIR: bin };
   const check = (baseRef = "main", options = {}) =>
     runStaticAnalysisCheck({
       tool: "yamllint",
@@ -72,13 +66,7 @@ function repoWithOneOldFinding(t, baseRatchets, baseFiles = {}) {
 test("a change that raises or drops a ceiling is judged by the base branch's ceiling", (t) => {
   const { dir, check } = repoWithOneOldFinding(t, ratchets({ yamllint: { maxFindings: 0 } }));
   for (const [label, change] of [
-    [
-      "raised",
-      () =>
-        writeFiles(dir, {
-          [RATCHETS]: ratchets({ yamllint: { maxFindings: 5 } }),
-        }),
-    ],
+    ["raised", () => writeFiles(dir, { [RATCHETS]: ratchets({ yamllint: { maxFindings: 5 } }) })],
     ["entry removed", () => writeFiles(dir, { [RATCHETS]: ratchets({ knip: {} }) })],
     ["file removed", () => fs.rmSync(path.join(dir, RATCHETS))],
   ]) {
@@ -111,9 +99,7 @@ test("the stricter mode of the base branch and the change wins", (t) => {
     ["advisory", "enforcing", "enforcing"],
     ["auto", "advisory", "auto"],
   ]) {
-    const { dir, check } = repoWithOneOldFinding(t, undefined, {
-      [AUTOMATION]: automation(base),
-    });
+    const { dir, check } = repoWithOneOldFinding(t, undefined, { [AUTOMATION]: automation(base) });
     writeFiles(dir, { [AUTOMATION]: automation(head) });
     assert.equal(check().mode, expected);
   }
@@ -291,10 +277,7 @@ test("the log names a kept limit only when that limit decides the result", (t) =
     ratchets({ yamllint: { maxFindings: 1 }, biome: { maxFindings: 0 } }),
     { [AUTOMATION]: automation("enforcing") },
   );
-  writeFiles(dir, {
-    [AUTOMATION]: "{}",
-    [RATCHETS]: ratchets({ yamllint: { maxFindings: 5 } }),
-  });
+  writeFiles(dir, { [AUTOMATION]: "{}", [RATCHETS]: ratchets({ yamllint: { maxFindings: 5 } }) });
   const notices = (options) =>
     stepLog(options)
       .stderr.split("\n")
@@ -310,10 +293,7 @@ test("the log names a kept limit only when that limit decides the result", (t) =
     ),
   ]);
   assert.deepEqual(
-    notices({
-      STATIC_ANALYSIS_MODE_YAMLLINT: "auto",
-      OPTIONS_JSON: '{"yamllint-mode": "auto"}',
-    }),
+    notices({ STATIC_ANALYSIS_MODE_YAMLLINT: "auto", OPTIONS_JSON: '{"yamllint-mode": "auto"}' }),
     [kept("maxFindings is 1, not 5")],
   );
   fs.rmSync(path.join(dir, "old.yml"));

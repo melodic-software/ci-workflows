@@ -101,10 +101,8 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
       "merge-risk-escalation-reasons": JSON.stringify(assessment.escalationReasons),
       "high-risk-files": JSON.stringify(highRiskFiles),
       "security-sensitive": String(
-        isSecuritySensitiveChange({
-          files,
-          filesTruncated: Boolean(payload.filesTruncated),
-        }) || isProtected,
+        isSecuritySensitiveChange({ files, filesTruncated: Boolean(payload.filesTruncated) }) ||
+          isProtected,
       ),
       "spec-verify-skip": String(skipDecision.skip),
       "security-review-skip": String(skipsSecurityReview),
@@ -169,10 +167,7 @@ function handleRenderVerdictComment(ctx: CommandExecutionContext): CommandResult
   });
   writeRequestedOutputFile(payload, body);
   return {
-    outputs: {
-      "result-json": JSON.stringify({ length: body.length }),
-      "comment-body": body,
-    },
+    outputs: { "result-json": JSON.stringify({ length: body.length }), "comment-body": body },
     summaryMarkdown: "",
   };
 }
@@ -345,9 +340,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
   const hasUnseenFileLines = buildUnseenFileLines(partitionSummary).length > 0;
 
   return {
-    outputs: {
-      "result-json": JSON.stringify({ ...reduced, hasUnseenFileLines }),
-    },
+    outputs: { "result-json": JSON.stringify({ ...reduced, hasUnseenFileLines }) },
     summaryMarkdown: "",
   };
 }

@@ -130,11 +130,7 @@ function resolveAdapterCredentialSelection(params: {
     };
   }
 
-  const roleSecret = deriveRoleSecretName({
-    providerId: meta.id,
-    role: params.role,
-    authMode,
-  });
+  const roleSecret = deriveRoleSecretName({ providerId: meta.id, role: params.role, authMode });
 
   const targetEnv = explicitEnv || binding.envVar;
   const { directValue, resolvedValue, secretName } = resolvePrimaryCredentialValue({
@@ -206,11 +202,7 @@ export async function loadAdapterCredential(params: {
   readonly model: string;
   readonly env: Readonly<Record<string, string | undefined>>;
 }): Promise<
-  | {
-      readonly ok: true;
-      readonly credential: AgentCredential;
-      readonly secretName: string;
-    }
+  | { readonly ok: true; readonly credential: AgentCredential; readonly secretName: string }
   | { readonly ok: false; readonly failureResult: CommandResult }
 > {
   const meta = getProviderMetadata(params.providerId);
@@ -290,9 +282,5 @@ export async function loadAdapterCredential(params: {
       }),
     };
   }
-  return {
-    ok: true,
-    secretName: selection.secretName,
-    credential,
-  };
+  return { ok: true, secretName: selection.secretName, credential };
 }

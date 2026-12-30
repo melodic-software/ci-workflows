@@ -13,9 +13,7 @@ test("countOpenPullRequests leaves out an outsider's fork across pages", async (
   const page1 = Array.from({ length: 100 }, (_, i) => ({
     head: {
       ref: i === 0 ? "automation/ad-hoc-perf-hill-climb-1" : `feat/other-${i}`,
-      repo: {
-        full_name: i === 0 ? "evil-fork/ci-workflows" : "melodic-software/ci-workflows",
-      },
+      repo: { full_name: i === 0 ? "evil-fork/ci-workflows" : "melodic-software/ci-workflows" },
     },
   }));
   const page2 = [
@@ -35,10 +33,7 @@ test("countOpenPullRequests leaves out an outsider's fork across pages", async (
     limit: 1,
     fetchImpl: async (url) => {
       pages.push(url);
-      return {
-        ok: true,
-        json: async () => (url.endsWith("page=1") ? page1 : page2),
-      };
+      return { ok: true, json: async () => (url.endsWith("page=1") ? page1 : page2) };
     },
   });
   assert.equal(pages.length, 2);
@@ -188,9 +183,7 @@ test("prepare.mjs loads trusted ALLOWED_PREFETCH_HOSTS from env only and ignores
       GITHUB_RUN_ID: "420",
       GITHUB_RUN_ATTEMPT: "1",
       ALLOWED_PREFETCH_HOSTS: '["threejs.org"]',
-      OPTIONS_JSON: JSON.stringify({
-        "prefetch-urls": ["https://threejs.org/docs/index.html"],
-      }),
+      OPTIONS_JSON: JSON.stringify({ "prefetch-urls": ["https://threejs.org/docs/index.html"] }),
       CONTEXT_DIR: contextDir,
     },
     fetchUrl: async (url, options) => {
@@ -202,10 +195,7 @@ test("prepare.mjs loads trusted ALLOWED_PREFETCH_HOSTS from env only and ignores
   assert.deepEqual(fetchedCalls, [
     {
       url: "https://threejs.org/docs/index.html",
-      options: {
-        allowedPrefetchHosts: '["threejs.org"]',
-        repository: "melodic-software/tools",
-      },
+      options: { allowedPrefetchHosts: '["threejs.org"]', repository: "melodic-software/tools" },
     },
   ]);
   const manifest = JSON.parse(fs.readFileSync(path.join(contextDir, "MANIFEST.json"), "utf8"));

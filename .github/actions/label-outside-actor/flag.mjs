@@ -277,11 +277,7 @@ export async function main({
     }
 
     const client =
-      github ??
-      createGitHub({
-        token: env.GITHUB_TOKEN,
-        apiUrl: env.GITHUB_API_URL || undefined,
-      });
+      github ?? createGitHub({ token: env.GITHUB_TOKEN, apiUrl: env.GITHUB_API_URL || undefined });
     const trusted = readTrustedList(env, (message) =>
       log(`::warning::security-outside-actor: ${message}`),
     );

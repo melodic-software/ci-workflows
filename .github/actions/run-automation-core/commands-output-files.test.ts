@@ -122,11 +122,7 @@ test("simplify-code picks the cadence from the explicit trigger, else the config
     trigger?: string,
     stages: Readonly<Record<string, unknown>> = {},
   ) => {
-    writeJson(tmp, "automation.json", {
-      schemaVersion: 1,
-      simplification,
-      stages,
-    });
+    writeJson(tmp, "automation.json", { schemaVersion: 1, simplification, stages });
     const outputs = await run(tmp, "simplify-code", {
       mode: "plan",
       hasPriorRun: true,
@@ -138,10 +134,7 @@ test("simplify-code picks the cadence from the explicit trigger, else the config
     });
     return outputs["simplify-reason"] ?? "";
   };
-  const intervalConfig = {
-    cadence: { kind: "interval-hours", threshold: 48 },
-    everyMerges: 7,
-  };
+  const intervalConfig = { cadence: { kind: "interval-hours", threshold: 48 }, everyMerges: 7 };
   assert.match(await cadenceFor(intervalConfig), /47h remaining/);
   assert.match(await cadenceFor(intervalConfig, "post-merge-count"), /merge/i);
   assert.match(
@@ -153,9 +146,7 @@ test("simplify-code picks the cadence from the explicit trigger, else the config
     /8h remaining/,
   );
   assert.equal(
-    await cadenceFor(intervalConfig, undefined, {
-      "code-simplification": { enabled: false },
-    }),
+    await cadenceFor(intervalConfig, undefined, { "code-simplification": { enabled: false } }),
     "Stage code-simplification disabled in configuration",
   );
 });
@@ -182,20 +173,13 @@ test("select-diff-paths and partition-pr-diff write path lists and one context p
       .join(""),
   );
   const pathsOutputFile = path.join(tmp, "out", "paths.txt");
-  const selected = await run(tmp, "select-diff-paths", {
-    rawFile,
-    numstatFile,
-    pathsOutputFile,
-  });
+  const selected = await run(tmp, "select-diff-paths", { rawFile, numstatFile, pathsOutputFile });
   assert.equal(JSON.parse(selected["result-json"] ?? "").totalFiles, 60);
   assert.equal(read(pathsOutputFile), `${files.join("\0")}\0`);
 
   writeJson(tmp, "automation.json", {
     schemaVersion: 1,
-    stages: {
-      specVerify: { skipPaths: ["docs/**"] },
-      "merge-risk": { escalateOn: ["size"] },
-    },
+    stages: { specVerify: { skipPaths: ["docs/**"] }, "merge-risk": { escalateOn: ["size"] } },
   });
   const contextOutDir = path.join(tmp, "context");
   const partitionsOutDir = path.join(tmp, "partitions");
@@ -220,6 +204,14 @@ test("select-diff-paths and partition-pr-diff write path lists and one context p
   assert.deepEqual(
     dirs.map((d) => read(path.join(partitionsOutDir, d, "pr-context.json"))),
     dirs.map(() => contextText),
+  );
+  const summary = JSON.parse(read(path.join(contextOutDir, "partition-summary.json")));
+  const wholeDiff = summary.partitions
+    .map(({ diffFile }: { diffFile: string }) => read(path.join(contextOutDir, diffFile)))
+    .join("");
+  assert.deepEqual(
+    files.filter((file) => !wholeDiff.includes(`+++ b/${file}\n`)),
+    [],
   );
   const risk = JSON.parse(read(riskInputOutFile));
   assert.deepEqual(risk.skipPaths, ["docs/**"]);

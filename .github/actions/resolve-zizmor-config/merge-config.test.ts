@@ -86,9 +86,7 @@ test("strictRules=false extracts allowed overlay rules from a full config withou
     ignore:
       - sync-standards.yml:185
 `;
-  const { config: merged } = mergeZizmorConfigs(BASE_CONFIG, fullConfig, {
-    strictRules: false,
-  });
+  const { config: merged } = mergeZizmorConfigs(BASE_CONFIG, fullConfig, { strictRules: false });
   assert.match(merged, /"melodic-software\/\*": ref-pin/u);
   assert.match(merged, /^ {2}github-app:\n {4}ignore:\n {6}- sync-standards\.yml:185$/mu);
 });
@@ -133,10 +131,7 @@ test("rejects head overlay recovery when head tries to add a new ignore not in b
       - another-workflow.yml:1
 `;
   assert.throws(
-    () =>
-      mergeZizmorConfigs(BASE_CONFIG, brokenBase, {
-        headOverlayText: sneakingHead,
-      }),
+    () => mergeZizmorConfigs(BASE_CONFIG, brokenBase, { headOverlayText: sneakingHead }),
     /disallowed rule "artipacked"/u,
   );
 });
@@ -194,16 +189,8 @@ test("joins overlay ignores to a rule the base already defines, without duplicat
 `,
   );
   assert.deepEqual(overlayIgnores, [
-    {
-      rule: "dangerous-triggers",
-      entry: "on-pull-request-unblock.yml",
-      inBase: true,
-    },
-    {
-      rule: "dangerous-triggers",
-      entry: "on-work-implement.yml",
-      inBase: false,
-    },
+    { rule: "dangerous-triggers", entry: "on-pull-request-unblock.yml", inBase: true },
+    { rule: "dangerous-triggers", entry: "on-work-implement.yml", inBase: false },
     { rule: "github-app", entry: "release.yml:42", inBase: false },
   ]);
 });
@@ -477,10 +464,7 @@ test("a step entry that names nothing fails and says how to repair it", () => {
     ["missing.yml#token", /\.github\/workflows\/missing\.yml does not exist/u],
   ] as const) {
     assert.throws(
-      () =>
-        mergeZizmorConfigs(BASE_CONFIG, appOverlay(entry), {
-          workflowsDirectory,
-        }),
+      () => mergeZizmorConfigs(BASE_CONFIG, appOverlay(entry), { workflowsDirectory }),
       (error: Error) => {
         assert.match(error.message, problem);
         assert.ok(error.message.includes(`ignore entry "${entry}": `));
@@ -497,9 +481,7 @@ test("a step id used by two jobs fails, and either offered fix clears it", () =>
   const workflowsDirectory = workflowsWith(releaseWorkflow(TOKEN_STEP, verifyJob("token")));
   const lines = (entry: string, directory: string) =>
     ignoredLines(
-      mergeZizmorConfigs(BASE_CONFIG, appOverlay(entry), {
-        workflowsDirectory: directory,
-      }).config,
+      mergeZizmorConfigs(BASE_CONFIG, appOverlay(entry), { workflowsDirectory: directory }).config,
     );
   assert.throws(
     () => lines("release.yml#token", workflowsDirectory),
@@ -554,10 +536,7 @@ test("a head overlay cannot add a step entry that the base lacks", () => {
   const head = appOverlay("release.yml#token", "release.yml#second");
   const merge = (base: string | null, headOverlayText: string) =>
     ignoredLines(
-      mergeZizmorConfigs(BASE_CONFIG, base, {
-        headOverlayText,
-        workflowsDirectory,
-      }).config,
+      mergeZizmorConfigs(BASE_CONFIG, base, { headOverlayText, workflowsDirectory }).config,
     );
   assert.deepEqual(merge(null, head), []);
   assert.deepEqual(merge(appOverlay("release.yml#token"), head), ["release.yml:8"]);
@@ -576,10 +555,7 @@ test("a change that removes the step passes only when it also removes the entry"
   const workflowsDirectory = workflowsWith(releaseWorkflow("      - run: 'true'\n"));
   const base = appOverlay("release.yml#token");
   const merge = (headOverlayText: string) =>
-    mergeZizmorConfigs(BASE_CONFIG, base, {
-      headOverlayText,
-      workflowsDirectory,
-    });
+    mergeZizmorConfigs(BASE_CONFIG, base, { headOverlayText, workflowsDirectory });
   assert.throws(() => merge(base), /delete the entry in the same change/u);
   for (const head of ["", appOverlay("release.yml:3"), BASE_CONFIG]) {
     const { config, droppedIgnores } = merge(head);

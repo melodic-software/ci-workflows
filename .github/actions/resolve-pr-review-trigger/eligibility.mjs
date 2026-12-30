@@ -60,11 +60,7 @@ export function targetsDefaultBranch(pr, payload = {}) {
 
 /** @param {TriggerPull} pr @param {Account} sender @param {ActorIds} trustedIds */
 export function findUntrusted(pr, sender, trustedIds) {
-  const author = {
-    role: "author",
-    id: pr.user?.id,
-    association: pr.author_association,
-  };
+  const author = { role: "author", id: pr.user?.id, association: pr.author_association };
   const accounts =
     sender?.id === author.id ? [author] : [author, { role: "sender", id: sender?.id }];
   return accounts.find((account) => !isTrustedAccount(account, trustedIds));

@@ -35,11 +35,7 @@ async function readPosition({ github, repo, tag, branch, candidate }) {
     ? await compare({ github, repo, base: tagSha, head: candidate })
     : TAG_RELATION.absent;
   const branchRelation = await compare({ github, repo, base: candidate, head: branch });
-  return {
-    tagSha,
-    tagRelation,
-    onBranch: includesBase(branchRelation),
-  };
+  return { tagSha, tagRelation, onBranch: includesBase(branchRelation) };
 }
 
 async function relate({ github, repo, base, head }) {

@@ -13,7 +13,7 @@ inputs:
     description: The `body` output of detect-dead-suppressions.
     required: true
   github-token:
-    description: 'Token with `issues: write` on the repository.'
+    description: "Token with `issues: write` on the repository."
     required: false
     default: ${{ github.token }}
 

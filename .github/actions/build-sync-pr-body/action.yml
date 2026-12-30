@@ -10,14 +10,14 @@ inputs:
       `ci-workflows` for the target's locked ci-workflows commit, `official`
       for official actions' tag entries; empty for none.
     required: false
-    default: ''
+    default: ""
   manifest:
     description: Repository-relative sync manifest path inside .standards-src.
     required: true
   refs:
     description: Optional comma- or newline-separated issue references to emit as Refs lines.
     required: false
-    default: ''
+    default: ""
   standards-ref:
     description: Requested standards ref (branch, tag, or SHA) distributed by this sync.
     required: true

@@ -45,10 +45,7 @@ function initTwoCommitRepo(fileName) {
     GIT_COMMITTER_EMAIL: "test@example.com",
   };
   const git = (...args) =>
-    execFileSync("git", ["-C", repoDir, ...args], {
-      env: gitEnv,
-      encoding: "utf8",
-    }).trim();
+    execFileSync("git", ["-C", repoDir, ...args], { env: gitEnv, encoding: "utf8" }).trim();
   git("init", "-q");
   fs.writeFileSync(path.join(repoDir, "base.txt"), "base\n", "utf8");
   git("add", ".");
@@ -81,15 +78,8 @@ test("runMergeGroupStep watches API budget, resolves hand-edit PR, and sets outp
             data: {
               number: pull_number,
               user: { login: "contributor", id: 100 },
-              head: {
-                ref: "feat/app",
-                sha: headSha,
-                repo: { full_name: "melodic-software/demo" },
-              },
-              base: {
-                ref: "main",
-                repo: { full_name: "melodic-software/demo" },
-              },
+              head: { ref: "feat/app", sha: headSha, repo: { full_name: "melodic-software/demo" } },
+              base: { ref: "main", repo: { full_name: "melodic-software/demo" } },
             },
           };
         },
@@ -124,10 +114,7 @@ test("runMergeGroupStep watches API budget, resolves hand-edit PR, and sets outp
 test("runMergeGroupStep omits mode and paths-dir outputs when merge-group ref is invalid", async () => {
   const tempDir = makeTemporaryDirectory("check-managed-bad-");
   const { core, outputs, errors, failed } = createFakeCore();
-  const github = {
-    hook: { after() {}, error() {} },
-    rest: { pulls: {} },
-  };
+  const github = { hook: { after() {}, error() {} }, rest: { pulls: {} } };
   const result = await runMergeGroupStep({
     github,
     context: { repo: { owner: "melodic-software", repo: "demo" } },

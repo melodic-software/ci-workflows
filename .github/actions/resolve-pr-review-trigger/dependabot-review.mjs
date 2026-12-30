@@ -147,12 +147,7 @@ export async function resolveDependabotReview({
   const decision = validate(pr);
   if (!decision.proceed) return decision;
 
-  const { comments, left } = await readReviewNeed({
-    request,
-    repository,
-    pr,
-    policyText,
-  });
+  const { comments, left } = await readReviewNeed({ request, repository, pr, policyText });
   if (comments === null) {
     process.stdout.write(`No review of #${pr.number}: ${left || "it merges without one"}.\n`);
     return stop("dependabot-needs-no-review");
@@ -160,12 +155,6 @@ export async function resolveDependabotReview({
   if (readAiVerdicts(comments, pr.head.sha).length > 0) {
     return stop("already-reviewed");
   }
-  const spent = await findSpentReview({
-    request,
-    repository,
-    workflowRun,
-    runId,
-    now,
-  });
+  const spent = await findSpentReview({ request, repository, workflowRun, runId, now });
   return spent ? stop(spent) : { ...decision, reason: "dependabot-review" };
 }

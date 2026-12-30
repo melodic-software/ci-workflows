@@ -154,11 +154,7 @@ function golangciRun(baseFiles, changedFiles, rootOf = (dir) => dir) {
       mode: "auto",
       baseRef: "HEAD",
       standardsDir: standards,
-      env: {
-        ...gitEnv,
-        FAKE_GOLANGCI_LOG: log,
-        PATH: `${fakeBin}:${gitEnv.PATH || ""}`,
-      },
+      env: { ...gitEnv, FAKE_GOLANGCI_LOG: log, PATH: `${fakeBin}:${gitEnv.PATH || ""}` },
     });
     const baseScans = fs
       .readFileSync(log, "utf8")
@@ -189,10 +185,7 @@ for (const [layout, moduleDir] of [
   test(`golangci blocks a new complex function in ${layout}`, () => {
     const file = `${moduleDir}internal/step.go`;
     const result = golangciAfter(
-      {
-        [`${moduleDir}go.mod`]: "module example.com/demo\n",
-        [file]: "package internal\n",
-      },
+      { [`${moduleDir}go.mod`]: "module example.com/demo\n", [file]: "package internal\n" },
       { [file]: `package internal\n${complexFunction(17)}\n` },
     );
     assert.equal(result.ok, false);
@@ -244,10 +237,7 @@ for (const [change, current, before, now, risen] of [
 ]) {
   test(`golangci blocks only the old function that ${change}`, () => {
     const result = golangciAfter(
-      {
-        ...GO_MOD,
-        "main.go": withFunctions(complexFunction(30), complexFunction(20, "Other")),
-      },
+      { ...GO_MOD, "main.go": withFunctions(complexFunction(30), complexFunction(20, "Other")) },
       { "main.go": current },
     );
     assert.deepEqual(
@@ -263,13 +253,8 @@ for (const [change, current, before, now, risen] of [
 
 test("golangci passes old functions that swapped places, kept their value under a new name or got simpler", () => {
   const result = golangciAfter(
-    {
-      ...GO_MOD,
-      "main.go": withFunctions(complexFunction(30), complexFunction(20, "Other")),
-    },
-    {
-      "main.go": withFunctions(complexFunction(19, "Other"), complexFunction(30, "Renamed")),
-    },
+    { ...GO_MOD, "main.go": withFunctions(complexFunction(30), complexFunction(20, "Other")) },
+    { "main.go": withFunctions(complexFunction(19, "Other"), complexFunction(30, "Renamed")) },
   );
   assert.equal(result.ok, true, result.remedy.join("\n"));
 });
@@ -277,10 +262,7 @@ test("golangci passes old functions that swapped places, kept their value under 
 test("golangci blocks an old function that grew while it moved to another file", () => {
   const result = golangciAfter(
     { ...GO_MOD, "main.go": withFunctions(complexFunction(30)) },
-    {
-      "main.go": "package main\n",
-      "part.go": withFunctions(complexFunction(31)),
-    },
+    { "main.go": "package main\n", "part.go": withFunctions(complexFunction(31)) },
   );
   assert.ok(
     result.remedy.includes("  part.go:3 [gocyclo]: Step was 30 before, Step is 31 now"),
@@ -293,9 +275,7 @@ test("golangci fails on a gocyclo finding whose value it cannot read", () => {
     () =>
       golangciAfter(
         { ...GO_MOD, "main.go": "package main\n" },
-        {
-          "main.go": "package main\n// finding gocyclo Step is too complex\nfunc Step() {}\n",
-        },
+        { "main.go": "package main\n// finding gocyclo Step is too complex\nfunc Step() {}\n" },
       ),
     /cannot read the function and its complexity.*Fix: .*Not a fix: /u,
   );
@@ -372,10 +352,7 @@ test("golangci scans only the changed packages and those with findings on the ba
       "tools/go.mod": "module example.com/tools\n",
       "tools/a.go": "package tools\n",
     },
-    {
-      "changed/a.go": "package changed\n\n",
-      "added/a.go": "package added\n",
-    },
+    { "changed/a.go": "package changed\n\n", "added/a.go": "package added\n" },
   );
   assert.equal(result.ok, true);
   assert.deepEqual(baseScans, [["./changed", "./old"]]);
@@ -383,11 +360,7 @@ test("golangci scans only the changed packages and those with findings on the ba
 
 test("golangci scans the whole base module before it blocks", () => {
   const { result, baseScans } = golangciRun(
-    {
-      ...GO_MOD,
-      "a/a.go": `package a\n${complexFunction(21)}\n`,
-      "b/b.go": "package b\n",
-    },
+    { ...GO_MOD, "a/a.go": `package a\n${complexFunction(21)}\n`, "b/b.go": "package b\n" },
     { "a/a.go": `package a\n${complexFunction(21)}\n${complexFunction(17)}\n` },
   );
   assert.deepEqual(blockedPaths(result), [
@@ -445,11 +418,7 @@ test("golangci scans the whole base module when no compared package exists there
 
 test("golangci scans the whole base module when its packages cannot be listed", () => {
   const { result, baseScans } = golangciRun(
-    {
-      ...GO_MOD,
-      "go-list-fails": "",
-      "main.go": `package main\n${complexFunction(21)}\n`,
-    },
+    { ...GO_MOD, "go-list-fails": "", "main.go": `package main\n${complexFunction(21)}\n` },
     { "main.go": `package main\n\n${complexFunction(21)}\n` },
   );
   assert.equal(result.ok, true);
@@ -473,18 +442,10 @@ test("golangci passes a renamed file and blocks what the rename adds", () => {
 });
 
 test("golangci passes a function moved unchanged to its own file and blocks what is added beside it", () => {
-  const base = {
-    ...GO_MOD,
-    "big.go": `package main\n${FILLER}${complexFunction(30, "Moved")}\n`,
-  };
-  const moved = {
-    "part.go": `package main\n${complexFunction(30, "Moved")}\n`,
-  };
+  const base = { ...GO_MOD, "big.go": `package main\n${FILLER}${complexFunction(30, "Moved")}\n` };
+  const moved = { "part.go": `package main\n${complexFunction(30, "Moved")}\n` };
 
-  const split = golangciAfter(base, {
-    "big.go": `package main\n${FILLER}`,
-    ...moved,
-  });
+  const split = golangciAfter(base, { "big.go": `package main\n${FILLER}`, ...moved });
   assert.equal(split.ok, true, split.remedy.join("\n"));
 
   const swapped = golangciAfter(base, {
@@ -507,9 +468,7 @@ test("golangci fails on a finding outside its module", () => {
     () =>
       golangciAfter(
         { ...GO_MOD, "main.go": "package main\n" },
-        {
-          "main.go": `package main\n//line ../other.go:1\n${complexFunction(21)}\n`,
-        },
+        { "main.go": `package main\n//line ../other.go:1\n${complexFunction(21)}\n` },
       ),
     /golangci reported .*other\.go, which is outside the module in \./u,
   );
@@ -531,10 +490,7 @@ test("golangci does not block a change that makes the base branch compile", () =
 test("golangci keeps a finding in a fixtures directory advisory", () => {
   const result = golangciAfter(
     { ...GO_MOD, "main.go": "package main\n" },
-    {
-      "main.go": "package main\n\n",
-      "fixtures/bad.go": `package bad\n${complexFunction(21)}\n`,
-    },
+    { "main.go": "package main\n\n", "fixtures/bad.go": `package bad\n${complexFunction(21)}\n` },
   );
   assert.equal(result.ok, true);
   assert.equal(result.advisoryFindings.length, 1);

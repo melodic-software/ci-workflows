@@ -6,7 +6,7 @@ on:
       environment:
         description: Optional GitHub Actions environment holding execution secrets.
         type: string
-        default: ''
+        default: ""
       stage:
         description: Canonical stage identifier (for example `code-review`, `work-implementation`).
         type: string
@@ -22,7 +22,7 @@ on:
       fallback-reason:
         description: Optional closed handoff reason from a prior execution unit.
         type: string
-        default: ''
+        default: ""
       install-packages:
         description: Install locked repository packages even when `export-patch` is false (for example `verify` mode).
         type: boolean
@@ -30,7 +30,7 @@ on:
       options-json:
         description: JSON object of kebab-case agent execution options (`prompt-file`, `max-turns`, `model`, `checkout-ref`, etc.).
         type: string
-        default: '{}'
+        default: "{}"
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -160,7 +160,7 @@ jobs:
         timeout-minutes: 10
         uses: $/.github/actions/install-subprocess-isolation
         with:
-          remove-sudo: 'true'
+          remove-sudo: "true"
 
       - name: Check out the trusted default-branch commit for setup
         if: ${{ steps.opts.outputs.pre-sandbox-command != '' }}
@@ -186,7 +186,7 @@ jobs:
         if: ${{ steps.opts.outputs.tool-profile != 'readonly-research' || github.event.repository.visibility == 'public' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         env:
-          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_COUNT: "1"
           GIT_CONFIG_KEY_0: core.hooksPath
           GIT_CONFIG_VALUE_0: /dev/null
         with:
@@ -221,7 +221,7 @@ jobs:
           AUTOMATION_CHECK_TOOLS: ${{ steps.opts.outputs.tools-to-install }}
         with:
           command: ensure-check-tools
-          write-summary: 'false'
+          write-summary: "false"
 
       - name: Clear context folder
         shell: bash
@@ -268,7 +268,7 @@ jobs:
           config-path: ${{ steps.opts.outputs.config-path }}
           stage: ${{ inputs.stage }}
           traceparent: ${{ steps.opts.outputs.traceparent }}
-          write-summary: 'false'
+          write-summary: "false"
           options-json: ${{ format('{{"prompt-file":{0},"json-schema-file":{1},"allow-workspace-override":{2},"payload-json":"[{{\"id\":\"resolve-prompt\",\"command\":\"resolve-prompt\"}},{{\"id\":\"trace\",\"command\":\"derive-trace-context\"}},{{\"id\":\"resolve-adapter\",\"command\":\"resolve-adapter\"}}]"}}', toJSON(steps.opts.outputs.prompt-file), toJSON(steps.opts.outputs.json-schema-file), toJSON(steps.opts.outputs.trusted-prompts-only == 'true' && 'false' || 'true')) }}
 
       - name: Ensure provider CLI and credential
@@ -282,7 +282,7 @@ jobs:
           HAS_GEMINI_CREDENTIAL: ${{ vars.METERED_API_KEYS_ENABLED == 'true' && (secrets.GEMINI_API_KEY != '' || secrets.AGENT_CREDENTIAL != '') }}
         with:
           command: ensure-provider-cli
-          write-summary: 'false'
+          write-summary: "false"
 
       - name: Verify bubblewrap on self-hosted runners
         if: ${{ runner.environment == 'self-hosted' && runner.os == 'Linux' && steps.opts.outputs.tool-profile != 'readonly-research' && (steps.prepare.outputs.harness || steps.opts.outputs.harness || 'claude-code') == 'claude-code' }}
@@ -367,7 +367,7 @@ jobs:
         with:
           command: invoke-agent-adapter
           stage: ${{ inputs.stage }}
-          write-summary: 'false'
+          write-summary: "false"
           options-json: ${{ format('{{"allow-workspace-override":{0}}}', toJSON(steps.opts.outputs.trusted-prompts-only == 'true' && 'false' || 'true')) }}
 
       - name: Normalize agent stage outputs

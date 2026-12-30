@@ -16,12 +16,12 @@ inputs:
       Whitespace-separated policies to check, from `runner-policy`,
       `concurrency-policy` and `check-workflow-naming`. Empty checks all three;
       any other name fails the step.
-    default: ''
+    default: ""
   enforced-policies:
     description: >-
       Whitespace-separated policies that fail the step as `enforcing` does,
       whatever `mode` says. Any other name fails the step.
-    default: ''
+    default: ""
 
 outputs:
   judged:

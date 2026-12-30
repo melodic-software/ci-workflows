@@ -5,7 +5,7 @@ inputs:
   globs:
     description: >-
       File globs to scan, space-separated. Default scans all markdown.
-    default: '**/*.md'
+    default: "**/*.md"
   config:
     description: >-
       Path to the caller's lychee.toml. On the default path,
@@ -24,12 +24,12 @@ inputs:
     description: >-
       Path-exclude regexes, space-separated (e.g. intentionally-bad fixtures).
       Build/dependency dirs are excluded by the ruleset itself.
-    default: ''
+    default: ""
   save-cache:
     description: >-
       When `'false'`, pass `save-cache: 'false'` to `install-lychee` so jobs
       running under `cache-mode: read` never attempt cache writes.
-    default: 'true'
+    default: "true"
 
 outputs:
   judged:

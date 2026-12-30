@@ -51,10 +51,7 @@ function handleRenderSummary(ctx: CommandExecutionContext): CommandResult {
     requireRunProvenErrors: Boolean(payload.requireRunProvenErrors),
   });
   const markdown = renderStageStepSummary(report);
-  return {
-    outputs: { "result-json": JSON.stringify(report) },
-    summaryMarkdown: markdown,
-  };
+  return { outputs: { "result-json": JSON.stringify(report) }, summaryMarkdown: markdown };
 }
 
 function handleEvaluateChecks(ctx: CommandExecutionContext): CommandResult {
@@ -69,10 +66,7 @@ function handleEvaluateChecks(ctx: CommandExecutionContext): CommandResult {
       : {};
   const evaluated = evaluateChecksOutcome({ configPath, outcomes });
   return {
-    outputs: {
-      "result-json": JSON.stringify(evaluated),
-      outcome: evaluated.outcome,
-    },
+    outputs: { "result-json": JSON.stringify(evaluated), outcome: evaluated.outcome },
     summaryMarkdown: evaluated.summaryMarkdown,
   };
 }

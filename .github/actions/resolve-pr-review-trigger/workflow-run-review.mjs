@@ -96,19 +96,9 @@ function validatePullRequest({ pr, workflowRun, repository, repositoryId, payloa
   }
   const untrusted = findUntrusted(pr, workflowRun.actor, trustedIds);
   if (untrusted) {
-    return {
-      proceed: false,
-      reason: `untrusted-${untrusted.role}`,
-      accountId: untrusted.id,
-    };
+    return { proceed: false, reason: `untrusted-${untrusted.role}`, accountId: untrusted.id };
   }
-  return {
-    proceed: true,
-    headSha,
-    senderLogin,
-    authorLogin,
-    headRef,
-  };
+  return { proceed: true, headSha, senderLogin, authorLogin, headRef };
 }
 
 /** @param {ReturnType<typeof readAiVerdicts>[number]} meta */
@@ -268,19 +258,10 @@ export async function resolveWorkflowRunReview({
   if (workflowRun?.event !== "pull_request") {
     return stop("non-pull-request-workflow-run");
   }
-  const envelopeFailure = validateWorkflowRunEnvelope({
-    workflowRun,
-    repository,
-    repositoryId,
-  });
+  const envelopeFailure = validateWorkflowRunEnvelope({ workflowRun, repository, repositoryId });
   if (envelopeFailure) return envelopeFailure;
 
-  const pr = await findPullRequest({
-    request,
-    repository,
-    workflowRun,
-    payload,
-  });
+  const pr = await findPullRequest({ request, repository, workflowRun, payload });
   if (!pr) {
     return stop("no-matching-pull-request");
   }
@@ -305,11 +286,7 @@ export async function resolveWorkflowRunReview({
       headRef: checked.headRef,
     })
   ) {
-    const fullPr = await fetchFullPullRequest({
-      request,
-      repository,
-      prNumber: pr.number,
-    });
+    const fullPr = await fetchFullPullRequest({ request, repository, prNumber: pr.number });
     const needsReview = await standardsSyncNeedsReview({
       request,
       repository,

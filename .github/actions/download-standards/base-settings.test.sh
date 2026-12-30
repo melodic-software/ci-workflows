@@ -27,7 +27,10 @@ git() { command git -c user.name=t -c user.email=t@example.invalid -c init.defau
 standards="$temporary_directory/standards"
 git init -q "$standards"
 git -C "$standards" config uploadpack.allowAnySHA1InWant true
-mkdir "$standards/.github"
+mkdir -p "$standards/.github" "$standards/components/lefthook/lib"
+cat >"$standards/components/lefthook/lib/shell-files.sh" <<'RULE'
+is_shell_file() { [[ "$1" == *.sh ]]; }
+RULE
 printf 'standards\n' | tee "$standards/.shellcheckrc" >"$standards/.github/actionlint.yaml"
 git -C "$standards" add .
 git -C "$standards" commit -qm settings

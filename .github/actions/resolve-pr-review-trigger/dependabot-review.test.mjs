@@ -161,34 +161,23 @@ test("a Dependabot update that the policy sends to an AI review gets one at its 
 
 test("completed Dependabot workflow_run must succeed while requested stays backwards-compatible", async () => {
   for (const conclusion of ["failure", "cancelled", "timed_out", null]) {
-    const { decision, routes } = await resolve({
-      run: { status: "completed", conclusion },
-    });
-    assert.deepEqual(decision, {
-      proceed: false,
-      reason: "checks-not-successful",
-    });
+    const { decision, routes } = await resolve({ run: { status: "completed", conclusion } });
+    assert.deepEqual(decision, { proceed: false, reason: "checks-not-successful" });
     assert.deepEqual(routes, []);
   }
-  const succeeded = await resolve({
-    run: { status: "completed", conclusion: "success" },
-  });
+  const succeeded = await resolve({ run: { status: "completed", conclusion: "success" } });
   assert.equal(succeeded.decision.proceed, true);
   assert.equal(succeeded.decision.reason, "dependabot-review");
   assert.equal(succeeded.decision.prAuthor, "dependabot[bot]");
   assert.equal(succeeded.decision.headRef, BRANCH);
 
-  const requested = await resolve({
-    run: { status: "requested", conclusion: null },
-  });
+  const requested = await resolve({ run: { status: "requested", conclusion: null } });
   assert.equal(requested.decision.proceed, true);
   assert.equal(requested.decision.reason, "dependabot-review");
 });
 
 test("no review starts, and nothing is read, where the reviews of Dependabot updates are off", async () => {
-  const { decision, routes } = await resolve({
-    isDependabotReviewEnabled: false,
-  });
+  const { decision, routes } = await resolve({ isDependabotReviewEnabled: false });
   assert.equal(decision.reason, "dependabot-review-off");
   assert.deepEqual(routes, []);
 });
@@ -236,10 +225,7 @@ test("one head commit gets one review, also when that review failed", async () =
     { comments: [{ user: { login: "someone" }, body: VERDICT }] },
     {
       comments: [
-        {
-          user: { login: "github-actions[bot]" },
-          body: VERDICT.replace(HEAD, "f".repeat(40)),
-        },
+        { user: { login: "github-actions[bot]" }, body: VERDICT.replace(HEAD, "f".repeat(40)) },
       ],
     },
   ]) {
@@ -254,10 +240,7 @@ test("an earlier run that ended without a review does not use up the review of i
     name: "Review Pull Request / Resolve PR Context / Resolve",
     conclusion: "success",
   };
-  const reviewed = {
-    name: "Review Pull Request / Code Review",
-    conclusion: "failure",
-  };
+  const reviewed = { name: "Review Pull Request / Code Review", conclusion: "failure" };
   const { decision, routes } = await resolve({ runs, jobs: [skipped] });
   assert.equal(decision.reason, "dependabot-review");
   assert.ok(routes.at(-1).includes(`/actions/runs/${RUN_ID - 1}/jobs?filter=all&`));
@@ -300,28 +283,20 @@ test("the daily limit stops the review and says so", async (t) => {
 });
 
 test("commits that got no review use up no limit", async () => {
-  const runs = otherRuns(DAILY_HEAD_LIMIT).map((run) => ({
-    ...run,
-    status: "completed",
-  }));
+  const runs = otherRuns(DAILY_HEAD_LIMIT).map((run) => ({ ...run, status: "completed" }));
   const skipped = { name: "Review Pull Request", conclusion: "skipped" };
   const resolvedContext = {
     name: "Review Pull Request / Resolve PR Context / Resolve",
     conclusion: "success",
   };
-  const reviewed = {
-    name: "Review Pull Request / Code Review",
-    conclusion: "success",
-  };
+  const reviewed = { name: "Review Pull Request / Code Review", conclusion: "success" };
   assert.equal(await reasonOf({ runs, jobs: [skipped] }), "dependabot-review");
   assert.equal(await reasonOf({ runs, jobs: [resolvedContext, skipped] }), "dependabot-review");
   assert.equal(await reasonOf({ runs, jobs: [reviewed] }), "daily-limit");
 });
 
 test("runs that somebody else caused, also from a fork branch dependabot/x, use up no limit", async () => {
-  const { decision, routes } = await resolve({
-    runs: otherRuns(DAILY_HEAD_LIMIT, { id: 1 }),
-  });
+  const { decision, routes } = await resolve({ runs: otherRuns(DAILY_HEAD_LIMIT, { id: 1 }) });
   assert.equal(decision.reason, "dependabot-review");
   assert.ok(routes.at(-1).includes("event=workflow_run&actor=dependabot[bot]&"));
   const direct = await resolveDependabotReview({

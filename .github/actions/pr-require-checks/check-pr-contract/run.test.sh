@@ -157,8 +157,8 @@ if DRAFT_POLICY=refuse EVENT_DRAFT=true CONTRACT_ONLY=false bash "$DRAFT" 2>/dev
 fi
 echo "PASS: draft=refuse fails on draft PR"
 
-assert_eq "the draft step reads the live draft state" "CONTRACT_ONLY: 'true'" \
-  "$(grep -oE "CONTRACT_ONLY: '[a-z]+'" "$SCRIPT_DIR/action.yml")"
+assert_eq "the draft step reads the live draft state" 'CONTRACT_ONLY: "true"' \
+  "$(grep -oE 'CONTRACT_ONLY: "[a-z]+"' "$SCRIPT_DIR/action.yml")"
 
 stub_bin="$scratch/bin"
 mkdir -p "$stub_bin"

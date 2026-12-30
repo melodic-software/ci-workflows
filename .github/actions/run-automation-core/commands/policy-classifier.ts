@@ -42,10 +42,7 @@ function handleResolvePolicyCascade(ctx: CommandExecutionContext): CommandResult
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
   const changedFiles = toStringArray(payload.changedFiles);
-  const plan = buildPolicyDiscoveryPlan({
-    changedFiles,
-    config: config.policyCascade,
-  });
+  const plan = buildPolicyDiscoveryPlan({ changedFiles, config: config.policyCascade });
 
   const baseRoot = readTrimmedString(payload.baseRootDir) || ctx.workspaceDir;
   const standardsDir = readTrimmedString(payload.standardsDir);
@@ -178,10 +175,7 @@ function handleEvaluateSemanticClassifier(ctx: CommandExecutionContext): Command
 
   return {
     outputs: {
-      "result-json": JSON.stringify({
-        outcome,
-        ...(carryForward ? { carryForward } : {}),
-      }),
+      "result-json": JSON.stringify({ outcome, ...(carryForward ? { carryForward } : {}) }),
       "semantic-classifier-status": outcome.status,
       "human-review-required": String(outcome.humanReviewRequired),
       "semantic-axis": outcome.axis,
@@ -248,11 +242,7 @@ function handleEvaluateRedMainRecovery(ctx: CommandExecutionContext): CommandRes
   if (!attribution.culpritSha || !payload.culprit) {
     return {
       outputs: {
-        "result-json": JSON.stringify({
-          attribution,
-          decision: null,
-          plan: null,
-        }),
+        "result-json": JSON.stringify({ attribution, decision: null, plan: null }),
         "should-revert": "false",
         "culprit-sha": attribution.culpritSha ?? "",
         decision: "none",

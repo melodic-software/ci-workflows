@@ -190,12 +190,7 @@ function installStagedPackages(stageDir, env, run) {
       "--fetch-retries=1",
       ...ALLOW_SETTINGS.map((key) => `--${key}=none`),
     ],
-    {
-      cwd: stageDir,
-      env: npmEnv,
-      encoding: "utf8",
-      timeout: remaining,
-    },
+    { cwd: stageDir, env: npmEnv, encoding: "utf8", timeout: remaining },
   );
   if (!res.error && res.status === 0) return "";
   const detail = res.error?.message || (res.stderr || "").trim().split("\n").pop() || "";

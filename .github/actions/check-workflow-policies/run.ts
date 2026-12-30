@@ -75,11 +75,7 @@ async function analyze(standardsRoot: string, policy: string): Promise<PolicyRes
   }
   const findings = readFindings(stdout);
   return findings === undefined
-    ? {
-        policy,
-        findings: [],
-        problem: `could not run: ${stderr || errText}`,
-      }
+    ? { policy, findings: [], problem: `could not run: ${stderr || errText}` }
     : { policy, findings: findings.filter(({ level }) => level !== "info") };
 }
 
@@ -100,10 +96,7 @@ function describe(result: PolicyResult): string[] {
 function namingResult(outcome: string, enforcing: boolean): PolicyResult {
   const base = { policy: NAMING_POLICY, findings: [] };
   if (outcome !== "success") {
-    return {
-      ...base,
-      problem: "found wrong names or could not run; its own report above says",
-    };
+    return { ...base, problem: "found wrong names or could not run; its own report above says" };
   }
   return enforcing ? base : { ...base, note: "finished; its own report above lists any finding" };
 }

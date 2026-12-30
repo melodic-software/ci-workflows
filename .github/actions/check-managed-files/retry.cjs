@@ -69,9 +69,7 @@ function planServerRetry({ error, tried, job, now }) {
   if (tried.server >= BACKOFF_MS.length) return { problem: "" };
   const asked = retryAfterMs(error, now);
   if (asked > MAX_WAIT_MS) {
-    return {
-      problem: `; Retry-After ${seconds(asked)} s exceeds the ${MAX_WAIT_MS / 1000} s cap`,
-    };
+    return { problem: `; Retry-After ${seconds(asked)} s exceeds the ${MAX_WAIT_MS / 1000} s cap` };
   }
   const wait = asked ?? BACKOFF_MS[tried.server];
   if (tried.serverWaited + wait > READ_WAIT_BUDGET_MS) {

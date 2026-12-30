@@ -14,15 +14,8 @@ test("resolve-config exports checks-pre-pr-command and active-author-cooldown-mi
       cfgPath,
       JSON.stringify({
         schemaVersion: 1,
-        checks: {
-          prePrCommand: "bash scripts/pre-pr-check.sh",
-        },
-        stages: {
-          "pull-request-unblocking": {
-            enabled: true,
-            activeAuthorCooldownMinutes: 0,
-          },
-        },
+        checks: { prePrCommand: "bash scripts/pre-pr-check.sh" },
+        stages: { "pull-request-unblocking": { enabled: true, activeAuthorCooldownMinutes: 0 } },
       }),
       "utf8",
     );
@@ -86,12 +79,7 @@ test("GOOGLE_PROVIDER_DISABLED stops a stage that runs on Gemini in resolve-conf
         schemaVersion: 1,
         execution: {
           harnesses: ["claude-code", "gemini"],
-          stages: {
-            "ad-hoc": {
-              enabled: true,
-              harness: "gemini",
-            },
-          },
+          stages: { "ad-hoc": { enabled: true, harness: "gemini" } },
         },
       }),
       "utf8",

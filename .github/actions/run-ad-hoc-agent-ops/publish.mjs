@@ -235,14 +235,7 @@ export async function ensureDraftPullRequest({
     throw new Error("Pull request publication requires repository and scoped token");
   }
   const requiresHoldRollback = !draft && labels.length > 0;
-  const existing = await findExistingOpenPr({
-    apiUrl,
-    token,
-    owner,
-    repo,
-    headBranch,
-    fetchImpl,
-  });
+  const existing = await findExistingOpenPr({ apiUrl, token, owner, repo, headBranch, fetchImpl });
   if (existing?.number) {
     await applyLabelsAndFinalizePr({
       apiUrl,

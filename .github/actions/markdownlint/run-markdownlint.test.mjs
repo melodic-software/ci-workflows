@@ -10,11 +10,7 @@ import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs"
 import { changeFixtureRepo, writeFiles } from "../check-static-analysis/git-fixture.mjs";
 import { findMarkdownlintCli2Dir, parseArgs, runMarkdownlint } from "./run-markdownlint.mjs";
 
-const mergedOverride = (filter, MD041 = false) => ({
-  filter,
-  config: { MD041 },
-  combine: "merge",
-});
+const mergedOverride = (filter, MD041 = false) => ({ filter, config: { MD041 }, combine: "merge" });
 const CLAUDE_OVERRIDE = mergedOverride(["CLAUDE.md", "**/CLAUDE.md"]);
 const STANDARDS = JSON.stringify({ config: { MD013: false }, overrides: [CLAUDE_OVERRIDE] });
 

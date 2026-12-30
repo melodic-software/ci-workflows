@@ -82,9 +82,7 @@ async function fetchPullRequest({ request, repository, prNumber }) {
   } catch (error) {
     throw new Error(
       `Failed to resolve PR #${prNumber}: ${typeof error === "object" && error !== null && "message" in error ? error.message : undefined}`,
-      {
-        cause: error,
-      },
+      { cause: error },
     );
   }
 }

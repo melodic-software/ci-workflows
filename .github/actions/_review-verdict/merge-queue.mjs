@@ -82,11 +82,7 @@ export function flattenPages(pages) {
 export function ghRest(endpoint, { paginate = false } = {}, exec = {}) {
   const args = ["api", endpoint];
   if (paginate) args.push("--paginate", "--slurp");
-  const out = execFileSync("gh", args, {
-    ...exec,
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-  });
+  const out = execFileSync("gh", args, { ...exec, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
   return JSON.parse(out);
 }
 
@@ -106,10 +102,7 @@ export function ghGraphql(query, vars) {
     args.push("-f", `${key}=${val}`);
   }
   try {
-    const out = execFileSync("gh", args, {
-      encoding: "utf8",
-      maxBuffer: 16 * 1024 * 1024,
-    });
+    const out = execFileSync("gh", args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
     return JSON.parse(out);
   } catch (error) {
     return failedAnswer(error);

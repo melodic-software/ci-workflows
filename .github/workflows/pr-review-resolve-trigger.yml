@@ -7,17 +7,17 @@ on:
         description: Pull request number passed on `workflow_dispatch`.
         required: false
         type: string
-        default: ''
+        default: ""
       head-sha:
         description: Optional 40-hex commit SHA passed on `workflow_dispatch`.
         required: false
         type: string
-        default: ''
+        default: ""
       require-checks-for-ready:
         description: "Set to `true` when the caller also subscribes to `workflow_run: [completed]` for `PR Require Checks` so `ready_for_review` requires passing checks and skips already-reviewed heads."
         required: false
         type: string
-        default: 'false'
+        default: "false"
     outputs:
       proceed:
         description: "`true` when the review workflow should execute."

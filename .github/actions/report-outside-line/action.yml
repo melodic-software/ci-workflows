@@ -31,7 +31,7 @@ inputs:
     required: false
     default: digest
   github-token:
-    description: 'Token with `issues: write` on the repository (used only in `issue` mode).'
+    description: "Token with `issues: write` on the repository (used only in `issue` mode)."
     required: false
     default: ${{ github.token }}
 
