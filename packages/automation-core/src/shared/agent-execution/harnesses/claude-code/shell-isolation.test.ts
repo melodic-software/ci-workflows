@@ -5,7 +5,7 @@ import test from "node:test";
 
 import { isolatedSandbox, makeInvocation } from "../../harnesses.fixture.ts";
 import { HARNESS_DRIVERS } from "../../index.ts";
-import { shellWriteLimits } from "./shell-isolation.ts";
+import { writeLimits } from "./shell-isolation.ts";
 
 test("the shell cannot change what Claude Code reads outside the sandbox", () => {
   const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
@@ -32,6 +32,9 @@ test("the shell cannot change what Claude Code reads outside the sandbox", () =>
     ]) {
       assert.ok(denied.includes(target), target);
     }
+    for (const name of [".bashrc", ".gitconfig"]) {
+      assert.equal(fs.readFileSync(path.join(home, name), "utf8"), "", name);
+    }
     assert.equal(
       denied.includes(home),
       false,
@@ -43,7 +46,7 @@ test("the shell cannot change what Claude Code reads outside the sandbox", () =>
 });
 
 test("the shell writes only to the repository, /tmp and the caches of the run", () => {
-  const { allowed, denied } = shellWriteLimits("/work/_temp/harness");
+  const { allowed, denied } = writeLimits("/work/_temp/harness");
   assert.deepEqual(allowed, ["/tmp", "/work/_temp/harness/home", "/work/_temp/harness/xdg-data"]);
   assert.ok(denied.every((entry) => entry.startsWith("/work/_temp/harness/")));
 });
