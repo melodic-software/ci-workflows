@@ -87,7 +87,14 @@ function Invoke-Runner {
 $failures = 0
 try {
     New-Item -ItemType Directory -Path $scratch | Out-Null
-    Copy-Item -LiteralPath (Join-Path $root 'PSScriptAnalyzerSettings.psd1') -Destination $scratch
+    if (-not $env:RUNNER_TEMP) {
+        $env:RUNNER_TEMP = $scratch
+    }
+    $standards = & bash (Join-Path $root '.github/actions/download-standards/checkout.sh')
+    if ($LASTEXITCODE -ne 0) {
+        throw 'The settings could not be downloaded from melodic-software/standards.'
+    }
+    Copy-Item -LiteralPath (Join-Path $standards 'PSScriptAnalyzerSettings.psd1') -Destination $scratch
     foreach ($case in $cases) {
         $before = Get-EncodedByte -Encoding $case.Encoding -Text $case.Before
         [System.IO.File]::WriteAllBytes((Join-Path $scratch $case.Name), $before)
