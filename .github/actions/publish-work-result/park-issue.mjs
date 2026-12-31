@@ -21,23 +21,27 @@ export async function removeBuildLabel({ github, context, core, issueNumber }) {
   }
 }
 
-async function readStarter({ github, context, core, issueNumber }) {
-  if (context.eventName === "workflow_dispatch") return context.payload?.sender;
+export async function readBuildLabelAdditions({ github, context, core, issueNumber }) {
   try {
     const events = await github.paginate(github.rest.issues.listEvents, {
       ...context.repo,
       issue_number: issueNumber,
       per_page: 100,
     });
-    return events.findLast(
+    return events.filter(
       ({ event, label }) => event === "labeled" && label?.name === RUN_IMPLEMENT_LABEL,
-    )?.actor;
+    );
   } catch (error) {
     core?.warning?.(
-      `Could not read who added ${RUN_IMPLEMENT_LABEL} to issue #${issueNumber}: ${error?.message || error}`,
+      `Could not read who added ${RUN_IMPLEMENT_LABEL}, and when, to issue #${issueNumber}: ${error?.message || error}`,
     );
-    return undefined;
+    return [];
   }
+}
+
+async function readStarter(options) {
+  if (options.context.eventName === "workflow_dispatch") return options.context.payload?.sender;
+  return (await readBuildLabelAdditions(options)).at(-1)?.actor;
 }
 
 async function assignNeededPerson(options) {

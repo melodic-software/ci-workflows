@@ -3,18 +3,14 @@ import path from "node:path";
 
 import { compareCodeUnits } from "#automation-core/types";
 
-export function collectJsonFiles(rootDir: string, prefix?: string): string[] {
+export function collectJsonFiles(rootDir: string): string[] {
   if (!existsSync(rootDir)) return [];
   const found: string[] = [];
   for (const entry of readdirSync(rootDir, { withFileTypes: true })) {
     const full = path.join(rootDir, entry.name);
     if (entry.isDirectory()) {
-      found.push(...collectJsonFiles(full, prefix));
-    } else if (
-      entry.isFile() &&
-      entry.name.endsWith(".json") &&
-      (prefix === undefined || entry.name.startsWith(prefix))
-    ) {
+      found.push(...collectJsonFiles(full));
+    } else if (entry.isFile() && entry.name.endsWith(".json")) {
       found.push(full);
     }
   }
@@ -109,12 +105,6 @@ export function readOptionalPayload(
   inlinePayload: unknown = undefined,
 ): Record<string, unknown> {
   return inlinePayload === undefined && !payloadFile ? {} : readPayload(payloadFile, inlinePayload);
-}
-
-export function readJsonDocuments(rootDir: string, skipMode: string): unknown[] {
-  return collectJsonFiles(rootDir)
-    .map((file) => JSON.parse(readFileSync(file, "utf8")) as unknown)
-    .filter((doc) => (doc as { readonly mode?: unknown } | null)?.mode !== skipMode);
 }
 
 export function readCardProvenance(payload: Readonly<Record<string, unknown>>) {

@@ -55,10 +55,7 @@ describe("the environment for a held pull request", () => {
     ],
     [
       "is not used when the commit already passed",
-      {
-        environment: reviewed,
-        statuses: [{ context: "Pull Request Review", state: "success" }],
-      },
+      { environment: reviewed, statuses: [{ context: "Pull Request Review", state: "success" }] },
       { found: "", warnings: 0 },
     ],
     [

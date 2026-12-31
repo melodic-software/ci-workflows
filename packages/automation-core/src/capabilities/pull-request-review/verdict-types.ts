@@ -28,6 +28,7 @@ export interface StageLegOutcomeInput {
   readonly laneClass?: string | undefined;
   readonly handoff?: boolean | undefined;
   readonly handoffReason?: string | undefined;
+  readonly resetsAt?: string | undefined;
 }
 
 export type CoverageMode = "full" | "partitioned" | "risk-prioritized";

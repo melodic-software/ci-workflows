@@ -4,7 +4,7 @@ import {
 } from "#automation-core/capabilities/work-admission";
 import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
 
-import { parseFailureMarkers } from "./work-failure-markers.mjs";
+import { commentsSinceBuildLabel, parseFailureMarkers } from "./work-failure-markers.mjs";
 
 const VALID_PRIOS = new Set(["critical", "high", "medium", "low"]);
 export const UNREAD_COMMENTS = { failureClass: "unread-comments", attempt: 0 };
@@ -72,9 +72,9 @@ function latestCooldown(markers) {
   return latest;
 }
 
-export function parseLatestFailureMarker(commentNodes) {
+export function parseLatestFailureMarker(commentNodes, issue) {
   const markers = parseFailureMarkers(
-    (commentNodes ?? [])
+    commentsSinceBuildLabel(commentNodes, issue?.labelEvents?.nodes)
       .filter((node) => isTrustedAutomationBotComment(node))
       .map((node) => node.body),
   );
