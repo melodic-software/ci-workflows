@@ -20,7 +20,7 @@ on:
         type: string
         default: ""
       stage-flags:
-        description: Flat semicolon-delimited stage flags (`primary=<bool>;metered=<bool>;partitions=<n>;provider=<id>`).
+        description: Flat semicolon-delimited stage flags (`primary=<bool>;metered=<bool>;partitions=<n>;provider=<id>;retry-failed=<bool>`). `retry-failed=true` lets a primary unit that failed with `soft-fail` get a fallback.
         type: string
         default: "primary=true;metered=false;partitions=1"
       install-packages:
@@ -128,7 +128,8 @@ jobs:
       ${{ !cancelled()
       && (!contains(format(';{0};', inputs.stage-flags), ';partitions=1;')
         || needs.run-primary.result != 'success'
-        || needs.run-primary.outputs.handoff == 'true') }}
+        || needs.run-primary.outputs.handoff == 'true'
+        || (contains(format(';{0};', inputs.stage-flags), ';retry-failed=true;') && needs.run-primary.outputs.outcome == 'failure')) }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
@@ -175,7 +176,7 @@ jobs:
           HAS_GEMINI_KEY: ${{ needs.run-primary.outputs.has-gemini-key }}
           EFFECTIVE_PROVIDER: ${{ needs.run-primary.outputs.provider }}
           PRIOR_LEG: primary
-          PRIOR_RESULT: ${{ needs.run-primary.result }}
+          PRIOR_RESULT: ${{ contains(format(';{0};', inputs.stage-flags), ';retry-failed=true;') && needs.run-primary.outputs.outcome == 'failure' && 'failure' || needs.run-primary.result }}
           PRIOR_HANDOFF: ${{ needs.run-primary.outputs.handoff }}
           PRIOR_HANDOFF_REASON: ${{ needs.run-primary.outputs.handoff-reason }}
           PRIOR_FAILURE_CLASS: ${{ needs.run-primary.outputs.failure-class }}

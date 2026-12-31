@@ -423,7 +423,7 @@ jobs:
 
       - name: Export workspace patch
         id: export-patch
-        if: ${{ always() && !cancelled() && steps.opts.outputs.export-patch == 'true' && (steps.normalize.outputs.outcome == 'success' || steps.opts.outputs.export-checkpoint == 'true') && steps.normalize.outputs.execution-file-clean == 'true' }}
+        if: ${{ !cancelled() && steps.opts.outputs.export-patch == 'true' && (steps.normalize.outputs.outcome == 'success' || steps.opts.outputs.export-checkpoint == 'true') && (steps.normalize.outputs.execution-file-clean == 'true' || (steps.opts.outputs.export-checkpoint == 'true' && steps.normalize.outputs.failure-class == 'schema-invalid')) }}
         uses: $/.github/actions/run-automation-script
         env:
           STAGE: ${{ inputs.stage }}

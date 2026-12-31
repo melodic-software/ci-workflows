@@ -308,9 +308,9 @@ jobs:
     with:
       stage: ${{ (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'ad-hoc-draft' || 'ad-hoc' }}
       role: ${{ needs.resolve-ad-hoc.outputs.role }}
-      stage-flags: primary=true;metered=${{ needs.resolve-ad-hoc.outputs.use-metered-api-keys }};partitions=1;provider=${{ needs.resolve-ad-hoc.outputs.provider }}
+      stage-flags: primary=true;metered=${{ needs.resolve-ad-hoc.outputs.use-metered-api-keys }};partitions=1;provider=${{ needs.resolve-ad-hoc.outputs.provider }};retry-failed=${{ needs.resolve-ad-hoc.outputs.mode == 'draft-pr' }}
       install-packages: ${{ needs.resolve-ad-hoc.outputs.mode == 'verify' }}
-      options-json: ${{ format('{{"ctx":{0},"context-artifact":{4},"trusted-prompts-only":true,"block-outside-reads":{5},"prompt-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md","json-schema-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json","export-patch":{1},"export-checkpoint":{6},"tool-profile":{2},"checkout-ref":{3}}}', toJSON(needs.resolve-ad-hoc.outputs), (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'true' || 'false', toJSON((needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'workspace-edit' || (needs.resolve-ad-hoc.outputs.mode == 'verify' && 'readonly-verify' || 'readonly-inspect')), toJSON(needs.resolve-ad-hoc.outputs.head-sha || github.sha), toJSON(needs.stage-context-repos.outputs.context-artifact || needs.resolve-ad-hoc.outputs.context-artifact), (needs.resolve-ad-hoc.outputs.harness || 'claude-code') == 'claude-code' && 'true' || 'false', needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'true' || 'false') }}
+      options-json: ${{ format('{{"ctx":{0},"context-artifact":{4},"trusted-prompts-only":true,"block-outside-reads":{5},"prompt-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md","json-schema-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json","export-patch":{1},"export-checkpoint":{6},"soft-fail":{6},"tool-profile":{2},"checkout-ref":{3}}}', toJSON(needs.resolve-ad-hoc.outputs), (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'true' || 'false', toJSON((needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'workspace-edit' || (needs.resolve-ad-hoc.outputs.mode == 'verify' && 'readonly-verify' || 'readonly-inspect')), toJSON(needs.resolve-ad-hoc.outputs.head-sha || github.sha), toJSON(needs.stage-context-repos.outputs.context-artifact || needs.resolve-ad-hoc.outputs.context-artifact), (needs.resolve-ad-hoc.outputs.harness || 'claude-code') == 'claude-code' && 'true' || 'false', needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'true' || 'false') }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -496,5 +496,5 @@ jobs:
     with:
       capability: ${{ inputs.capability }}
       mode: ${{ inputs.mode }}
-      outcome: ${{ needs.publish-ad-hoc-result.outputs.outcome || ((needs.verify-trigger.result == 'failure' || needs.resolve-ad-hoc.result == 'failure') && 'failed') || 'refused' }}
+      outcome: ${{ needs.publish-ad-hoc-result.outputs.outcome || (needs.publish-ad-hoc-result.result == 'skipped' && contains('success skipped', needs.verify-trigger.result) && contains('success skipped', needs.resolve-ad-hoc.result) && 'refused') || 'failed' }}
       results-json: ${{ toJSON(needs) }}

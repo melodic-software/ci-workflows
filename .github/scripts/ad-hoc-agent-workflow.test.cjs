@@ -3,9 +3,11 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
 
-const { evaluate } = require("./actions-expression.cjs");
+const { evaluate, evaluateTemplate, readAssignments } = require("./actions-expression.cjs");
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 const { tiers } = require("../actions/reconcile-ci-budget-failover/runner-tiers.json");
 
@@ -98,6 +100,26 @@ test("a refused preparation stops the agent and returns a code and separate reas
   assert.equal(evaluate(outcome.value, { jobs }), "clean");
 });
 
+function readScriptOutcome(needs) {
+  const dir = makeTemporaryDirectory("ad-hoc-outcome-");
+  const output = path.join(dir, "output");
+  spawnSync(
+    process.execPath,
+    [path.join(REPO_ROOT, ".github/actions/run-ad-hoc-agent-ops/dispatch.mjs")],
+    {
+      env: {
+        PATH: process.env.PATH,
+        AD_HOC_OPERATION: "report-outcome",
+        RUNNER_TEMP: dir,
+        GITHUB_OUTPUT: output,
+        GITHUB_STEP_SUMMARY: path.join(dir, "summary"),
+        RESULTS_JSON: JSON.stringify(needs),
+      },
+    },
+  );
+  return readAssignments(fs.readFileSync(output, "utf8")).outcome;
+}
+
 test("every run that started ends in a job that is named after its outcome", () => {
   const caller = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["report-outcome"];
   assert.equal(caller.uses, "$/.github/workflows/_report-ad-hoc-outcome.yml");
@@ -106,16 +128,24 @@ test("every run that started ends in a job that is named after its outcome", () 
   const job = jobs["report-ad-hoc-outcome"];
   const [step] = job.steps;
   assert.equal(step.with.operation, "report-outcome");
-  const done = { result: "success", outputs: {} };
+  const trusted = { result: "success", outputs: { proceed: "true" } };
+  const ready = { result: "success", outputs: { "should-run": "true" } };
+  const stopped = { result: "success", outputs: { "skip-reason": "push-not-allowed" } };
   const skipped = { result: "skipped", outputs: {} };
   const broken = { result: "failure", outputs: {} };
+  const cancelled = { result: "cancelled", outputs: {} };
   const draft = { result: "success", outputs: { outcome: "changes-unverified" } };
   for (const [trigger, preparation, published, name] of [
-    [done, done, draft, "changes-unverified"],
-    [done, done, skipped, "refused"],
-    [done, skipped, skipped, "refused"],
-    [done, broken, skipped, "failed"],
+    [trusted, ready, draft, "changes-unverified"],
+    [trusted, ready, broken, "failed"],
+    [trusted, ready, cancelled, "failed"],
+    [trusted, stopped, skipped, "refused"],
+    [trusted, skipped, skipped, "refused"],
+    [skipped, skipped, skipped, "refused"],
+    [trusted, broken, skipped, "failed"],
+    [trusted, cancelled, skipped, "failed"],
     [broken, skipped, skipped, "failed"],
+    [cancelled, skipped, skipped, "failed"],
   ]) {
     const needs = {
       "verify-trigger": trigger,
@@ -124,13 +154,14 @@ test("every run that started ends in a job that is named after its outcome", () 
     };
     for (const event of ["workflow_dispatch", "schedule"]) {
       const contexts = { vars: LANES_ENABLED, github: { event_name: event }, needs };
-      assert.equal(evaluate(caller.if, contexts), true);
+      assert.equal(evaluate(caller.if, contexts), event !== "schedule" || trigger !== skipped);
     }
     const inputs = {
       outcome: evaluate(caller.with.outcome, { needs }),
       "results-json": evaluate(caller.with["results-json"], { needs }),
     };
     assert.equal(evaluate(job.name, { inputs }), name);
+    assert.equal(readScriptOutcome(needs), name);
     assert.deepEqual(JSON.parse(evaluate(step.env.RESULTS_JSON, { inputs })), needs);
   }
 });
@@ -154,6 +185,7 @@ test("a change of an agent that stopped early reaches the push of a draft, and o
     };
     const options = JSON.parse(evaluate(template, { needs, github: { sha: "a".repeat(40) } }));
     assert.equal(options["export-checkpoint"], exportsUnfinished, mode);
+    assert.equal(options["soft-fail"], exportsUnfinished, mode);
     if (!exportsUnfinished) continue;
     assert.equal(evaluate(jobs["push-ad-hoc-draft"].if, { needs }), true);
     const gate = jobs["push-ad-hoc-draft"].steps.find(({ id }) => id === "evaluate");
@@ -162,6 +194,42 @@ test("a change of an agent that stopped early reaches the push of a draft, and o
       assert.equal(evaluate(env.AGENT_FAILURE_CLASS, { needs }), "max-turns");
     }
     assert.equal(evaluate(publish.env.AGENT_MAX_TURNS, { needs }), "45");
+  }
+});
+
+test("a stopped agent of a draft keeps its fallback although its job ends green", async () => {
+  const { selectPendingPartitionsPlan } = await import("./partitioned-leg-ops.mjs");
+  const caller = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["run-ad-hoc-agent"];
+  const stage = parseWorkflow(
+    fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/_partitioned-agent-stage.yml"), "utf8"),
+  ).jobs["select-fallback-partitions"];
+  const { env } = stage.steps.find(({ id }) => id === "plan");
+  for (const [mode, result, outcome, failureClass, hasFallback] of [
+    ["draft-pr", "success", "failure", "shell-failed", true],
+    ["draft-pr", "success", "failure", "max-turns", false],
+    ["draft-pr", "success", "success", "", false],
+    ["draft-pr", "failure", "", "", true],
+    ["pr", "failure", "", "", true],
+  ]) {
+    const prepared = { mode, provider: "claude", "use-metered-api-keys": "false" };
+    const inputs = {
+      "stage-flags": evaluateTemplate(caller.with["stage-flags"], {
+        needs: { "resolve-ad-hoc": { outputs: prepared } },
+      }),
+    };
+    const needs = {
+      "run-primary": { result, outputs: { outcome, "failure-class": failureClass } },
+    };
+    const isPlanned = evaluate(stage.if, { inputs, needs });
+    const { run } = selectPendingPartitionsPlan({
+      stage: "ad-hoc-draft",
+      stageFlags: inputs["stage-flags"],
+      priorLeg: "primary",
+      priorResult: evaluate(env.PRIOR_RESULT, { inputs, needs }),
+      priorFailureClass: evaluate(env.PRIOR_FAILURE_CLASS, { needs }) ?? "",
+      partitionMatrixJson: '{"partition":[{"id":"01"}]}',
+    });
+    assert.equal(isPlanned && String(run) === "true", hasFallback, `${mode} ${failureClass}`);
   }
 });
 

@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { HARNESS_DRIVERS } from "#automation-core/agent-execution";
+import actionsExpression from "#scripts/actions-expression.cjs";
 import gitFixtures from "#scripts/git-fixtures.cjs";
 import temporaryDirectories from "#scripts/temporary-directories.cjs";
 import workflowYaml from "#scripts/workflow-yaml";
@@ -101,13 +102,39 @@ test("while the agent runs, git add -A takes the files in new folders and no pla
   assert.deepEqual(staged, Object.keys(FILES_IN_NEW_FOLDERS));
 });
 
-test("a run that ends before the cleanup exports no patch", () => {
+function readExportCondition() {
   const workflow = fs.readFileSync(
     path.join(import.meta.dirname, "../workflows/_execute-agent.yml"),
     "utf8",
   );
   const { steps } = workflowYaml.parseWorkflow(workflow).jobs["run-agent"];
-  const condition = steps.find(({ id }) => id === "export-patch").if;
-  assert.ok(condition.includes("&& !cancelled() &&"));
-  assert.ok(condition.includes("&& steps.normalize.outputs.execution-file-clean == 'true'"));
+  return steps.find(({ id }) => id === "export-patch").if;
+}
+
+test("a run that ends before the cleanup exports no patch", () => {
+  assert.ok(readExportCondition().startsWith("${{ !cancelled() &&"));
+});
+
+test("only a draft keeps the change of a run without a valid report, and a policy stop keeps none", () => {
+  const condition = readExportCondition();
+  for (const [outcome, failureClass, isClean, exportsFinal, exportsCheckpoint] of [
+    ["success", "", "true", true, true],
+    ["failure", "max-turns", "true", false, true],
+    ["failure", "review-unposted", "true", false, true],
+    ["failure", "schema-invalid", "false", false, true],
+    ["failure", "policy-denied", "false", false, false],
+    ["failure", "", "", false, false],
+  ]) {
+    const normalize = {
+      outputs: { outcome, "failure-class": failureClass, "execution-file-clean": isClean },
+    };
+    for (const [checkpoint, isExported] of [
+      ["false", exportsFinal],
+      ["true", exportsCheckpoint],
+    ]) {
+      const opts = { outputs: { "export-patch": "true", "export-checkpoint": checkpoint } };
+      const steps = { opts, normalize };
+      assert.equal(actionsExpression.evaluate(condition, { steps }), isExported, failureClass);
+    }
+  }
 });

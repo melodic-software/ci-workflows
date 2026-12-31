@@ -51,16 +51,6 @@ function resolveFailureClassification(ctx: ExecutionContext): {
 } {
   const resp = ctx.transportResponse;
   const reachedTurnCap = ctx.parsedStream?.stopReasonHint === "max-turns" && !resp?.timedOut;
-  if (ctx.schemaValidationError !== undefined && !reachedTurnCap) {
-    return {
-      status: "error",
-      classified: classifyExecutionFailure({
-        exitCode: resp?.exitCode ?? 1,
-        explicitFailureClass: "schema-invalid",
-        explicitStopReason: "schema-invalid",
-      }),
-    };
-  }
   if (ctx.policyViolations.length > 0) {
     return {
       status: "fail",
@@ -68,6 +58,16 @@ function resolveFailureClassification(ctx: ExecutionContext): {
         exitCode: 1,
         explicitFailureClass: "policy-denied",
         explicitStopReason: "policy-blocked",
+      }),
+    };
+  }
+  if (ctx.schemaValidationError !== undefined && !reachedTurnCap) {
+    return {
+      status: "error",
+      classified: classifyExecutionFailure({
+        exitCode: resp?.exitCode ?? 1,
+        explicitFailureClass: "schema-invalid",
+        explicitStopReason: "schema-invalid",
       }),
     };
   }
