@@ -61,11 +61,7 @@ test("withTranscriptSealing and startLocalOtlpReceiver seal scrubbed artifacts a
       model: "claude-opus-4-6",
       maxTurns: 5,
       allowedTools: ["read"],
-      sandbox: {
-        workspaceDir: tempRoot,
-        readOnlyPaths: [],
-        mode: "external",
-      },
+      sandbox: { workspaceDir: tempRoot, readOnlyPaths: [], mode: "external" },
       traceparent: "00-12121212121212121212121212121212-3434343434343434-01",
       credential: {
         provider: "env",

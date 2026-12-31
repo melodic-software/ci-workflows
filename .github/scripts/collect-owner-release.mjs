@@ -28,11 +28,7 @@ function readHold({ comment, body, meta }) {
   if (meta?.outcome !== "hold") return null;
   const iso = comment.updated_at || comment.created_at;
   if (!Number.isFinite(Date.parse(iso))) return null;
-  return {
-    iso,
-    review: meta.review,
-    commentDigest: sha256Hex(body.replace(HOLD_RECORD, "")),
-  };
+  return { iso, review: meta.review, commentDigest: sha256Hex(body.replace(HOLD_RECORD, "")) };
 }
 
 const isReleaseOfferedOrAccepted = (meta) =>

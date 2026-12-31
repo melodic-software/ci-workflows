@@ -156,10 +156,7 @@ for (const [failureClass, env, expected] of [
     const { publishWork } = await loadPublish();
     const removed = [];
     const { issueAction } = await publishWork({
-      github: issueClient({
-        comments: [],
-        removeLabel: async (request) => removed.push(request),
-      }),
+      github: issueClient({ comments: [], removeLabel: async (request) => removed.push(request) }),
       context,
       core,
       env: { SELECTED_ISSUE: "7", RESOLVE_FAILURE_CLASS: failureClass, ...env },

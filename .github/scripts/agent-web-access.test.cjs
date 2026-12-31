@@ -59,9 +59,7 @@ function blockPrivateAddresses(iptables) {
   const { status } = spawnSync(
     "bash",
     [path.join(isolationDir, "block-private-addresses.sh"), "1001", resolvers],
-    {
-      env: { PATH: `${bin}:${process.env.PATH}`, FAKE_LOG: log },
-    },
+    { env: { PATH: `${bin}:${process.env.PATH}`, FAKE_LOG: log } },
   );
   return { status, rules: fs.readFileSync(log, "utf8").trim().split("\n") };
 }
