@@ -84,9 +84,6 @@ test("the router gives an automation exactly the permissions and secrets that it
       id,
     );
   }
-  const { permissions, secrets } = router.jobs["run-work-admission-after-triage"];
-  assert.deepEqual(permissions, { contents: "read", "id-token": "write", issues: "write" });
-  assert.equal(secrets, undefined);
 });
 
 test("the automations for the default branch start only after its own checks", () => {
@@ -102,7 +99,6 @@ test("the automations for the default branch start only after its own checks", (
     );
   assert.deepEqual(startedAfter("PR Require Checks", "main"), [
     "run-red-main-recovery",
-    "run-work-admission",
     "run-work-implement",
   ]);
   assert.deepEqual(startedAfter("PR Require Checks", "feature"), []);
@@ -110,10 +106,7 @@ test("the automations for the default branch start only after its own checks", (
   assert.deepEqual(startedAfter("On Pull Request Review", "main"), []);
 });
 
-test("a finished pull request run starts neither work admission nor an implementation", () => {
-  const admission = readWorkflow("_automation-work-admission.yml").jobs[
-    "admit-work-items-reactive"
-  ];
+test("a finished pull request run starts no implementation", () => {
   const implementation = readWorkflow("_automation-work-implement.yml").jobs["verify-trigger"];
   const repository = "acme/demo";
   const startedAfter = (change) => {
@@ -127,26 +120,37 @@ test("a finished pull request run starts neither work admission nor an implement
     };
     const event = { workflow_run: run, repository: { private: false } };
     const github = { event_name: "workflow_run", repository, event };
-    return [admission, implementation].map((job) => evaluate(job.if, { github, vars: {} }));
+    return evaluate(implementation.if, { github, vars: {} });
   };
   for (const event of ["push", "schedule", "workflow_dispatch"]) {
-    assert.deepEqual(startedAfter({ event }), [true, true], event);
+    assert.deepEqual(startedAfter({ event }), true, event);
   }
-  assert.deepEqual(startedAfter({ event: "pull_request" }), [false, false]);
-  assert.deepEqual(startedAfter({ conclusion: "failure" }), [false, false]);
+  assert.deepEqual(startedAfter({ event: "pull_request" }), false);
+  assert.deepEqual(startedAfter({ conclusion: "failure" }), false);
   const fork = { full_name: "outsider/demo" };
-  assert.deepEqual(startedAfter({ event: "pull_request", head_repository: fork }), [false, false]);
-  assert.equal(startedAfter({ head_repository: fork })[0], false);
+  assert.deepEqual(startedAfter({ event: "pull_request", head_repository: fork }), false);
 });
 
-test("work admission follows triage only when the trigger was accepted", () => {
-  const { needs, if: condition } = router.jobs["run-work-admission-after-triage"];
-  assert.deepEqual(needs, ["run-issue-triage"]);
-  assert.match(condition, /&& needs\.run-issue-triage\.outputs\.proceed == 'true'/u);
-  assert.equal(
-    readWorkflow("_automation-issue-triage.yml").on.workflow_call.outputs.proceed.value,
-    `\${{ jobs.verify-trigger.outputs.proceed }}`,
-  );
+test("neither a start by hand nor an event of the old queue starts work admission", () => {
+  const startedBy = (event_name, event) =>
+    Object.keys(router.jobs).filter((id) =>
+      evaluate(router.jobs[id].if, {
+        inputs: { allowlist: " work-admission " },
+        github: { event_name, ref: "refs/heads/main", event },
+        needs: { "run-issue-triage": { outputs: { proceed: "true" } } },
+        vars: {},
+      }),
+    );
+  const repository = { default_branch: "main", private: false };
+  const checks = { name: "PR Require Checks", head_branch: "main" };
+  for (const [eventName, event] of [
+    ["workflow_dispatch", { inputs: { automation: "work-admission" } }],
+    ["schedule", { schedule: "23 4 * * *" }],
+    ["workflow_run", { workflow_run: checks }],
+    ["issues", { action: "opened" }],
+  ]) {
+    assert.deepEqual(startedBy(eventName, { ...event, repository }), [], eventName);
+  }
 });
 
 test("the triage job reads untrusted issue text and may only read contents and write issues", () => {
@@ -203,8 +207,6 @@ test("only the run:implement label starts the build of an issue", () => {
   const marked = { action: "field_added", issue_field_value: { option: { name: "agent-ready" } } };
   assert.deepEqual(startedBy(marked), [false, false, false]);
 
-  const caller = readWorkflow("on-automation-event.yml");
-  assert.ok(caller.on.issues.types.includes("labeled"));
   assert.match(jobs["implement-work-item"].with["issue-number"], /github\.event\.issue\.number/u);
   const options = JSON.parse(
     evaluate(jobs["verify-trigger"].with["options-json"], {
@@ -227,7 +229,6 @@ test("a closed issue starts the queue without an issue number, and no other auto
     github: { event_name: "issues", event },
     needs: {
       "verify-trigger": { outputs: { proceed: "true" } },
-      "run-issue-triage": { outputs: {} },
     },
     vars: {},
   };

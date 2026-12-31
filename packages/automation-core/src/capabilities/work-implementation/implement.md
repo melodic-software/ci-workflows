@@ -10,7 +10,7 @@ Implement one agent-ready work item inside the isolated sandbox.
 - `.automation-context/owner-stops.md` (trusted): what the owner reserves.
 - `.automation-context/RESUME_CONTEXT.md` (optional): read first when present to resume.
 - `.automation-context/shared-files.md` (if present): where the files that `shared-files.json` names are, or that they are missing.
-- `playwright` (if on `PATH`): headless Chromium. PNG, JPEG, WebM and MP4 files in `.automation-context/media/` become a run artifact if they total less than 50 MiB, else none does.
+- `playwright` (if on `PATH`): headless Chromium. The run publishes the PNG, JPEG, WebM and MP4 files in `.automation-context/media/` if they total less than 50 MiB, else none. Where evidence belongs: `$STANDARDS_DIR/standards/process/filing-prs-and-issues.md`.
 
 ## Rules
 
