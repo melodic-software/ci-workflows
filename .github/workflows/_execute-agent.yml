@@ -94,7 +94,7 @@ on:
         description: Artifact name holding exported git patch, or empty.
         value: ${{ jobs.run-agent.outputs.patch-artifact }}
       patch-kind:
-        description: Exported patch classification (`final` or `checkpoint`), or empty.
+        description: Exported patch classification (`final`, `checkpoint`, `none`, or `rejected` when the content scan withheld the change), or empty.
         value: ${{ jobs.run-agent.outputs.patch-kind }}
       traceparent:
         description: Propagated W3C `traceparent`.
@@ -423,7 +423,7 @@ jobs:
 
       - name: Export workspace patch
         id: export-patch
-        if: ${{ !cancelled() && steps.opts.outputs.export-patch == 'true' && (steps.normalize.outputs.outcome == 'success' || steps.opts.outputs.export-checkpoint == 'true') && (steps.normalize.outputs.execution-file-clean == 'true' || (steps.opts.outputs.export-checkpoint == 'true' && steps.normalize.outputs.failure-class == 'schema-invalid')) }}
+        if: ${{ !cancelled() && steps.opts.outputs.export-patch == 'true' && (steps.normalize.outputs.outcome == 'success' || steps.opts.outputs.export-checkpoint == 'true') && (steps.normalize.outputs.execution-file-clean == 'true' || (inputs.stage == 'ad-hoc-draft' && steps.normalize.outputs.failure-class == 'schema-invalid')) }}
         uses: $/.github/actions/run-automation-script
         env:
           STAGE: ${{ inputs.stage }}
@@ -431,6 +431,7 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           BASE_SHA: ${{ steps.base-sha.outputs.sha }}
           SETUP_OUTPUTS: ${{ steps.clean-setup.outputs.setup-outputs }}
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
           STAGE_OUTCOME: ${{ steps.normalize.outputs.outcome }}
         with:
           runner: bash

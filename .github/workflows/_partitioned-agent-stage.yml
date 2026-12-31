@@ -66,7 +66,7 @@ on:
         description: Exported patch artifact name from the winning unit when `export-patch` is true.
         value: ${{ jobs.run-fallback.outputs.patch-artifact || (jobs.run-fallback.outputs.outcome != 'success' && jobs.run-primary.outputs.patch-artifact || '') }}
       patch-kind:
-        description: Exported patch classification (`final`, `checkpoint`, or `none`) from the winning unit.
+        description: Exported patch classification (`final`, `checkpoint`, `none`, or `rejected` when the content scan withheld the change) from the winning unit.
         value: ${{ jobs.run-fallback.outputs.patch-artifact != '' && jobs.run-fallback.outputs.patch-kind || (jobs.run-fallback.outputs.outcome != 'success' && jobs.run-primary.outputs.patch-artifact != '' && jobs.run-primary.outputs.patch-kind || jobs.run-fallback.outputs.patch-kind || jobs.run-primary.outputs.patch-kind) }}
       has-structured-success:
         description: "`true` when a structured output artifact was produced with a successful outcome."

@@ -85,6 +85,17 @@ if [[ -n "${SETUP_OUTPUTS:-}" ]]; then
   git_isolated update-index -z --force-remove --stdin <"$SETUP_OUTPUTS"
 fi
 git_isolated diff --cached --binary "$BASE_SHA" >"$patch_path"
+if [[ -s "$patch_path" && "$STAGE" == ad-hoc-draft ]]; then
+  git config --file "$isolated/config" core.bare false
+  git_isolated update-ref --no-deref HEAD "$BASE_SHA"
+  mkdir "$isolated/scan-tools"
+  if ! GIT_DIR="$isolated" GIT_WORK_TREE="$PWD" SCAN_TOOLS_DIR="$isolated/scan-tools" \
+    node "$SCRIPT_DIR/agent-stage-scan-patch.mjs"; then
+    rm -f -- "$patch_path"
+    printf 'patch-kind=rejected\n' >>"$GITHUB_OUTPUT"
+    exit 0
+  fi
+fi
 if [[ -s "$patch_path" ]]; then
   patch_kind="final"
   if [[ "${STAGE_OUTCOME:-success}" != "success" ]]; then

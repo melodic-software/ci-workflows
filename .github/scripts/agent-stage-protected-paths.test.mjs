@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -9,6 +8,8 @@ import actionsExpression from "#scripts/actions-expression.cjs";
 import gitFixtures from "#scripts/git-fixtures.cjs";
 import temporaryDirectories from "#scripts/temporary-directories.cjs";
 import workflowYaml from "#scripts/workflow-yaml";
+
+import { downloadStandards, exportPatch } from "./agent-stage-export-fixture.mjs";
 
 const { commitFiles, git, writeFiles } = gitFixtures;
 
@@ -62,24 +63,10 @@ function startAgent(stage) {
   return { root, repo, baseSha, restoreCheckout, readExclude };
 }
 
-function listExportedFiles({ root, repo, baseSha }, stage) {
-  const output = path.join(root, "github-output");
-  const run = spawnSync("bash", [path.join(import.meta.dirname, "agent-stage-export-patch.sh")], {
-    cwd: repo,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      STAGE: stage,
-      LEG_ID: "primary",
-      RUN_ATTEMPT: "1",
-      BASE_SHA: baseSha,
-      RUNNER_TEMP: root,
-      GITHUB_OUTPUT: output,
-    },
-  });
-  assert.equal(run.status, 0, run.stderr);
-  const patchFile = /^artifact-path=(.+)$/mu.exec(fs.readFileSync(output, "utf8"))[1];
-  const patch = fs.readFileSync(patchFile, "utf8");
+function listExportedFiles(agent, stage) {
+  const standardsDir = stage === "ad-hoc-draft" ? downloadStandards() : "";
+  const { log, patch } = exportPatch(agent, { stage, standardsDir });
+  assert.notEqual(patch, "", log);
   return [...patch.matchAll(/^diff --git a\/.+ b\/(.+)$/gmu)].map(([, name]) => name);
 }
 
@@ -115,26 +102,27 @@ test("a run that ends before the cleanup exports no patch", () => {
   assert.ok(readExportCondition().startsWith("${{ !cancelled() &&"));
 });
 
-test("only a draft keeps the change of a run without a valid report, and a policy stop keeps none", () => {
+test("only an on-demand draft keeps the change of a run without a valid report, and a policy stop keeps none", () => {
   const condition = readExportCondition();
-  for (const [outcome, failureClass, isClean, exportsFinal, exportsCheckpoint] of [
-    ["success", "", "true", true, true],
-    ["failure", "max-turns", "true", false, true],
-    ["failure", "review-unposted", "true", false, true],
-    ["failure", "schema-invalid", "false", false, true],
-    ["failure", "policy-denied", "false", false, false],
-    ["failure", "", "", false, false],
+  const exportsPatch = (stage, checkpoint, normalize) => {
+    const opts = { outputs: { "export-patch": "true", "export-checkpoint": checkpoint } };
+    return actionsExpression.evaluate(condition, { inputs: { stage }, steps: { opts, normalize } });
+  };
+  for (const [outcome, failureClass, isClean, exportsFinal, exportsWork, exportsDraft] of [
+    ["success", "", "true", true, true, true],
+    ["failure", "max-turns", "true", false, true, true],
+    ["failure", "review-unposted", "true", false, true, true],
+    ["failure", "schema-invalid", "false", false, false, true],
+    ["failure", "policy-denied", "false", false, false, false],
+    ["failure", "", "", false, false, false],
   ]) {
     const normalize = {
       outputs: { outcome, "failure-class": failureClass, "execution-file-clean": isClean },
     };
-    for (const [checkpoint, isExported] of [
-      ["false", exportsFinal],
-      ["true", exportsCheckpoint],
-    ]) {
-      const opts = { outputs: { "export-patch": "true", "export-checkpoint": checkpoint } };
-      const steps = { opts, normalize };
-      assert.equal(actionsExpression.evaluate(condition, { steps }), isExported, failureClass);
+    for (const stage of ["work-implementation", "ad-hoc-draft"]) {
+      assert.equal(exportsPatch(stage, "false", normalize), exportsFinal, failureClass);
     }
+    assert.equal(exportsPatch("work-implementation", "true", normalize), exportsWork, failureClass);
+    assert.equal(exportsPatch("ad-hoc-draft", "true", normalize), exportsDraft, failureClass);
   }
 });
