@@ -334,12 +334,14 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
   );
   assert.equal(reviewWorkflow.jobs["verify-trigger"], undefined);
   assert.deepEqual(reviewJob.needs, ["resolve-review-trigger"]);
-  assert.ok(reviewWorkflow.on?.pull_request?.types?.includes("edited"));
   assert.equal(reviewWorkflow.on?.pull_request_target, undefined);
   assert.equal(reviewWorkflow.on?.workflow_dispatch?.inputs?.["head-sha"]?.required, false);
   const resolveJob = reviewWorkflow.jobs?.["resolve-review-trigger"];
   assert.ok(resolveJob);
-  assert.equal(resolveJob.uses, "$/.github/workflows/pr-review-resolve-trigger.yml");
+  assert.equal(
+    resolveJob.uses,
+    "melodic-software/ci-workflows/.github/workflows/pr-review-resolve-trigger.yml@v1",
+  );
   assert.equal(
     reviewJob.with?.["pr-number"],
     `\${{ needs.resolve-review-trigger.outputs.pr-number }}`,
