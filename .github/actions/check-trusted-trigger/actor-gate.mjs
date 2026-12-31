@@ -159,8 +159,9 @@ async function checkIssueSender({ issueAuthor, requireKind, lanesAppId, ...param
   if (issueAuthor) requireOpenedByAuthor(event);
   const hasFilter =
     parseAppLabels(appLabel).length > 0 || appField !== null || appFieldName !== null;
-  const isLanesApp = lanesAppId !== null && event.sender?.id === lanesAppId;
-  if (hasFilter && requireKind === "human" && isLanesApp) {
+  const isUnlistedLanesApp =
+    lanesAppId !== null && event.sender?.id === lanesAppId && !params.botSenderIds.has(lanesAppId);
+  if (hasFilter && requireKind === "human" && isUnlistedLanesApp) {
     return checkAppLabel({ ...params, lanesAppId });
   }
   requireTrustedSender(params);
