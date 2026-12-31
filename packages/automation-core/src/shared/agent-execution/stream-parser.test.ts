@@ -28,11 +28,7 @@ function makeInvocation(overrides?: Partial<AgentInvocation>): AgentInvocation {
     model: "stub-model-1",
     maxTurns: 8,
     allowedTools: ["read"],
-    sandbox: {
-      workspaceDir: process.cwd(),
-      readOnlyPaths: [],
-      mode: "external",
-    },
+    sandbox: { workspaceDir: process.cwd(), readOnlyPaths: [], mode: "external" },
     traceparent: "00-11111111111111111111111111111111-2222222222222222-01",
     credential: {
       provider: "env",

@@ -120,6 +120,11 @@ function handleEvaluateWorkTriageDedup(ctx: CommandExecutionContext): CommandRes
       "body-sha256": decision.bodySha256,
       "existing-comment-id": trustedTriage?.comment.id ?? "",
       "dedup-reason": decision.reason,
+      "restore-todo": String(
+        decision.reason === "body-unchanged" &&
+          trustedTriage?.marker.meta.outcome === "ready" &&
+          trustedTriage.marker.meta.next_action === "implement",
+      ),
     },
     summaryMarkdown: "",
   };

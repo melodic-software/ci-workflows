@@ -55,8 +55,8 @@ function readJson(filePath: string): JsonObject {
 const repoRoot = findRepoRoot();
 const schemasDir = path.join(repoRoot, "schemas", "v1");
 
-test("CAPABILITY_METADATA covers all 17 capabilities without any fast-tier stage default", () => {
-  assert.equal(CAPABILITY_IDS.length, 17);
+test("CAPABILITY_METADATA covers all 16 capabilities without any fast-tier stage default", () => {
+  assert.equal(CAPABILITY_IDS.length, 16);
   assert.ok(CAPABILITY_IDS.includes("merge-risk-classifier"));
   assert.ok(STAGE_IDS.includes("merge-risk-classifier"));
   assert.equal(CAPABILITY_METADATA["merge-risk-classifier"].workType, "review");

@@ -25,7 +25,7 @@ test("work triage deduplicates unchanged body and linked open PRs with opaque Wo
     state: "open",
     user: { login: "alice" },
     author_association: "MEMBER",
-    labels: ["agent-ready"],
+    labels: ["run:implement"],
   });
 
   const sha = computeWorkItemBodySha256(issue.body);
@@ -102,7 +102,7 @@ test("work triage admission, preclassification, and handoff preserve #1454/#1456
     state: "open",
     user: { login: "alice" },
     author_association: "OWNER",
-    labels: ["agent-ready"],
+    labels: ["run:implement"],
   });
 
   const admission = evaluateWorkTriageAdmission({ ...issue, authorTrusted: true });

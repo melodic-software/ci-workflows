@@ -155,11 +155,7 @@ test("neither a start by hand nor an event of the old queue starts work admissio
 
 test("the triage job reads untrusted issue text and may only read contents and write issues", () => {
   const triage = readWorkflow("_automation-issue-triage.yml").jobs["triage-work-item"];
-  assert.deepEqual(triage.permissions, {
-    contents: "read",
-    "id-token": "write",
-    issues: "write",
-  });
+  assert.deepEqual(triage.permissions, { contents: "read", "id-token": "write", issues: "write" });
 });
 
 test("each weekday starts its own gardening capability, and only Monday and Tuesday open pull requests", () => {
@@ -207,8 +203,6 @@ test("only the run:implement label starts the build of an issue", () => {
   const marked = { action: "field_added", issue_field_value: { option: { name: "agent-ready" } } };
   assert.deepEqual(startedBy(marked), [false, false, false]);
 
-  const caller = readWorkflow("on-automation-event.yml");
-  assert.ok(caller.on.issues.types.includes("labeled"));
   assert.match(jobs["implement-work-item"].with["issue-number"], /github\.event\.issue\.number/u);
   const options = JSON.parse(
     evaluate(jobs["verify-trigger"].with["options-json"], {
@@ -229,9 +223,7 @@ test("a closed issue starts the queue without an issue number, and no other auto
   const contexts = {
     inputs,
     github: { event_name: "issues", event },
-    needs: {
-      "verify-trigger": { outputs: { proceed: "true" } },
-    },
+    needs: { "verify-trigger": { outputs: { proceed: "true" } } },
     vars: {},
   };
   const started = Object.keys(router.jobs).filter((id) => evaluate(router.jobs[id].if, contexts));

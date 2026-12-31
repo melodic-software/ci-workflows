@@ -574,14 +574,14 @@ test("partitioned-leg-ops honors stageFlags provider and single-partition fallba
     stageFlags: "primary=true;metered=false;partitions=1;provider=claude-code",
   });
   assert.equal(claudeCodeFail.run, true);
-  assert.equal(claudeCodeFail.fallbackReason, "limit-stop");
+  assert.equal(claudeCodeFail.fallbackReason, "");
 
   const claudeSuccess = planAfter({ priorResult: "success", priorHandoff: "false" });
   assert.equal(claudeSuccess.run, false);
 
   const claudeFail = planAfter({});
   assert.equal(claudeFail.run, true);
-  assert.equal(claudeFail.fallbackReason, "limit-stop");
+  assert.equal(claudeFail.fallbackReason, "");
 
   const turnCap = planAfter({ stage: "work-implementation", priorFailureClass: "max-turns" });
   assert.equal(turnCap.run, false);

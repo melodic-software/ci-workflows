@@ -222,11 +222,7 @@ for (const stage of ["code-review", "architecture-scanning"] as const) {
         model: "claude-opus-4-6",
         maxTurns: 10,
         allowedTools: ["Read"],
-        sandbox: {
-          workspaceDir: workDir,
-          readOnlyPaths: [],
-          mode: "external",
-        },
+        sandbox: { workspaceDir: workDir, readOnlyPaths: [], mode: "external" },
         traceparent: `00-${"1".repeat(32)}-${"2".repeat(16)}-01`,
         credential: {
           provider: "env",

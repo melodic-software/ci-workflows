@@ -33,10 +33,7 @@ function unpublishedCause(result, env) {
     return { reason: result.publishBlockedReason, nextStep: result.publishNextStep };
   }
   if (env.REFUSAL_REASON) {
-    return {
-      reason: env.REFUSAL_REASON,
-      nextStep: "Remove this cause, then start the run again.",
-    };
+    return { reason: env.REFUSAL_REASON, nextStep: "Remove this cause, then start the run again." };
   }
   return {
     reason: "the run stored no result, so its log is the only source",
