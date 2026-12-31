@@ -19,9 +19,7 @@ const RUFF_SCHEMA = JSON.stringify({
   $schema: "https://json-schema.org/draft/2020-12/schema",
   type: "object",
   additionalProperties: false,
-  properties: {
-    "line-length": { type: "integer", minimum: 1 },
-  },
+  properties: { "line-length": { type: "integer", minimum: 1 } },
 });
 
 function createTombiStandards(t) {
@@ -99,9 +97,7 @@ test("tombi validates against standards offline schemas when repository has no t
     [["ruff.toml", "jsonschema/type-mismatch"]],
   );
 
-  const valid = checkTombiScenario(t, {
-    edit: { "ruff.toml": "line-length = 100\n" },
-  });
+  const valid = checkTombiScenario(t, { edit: { "ruff.toml": "line-length = 100\n" } });
   assert.equal(valid.ok, true);
   assert.deepEqual(valid.blockingFindings, []);
 });
@@ -136,10 +132,7 @@ test("repo-local tombi.toml and pyproject.toml tool.tombi take precedence over s
 
 test("adding a repo-local tombi.toml in a PR cannot hide a standards offline-schema finding", (t) => {
   const result = checkTombiScenario(t, {
-    edit: {
-      "tombi.toml": 'toml-version = "v1.0.0"\n',
-      "ruff.toml": 'line-length = "bad"\n',
-    },
+    edit: { "tombi.toml": 'toml-version = "v1.0.0"\n', "ruff.toml": 'line-length = "bad"\n' },
   });
   assert.equal(result.ok, false);
   assert.ok(

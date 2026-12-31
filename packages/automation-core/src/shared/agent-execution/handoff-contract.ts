@@ -1,4 +1,9 @@
-import type { AuthMode, FailureClass, HandoffReason } from "#shared/kernel/index.ts";
+import {
+  type AuthMode,
+  type FailureClass,
+  type HandoffReason,
+  LIMIT_FAILURE_CLASSES,
+} from "#shared/kernel/index.ts";
 
 import {
   classifyExecutionFile,
@@ -179,6 +184,15 @@ export function judgeLeg({
     failureClass = "rate-limit";
   }
   return { failureClass, resets: failureClass === "rate-limit" ? resetsAt : null, messages };
+}
+
+export function refusalResetsAt(run: {
+  readonly failureClass: FailureClass | undefined;
+  readonly limitRejected?: boolean | undefined;
+  readonly resetsAt?: string | null | undefined;
+}): string | null {
+  const refused = run.limitRejected && LIMIT_FAILURE_CLASSES.has(run.failureClass ?? "");
+  return refused ? (run.resetsAt ?? null) : null;
 }
 
 export interface AdapterHandoffInput {

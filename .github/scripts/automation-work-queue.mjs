@@ -33,16 +33,16 @@ import {
 export { getCandidateSkipReason, parseLatestFailureMarker };
 
 export const WORK_READY_ISSUES_QUERY =
-  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } } }";
+  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body createdAt author { __typename login } } } labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } } } } } }";
 
 export const WORK_READY_ISSUES_FALLBACK_QUERY =
-  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } } }";
+  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body createdAt author { __typename login } } } labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } } } } } }";
 
 export const WORK_EXPLICIT_ISSUE_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body createdAt author { __typename login } } } labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } } } } }";
 
 export const WORK_EXPLICIT_ISSUE_FALLBACK_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body createdAt author { __typename login } } } labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } } } } }";
 
 export const WORK_ISSUE_COMMENTS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { issue(number: $number) { comments(last: 100, before: $cursor) { pageInfo { hasPreviousPage startCursor } nodes { databaseId author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation editor { __typename login } lastEditedAt createdAt body bodyText } } } } }";
@@ -481,13 +481,14 @@ export async function fetchIssueCommentsByRest(github, repo, issueNumber) {
   return Array.isArray(res) ? res : res?.data || [];
 }
 
-export async function readLatestFailure(github, repo, number, comments) {
+export async function readLatestFailure(github, repo, number, issue) {
+  const { comments } = issue;
   const total = comments?.totalCount ?? 0;
   if (total <= (comments?.nodes ?? []).length) {
-    return parseLatestFailureMarker(comments?.nodes);
+    return parseLatestFailureMarker(comments?.nodes, issue);
   }
   const all = await fetchIssueComments(github, repo, number).catch(() => []);
-  return all.length < total ? UNREAD_COMMENTS : parseLatestFailureMarker(all);
+  return all.length < total ? UNREAD_COMMENTS : parseLatestFailureMarker(all, issue);
 }
 
 async function graphqlWithSubIssueFallback(github, primaryQuery, fallbackQuery, variables) {
@@ -644,7 +645,7 @@ async function pickExplicitIssue({ number, ...intake }) {
   if (node) {
     const queued = readQueuedItem(node, { statusField, openIssueNumbers: null });
     const latestFailure =
-      queued.size === "large" ? null : await readLatestFailure(github, repo, number, node.comments);
+      queued.size === "large" ? null : await readLatestFailure(github, repo, number, node);
     const { deps, openIds } = await resolveExplicitDependencies({
       github,
       repo,
@@ -685,7 +686,7 @@ async function pickReadyIssues({ openPullRequests, ...intake }) {
       item.size === "large" || item.openSubIssuesCount > 0 || item.deps.blockedByCount > 0;
     const latestFailure = isBlocked
       ? null
-      : await readLatestFailure(github, repo, issue.number, issue.comments);
+      : await readLatestFailure(github, repo, issue.number, issue);
     const picked = await pickIfEligible({
       ...intake,
       item: { ...item, latestFailure },

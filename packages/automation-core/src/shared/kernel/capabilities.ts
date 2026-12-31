@@ -21,7 +21,6 @@ export const CAPABILITY_IDS = Object.freeze([
   "code-simplification",
   "code-tidying",
   "architecture-scanning",
-  "mutation-testing",
   "telemetry-analysis",
   "ad-hoc",
 ] as const);
@@ -218,16 +217,6 @@ export const CAPABILITY_METADATA: Readonly<Record<CapabilityId, CapabilityMetada
       usesAgentInference: true,
       requiresSplitRunners: true,
     }),
-    "mutation-testing": defineCapability({
-      id: "mutation-testing",
-      workflowFile: "run-mutation-tests.yml",
-      workType: "mutation-testing",
-      defaultModelLevel: "balanced",
-      defaultAutonomyTier: 1,
-      allowedEffects: ["read-only", "comment", "label", "issue-write"],
-      usesAgentInference: true,
-      requiresSplitRunners: true,
-    }),
     "telemetry-analysis": defineCapability({
       id: "telemetry-analysis",
       workflowFile: "analyze-telemetry.yml",
@@ -329,8 +318,6 @@ const STAGE_AGENT_EFFECTS: Readonly<Record<string, readonly AllowedEffect[]>> = 
   research: READ_ONLY_EFFECTS,
   "architecture-scanning": READ_ONLY_EFFECTS,
   "scan-architecture": READ_ONLY_EFFECTS,
-  "mutation-testing": READ_ONLY_EFFECTS,
-  "run-mutation-tests": READ_ONLY_EFFECTS,
   "repository-checks": READ_ONLY_EFFECTS,
   "run-checks": READ_ONLY_EFFECTS,
   checks: READ_ONLY_EFFECTS,

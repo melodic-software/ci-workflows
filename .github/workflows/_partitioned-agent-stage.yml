@@ -75,11 +75,11 @@ on:
         description: "`true` when both structured output and final exported patch artifacts were produced."
         value: ${{ (jobs.run-fallback.outputs.structured-output-artifact || jobs.run-primary.outputs.structured-output-artifact) != '' && (jobs.run-fallback.outputs.patch-artifact || (jobs.run-fallback.outputs.outcome != 'success' && jobs.run-primary.outputs.patch-artifact || '')) != '' && (jobs.run-fallback.outputs.patch-artifact != '' && jobs.run-fallback.outputs.patch-kind || (jobs.run-fallback.outputs.outcome != 'success' && jobs.run-primary.outputs.patch-artifact != '' && jobs.run-primary.outputs.patch-kind || jobs.run-fallback.outputs.patch-kind || jobs.run-primary.outputs.patch-kind)) == 'final' }}
       partition-outcomes:
-        description: Semicolon-separated leg outcome rows (`leg,result,failureClass,laneClass,handoff`) for verdict reduction.
+        description: Semicolon-separated leg outcome rows (`leg,result,failureClass,laneClass,handoff,resetsAt`) for verdict reduction. `resetsAt` is empty unless a limit refused the leg and named the time.
         value: >-
-          ${{ format('primary,{0},{1},{2},{3};fallback,{4},{5},{6},',
-            jobs.run-primary.outputs.outcome || jobs.run-primary.result || 'skipped', jobs.run-primary.outputs.failure-class, jobs.run-primary.outputs.failure-class, jobs.run-primary.outputs.handoff,
-            jobs.run-fallback.outputs.outcome || jobs.run-fallback.result || 'skipped', jobs.run-fallback.outputs.failure-class, jobs.run-fallback.outputs.failure-class) }}
+          ${{ format('primary,{0},{1},{2},{3},{4};fallback,{5},{6},{7},,{8}',
+            jobs.run-primary.outputs.outcome || jobs.run-primary.result || 'skipped', jobs.run-primary.outputs.failure-class, jobs.run-primary.outputs.failure-class, jobs.run-primary.outputs.handoff, jobs.run-primary.outputs.credential-resets,
+            jobs.run-fallback.outputs.outcome || jobs.run-fallback.result || 'skipped', jobs.run-fallback.outputs.failure-class, jobs.run-fallback.outputs.failure-class, jobs.run-fallback.outputs.credential-resets) }}
       traceparent:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.run-fallback.outputs.traceparent || jobs.run-primary.outputs.traceparent }}

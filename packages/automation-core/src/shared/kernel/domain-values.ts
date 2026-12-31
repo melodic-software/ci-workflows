@@ -19,7 +19,6 @@ export const WORK_TYPES = Object.freeze([
   "exploration",
   "research",
   "architecture",
-  "mutation-testing",
   "simplification",
   "tidying",
   "telemetry",

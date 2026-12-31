@@ -36,9 +36,7 @@ function isolated(file, imports = {}) {
 }
 
 const scenario = () => ({
-  github: {
-    rest: { pulls: {}, repos: { getContent: async () => ({ data: STANDARDS }) } },
-  },
+  github: { rest: { pulls: {}, repos: { getContent: async () => ({ data: STANDARDS }) } } },
   context: { repo: { owner: "example", repo: "demo" } },
   pr,
   env: { PUBLISHER_ALLOWLIST: '["actions/*"]', REVIEW_ONLY_DEPENDENCIES: "[]" },

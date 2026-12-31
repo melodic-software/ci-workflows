@@ -1,7 +1,6 @@
 "use strict";
 
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
@@ -20,27 +19,6 @@ const hideTraceIds = (bytes) =>
     bytes.toString("latin1").replace(TRACE_ID, (_, key) => `${key}${"x".repeat(32)}`),
     "latin1",
   );
-const IMPORTS =
-  /\bfrom\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]?([^'")]*)/gmu;
-
-function writeGate(content, temp) {
-  const directory = fs.mkdtempSync(path.join(temp, "custom-gate-"));
-  const gate = path.join(directory, "custom-gate.mjs");
-  fs.writeFileSync(gate, content, { flag: "wx", mode: 0o444 });
-  return gate;
-}
-
-function checkImports(text) {
-  const specifiers = [...text.matchAll(IMPORTS)].map((match) => match[1] ?? match[2] ?? match[3]);
-  if (specifiers.some((name) => !name.startsWith("node:")))
-    throw new Error("the gate imports more than node builtins");
-}
-
-function callerGate(gatePath, temp) {
-  const text = fs.readFileSync(path.resolve(gatePath), "utf8");
-  checkImports(text);
-  return writeGate(text, temp);
-}
 
 function scanPaths({ scanLeak, hitFingerprint }, entries, { telemetry = false } = {}) {
   let warned = false;
@@ -112,9 +90,7 @@ function lstatOrNull(at) {
 
 async function scan(env, gatePath) {
   try {
-    const temp = env.RUNNER_TEMP || os.tmpdir();
-    const gate = gatePath ?? (env.SCAN_GATE ? callerGate(env.SCAN_GATE, temp) : DEFAULT_GATE);
-    const gateModule = await import(pathToFileURL(gate).href);
+    const gateModule = await import(pathToFileURL(gatePath ?? DEFAULT_GATE).href);
     if (typeof gateModule.scanLeak !== "function") throw new Error("the gate exports no scanLeak");
     return scanPaths(gateModule, String(env.SCAN_PATHS ?? "").split(/\r?\n/u), {
       telemetry: env.SCAN_TELEMETRY === "true",
@@ -160,7 +136,7 @@ async function main(env = process.env, gatePath = null) {
   return 0;
 }
 
-module.exports = { DEFAULT_GATE, checkImports, main, scanPaths };
+module.exports = { DEFAULT_GATE, main, scanPaths };
 
 if (require.main === module) {
   main().then(
