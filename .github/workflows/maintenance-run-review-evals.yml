@@ -5,6 +5,7 @@ on:
     - cron: "23 6 * * *"
     - cron: "41 7 1 * *"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, unlabeled]
     paths:
       - "evals/pr-review/**"
       - "packages/automation-core/src/**"
@@ -46,12 +47,13 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  # Why: a release does not change the commit, so it waits for the run of that commit.
+  cancel-in-progress: ${{ github.event.action != 'ready_for_review' && github.event.action != 'unlabeled' }}
 
 jobs:
   run-pr-review-evals:
     name: Run PR Review Evals
-    if: (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch')
+    if: ${{ (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') && github.event.action != 'ready_for_review' && github.event.action != 'unlabeled' }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 15
     cache-mode: none
@@ -93,7 +95,9 @@ jobs:
     timeout-minutes: 10
     cache-mode: none
     permissions:
+      actions: read
       contents: read
+      pull-requests: read
     outputs:
       lanes: ${{ steps.plan.outputs.lanes }}
     steps:
@@ -113,7 +117,10 @@ jobs:
         env:
           EVALS_DISABLED: ${{ vars.CLAUDE_EVALS_DISABLED }}
           EVENT_SCHEDULE: ${{ github.event.schedule }}
+          GH_TOKEN: ${{ github.token }}
           HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PULL_NUMBER: ${{ github.event.pull_request.number }}
           LIVE_LANES: ${{ inputs['live-lanes'] }}
           LIVE_REPS: ${{ inputs.reps }}
           LIVE_CASES: ${{ inputs.cases }}
