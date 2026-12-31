@@ -50,7 +50,7 @@ import {
   shareStandards,
   writeLimits,
 } from "./shell-isolation.ts";
-import { handleClaudeEvent, parseClaudeLiveLogLine } from "./stream-claude.ts";
+import { handleClaudeEvent, isClaudeResultLine, parseClaudeLiveLogLine } from "./stream-claude.ts";
 import {
   addSubagentTools,
   claudeSubagentSupport,
@@ -188,6 +188,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       handleEvent: handleClaudeEvent,
     });
   },
+  isResultLine: isClaudeResultLine,
   parseLiveLogLine: parseClaudeLiveLogLine,
   inspectWebAccess: inspectClaudeWebAccess,
   verifyManagedSettings(input: HarnessManagedSettingsCheckInput) {

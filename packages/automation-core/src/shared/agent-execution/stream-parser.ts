@@ -15,6 +15,7 @@ export interface ParseAgentStreamOptions {
   readonly driver?: HarnessDriver | undefined;
   readonly registry?: HarnessRegistry | undefined;
   readonly handleEvent?: StreamEventHandler | undefined;
+  readonly resultKept?: boolean | undefined;
 }
 
 export function parseAgentStream(
@@ -30,5 +31,5 @@ export function parseAgentStream(
     return parseJsonLinesStream(stdout, stdoutCut, { harness, handleEvent: options.handleEvent });
   }
   const driver = options.driver ?? registry.getDriver(options.harness ?? registry.defaultHarnessId);
-  return driver.parseStream(stdout, stdoutCut);
+  return driver.parseStream(stdout, stdoutCut, options.resultKept);
 }

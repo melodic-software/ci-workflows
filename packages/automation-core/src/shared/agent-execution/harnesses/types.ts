@@ -84,7 +84,8 @@ export interface HarnessDriver {
   readonly mutatingTools: readonly string[];
   readonly subagents?: SubagentSupport | undefined;
   resolveTools(requestedTools: readonly string[]): readonly string[];
-  parseStream(stdout: string, stdoutCut?: boolean): ParsedStreamResult;
+  parseStream(stdout: string, stdoutCut?: boolean, resultKept?: boolean): ParsedStreamResult;
+  isResultLine?(line: string): boolean;
   inspectWebAccess?(
     stdout: string,
     prepared: Pick<PreparedHarnessInvocation, "shellReachesAllHosts">,
