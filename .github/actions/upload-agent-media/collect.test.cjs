@@ -85,6 +85,19 @@ test("text with the name of an image or a video is not collected, and the log sa
   assert.deepEqual(collect((checkout) => putMedia(checkout, disguised)).files, []);
 });
 
+test("a name that an artifact cannot hold does not stop the other files", () => {
+  const { files, stderr } = collect((checkout) =>
+    putMedia(checkout, {
+      "at 12:30.png": PNG,
+      "line\nbreak.png": PNG,
+      "a?/b.png": PNG,
+      "shot.png": PNG,
+    }),
+  );
+  assert.deepEqual(files, ["shot.png"]);
+  assert.match(stderr, /::warning::3 of the agent's/u);
+});
+
 test("only media that the credential scan found clean is uploaded", () => {
   const { steps } = parseWorkflow(fs.readFileSync(path.join(__dirname, "action.yml"), "utf8")).runs;
   const [collected, scanned, uploaded] = steps;
@@ -138,11 +151,18 @@ test("a link never publishes a file from outside the media folder", () => {
 
 test("media over the limit is not uploaded, and the log says so", () => {
   const { files, stderr } = collect(
-    (checkout) => putMedia(checkout, { "long.webm": Buffer.alloc(1024 * 1024) }),
+    (checkout) =>
+      putMedia(checkout, { "long.webm": Buffer.concat([WEBM, Buffer.alloc(1024 * 1024)]) }),
     { MEDIA_LIMIT_MIB: "1" },
   );
   assert.deepEqual(files, []);
   assert.match(stderr, /::warning::.*1 MiB.*limit/u);
+
+  const disguised = collect(
+    (checkout) => putMedia(checkout, { "a.png": Buffer.alloc(1024 * 1024), "shot.png": PNG }),
+    { MEDIA_LIMIT_MIB: "1" },
+  );
+  assert.deepEqual(disguised.files, ["shot.png"]);
 });
 
 test("the agent job uploads media of a run with Playwright after the credential scan and before the patch export removes the folder", () => {
