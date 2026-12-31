@@ -1,0 +1,29 @@
+name: Maintenance Delete Evidence Caller
+
+on:
+  schedule:
+    - cron: "52 4 * * *"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Report what would be deleted and delete nothing.
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  maintenance-delete-evidence:
+    name: Maintenance Delete Evidence
+    if: ${{ github.ref == 'refs/heads/main' && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    uses: $/.github/workflows/maintenance-delete-evidence.yml
+    with:
+      dry-run: ${{ github.event_name != 'schedule' && inputs.dry-run }}

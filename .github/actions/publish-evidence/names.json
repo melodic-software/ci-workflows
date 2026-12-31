@@ -1,0 +1,4 @@
+{
+  "name": "pr-{number}-evidence",
+  "extensions": { "webm": "webm", "mp4": "mp4", "png": "png", "jpg": "jpg", "jpeg": "jpg" }
+}
