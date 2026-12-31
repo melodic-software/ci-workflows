@@ -44,8 +44,7 @@ export const OPERATIONS = Object.freeze({
     (await partitionedLeg()).selectPendingPartitions(runtime),
   "pr-review:collect-owner-release": async (runtime) =>
     (await prReviewOwnerRelease()).collectOwnerReleaseEvidence(runtime),
-  "pr-review:fetch-metadata": async (runtime) =>
-    (await prReview()).fetchPrMetadataAndThreads(runtime),
+  "pr-review:fetch-metadata": async (runtime) => (await prReview()).fetchPrMetadata(runtime),
   "pr-review:find-approval-environment": async (runtime) =>
     (await prReviewApproval()).findApprovalEnvironment(runtime),
   "pr-review:publish-verdict": async (runtime) => (await prReview()).publishPrVerdict(runtime),

@@ -83,9 +83,6 @@ on:
       verify-hold:
         description: Fail-closed `verifyHold` gate boolean string.
         value: ${{ jobs.publish-pipeline-verdict.outputs.verify-hold }}
-      auto-resolved-threads:
-        description: Count of non-protected bot review threads auto-resolved.
-        value: ${{ jobs.publish-pipeline-verdict.outputs.auto-resolved-threads }}
       pipeline-outcome:
         description: Consolidated pipeline outcome (`pass`, `waiting`, `hold`, or `fail`).
         value: ${{ jobs.publish-pipeline-verdict.outputs.pipeline-outcome }}
@@ -214,7 +211,6 @@ jobs:
       security-review-verdict: ${{ steps.publish.outputs.security-review-verdict }}
       spec-verify-status: ${{ steps.publish.outputs.spec-verify-status }}
       verify-hold: ${{ steps.publish.outputs.verify-hold }}
-      auto-resolved-threads: ${{ steps.publish.outputs.auto-resolved-threads }}
       pipeline-outcome: ${{ steps.publish.outputs.pipeline-outcome }}
       approval-environment: ${{ steps.publish.outputs.approval-environment }}
       mint-skip-status: ${{ steps.mint.outputs.skip-status }}

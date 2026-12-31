@@ -10,7 +10,6 @@ import {
   parsePrTemplateSections,
   renderStageStepSummary,
   resolvePrTemplateMarkdown,
-  triageBotThreads,
   withoutContradictingNoIssueLine,
 } from "#automation-core";
 
@@ -23,7 +22,6 @@ import {
   writeRequestedOutputFile,
 } from "./payload.ts";
 import { safeResolveWithin } from "./shared.ts";
-import { normalizeReviewThreads } from "./unblock-validate.ts";
 import {
   normalizeActiveWork,
   normalizeClaimedWorkIds,
@@ -88,33 +86,6 @@ function handleAllocateWipSlots(ctx: CommandExecutionContext): CommandResult {
         ? `Allocated ${first.slotId} to work item #${first.workItemId}`
         : "No eligible work item allocated",
       detailsBody: `occupied=${occupiedCount}/${maxOpenWorkPullRequests}, state=${workAdmissionState}`,
-    }),
-  };
-}
-
-function handleTriageBotThreads(ctx: CommandExecutionContext): CommandResult {
-  const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const summary = triageBotThreads(
-    normalizeReviewThreads(payload.threads),
-    toNonEmptyStrings(payload.extraTrustedBots),
-  );
-  const totalTriaged =
-    summary.autoResolvableBotThreadIds.length +
-    summary.activeBotThreadIds.length +
-    summary.humanOpenThreadIds.length;
-  return {
-    outputs: {
-      "result-json": JSON.stringify(summary),
-      "auto-resolve-ids": JSON.stringify(summary.autoResolvableBotThreadIds),
-      "fix-required-ids": JSON.stringify(summary.activeBotThreadIds),
-      "escalate-human-ids": JSON.stringify(summary.humanOpenThreadIds),
-      "invariant-protected-count": String(summary.humanOpenThreadIds.length),
-    },
-    summaryMarkdown: renderStageStepSummary({
-      stageId: "bot-thread-triage",
-      status: "pass",
-      summary: `Triaged ${totalTriaged} unresolved thread(s)`,
-      detailsBody: `autoResolve=${summary.autoResolvableBotThreadIds.length}, fixRequired=${summary.activeBotThreadIds.length}, escalateHuman=${summary.humanOpenThreadIds.length}`,
     }),
   };
 }
@@ -248,7 +219,6 @@ export const WORK_SIMPLIFY_COMMANDS: readonly [
   (ctx: CommandExecutionContext) => CommandResult,
 ][] = [
   ["allocate-wip-slots", handleAllocateWipSlots],
-  ["triage-bot-threads", handleTriageBotThreads],
   ["resolve-pr-template", handleResolvePrTemplate],
   ["normalize-pr-body", handleNormalizePrBody],
 ];

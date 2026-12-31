@@ -400,18 +400,6 @@ outputs:
   admitted-ids:
     description: JSON array of admitted work item identifiers.
     value: ${{ steps.run.outputs.admitted-ids }}
-  auto-resolve-ids:
-    description: JSON array of bot thread IDs cleared for auto-resolution.
-    value: ${{ steps.run.outputs.auto-resolve-ids }}
-  fix-required-ids:
-    description: JSON array of thread IDs requiring a code fix.
-    value: ${{ steps.run.outputs.fix-required-ids }}
-  escalate-human-ids:
-    description: JSON array of thread IDs escalated to a human reviewer.
-    value: ${{ steps.run.outputs.escalate-human-ids }}
-  invariant-protected-count:
-    description: Count of threads protected from auto-resolve by invariants.
-    value: ${{ steps.run.outputs.invariant-protected-count }}
   already-triaged:
     description: "`true` when a matching trusted triage comment exists."
     value: ${{ steps.run.outputs.already-triaged }}

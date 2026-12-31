@@ -70,14 +70,19 @@ test("dependabot classifier separates safe bumps, review-only deps, major bumps,
 });
 
 test("bot thread triage and auto-merge eligibility validate all PR gates cleanly", () => {
+  const codex = { __typename: "Bot", login: "chatgpt-codex-connector" };
+  const person = { __typename: "User", login: "alice" };
   const triage = triageBotThreads([
-    { id: "t1", resolved: false, outdated: true, authorLogin: "chatgpt-codex-connector[bot]" },
-    { id: "t2", resolved: false, outdated: false, authorLogin: "chatgpt-codex-connector[bot]" },
-    { id: "t3", resolved: false, outdated: true, authorLogin: "alice" },
+    { id: "t1", resolved: false, outdated: true, authors: [codex, codex] },
+    { id: "t2", resolved: false, outdated: false, authors: [codex] },
+    { id: "t3", resolved: false, outdated: true, authors: [codex, person] },
+    { id: "t4", resolved: false, outdated: true, authors: [codex, null] },
+    { id: "t5", resolved: false, outdated: true, authors: [] },
+    { id: "t6", resolved: true, outdated: true, authors: [codex] },
   ]);
   assert.deepEqual(triage.autoResolvableBotThreadIds, ["t1"]);
   assert.deepEqual(triage.activeBotThreadIds, ["t2"]);
-  assert.deepEqual(triage.humanOpenThreadIds, ["t3"]);
+  assert.deepEqual(triage.humanOpenThreadIds, ["t3", "t4", "t5"]);
 
   const cleanSnapshot = parseGitHubPrSnapshot({
     number: 42,

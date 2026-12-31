@@ -81,21 +81,6 @@ test("validate-resolved-threads writes the same five outputs on every path", asy
   assert.equal(compared["skipped-reason"], "");
 });
 
-test("triage-bot-threads reads GitHub's isResolved and isOutdated names and skips malformed entries", async () => {
-  const outputs = await run("triage-bot-threads", {
-    threads: [
-      null,
-      "t0",
-      [],
-      { id: "t1", isOutdated: true, authorLogin: "github-actions[bot]" },
-      { id: "t2", isResolved: true, authorLogin: "maintainer" },
-      { id: "t3", path: "a.ts", authorLogin: "maintainer" },
-    ],
-  });
-  assert.equal(outputs["auto-resolve-ids"], '["t1"]');
-  assert.equal(outputs["escalate-human-ids"], '["t3"]');
-});
-
 test("resolve-pr-template prefers a non-blank repository template, then the organization's, then the default", async () => {
   const repo = await run("resolve-pr-template", {
     repoTemplate: "## Repo\nx\n",

@@ -92,12 +92,14 @@ const pullFacts = (overrides = {}) => ({
   isDraft: false,
   isInMergeQueue: false,
   mergeStateStatus: "CLEAN",
+  reviewDecision: null,
   headRefOid: HEAD,
   baseRefName: "main",
   labels: { totalCount: 0, nodes: [] },
   baseChanges: { nodes: [] },
   labelEvents: { pageInfo: { hasNextPage: false }, nodes: [] },
   queueEvents: { nodes: [{ __typename: "PullRequestCommit" }] },
+  reviewThreads: { nodes: [] },
   ...overrides,
 });
 
@@ -157,7 +159,9 @@ function createReader(options, requestLog) {
           assert.equal(basehead, `main...${HEAD}`);
           return { merge_base_commit: { sha: MERGE_BASE }, files: options.files };
         }),
+        getCombinedStatusForRef: endpoint("commitStatus", options.commitStatus),
       },
+      checks: { listForRef: endpoint("checkRuns", options.checkRuns) },
       pulls: {
         list: endpoint("pulls", options.pulls),
         get: endpoint("pull", ({ pull_number: number }) =>
@@ -223,6 +227,8 @@ const DEFAULTS = {
   comments: [],
   states: [{}],
   sameBranch: [],
+  checkRuns: [{ id: 1, name: "CI Status", conclusion: "success", app: { id: 1 } }],
+  commitStatus: { total_count: 0, state: "pending" },
   contents: {},
   errors: {},
   dryRun: false,

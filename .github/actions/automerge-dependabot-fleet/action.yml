@@ -3,8 +3,10 @@ description: >-
   One step of pr-automerge-dependabot-fleet.yml. `list` finds the repositories
   that have an open pull request to handle. `evaluate` decides, with tokens that
   can only read, which pull requests of one repository may merge. `merge` checks
-  each of them again and merges or queues it. The log can be public, so for a
-  repository that is not public it holds counts only.
+  each of them again and merges or queues it. When a pull request waits only for
+  open review threads, both also cover closing the outdated ones that hold
+  comments of bots alone; a later run then merges it. The log can be public, so
+  for a repository that is not public it holds counts only.
 
 inputs:
   operation:
@@ -24,9 +26,9 @@ inputs:
     default: ""
   write-token:
     description: >-
-      Token for `merge`. It needs contents and pull requests write to merge or
-      to turn auto-merge off, workflows write when a workflow file changed, and
-      only pull requests write to comment.
+      Token for `merge`. It needs contents and pull requests write to merge, to
+      turn auto-merge off or to close a review thread, workflows write when a
+      workflow file changed, and only pull requests write to comment.
     required: false
     default: ""
   repositories:
@@ -54,8 +56,8 @@ outputs:
     value: ${{ steps.run.outputs.has-work }}
   writes-contents:
     description: >-
-      `true` when a pull request may merge or its auto-merge has to be turned
-      off, from `evaluate`.
+      `true` when a pull request may merge, its auto-merge has to be turned off
+      or its settled review threads can be closed, from `evaluate`.
     value: ${{ steps.run.outputs.writes-contents }}
   has-workflow-changes:
     description: "`true` when one of those changes a workflow file, from `evaluate`."

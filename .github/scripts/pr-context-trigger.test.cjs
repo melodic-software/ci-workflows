@@ -120,11 +120,11 @@ test("_resolve-pr-context.yml folds optional review trigger resolution before ch
   );
 });
 
-test("fetchPrMetadataAndThreads writes metadata and thread inputs under RUNNER_TEMP when explicit file env vars are omitted", async () => {
-  const { fetchPrMetadataAndThreads } = await loadEsm("automation-pr-review-ops.mjs");
+test("fetchPrMetadata writes metadata under RUNNER_TEMP when explicit file env vars are omitted", async () => {
+  const { fetchPrMetadata } = await loadEsm("automation-pr-review-ops.mjs");
   const runnerTemp = makeTemporaryDirectory("fetch-pr-runner-temp-");
   const outputs = {};
-  await fetchPrMetadataAndThreads({
+  await fetchPrMetadata({
     github: {
       rest: {
         pulls: {
@@ -149,20 +149,9 @@ test("fetchPrMetadataAndThreads writes metadata and thread inputs under RUNNER_T
           }),
         },
       },
-      graphql: async (query) => {
-        if (query.includes("closingIssuesReferences")) {
-          return {
-            repository: { pullRequest: { closingIssuesReferences: { totalCount: 0, nodes: [] } } },
-          };
-        }
-        return {
-          repository: {
-            pullRequest: {
-              reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
-            },
-          },
-        };
-      },
+      graphql: async () => ({
+        repository: { pullRequest: { closingIssuesReferences: { totalCount: 0, nodes: [] } } },
+      }),
     },
     context: { repo: { owner: "melodic-software", repo: "demo" }, payload: {} },
     core: {
@@ -181,7 +170,6 @@ test("fetchPrMetadataAndThreads writes metadata and thread inputs under RUNNER_T
   });
   assert.equal(outputs["is-same-repo"], "true");
   assert.equal(fs.existsSync(path.join(runnerTemp, "pr-meta.json")), true);
-  assert.equal(fs.existsSync(path.join(runnerTemp, "pr-threads-input.json")), true);
   assert.equal(
     JSON.parse(fs.readFileSync(path.join(runnerTemp, "pr-meta.json"), "utf8")).pullNumber,
     42,

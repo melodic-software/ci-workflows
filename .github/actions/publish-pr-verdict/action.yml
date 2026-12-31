@@ -38,9 +38,6 @@ outputs:
   verify-hold:
     description: Fail-closed `verifyHold` gate boolean string.
     value: ${{ steps.publish.outputs.verify-hold }}
-  auto-resolved-threads:
-    description: Count of non-protected bot review threads auto-resolved.
-    value: ${{ steps.publish.outputs.auto-resolved-threads }}
   pipeline-outcome:
     description: Consolidated pipeline outcome (`pass`, `waiting`, `hold`, or `fail`).
     value: ${{ steps.publish.outputs.pipeline-outcome }}
@@ -212,7 +209,6 @@ runs:
       env:
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ steps.opts.outputs.head-sha }}
-        CTX_RESULT: ${{ steps.opts.outputs.ctx-result }}
         REVIEWED_BASE_REF: ${{ steps.opts.outputs.base-ref }}
         REDUCED_JSON: ${{ steps.reduce.outputs.result-json }}
         APPROVAL_ENVIRONMENT: ${{ steps.approval.outputs.approval-environment }}
@@ -222,8 +218,6 @@ runs:
         RISK_TIER: ${{ steps.opts.outputs.merge-risk-tier }}
         RISK_SCORE: ${{ steps.opts.outputs.merge-risk-score }}
         RISK_ESC: ${{ steps.opts.outputs.merge-risk-escalated }}
-        AUTO_RESOLVE_IDS: ${{ steps.opts.outputs.triage-auto-resolve-ids }}
-        INVARIANT_COUNT: ${{ steps.opts.outputs.triage-invariant-protected-count }}
         DEPENDABOT_TIER: ${{ steps.opts.outputs.dependabot-tier }}
         DEPENDABOT_REASONS: ${{ steps.opts.outputs.dependabot-reasons }}
         COMMENTS_FILE: ${{ runner.temp }}/pr-issue-comments.json

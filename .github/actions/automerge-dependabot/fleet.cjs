@@ -18,7 +18,14 @@ const {
   resolvePolicyInputs,
 } = require("./gate.cjs");
 const { findListedPath, readPathRules } = require("./merge-paths.cjs");
-const { holdReason, isDependabot, labelReason, readPullFacts } = require("./pull-facts.cjs");
+const {
+  checksReason,
+  findSettledThreads,
+  holdReason,
+  isDependabot,
+  labelReason,
+  readPullFacts,
+} = require("./pull-facts.cjs");
 const { UNREADABLE_REVIEWS, createReviewProver } = require("./review-prover.cjs");
 const {
   CI_STATUS,
@@ -239,14 +246,19 @@ async function judgePull({ pr, ...target }) {
   const { github, repo, branch, policy, appSlug, sleep } = target;
   if ("failure" in policy) return { reason: failureReason(policy.failure), refused: true };
   const facts = await readPullFacts({ github, repo, pr, sleep });
-  const hold = holdReason(facts, { branch, pr }) || armedByOther(pr, appSlug);
-  if (hold && !armedByBot(pr, appSlug)) return { reason: hold };
+  const armed = armedByOther(pr, appSlug);
+  const hold = holdReason(facts, { branch, pr }) || armed;
+  const settledThreads = armed ? 0 : findSettledThreads(facts, { branch, pr }).length;
+  if (hold && settledThreads === 0 && !armedByBot(pr, appSlug)) return { reason: hold };
   const held = labelReason(facts);
   if (held) return { reason: held, refused: true };
   const refusal = await gateReason({ pr, ...target, policy });
   if (refusal) return { reason: refusal, refused: true };
   const verdict = await judgePaths({ ...target, pr, facts });
-  return hold && !verdict.refused ? { reason: hold } : verdict;
+  if (!hold || verdict.refused) return verdict;
+  if (!verdict.merge || settledThreads === 0) return { reason: hold };
+  const unchecked = await checksReason({ github, repo, headSha: pr.head.sha });
+  return unchecked ? { reason: `${hold} and ${unchecked}` } : { reason: hold, settledThreads };
 }
 
 /** @param {Pick<RepositoryTarget, "github" | "repo" | "appSlug"> & { pr: PullRequest }} target */
@@ -274,6 +286,12 @@ async function planPull({ plan, pr, dryRun, log, ...target }) {
   }
   if (verdict.listed && !(await hasListedPathComment({ pr, ...target }))) {
     plan.comments.push({ number, ...verdict.listed });
+  }
+  if (verdict.settledThreads) {
+    log.notice(
+      `${dryRun ? "Dry run: would close" : "Decided to close"} ${verdict.settledThreads} outdated bot thread(s) of #${number}.`,
+    );
+    plan.closes.push({ number, headSha });
   }
   const reason = failureReason(verdict.reason);
   log.notice(`#${number} left alone: ${reason}.`);
@@ -367,6 +385,7 @@ async function planRepository({ github, core, env, readStandards, createProver, 
     merges: [],
     comments: [],
     disarms: [],
+    closes: [],
     workflows: false,
     unreadable: !canProve && pulls.length > 0,
     counts: { queued: 0, skipped: 0, failed: 0 },
@@ -384,7 +403,7 @@ async function planRepository({ github, core, env, readStandards, createProver, 
       `${repository}: no pull request that needs a review can merge: ${UNREADABLE_REVIEWS}.`,
     );
   }
-  const writes = plan.merges.length + plan.disarms.length;
+  const writes = plan.merges.length + plan.disarms.length + plan.closes.length;
   const hasWork = writes + plan.comments.length > 0;
   if (dryRun || !hasWork) {
     const counts = { ...plan.counts, queued: plan.merges.length };
@@ -398,12 +417,16 @@ async function planRepository({ github, core, env, readStandards, createProver, 
   return plan;
 }
 
+/** @param {Pick<PlannedWrite, "planned"> & Pick<RepositoryTarget, "github" | "repo">} options @returns {Promise<PullRequest>} */
+async function readPlanned({ planned, github, repo }) {
+  const { data } = await github.rest.pulls.get({ ...repo, pull_number: planned.number });
+  return { ...data, head: { ...data.head, sha: planned.headSha } };
+}
+
 /** @param {JudgeContext & PlannedWrite & { log: Log }} options @returns {Promise<MergeOutcome>} */
 async function mergePlanned({ planned, writer, ...target }) {
   const { github, repo, branch, policy, appSlug, log, sleep } = target;
-  const { number, headSha } = planned;
-  const { data } = await github.rest.pulls.get({ ...repo, pull_number: number });
-  const pr = { ...data, head: { ...data.head, sha: headSha } };
+  const pr = await readPlanned({ planned, github, repo });
   const verdict = await judgePull({ pr, ...target });
   const reason = verdict.merge
     ? holdReason(await readPullFacts({ github, repo, pr, sleep }), { branch, pr })
@@ -419,6 +442,17 @@ async function mergePlanned({ planned, writer, ...target }) {
     strategy: policy.strategy,
     appSlug,
   });
+}
+
+/** @param {JudgeContext & PlannedWrite & { log: Log }} options */
+async function closePlanned({ planned, writer, ...target }) {
+  const { github, repo, branch, log, sleep } = target;
+  const pr = await readPlanned({ planned, github, repo });
+  const { settledThreads } = await judgePull({ pr, ...target });
+  const facts = await readPullFacts({ github, repo, pr, sleep });
+  const threads = settledThreads ? findSettledThreads(facts, { branch, pr }) : [];
+  for (const id of threads) await createMergeOps(writer).closeThread(id);
+  log.notice(`Closed ${threads.length} outdated bot thread(s) of #${pr.number}.`);
 }
 
 /** @param {RepositoryTarget & PlannedWrite} options */
@@ -454,13 +488,18 @@ async function applyPlan({ github, writer, core, env, readStandards, createProve
   for (const planned of plan.disarms) {
     await attempt(planned.number, () => disarmPlanned({ ...target, planned, writer }));
   }
-  if (plan.merges.length > 0) {
+  if (plan.merges.length + plan.closes.length > 0) {
     const rules = await readRules({ target, env, readStandards, createProver });
     for (const planned of plan.merges) {
       await attempt(planned.number, async () => {
         const outcome = await mergePlanned({ ...target, ...rules, planned, writer, sleep });
         counts[outcome] += 1;
       });
+    }
+    for (const planned of plan.closes) {
+      await attempt(planned.number, () =>
+        closePlanned({ ...target, ...rules, planned, writer, sleep }),
+      );
     }
   }
   for (const comment of plan.comments) {
