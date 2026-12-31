@@ -1,0 +1,64 @@
+name: Maintenance Delete Evidence
+
+on:
+  workflow_call:
+    inputs:
+      dry-run:
+        description: When true, report what would be deleted and delete nothing.
+        type: boolean
+        required: false
+        default: true
+
+permissions: {}
+
+jobs:
+  read-evidence-settings:
+    name: Read Evidence Settings
+    if: ${{ vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      evidence: ${{ steps.config.outputs.evidence }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: "true"
+
+      - name: Resolve repository automation configuration
+        id: config
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: resolve-config
+
+  delete-evidence:
+    name: Delete Evidence
+    needs: [read-evidence-settings]
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    cache-mode: none
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: "true"
+
+      - name: Delete the recordings of closed pull requests
+        uses: $/.github/actions/delete-evidence
+        with:
+          settings: ${{ needs.read-evidence-settings.outputs.evidence }}
+          dry-run: ${{ inputs.dry-run && 'true' || 'false' }}
+          token: ${{ github.token }}

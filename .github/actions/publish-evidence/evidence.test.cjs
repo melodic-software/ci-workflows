@@ -144,6 +144,7 @@ function document(ghScript, env = {}) {
       RETENTION_DAYS: "90",
       REPOSITORY: "o/r",
       BODY_FILE: body,
+      SETTINGS: '{"gracePeriodDays":7}',
       ...env,
     },
   });
@@ -156,6 +157,19 @@ test("the document shows the link, the commit, and the expiry date from the API"
   assert.match(body, /\(https:\/\/example\.test\/artifacts\/7\)/u);
   assert.match(body, /Commit shown: abc123/u);
   assert.match(body, /Expires: 2027-01-30\n/u);
+});
+
+test("the document says when the files are deleted", () => {
+  for (const [days, text] of [
+    [0, "on the day the pull request closes"],
+    [1, "1 day after the pull request closes"],
+    [7, "7 days after the pull request closes"],
+  ]) {
+    const SETTINGS = JSON.stringify({ gracePeriodDays: days });
+    const { body } = document("echo 2027-01-30T10:00:00Z", { SETTINGS });
+    assert.ok(body.includes(`- The files are deleted ${text}.\n`), body);
+  }
+  assert.equal(step("document").env.SETTINGS, expr("inputs.settings"));
 });
 
 test("an expiry date that cannot be read gives a warning and is not guessed", () => {

@@ -34,8 +34,14 @@ stage() {
 
 document() {
   : "${ARTIFACT_ID:?}" "${ARTIFACT_URL:?}" "${COMMIT:?}" \
-    "${RETENTION_DAYS:?}" "${REPOSITORY:?}" "${BODY_FILE:?}"
-  local expires
+    "${RETENTION_DAYS:?}" "${REPOSITORY:?}" "${BODY_FILE:?}" "${SETTINGS:?}"
+  local grace_days deleted expires
+  grace_days="$(jq -er '.gracePeriodDays' <<<"$SETTINGS")"
+  case $grace_days in
+    0) deleted="on the day the pull request closes" ;;
+    1) deleted="1 day after the pull request closes" ;;
+    *) deleted="$grace_days days after the pull request closes" ;;
+  esac
   # Why: GitHub can shorten the requested retention, so only the API knows the date.
   if expires="$(gh api "repos/$REPOSITORY/actions/artifacts/$ARTIFACT_ID" --jq .expires_at)" &&
     [[ $expires =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]]; then
@@ -51,6 +57,7 @@ document() {
 
 - Commit shown: $COMMIT
 - Expires: $expires
+- The files are deleted $deleted.
 BODY
 }
 
