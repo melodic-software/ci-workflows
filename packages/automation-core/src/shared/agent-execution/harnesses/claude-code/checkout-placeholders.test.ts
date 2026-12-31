@@ -38,10 +38,13 @@ test("a shell agent finds readable JSON where the sandbox protects a missing fil
       invocation: shellInvocation(checkout),
       promptText: "Check.",
     });
+    assert.equal(git("status", "--short", "--ignored"), "", "nothing changes before the run");
+    const restoreCheckout = prepared.prepareCheckout?.();
     for (const name of [MCP_FILE, ".claude/settings.json", ".claude/settings.local.json"]) {
       assert.deepEqual(JSON.parse(fs.readFileSync(path.join(checkout, name), "utf8")), {}, name);
     }
     assert.equal(git("status", "--short"), "");
+    restoreCheckout?.();
     prepared.cleanup();
     assert.equal(fs.existsSync(path.join(checkout, MCP_FILE)), false);
   });
@@ -88,5 +91,36 @@ test("nothing is written or removed through a linked folder", () => {
     fs.writeFileSync(path.join(outside, "settings.json"), "{}\n");
     remove();
     assert.deepEqual(fs.readdirSync(outside), ["settings.json"]);
+  });
+});
+
+test("an unreadable folder of the agent is reported, and Git ignores nothing afterwards", () => {
+  withCheckout((checkout) => {
+    const exclude = path.join(checkout, ".git", "info", "exclude");
+    const atStart = fs.readFileSync(exclude, "utf8");
+    const restore = prepareProtectedPaths(shellInvocation(checkout), true, checkout);
+    assert.notEqual(fs.readFileSync(exclude, "utf8"), atStart);
+    const config = path.join(checkout, ".claude");
+    fs.chmodSync(config, 0o000);
+    try {
+      assert.throws(restore, { code: "EACCES" });
+    } finally {
+      fs.chmodSync(config, 0o755);
+    }
+    assert.equal(fs.readFileSync(exclude, "utf8"), atStart);
+  });
+});
+
+test("a checkout that refuses new files is left as it was", () => {
+  withCheckout((checkout) => {
+    const exclude = path.join(checkout, ".git", "info", "exclude");
+    const atStart = fs.readFileSync(exclude, "utf8");
+    const config = path.join(checkout, ".claude");
+    fs.mkdirSync(config, { mode: 0o555 });
+    assert.throws(() => prepareProtectedPaths(shellInvocation(checkout), true, checkout), {
+      code: "EACCES",
+    });
+    assert.equal(fs.readFileSync(exclude, "utf8"), atStart);
+    assert.deepEqual(fs.readdirSync(config), []);
   });
 });

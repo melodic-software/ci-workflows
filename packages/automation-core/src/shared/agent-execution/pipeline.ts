@@ -284,9 +284,10 @@ function buildPipelineReport(
 function createTerminalExecutor(
   input: RunAgentPipelineInput,
   transport: ExecutionTransport,
+  prepared: PreparedHarnessInvocation,
 ): (execCtx: ExecutionContext) => Promise<void> {
   const shouldLock = input.lockFileCommands ?? Boolean(input.verifyIsolation);
-  return async (execCtx) => {
+  const execute = async (execCtx: ExecutionContext) => {
     if (!shouldLock) {
       execCtx.transportResponse = await transport.execute(execCtx.transportRequest);
       return;
@@ -306,6 +307,14 @@ function createTerminalExecutor(
         return transport.execute(Object.freeze({ ...execCtx.transportRequest, ...wrapped }));
       },
     );
+  };
+  return async (execCtx) => {
+    const restoreCheckout = prepared.prepareCheckout?.();
+    try {
+      await execute(execCtx);
+    } finally {
+      restoreCheckout?.();
+    }
   };
 }
 
@@ -368,7 +377,7 @@ export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
       });
       const chain = composeMiddlewares(
         input.middlewares ?? defaults?.middlewares ?? DEFAULT_EXECUTION_MIDDLEWARES,
-        createTerminalExecutor(input, transport),
+        createTerminalExecutor(input, transport, prepared),
       );
 
       try {

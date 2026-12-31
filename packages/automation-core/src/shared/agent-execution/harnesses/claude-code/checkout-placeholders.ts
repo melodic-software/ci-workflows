@@ -99,11 +99,20 @@ export function prepareProtectedPaths(
     (name) => entryAt(path.join(checkout, name)) === undefined,
   );
   const showToGit = hideFromGit(checkout, missing);
-  for (const [name, content] of PROTECTED_FILES) {
-    if (missing.includes(name)) createFile(path.join(checkout, name), content);
-  }
-  return () => {
-    removePlaceholders(checkout, missing);
-    showToGit();
+  const restore = () => {
+    try {
+      removePlaceholders(checkout, missing);
+    } finally {
+      showToGit();
+    }
   };
+  try {
+    for (const [name, content] of PROTECTED_FILES) {
+      if (missing.includes(name)) createFile(path.join(checkout, name), content);
+    }
+  } catch (error) {
+    restore();
+    throw error;
+  }
+  return restore;
 }

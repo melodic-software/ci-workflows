@@ -367,12 +367,6 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         },
       });
 
-      const removeProtectedPaths = prepareProtectedPaths(
-        invocation,
-        sandboxEnabled,
-        realWorkingDir,
-      );
-
       return Object.freeze({
         harness: "claude-code" as const,
         command: "claude",
@@ -385,10 +379,8 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         supportsNativeOutputSchema: true,
         discloseLimits,
         ...(harnessProblemsSinkPath === undefined ? {} : { harnessProblemsSinkPath }),
-        cleanup: () => {
-          removeProtectedPaths();
-          layout.cleanup();
-        },
+        prepareCheckout: () => prepareProtectedPaths(invocation, sandboxEnabled, realWorkingDir),
+        cleanup: () => layout.cleanup(),
       });
     } catch (error) {
       layout.cleanup();

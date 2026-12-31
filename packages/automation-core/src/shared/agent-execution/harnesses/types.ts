@@ -40,6 +40,8 @@ export interface PreparedHarnessInvocation {
   readonly supportsNativeOutputSchema: boolean;
   readonly discloseLimits?: DiscloseLimitsConfig | undefined;
   readonly harnessProblemsSinkPath?: string | undefined;
+  /** Changes the checkout for as long as the command runs, and returns the function that restores it. */
+  readonly prepareCheckout?: (() => () => void) | undefined;
   readonly cleanup: () => void;
 }
 

@@ -33,7 +33,7 @@ function startAgent(stage) {
   const exclude = path.join(repo, ".git", "info", "exclude");
   fs.mkdirSync(path.dirname(exclude), { recursive: true });
   fs.writeFileSync(exclude, "/own-entry\n");
-  const { cleanup } = HARNESS_DRIVERS["claude-code"].prepareInvocation({
+  const { prepareCheckout } = HARNESS_DRIVERS["claude-code"].prepareInvocation({
     promptText: "Work.",
     tempRootDir: root,
     allowedEffects: ["workspace-write"],
@@ -56,7 +56,9 @@ function startAgent(stage) {
       },
     },
   });
-  return { root, repo, baseSha, cleanup, readExclude: () => fs.readFileSync(exclude, "utf8") };
+  const restoreCheckout = prepareCheckout();
+  const readExclude = () => fs.readFileSync(exclude, "utf8");
+  return { root, repo, baseSha, restoreCheckout, readExclude };
 }
 
 function listExportedFiles({ root, repo, baseSha }, stage) {
@@ -85,7 +87,7 @@ for (const stage of ["work-implementation", "ad-hoc-draft"]) {
     const agent = startAgent(stage);
     const created = { ...FILES_IN_NEW_FOLDERS, ...FILES_AT_PROTECTED_NAMES, "src/a.js": "1;\n" };
     writeFiles(agent.repo, { ...created, ...LEFT_BY_A_KILLED_SANDBOX });
-    agent.cleanup();
+    agent.restoreCheckout();
     assert.deepEqual(new Set(listExportedFiles(agent, stage)), new Set(Object.keys(created)));
     assert.equal(agent.readExclude(), "/own-entry\n");
   });
