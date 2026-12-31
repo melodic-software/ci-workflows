@@ -435,7 +435,7 @@ export async function publishPrVerdict({ github, context, core, env = process.en
   const reduced = JSON.parse(env.REDUCED_JSON || "{}");
   const resolvedCount = await resolveBotThreads(github, core, env);
   const verdict = publishReviewOutputs(core, reduced, resolvedCount);
-  const { outcome, reasons, holdReasons } = verdict;
+  const { outcome } = verdict;
   writeReviewSummary(env, verdict);
 
   const prNum = Number(env.PR_NUMBER || "0");
@@ -449,7 +449,7 @@ export async function publishPrVerdict({ github, context, core, env = process.en
     : null;
 
   if (reduced.shouldSetFailed || outcome !== PIPELINE_OUTCOME.PASS) {
-    reportVerdictStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons });
+    reportVerdictStop({ ...verdict, core, prNum, hold, holdError });
     return;
   }
   if (hasPullRequest) await clearStaleHoldLabels({ ...target, env, loadedComments, reduced });

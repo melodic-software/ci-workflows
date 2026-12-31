@@ -489,12 +489,13 @@ test("fetchPrMetadataAndThreads scans a long body of repeated markers in linear 
   }
 });
 
-test("publishPrVerdict fails the step on hold and fail, and not on pass", async () => {
+test("publishPrVerdict fails the step on hold and fail, and not on pass or waiting", async () => {
   const prOps = await loadEsm("automation-pr-review-ops.mjs");
   const cases = [
     ["pass", { holdReasons: [] }, []],
     ["hold", { verifyHold: true, holdReasons: ["spec held"] }, ["spec held"]],
     ["fail", { failureReasons: ["code failed"] }, ["code failed"]],
+    ["waiting", { waiting: { resetsAt: null, stages: ["code-review"] } }, []],
     ["", {}, ["fail-closed policy gate"]],
   ];
   for (const [outcome, extra, expectedReasons] of cases) {
@@ -502,7 +503,12 @@ test("publishPrVerdict fails the step on hold and fail, and not on pass", async 
     await prOps.publishPrVerdict({
       github: {},
       context: { repo: { owner: "acme", repo: "demo" } },
-      core: { setOutput: () => {}, exportVariable: () => {}, setFailed: (msg) => failed.push(msg) },
+      core: {
+        setOutput: () => {},
+        exportVariable: () => {},
+        notice: () => {},
+        setFailed: (msg) => failed.push(msg),
+      },
       env: {
         PR_NUMBER: "42",
         HEAD_SHA: "a".repeat(40),
@@ -510,7 +516,7 @@ test("publishPrVerdict fails the step on hold and fail, and not on pass", async 
         REDUCED_JSON: outcome === "" ? "" : JSON.stringify({ pipelineOutcome: outcome, ...extra }),
       },
     });
-    assert.equal(failed.length, outcome === "pass" ? 0 : 1, outcome);
+    assert.equal(failed.length, ["pass", "waiting"].includes(outcome) ? 0 : 1, outcome);
     for (const reason of expectedReasons) {
       assert.match(failed[0], new RegExp(reason, "u"), outcome);
     }
@@ -822,6 +828,11 @@ test("review-pull-request.yml opts into closed-pr-ok on verdict mint and publish
     telemetryJson("skipped-pr-closed", "")["task-result"],
     "skipped",
     "emit-telemetry must report task-result=skipped when mint-skip-status is set",
+  );
+  assert.equal(
+    telemetryJson("", "waiting")["task-result"],
+    "skipped",
+    "a review that waits for quota is no failure and no success",
   );
   assert.equal(
     telemetryJson("", "pass")["task-result"],

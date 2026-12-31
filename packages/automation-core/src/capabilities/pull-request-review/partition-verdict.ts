@@ -134,6 +134,7 @@ export function validatePartitionReviewOutput({
 
 export interface ReducePartitionLaneResult {
   readonly verdict: string;
+  readonly reportedVerdict: string;
   readonly missingPartitionIds: readonly string[];
   readonly hasNonMissingFailure: boolean;
 }
@@ -158,12 +159,21 @@ export function reducePartitionLane(params: {
   } = params;
   if (partitions.length === 0) {
     failureReasons.push(`${lane}: no partitions present in summary`);
-    return { verdict: "fail", missingPartitionIds: [], hasNonMissingFailure: true };
+    return {
+      verdict: "fail",
+      reportedVerdict: "skip",
+      missingPartitionIds: [],
+      hasNonMissingFailure: true,
+    };
   }
   const priorityTable = STAGE_VERDICT_PRIORITY[lane];
-  let worstPriority = 0;
-  let laneVerdict = "skip";
-  let hasNonMissingFailure = false;
+  const worst = (verdicts: readonly string[]) =>
+    verdicts.reduce(
+      (worse, verdict) =>
+        (priorityTable[verdict] ?? 0) > (priorityTable[worse] ?? 0) ? verdict : worse,
+      "skip",
+    );
+  const reported: string[] = [];
   const missingPartitionIds: string[] = [];
   for (const partition of partitions) {
     const entry =
@@ -177,16 +187,15 @@ export function reducePartitionLane(params: {
       headSha,
       expectedCoverageMode,
     });
-    if (!isMissing && res.verdict !== "pass") {
-      hasNonMissingFailure = true;
-    }
+    if (!isMissing) reported.push(res.verdict);
     if (res.reason) failureReasons.push(res.reason);
     findingsOut.push(...res.findings);
-    const p = priorityTable[res.verdict] ?? priorityTable.fail ?? 4;
-    if (p > worstPriority) {
-      worstPriority = p;
-      laneVerdict = res.verdict;
-    }
   }
-  return { verdict: laneVerdict, missingPartitionIds, hasNonMissingFailure };
+  const reportedVerdict = worst(reported);
+  return {
+    verdict: missingPartitionIds.length > 0 ? "fail" : reportedVerdict,
+    reportedVerdict,
+    missingPartitionIds,
+    hasNonMissingFailure: reported.some((verdict) => verdict !== "pass"),
+  };
 }

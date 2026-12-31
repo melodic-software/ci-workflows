@@ -143,8 +143,13 @@ async function review(
     String(path.join(ROOT, ".github/scripts/stage-pr-payloads.mjs"))
   );
   const isCode = stage === "code-review";
+  const stateFile = path.join(tmp, "review-state.json");
   runPrPayloadAction("pr-reduce-payload", {
     HEAD_SHA: HEAD,
+    BASE_SHA: "b".repeat(40),
+    MERGE_BASE: "c".repeat(40),
+    POLICY_DIGEST: "d".repeat(64),
+    REVIEW_STATE_OUT_FILE: stateFile,
     CTX_RESULT: "success",
     STAGE: "all",
     RUN_CODE: String(isCode),
@@ -183,6 +188,7 @@ async function review(
     asksCodex: isCode ? payload.needCodeReview : payload.needSecurityReview,
     outcome: reduced.pipelineOutcome,
     holdReasons: reduced.holdReasons.join("\n"),
+    state: JSON.parse(readFileSync(stateFile, "utf8")),
   };
 }
 
@@ -234,18 +240,15 @@ test("one partition gets a fallback leg when its primary job handed off", async 
 for (const stage of ["code-review", "security-review"] as const) {
   test(`a split ${stage} whose every leg hit a limit counts as a limit stop`, async () => {
     const legs = [primary("01", "rate-limit"), fallback("01", "credit-stop"), ...limited("02")];
-    assert.deepEqual(await review(legs, { stage }), {
-      classes: { p01: "credit-stop", p02: "rate-limit" },
-      asksCodex: true,
-      outcome: "pass",
-      holdReasons: "",
-    });
+    const reduced = await review(legs, { stage });
+    assert.deepEqual(reduced.classes, { p01: "credit-stop", p02: "rate-limit" });
+    assert.equal(reduced.asksCodex, true);
+    assert.equal(reduced.outcome, "waiting");
+    assert.equal(reduced.holdReasons, "");
     const sensitive = await review(legs, { stage, sensitive: true });
-    assert.equal(sensitive.outcome, "hold");
-    assert.match(
-      sensitive.holdReasons,
-      stage === "security-review" ? /usage or credit limit/u : /was not planned/u,
-    );
+    const isSecurity = stage === "security-review";
+    assert.equal(sensitive.outcome, isSecurity ? "waiting" : "hold");
+    assert.match(sensitive.holdReasons, isSecurity ? /^$/u : /was not planned/u);
   });
 }
 
@@ -255,7 +258,29 @@ test("a split review asks Codex when only some partitions hit a limit", async ()
     rows: "primary,failure,rate-limit,rate-limit,true;fallback,success,,,",
   });
   assert.equal(reduced.asksCodex, true);
-  assert.equal(reduced.outcome, "pass");
+  assert.equal(reduced.outcome, "waiting");
+});
+
+test("the result file names the commit, the refused stage and the parts that still need a review", async () => {
+  const resetsAt = "2026-12-11T08:00:00.000Z";
+  const { state } = await review(limited("01"), {
+    verdicts: { "02": "pass" },
+    rows: `primary,failure,rate-limit,rate-limit,true,${resetsAt};fallback,failure,rate-limit,rate-limit,`,
+  });
+  assert.equal(state.head_sha, HEAD);
+  assert.equal(state.waiting.resetsAt, resetsAt);
+  assert.deepEqual(state.waiting.stages, ["code-review"]);
+  const parts = state.code_review.partitions.map((part: Record<string, string>) => [
+    part.partition_id,
+    part.verdict,
+  ]);
+  assert.deepEqual(parts, [
+    ["p01", "waiting"],
+    ["p02", "pass"],
+  ]);
+  const passed = await review([], { verdicts: { "01": "pass", "02": "pass" } });
+  assert.equal(passed.outcome, "pass");
+  assert.equal(passed.state.waiting, undefined);
 });
 
 test("a split review asks Codex when its provider is off", async () => {
@@ -365,7 +390,7 @@ const SINGLE: readonly [string, readonly Leg[], string, boolean, string][] = [
     [primary("01", "auth", { attempt: 1 }), ...limited("01")],
     `${LIMIT_ROW};fallback,failure,rate-limit,rate-limit,`,
     true,
-    "pass",
+    "waiting",
   ],
   [
     "an earlier failed fallback with no later record",
@@ -391,7 +416,7 @@ const SINGLE: readonly [string, readonly Leg[], string, boolean, string][] = [
 ];
 
 for (const [name, legs, rows, asksCodex, outcome] of SINGLE) {
-  test(`a review with one partition and ${name} is a ${outcome}`, async () => {
+  test(`a review with one partition and ${name} ends as ${outcome}`, async () => {
     const reduced = await review(legs, { ids: ["01"], rows });
     assert.equal(reduced.asksCodex, asksCodex);
     assert.equal(reduced.outcome, outcome);

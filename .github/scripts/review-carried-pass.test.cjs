@@ -273,7 +273,7 @@ async function refusalOfText(text, { number, head }) {
 
 async function refusalOf(
   { outputs, contextDir, coverage, partitions, number, head, base },
-  { missing = [], ...settings } = {},
+  { missing = [], securityRefused = false, ...settings } = {},
 ) {
   const { executeCommandAsync } = await import("../actions/run-automation-core/cli.ts");
   const results = path.join(contextDir, "results");
@@ -284,7 +284,7 @@ async function refusalOf(
   const fresh = outputs["security-carried-forward"] === "false";
   for (const [stage, parts] of [
     ["code-review", legs.filter((one) => !missing.includes(one.partitionId))],
-    ["security-review", fresh ? partitions : []],
+    ["security-review", fresh && !securityRefused ? partitions : []],
   ]) {
     for (const { id, partitionId, requiredFilesReviewed } of parts) {
       fs.writeFileSync(
@@ -346,7 +346,7 @@ async function reviewPushes(runs, pushes = edits(["src/app.ts"])) {
   const reviews = [];
   let prior;
   for (const [index, options] of runs.entries()) {
-    const { run, rewrite = (state) => state, settings } = options;
+    const { run, rewrite = (state) => state, settings, outcome = "pass" } = options;
     options.before?.({ cwd, heads });
     const review = await resolve({
       history: { cwd, base, head: heads[index] },
@@ -356,7 +356,7 @@ async function reviewPushes(runs, pushes = edits(["src/app.ts"])) {
     });
     options.after?.(review);
     const { refusal, state, pipelineOutcome } = await refusalOf(review, settings);
-    assert.equal(pipelineOutcome, "pass");
+    assert.equal(pipelineOutcome, outcome);
     const saved = rewrite(state);
     prior = { run: reviewRun(saved, run), state: saved };
     reviews.push({
@@ -553,10 +553,13 @@ const RATE_LIMIT = {
   codexFallback: { codePartitionFailureClasses: { "partition-02": "rate-limit" } },
 };
 const NO_CODE_REVIEW = [
-  ["stopped at a rate limit", { settings: { ...RATE_LIMIT, missing: ["partition-01"] } }],
+  [
+    "stopped at a rate limit",
+    { settings: { ...RATE_LIMIT, missing: ["partition-01"] }, outcome: "waiting" },
+  ],
   [
     "stopped at a rate limit for a part of the change",
-    { settings: { ...RATE_LIMIT, missing: ["partition-02"] } },
+    { settings: { ...RATE_LIMIT, missing: ["partition-02"] }, outcome: "waiting" },
     edits(["src/app.ts", "src/lib.ts"], BIG),
   ],
   [
@@ -577,15 +580,40 @@ const NO_CODE_REVIEW = [
 for (const [label, skipped, pushes] of NO_CODE_REVIEW) {
   test(`after a code review that ${label}, the next one covers the whole change`, async () => {
     const [first, second, third] = await reviewPushes([skipped, {}, {}], pushes);
-    assert.equal(first.code, "skip");
-    assert.match(first.refusal, /code review verdict is 'skip'/u);
+    assert.equal(first.code, skipped.outcome ?? "skip");
+    assert.match(first.refusal, new RegExp(`code review verdict is '${first.code}'`, "u"));
     assert.deepEqual([second, third], [FULL, FOLLOWING]);
   });
 
   test(`a code review that ${label} breaks the chain of the passes before it`, async () => {
     const [first, second, third] = await reviewPushes([{}, skipped, {}], pushes);
     assert.deepEqual([first, third], [FULL, FULL]);
-    assert.equal(second.code, "skip");
+    assert.equal(second.code, skipped.outcome ?? "skip");
+  });
+}
+
+const REFUSED_SECURITY = {
+  ...RATE_LIMIT,
+  codeLegOutcomes: [],
+  securityLegOutcomes: RATE_LIMIT.codeLegOutcomes,
+  codexFallback: { securityPartitionFailureClasses: { "partition-01": "rate-limit" } },
+  securityRefused: true,
+};
+for (const [stage, settings, carried] of [
+  ["code", { ...RATE_LIMIT, missing: ["partition-01"] }, ["false", "true"]],
+  ["security", REFUSED_SECURITY, ["true", "false"]],
+]) {
+  test(`after a refused ${stage} review, a new review of the same commit runs only that review again`, async () => {
+    const planned = [];
+    const again = {
+      before: ({ heads }) => {
+        heads[1] = heads[0];
+      },
+      after: ({ outputs }) =>
+        planned.push([outputs["code-carried-forward"], outputs["security-carried-forward"]]),
+    };
+    await reviewPushes([{ settings, outcome: "waiting" }, again]);
+    assert.deepEqual(planned, [carried]);
   });
 }
 

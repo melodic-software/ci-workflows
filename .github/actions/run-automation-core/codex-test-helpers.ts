@@ -29,7 +29,11 @@ export const verdictPayload = (dir: string, isSameRepo = true) => ({
   runCodeReview: true,
   runSecurityReview: true,
   specSkip: true,
-  partitionSummary: { coverage_mode: "full", partitions: [{ id: "01", partitionId: "p01" }] },
+  partitionSummary: {
+    coverage_mode: "full",
+    unseen_files: [],
+    partitions: [{ id: "01", partitionId: "p01" }],
+  },
   commentsFile: path.join(dir, "comments.json"),
   codeLegOutcomes: LIMIT,
   securityLegOutcomes: LIMIT,

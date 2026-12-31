@@ -42,7 +42,7 @@ outputs:
     description: Count of non-protected bot review threads auto-resolved.
     value: ${{ steps.publish.outputs.auto-resolved-threads }}
   pipeline-outcome:
-    description: Consolidated pipeline outcome (`pass`, `hold`, or `fail`).
+    description: Consolidated pipeline outcome (`pass`, `waiting`, `hold`, or `fail`).
     value: ${{ steps.publish.outputs.pipeline-outcome }}
   approval-environment:
     description: Environment in which the held pull request waits for approval, or empty when no approval is asked.
@@ -171,6 +171,7 @@ runs:
         CODE_LEGS: ${{ steps.opts.outputs.code-legs }}
         SEC_LEGS: ${{ steps.opts.outputs.sec-legs }}
         SPEC_LEGS: ${{ steps.opts.outputs.spec-legs }}
+        CLASSIFIER_LEGS: ${{ steps.opts.outputs.classifier-legs }}
         SWITCH_FLAGS: ${{ steps.opts.outputs.switch-flags }}
         IS_SAME_REPO: ${{ steps.opts.outputs.is-same-repo }}
         SEMANTIC_CLASSIFIER_JSON: ${{ steps.opts.outputs.semantic-classifier-json }}
@@ -245,7 +246,7 @@ runs:
         overwrite: false
 
     - name: Upload non-pass review state artifact
-      if: ${{ always() && !cancelled() && inputs.mint-skip-status == '' && steps.reduce.outcome == 'success' && (steps.publish.outputs.pipeline-outcome == 'fail' || steps.publish.outputs.pipeline-outcome == 'hold') }}
+      if: ${{ always() && !cancelled() && inputs.mint-skip-status == '' && steps.reduce.outcome == 'success' && steps.publish.outputs.pipeline-outcome != '' && steps.publish.outputs.pipeline-outcome != 'pass' }}
       continue-on-error: true
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
@@ -273,4 +274,4 @@ runs:
       continue-on-error: true
       uses: $/.github/actions/publish-stage-telemetry
       with:
-        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"review-pull-request","task-name":"publish-pipeline-verdict","stage":"review","capability":"pull-request-review","task-result":{0},"entity-kind":"pr","entity-id":{1},"verify-hold":{2},"parent-traceparent":{3},"artifact-name":{4},"file-stem":{5},"include-rollup":"true","retention-days":"7"}}', toJSON(inputs.mint-skip-status != '' && 'skipped' || (steps.publish.outputs.pipeline-outcome == 'pass' && 'success' || 'failure')), toJSON(inputs.pr-number), toJSON(steps.publish.outputs.verify-hold == 'true' || steps.publish.outputs.pipeline-outcome == 'hold'), toJSON(inputs.traceparent), toJSON(format('automation-otel-review-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt)), toJSON(format('review-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt))) }}
+        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"review-pull-request","task-name":"publish-pipeline-verdict","stage":"review","capability":"pull-request-review","task-result":{0},"entity-kind":"pr","entity-id":{1},"verify-hold":{2},"parent-traceparent":{3},"artifact-name":{4},"file-stem":{5},"include-rollup":"true","retention-days":"7"}}', toJSON((inputs.mint-skip-status != '' || steps.publish.outputs.pipeline-outcome == 'waiting') && 'skipped' || (steps.publish.outputs.pipeline-outcome == 'pass' && 'success' || 'failure')), toJSON(inputs.pr-number), toJSON(steps.publish.outputs.verify-hold == 'true' || steps.publish.outputs.pipeline-outcome == 'hold'), toJSON(inputs.traceparent), toJSON(format('automation-otel-review-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt)), toJSON(format('review-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt))) }}

@@ -1,5 +1,6 @@
 import {
   isPlainObject,
+  type LimitRefusal,
   type SemanticClassifierMode,
   type SemanticClassifierOutcome,
   type SemanticClassifierVerdictRecord,
@@ -31,6 +32,7 @@ export interface EvaluateSemanticClassifierGateParams {
   readonly confidenceThreshold?: number | undefined;
   readonly policySelfEdit?: boolean | undefined;
   readonly breakGlassEligible?: boolean | undefined;
+  readonly refusal?: LimitRefusal | undefined;
 }
 
 function failValidation(reason: string): SemanticClassifierValidationResult {
@@ -194,6 +196,22 @@ export function evaluateSemanticClassifierGate(
       policySelfEdit,
       breakGlassApplied: false,
       reason: "semantic classifier mode is off",
+    });
+  }
+
+  // Why: nobody has compared a changed review rule yet, so a person decides that change also after a limit.
+  if (params.refusal && !params.rawOutput && mode === "enforcing" && !policySelfEdit) {
+    return Object.freeze({
+      mode,
+      status: "waiting",
+      refusal: params.refusal,
+      humanReviewRequired: false,
+      axis: "none",
+      confidence: 0,
+      scopeDeltaChanged: false,
+      policySelfEdit,
+      breakGlassApplied: false,
+      reason: "semantic classifier waits: a usage or credit limit stopped it",
     });
   }
 
