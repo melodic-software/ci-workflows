@@ -11,6 +11,7 @@ import {
   renderStageStepSummary,
   resolvePrTemplateMarkdown,
   triageBotThreads,
+  withoutContradictingNoIssueLine,
 } from "#automation-core";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
@@ -212,7 +213,9 @@ function linkIssue(
     issue !== "" &&
     !containsNegatedClosingKeyword(written) &&
     [written || body, body].some((text) => extractClosingIssueNumbers(text).length === 0);
-  return lacksIssue ? boundPrBody(`Closes #${issue}\n\n${body}`.trim()) : body;
+  return withoutContradictingNoIssueLine(
+    lacksIssue ? boundPrBody(`Closes #${issue}\n\n${body}`.trim()) : body,
+  );
 }
 
 function handleNormalizePrBody(ctx: CommandExecutionContext): CommandResult {
