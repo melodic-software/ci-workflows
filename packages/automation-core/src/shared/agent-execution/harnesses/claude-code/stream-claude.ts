@@ -22,21 +22,23 @@ function messageBlocks(obj: Record<string, unknown>): readonly Record<string, un
   return Array.isArray(content) ? content.map(asRecord).filter((block) => block !== null) : [];
 }
 
-const fromSubagent = (obj: Record<string, unknown>): boolean =>
-  typeof obj.parent_tool_use_id === "string";
+const subagentParent = (obj: Record<string, unknown>): string | undefined =>
+  typeof obj.parent_tool_use_id === "string" ? obj.parent_tool_use_id : undefined;
 
 function recordClaudeAssistantBlock(
   state: MutableParseState,
   block: Record<string, unknown>,
   model: string | undefined,
-  isAnswer: boolean,
+  parentToolUseId: string | undefined,
 ): void {
+  const parent = parentToolUseId === undefined ? {} : { parentToolUseId };
   if (block.type === "text" && typeof block.text === "string") {
-    if (isAnswer) state.textChunks.push(block.text);
+    if (parentToolUseId === undefined) state.textChunks.push(block.text);
     pushEvent(state, {
       kind: "turn.assistant",
       role: "assistant",
       turn: state.turnsUsed,
+      ...parent,
       ...(model === undefined ? {} : { model }),
       text: block.text,
     });
@@ -47,6 +49,7 @@ function recordClaudeAssistantBlock(
       kind: "tool.call",
       role: "assistant",
       turn: state.turnsUsed,
+      ...parent,
       ...(typeof block.name === "string" ? { toolName: block.name } : {}),
       ...(typeof block.id === "string" ? { toolUseId: block.id } : {}),
     });
@@ -55,7 +58,11 @@ function recordClaudeAssistantBlock(
 
 function recordMainResponse(state: MutableParseState, obj: Record<string, unknown>): void {
   const msg = asRecord(obj.message);
-  if (!fromSubagent(obj) && typeof msg?.id === "string" && msg.model !== "<synthetic>") {
+  if (
+    subagentParent(obj) === undefined &&
+    typeof msg?.id === "string" &&
+    msg.model !== "<synthetic>"
+  ) {
     state.mainMessageIds.add(msg.id);
     if (typeof msg.model === "string") {
       state.answeringModel = msg.model;
@@ -64,7 +71,7 @@ function recordMainResponse(state: MutableParseState, obj: Record<string, unknow
 }
 
 function recordDocumentCalls(state: MutableParseState, obj: Record<string, unknown>): void {
-  if (fromSubagent(obj)) return;
+  if (subagentParent(obj) !== undefined) return;
   for (const block of messageBlocks(obj)) {
     if (block.type === "tool_use" && block.name === STRUCTURED_OUTPUT_TOOL) {
       state.documentCallIds.add(block.id);
@@ -161,15 +168,15 @@ function handleClaudeResult(state: MutableParseState, obj: Record<string, unknow
 function handleClaudeAssistant(state: MutableParseState, obj: Record<string, unknown>): void {
   recordDocumentCalls(state, obj);
   recordMainResponse(state, obj);
-  const isAnswer = !fromSubagent(obj);
-  if (isAnswer) state.turnsUsed += 1;
+  const parentToolUseId = subagentParent(obj);
+  if (parentToolUseId === undefined) state.turnsUsed += 1;
   const msg = asRecord(obj.message);
   const model = typeof msg?.model === "string" ? msg.model : undefined;
   if (model !== undefined && model !== "<synthetic>") {
     state.modelsUsed.add(model);
   }
   for (const block of messageBlocks(obj)) {
-    recordClaudeAssistantBlock(state, block, model, isAnswer);
+    recordClaudeAssistantBlock(state, block, model, parentToolUseId);
   }
 }
 

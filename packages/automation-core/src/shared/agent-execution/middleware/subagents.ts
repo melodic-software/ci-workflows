@@ -70,7 +70,6 @@ export const withSubagents: ExecutionMiddleware = async (ctx, next) => {
   if (support === undefined) return next();
   const reasons = watchSubagents(ctx, support);
   await next();
-  if (ctx.invocation.maxSubagents !== undefined) saveTranscripts(ctx, support);
   if (reasons.leftSandbox) {
     const violation =
       "the run was stopped because it sent work to a cloud session, outside its sandbox; that session may still run";
@@ -81,5 +80,11 @@ export const withSubagents: ExecutionMiddleware = async (ctx, next) => {
     ctx.subagentLimitProblem = reasons.limitProblem;
     ctx.extraProblems.push(reasons.limitProblem);
     reportStop("Subagent limit", reasons.limitProblem);
+  }
+  if (ctx.invocation.maxSubagents === undefined) return;
+  try {
+    saveTranscripts(ctx, support);
+  } catch (error) {
+    ctx.extraProblems.push(`the transcript lacks the workflow agents: ${String(error)}`);
   }
 };

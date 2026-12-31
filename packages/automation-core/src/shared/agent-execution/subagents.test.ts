@@ -293,6 +293,27 @@ test("usage covers every subagent, turns only the main agent, and a subagent's t
   });
   assert.equal(parsed.structuredOutput, undefined);
   assert.equal(parsed.finalText.includes("verdict"), false);
+  assert.deepEqual(
+    parsed.canonicalEvents
+      .filter((event) => event.kind === "turn.assistant")
+      .map((event) => event.parentToolUseId),
+    [undefined, "toolu_1", undefined, "wf_1"],
+  );
+});
+
+test("a run keeps its result and its stop reason when the workflow transcripts cannot be read", async (t) => {
+  t.mock.method(fs, "globSync", () => {
+    throw new Error("EACCES: transcripts");
+  });
+  const finished = await run([started("a"), RESULT], false);
+  assert.equal(finished.runResult.status, "pass");
+  assert.match(
+    JSON.stringify(finished.outcome.harnessProblems),
+    /the transcript lacks the workflow agents: Error: EACCES/u,
+  );
+  const stopped = await run([progress("w", [1, 2, 3])], true);
+  assert.equal(stopped.runResult.stopReason, "budget-exhausted");
+  assert.match(JSON.stringify(stopped.outcome.harnessProblems), /maxSubagents/u);
 });
 
 test("a worktree that a subagent leaves behind is removed, and an older one stays", async () => {
