@@ -211,6 +211,9 @@ test("codexDriver derives sandbox from allowedEffects, writes hardened config.to
     assert.match(configToml, /^network_proxy = true$/mu);
     assert.match(configToml, /\.network\]\nenabled = true\n/u);
     assert.match(configToml, /^"\*" = "allow"\n"168\.63\.129\.16" = "deny"$/mu);
+    for (const file of ["/etc/environment", "/opt/runner/.credentials", "/opt/runner/_diag"]) {
+      assert.ok(configToml.includes(`\n${JSON.stringify(file)} = "deny"\n`), file);
+    }
     assert.match(configToml, /model_reasoning_effort = "high"/u);
     assert.match(configToml, /\[shell_environment_policy\]/u);
     assert.equal(readOnlyPrepared.discloseLimits?.maxTurns, false);

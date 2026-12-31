@@ -13,7 +13,7 @@ for range in fc00::/7 fe80::/10; do
   ip6tables -I OUTPUT ! -o lo -m owner --uid-owner "$uid" -d "$range" -j REJECT
 done
 
-while read -r key server _; do
+while read -r key server _ || [[ -n $key ]]; do
   [[ $key == nameserver ]] || continue
   tool=iptables
   [[ $server != *:* ]] || tool=ip6tables

@@ -54,7 +54,7 @@ function blockPrivateAddresses(iptables) {
   const resolvers = path.join(bin, "resolv.conf");
   fs.writeFileSync(
     resolvers,
-    "# nameserver 10.9.9.9\nnameserver 10.0.0.53\nnameserver fe80::53%eth0\nsearch example.com\n",
+    "# nameserver 10.9.9.9\nnameserver 10.0.0.53\nsearch example.com\nnameserver fe80::53%eth0",
   );
   const { status } = spawnSync(
     "bash",

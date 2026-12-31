@@ -11,6 +11,11 @@ import {
   TOOL_PROFILE_PERMISSIONS,
 } from "../../tool-policy.ts";
 import {
+  findRunnerInstallRoot,
+  MACHINE_ENVIRONMENT_FILE,
+  runnerRootDenyRead,
+} from "../claude-code/runner-root.ts";
+import {
   assertHostedRunnerOnly,
   buildStageLimits,
   WORKSPACE_WRITE_EFFECTS,
@@ -40,10 +45,10 @@ type CodexPermissionBase = ":read-only" | ":workspace";
 
 // The network proxy refuses loopback, link-local and private destinations itself, also behind a public name. Azure's host agent has a public address.
 // https://learn.chatgpt.com/docs/permissions#network-policy
-function permissionProfileLines(base: CodexPermissionBase, loginFile: string | undefined) {
+function permissionProfileLines(base: CodexPermissionBase, hiddenFiles: readonly string[]) {
   const files = [
     ...(base === ":workspace" ? ['":slash_tmp" = "read"', '":tmpdir" = "read"'] : []),
-    ...(loginFile === undefined ? [] : [`${JSON.stringify(loginFile)} = "deny"`]),
+    ...hiddenFiles.map((file) => `${JSON.stringify(file)} = "deny"`),
   ];
   const table = `permissions.${PERMISSION_PROFILE}`;
   return [
@@ -53,7 +58,9 @@ function permissionProfileLines(base: CodexPermissionBase, loginFile: string | u
     `[${table}]`,
     `extends = "${base}"`,
     "",
-    ...(files.length === 0 ? [] : [`[${table}.filesystem]`, ...files, ""]),
+    `[${table}.filesystem]`,
+    ...files,
+    "",
     `[${table}.network]`,
     "enabled = true",
     "",
@@ -66,7 +73,7 @@ function permissionProfileLines(base: CodexPermissionBase, loginFile: string | u
 function buildCodexConfigToml(params: {
   readonly effort: string | undefined;
   readonly permissionBase: CodexPermissionBase;
-  readonly loginFile: string | undefined;
+  readonly hiddenFiles: readonly string[];
   readonly shellVariables: Readonly<Record<string, string>>;
 }): string {
   const lines = ['web_search = "live"', `default_permissions = "${PERMISSION_PROFILE}"`];
@@ -74,7 +81,7 @@ function buildCodexConfigToml(params: {
   if (effort !== "") lines.push(`model_reasoning_effort = ${JSON.stringify(effort)}`);
   lines.push(
     "",
-    ...permissionProfileLines(params.permissionBase, params.loginFile),
+    ...permissionProfileLines(params.permissionBase, params.hiddenFiles),
     "",
     "[shell_environment_policy]",
     'inherit = "core"',
@@ -320,7 +327,11 @@ export const codexDriver: HarnessDriver = Object.freeze({
         buildCodexConfigToml({
           effort: invocation.effort,
           permissionBase,
-          loginFile,
+          hiddenFiles: [
+            ...(loginFile === undefined ? [] : [loginFile]),
+            MACHINE_ENVIRONMENT_FILE,
+            ...runnerRootDenyRead(input.runnerInstallRoot ?? findRunnerInstallRoot()),
+          ],
           shellVariables: {
             ...deadlineVariable,
             ...(standardsDir === undefined ? {} : { STANDARDS_DIR: standardsDir }),

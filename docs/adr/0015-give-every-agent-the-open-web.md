@@ -23,5 +23,6 @@ Research differs in two ways: it fails without an opened page, and in a private 
 - An agent tricked by a web page, an issue or a package can send out everything it can read, including the code of a private repository. Auto mode lowers this risk but is model judgment; Codex and Gemini have no such check.
 - A Linux runner that cannot set firewall rules, such as a container without that right, runs no agents.
 - An agent with a shell can read files outside the repository, except logins and settings that the driver names.
+- Claude Code's shell reaches services on its own machine by address. The agent job runs one, the telemetry receiver, and Ubicloud a second, the Actions cache behind a random path that the driver hides. The sandbox itself connects over loopback, so a firewall cannot refuse it.
 - Review evals run without web tools, because their answers are public.
 - `research.md` reaches implementation agents as untrusted text.

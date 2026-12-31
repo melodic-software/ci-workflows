@@ -38,7 +38,8 @@ export function resolveClaudeLoadedTools(
   return allowed.length > 0 ? allowed : DEFAULT_LOADED_TOOLS;
 }
 
-const TOOLS_TO_NAME = Object.freeze([CLAUDE_SHELL, "PowerShell", ...CLAUDE_TOOL_MAP.web]);
+const SHELL_TOOLS: readonly string[] = Object.freeze([CLAUDE_SHELL, "PowerShell"]);
+const TOOLS_TO_NAME: readonly string[] = Object.freeze([...SHELL_TOOLS, ...CLAUDE_TOOL_MAP.web]);
 
 export function assertPowerfulToolsNamed(
   invocation: Pick<AgentInvocation, "tools" | "allowedTools">,
@@ -63,8 +64,8 @@ export function loadsShell(
   invocation: Pick<AgentInvocation, "tools" | "allowedTools" | "disallowedTools">,
 ): boolean {
   const denied = resolveClaudeTools(invocation.disallowedTools ?? []);
-  return (
-    resolveClaudeLoadedTools(invocation).includes(CLAUDE_SHELL) && !denied.includes(CLAUDE_SHELL)
+  return resolveClaudeLoadedTools(invocation).some(
+    (tool) => SHELL_TOOLS.includes(tool) && !denied.includes(tool),
   );
 }
 
