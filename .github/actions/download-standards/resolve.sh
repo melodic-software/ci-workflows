@@ -22,7 +22,7 @@ else
   [[ ! -f $memo ]] || sha="$(<"$memo")"
   if [[ ! $sha =~ ^[0-9a-f]{40}$ ]]; then
     export WANT="refs/heads/$ref"
-    listing="$(standards_retry "git ls-remote of standards $ref" git --git-dir=/dev/null ls-remote "$url" "$WANT")"
+    listing="$(standards_retry 15 "git ls-remote of standards $ref" git --git-dir=/dev/null ls-remote "$url" "$WANT")"
     # ls-remote matches a pattern as a ref's tail, so only an exact name counts:
     # https://git-scm.com/docs/git-ls-remote
     sha="$(awk '$2 == ENVIRON["WANT"] { print $1 }' <<<"$listing")"
@@ -37,6 +37,7 @@ if [[ ! -e $recorded ]]; then
   : >"$recorded"
   echo "download-standards: melodic-software/standards $ref is $sha" >&2
   if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
+    # shellcheck disable=SC2016 # the backticks are Markdown, not a command substitution
     printf 'Standards: melodic-software/standards at [`%s`](https://github.com/melodic-software/standards/tree/%s) (ref `%s`).\n' \
       "$sha" "$sha" "$ref" >>"$GITHUB_STEP_SUMMARY"
   fi

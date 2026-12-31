@@ -206,6 +206,41 @@ done
 STANDARDS_DIR="$clone/downloads" STANDARDS_REF="$second" run checkout.sh
 [[ $rc -eq 0 && $out == "$clone/downloads/$second" ]] || fail "a folder inside a working tree: got '$out' (exit $rc, $err)"
 
+# A planted git hangs on the first tries of ls-remote. The planted timeout records the limit that each
+# try asked for and cuts it to 1 s, so the test does not wait for the real one.
+hang="$temporary_directory/hang"
+mkdir -p -- "$hang"
+cat >"$hang/git" <<SH
+#!/usr/bin/env bash
+if [[ " \$* " == *' ls-remote '* ]]; then
+  echo try >>"$hang/tries"
+  ((\$(grep -c . "$hang/tries") > HANGS)) || exec sleep 60
+fi
+exec "$(command -v git)" "\$@"
+SH
+cat >"$hang/timeout" <<SH
+#!/usr/bin/env bash
+echo "\$1" >>"$hang/limits"
+shift
+exec "$(command -v timeout)" 1 "\$@"
+SH
+chmod +x "$hang/git" "$hang/timeout"
+hanging() {
+  new_job "hang-$1"
+  : >"$hang/tries"
+  : >"$hang/limits"
+  HANGS="$1" PATH="$hang:$PATH" STANDARDS_REF=main run resolve.sh
+}
+
+hanging 1
+[[ $rc -eq 0 && $out == "$second" ]] || fail "ls-remote hangs once: got '$out' (exit $rc, $err)"
+[[ "$(<"$hang/limits")" == $'15\n15' ]] || fail "ls-remote hangs once: limits of the tries were $(<"$hang/limits")"
+
+hanging 3
+[[ $rc -ne 0 && -z $out && $err == *"git ls-remote of standards main failed after 3 tries (exit 124)"* ]] ||
+  fail "ls-remote always hangs: got '$out' (exit $rc, $err)"
+[[ "$(<"$hang/limits")" == $'15\n15\n15' ]] || fail "ls-remote always hangs: limits of the tries were $(<"$hang/limits")"
+
 if ((failures > 0)); then
   printf '%d download-standards test(s) failed\n' "$failures"
   exit 1
