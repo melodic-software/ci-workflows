@@ -45,11 +45,6 @@ const LLM_SECRET_REF_RE = new RegExp(
 
 const LLM_CAPABLE_WORKFLOWS = new Set([
   "_execute-agent.yml",
-  "_automation-command-label.yml",
-  "_automation-gardening-schedule.yml",
-  "_automation-issue-triage.yml",
-  "_automation-pull-request-unblock.yml",
-  "_automation-work-implement.yml",
   "_partitioned-agent-stage.yml",
   "_resolve-pr-context.yml",
   "ad-hoc-agent.yml",
@@ -61,7 +56,6 @@ const LLM_CAPABLE_WORKFLOWS = new Set([
   "on-pull-request-review.yml",
   "research.yml",
   "review-pull-request.yml",
-  "run-automations.yml",
   "scan-architecture.yml",
   "simplify-code.yml",
   "tidy-code.yml",

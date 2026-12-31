@@ -6,9 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 const { pathToFileURL } = require("node:url");
 
-const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const ACTIONS = path.join(__dirname, "..", "actions");
 const HUMAN = 101;
@@ -162,16 +160,9 @@ test("a push checks only who started the run, not the sender", async () => {
 });
 
 test("a person and the lanes App may start a build with the label, and nobody else", async () => {
-  const workflow = fs.readFileSync(
-    path.join(__dirname, "..", "workflows", "_automation-work-implement.yml"),
-    "utf8",
-  );
-  const { jobs } = parseWorkflow(workflow);
+  const OPTIONS_JSON = JSON.stringify({ "app-label": "run:implement" });
   const added = (id, name = "run:implement") => {
     const event = { action: "labeled", sender: { id }, issue: { number: 12 }, label: { name } };
-    const OPTIONS_JSON = evaluate(jobs["verify-trigger"].with["options-json"], {
-      github: { event },
-    });
     return runMain({ event, rerunner: id, env: { OPTIONS_JSON } });
   };
   assert.equal(await added(HUMAN), "ok");
