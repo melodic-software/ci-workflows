@@ -60,6 +60,24 @@ export function assertSafeExtraEnv(extraEnv: Readonly<Record<string, string>> | 
   }
 }
 
+function allowRemoval(dir: string): void {
+  fs.chmodSync(dir, 0o700);
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) allowRemoval(path.join(dir, entry.name));
+  }
+}
+
+function removeHomeOrWarn(rootDir: string): void {
+  try {
+    if (fs.existsSync(rootDir)) allowRemoval(rootDir);
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  } catch (error) {
+    process.stderr.write(
+      `::warning title=Agent folder::${rootDir} was not deleted (${String(error)}). The result of the run is kept. Fix: on a self-hosted machine, delete the folder by hand, because it can hold settings of the run.\n`,
+    );
+  }
+}
+
 export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayout {
   const baseTemp = tempRootDir ?? os.tmpdir();
   const rootDir = fs.mkdtempSync(path.join(baseTemp, "automation-harness-"));
@@ -92,7 +110,7 @@ export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayo
       return targetPath;
     },
     cleanup(): void {
-      fs.rmSync(rootDir, { recursive: true, force: true });
+      removeHomeOrWarn(rootDir);
     },
   };
 }
