@@ -7,7 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const {
-  assertReadableByAgent,
+  assertLinksStayInside,
   assertRefused,
   makeCheckout,
   makePrograms,
@@ -49,7 +49,7 @@ test(
     const agentPath = `${fs.readFileSync(pathFile, "utf8").trim()}:${PATH}`;
     execFileSync("go", ["build", "./..."], { cwd: made.root, env: { PATH: agentPath } });
     assert.match(fs.readFileSync(log, "utf8"), /\toff\tlocal\t\tbuild \.\/\.\.\.\n$/u);
-    await assertReadableByAgent(run.temp, "agent-go");
+    assertLinksStayInside(run.temp, "agent-go");
   },
 );
 

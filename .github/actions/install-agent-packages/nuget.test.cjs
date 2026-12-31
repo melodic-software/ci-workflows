@@ -10,7 +10,7 @@ const { test } = require("node:test");
 const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs");
 
 const {
-  assertReadableByAgent,
+  assertLinksStayInside,
   assertRefused,
   findCommand,
   makeCheckout,
@@ -126,7 +126,7 @@ test("the locked packages are fetched without evaluating the repository", withDo
   assert.equal(fs.existsSync(path.join(packages, "sample/1.0.0/sample.nuspec")), true);
   const environment = fs.readFileSync(path.join(packages, "environment"), "utf8");
   assert.doesNotMatch(environment, /planted-token|RUNNER_TEMP/u);
-  await assertReadableByAgent(run.temp, "agent-dotnet");
+  assertLinksStayInside(run.temp, "agent-dotnet");
 });
 
 test("the agent's dotnet builds and runs with these packages only", withDotnet, async () => {

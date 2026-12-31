@@ -7,7 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const {
-  assertReadableByAgent,
+  assertLinksStayInside,
   assertRefused,
   makeCheckout,
   makePrograms,
@@ -94,7 +94,7 @@ exit 1
 }
 
 test(
-  "root and nested uv.lock files stage with persistent UV_PYTHON_INSTALL_DIR, preserve edge markers, and expose only safe shims",
+  "root and nested uv.lock files keep their Python inside agent-python, preserve edge markers, and expose only safe shims",
   withBwrap,
   async () => {
     const made = makeCheckout({
@@ -148,7 +148,7 @@ test(
     );
     const shimOut = execFileSync(path.join(exportedBin, "python"), [], { encoding: "utf8" }).trim();
     assert.equal(shimOut, "persistent-python-ok");
-    await assertReadableByAgent(run.temp, "agent-python");
+    assertLinksStayInside(run.temp, "agent-python");
   },
 );
 

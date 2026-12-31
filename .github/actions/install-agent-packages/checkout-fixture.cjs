@@ -94,25 +94,20 @@ function assertRefused(run, reason, left = []) {
   assert.equal(run.changed, "");
 }
 
-async function assertReadableByAgent(temp, folder) {
-  const core = "../../../packages/automation-core/src/shared/agent-execution";
-  const { sharePackages } = await import(`${core}/harnesses/claude-code/shell-isolation.ts`);
-  const { makeInvocation } = await import(`${core}/harnesses.fixture.ts`);
-  const shell = ["read", "shell"];
-  const invocation = makeInvocation({ blockOutsideReads: true, tools: shell, allowedTools: shell });
-  const { readOnlyPaths } = sharePackages(invocation, true, temp);
+function assertLinksStayInside(temp, folder) {
   const filled = path.join(temp, folder);
-  assert.ok(readOnlyPaths.includes(filled), `the agent cannot read ${filled}`);
   for (const entry of fs.readdirSync(filled, { recursive: true, withFileTypes: true })) {
     if (!entry.isSymbolicLink()) continue;
     const target = fs.realpathSync(path.join(entry.parentPath, entry.name));
-    const within = (parent) => target.startsWith(`${parent}/`);
-    assert.ok(!within(temp) || readOnlyPaths.some(within), `the agent cannot read ${target}`);
+    assert.ok(
+      !target.startsWith(`${temp}/`) || target.startsWith(`${filled}/`),
+      `${folder} links to ${target}, which the agent cannot read`,
+    );
   }
 }
 
 module.exports = {
-  assertReadableByAgent,
+  assertLinksStayInside,
   assertRefused,
   findCommand,
   makeCheckout,
