@@ -85,6 +85,7 @@ updates:
       prefix: build
     cooldown:
       default-days: 7
+      semver-major-days: 7
     groups:
       check-jsonschema:
         patterns:

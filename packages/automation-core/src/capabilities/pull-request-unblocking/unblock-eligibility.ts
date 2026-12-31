@@ -187,6 +187,10 @@ export function evaluateActiveAuthorCooldown(
   });
 }
 
+export function isStartedByHand(triggerEvent: string | undefined): boolean {
+  return triggerEvent?.trim().toLowerCase() === "workflow_dispatch";
+}
+
 function normalizeAttemptKeySegment(value: string | undefined): string {
   return (value ?? "").trim().toLowerCase().replaceAll(SAFE_ATTEMPT_KEY_CHARS_RE, "_");
 }
@@ -259,8 +263,7 @@ function checkPreconditionBlockers(
       "Base branch is red; pausing non-break-glass PR unblock until main recovers",
     );
   }
-  const isManualDispatch = (input.triggerEvent ?? "").trim().toLowerCase() === "workflow_dispatch";
-  if (!isManualDispatch) {
+  if (!isStartedByHand(input.triggerEvent)) {
     const cooldown = evaluateActiveAuthorCooldown({
       headCommitTimestamp: input.headCommitTimestamp,
       headCommitAuthorLogin: input.headCommitAuthorLogin,

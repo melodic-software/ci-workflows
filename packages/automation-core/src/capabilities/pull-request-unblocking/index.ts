@@ -79,6 +79,7 @@ export {
   DEFAULT_MAX_UNBLOCK_ATTEMPTS,
   evaluateActiveAuthorCooldown,
   evaluateUnblockEligibility,
+  isStartedByHand,
   MAX_ACTIVE_AUTHOR_COOLDOWN_MINUTES,
   normalizeActiveAuthorCooldownMinutes,
   type UnblockEligibilityDecision,
