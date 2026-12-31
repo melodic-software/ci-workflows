@@ -85,6 +85,7 @@ export const withSubagents: ExecutionMiddleware = async (ctx, next) => {
   try {
     saveTranscripts(ctx, support);
   } catch (error) {
-    ctx.extraProblems.push(`the transcript lacks the workflow agents: ${String(error)}`);
+    const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
+    ctx.extraProblems.push(`the transcript lacks the workflow agents: ${code}`);
   }
 };
