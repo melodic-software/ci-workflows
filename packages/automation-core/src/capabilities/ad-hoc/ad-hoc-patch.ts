@@ -102,21 +102,13 @@ export interface ParsedPatchPaths {
   readonly unparsedBlocks: number;
 }
 
-function splitDiffBlocks(patchText: string): readonly (readonly string[])[] {
-  const blocks: string[][] = [];
-  let current: string[] | null = null;
-  for (const line of patchText.split(/\r?\n/u)) {
-    if (line.startsWith("diff --git ")) {
-      current = [line];
-      blocks.push(current);
-      continue;
-    }
-    if (current) current.push(line);
-  }
-  return blocks;
+function splitDiffBlocks(patchText: string): readonly string[] {
+  return patchText.split(/(?<=\n)(?=diff --git )/u).filter(Boolean);
 }
 
-function extractBlockPaths(lines: readonly string[]): readonly string[] {
+function extractBlockPaths(block: string): readonly string[] {
+  if (!block.startsWith("diff --git ")) return [];
+  const lines = block.split(/\r?\n/u);
   const header = lines[0] ?? "";
   const collected = [...parseDiffGitHeader(header)];
   for (const line of lines.slice(1)) {
@@ -133,6 +125,7 @@ export function inspectPatchPaths(patchText: string): ParsedPatchPaths {
   let unparsedBlocks = 0;
 
   for (const block of splitDiffBlocks(patchText)) {
+    if (!block.startsWith("diff --git ")) continue;
     const blockPaths = extractBlockPaths(block);
     if (blockPaths.length === 0) {
       unparsedBlocks += 1;
@@ -180,7 +173,11 @@ function globToRegExp(pattern: string): RegExp {
     i += 1;
   }
   out += "(?:/.*)?$";
-  return new RegExp(out, "u");
+  return new RegExp(out, "su");
+}
+
+function buildExcludeMatchers(excludePaths: readonly string[]): readonly RegExp[] {
+  return excludePaths.filter((p) => p.trim() !== "").map(globToRegExp);
 }
 
 export function findExcludedPatchPaths(
@@ -190,6 +187,34 @@ export function findExcludedPatchPaths(
   if (!patchText || excludePaths.length === 0) return [];
   const { paths } = inspectPatchPaths(patchText);
   if (paths.length === 0) return [];
-  const matchers = excludePaths.filter((p) => p.trim() !== "").map(globToRegExp);
+  const matchers = buildExcludeMatchers(excludePaths);
   return paths.filter((filePath) => matchers.some((re) => re.test(filePath)));
+}
+
+export interface PatchWithoutExcludedPaths {
+  readonly patchText: string;
+  readonly omittedBlocks: number;
+  readonly unparsedBlocks: number;
+}
+
+export function omitExcludedPatchBlocks(
+  patchText: string,
+  excludePaths: readonly string[],
+): PatchWithoutExcludedPaths {
+  const matchers = buildExcludeMatchers(excludePaths);
+  if (matchers.length === 0) return { patchText, omittedBlocks: 0, unparsedBlocks: 0 };
+  const kept: string[] = [];
+  let omittedBlocks = 0;
+  let unparsedBlocks = 0;
+  for (const block of splitDiffBlocks(patchText)) {
+    const paths = extractBlockPaths(block);
+    if (paths.length === 0) {
+      unparsedBlocks += 1;
+    } else if (paths.some((filePath) => matchers.some((re) => re.test(filePath)))) {
+      omittedBlocks += 1;
+    } else {
+      kept.push(block);
+    }
+  }
+  return { patchText: kept.join(""), omittedBlocks, unparsedBlocks };
 }
