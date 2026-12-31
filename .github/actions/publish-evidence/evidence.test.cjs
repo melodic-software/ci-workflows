@@ -143,3 +143,62 @@ test("an expiry date that cannot be read gives a warning and is not guessed", ()
   assert.match(body, /Expires: unknown \(requested: 90 days/u);
   assert.match(stderr, /::warning::/u);
 });
+
+const ROOT = path.join(__dirname, "../../..");
+const parse = (file) => parseWorkflow(fs.readFileSync(path.join(ROOT, file), "utf8"));
+const callOf = (list) => list.find((entry) => entry.uses?.endsWith("/publish-evidence"));
+
+test("each publishing workflow passes the settings, the recording and the commit on", () => {
+  const adHoc = parse(".github/workflows/ad-hoc-agent.yml").jobs;
+  const work = parse(".github/workflows/implement-work-item.yml").jobs;
+  const unblock = parse(".github/workflows/unblock-pull-request.yml").jobs;
+  for (const job of [
+    adHoc["resolve-ad-hoc"],
+    work["select-work-slot"],
+    unblock["resolve-unblock"],
+  ]) {
+    assert.equal(job.outputs.evidence, expr("steps.config.outputs.evidence"));
+  }
+  const calls = [
+    callOf(Object.values(adHoc).flatMap((job) => job.steps ?? [])),
+    callOf(parse(".github/actions/publish-work-item/action.yml").runs.steps),
+    callOf(parse(".github/actions/publish-unblock-result/action.yml").runs.steps),
+  ];
+  assert.deepEqual(
+    calls.map((call) => call.with.settings),
+    [
+      expr("needs.resolve-ad-hoc.outputs.evidence"),
+      expr("steps.opts.outputs.evidence"),
+      expr("steps.opts.outputs.evidence"),
+    ],
+  );
+  for (const call of calls) {
+    for (const input of Object.keys(parse(".github/actions/publish-evidence/action.yml").inputs)) {
+      assert.match(call.with[input], /outputs|inputs/u, input);
+    }
+  }
+  const options = parse(".github/actions/resolve-workflow-options/action.yml").outputs;
+  assert.equal(options.evidence.value, expr("steps.resolve.outputs.evidence"));
+  assert.equal(options.commit.value, expr("steps.resolve.outputs.commit"));
+  const packed = JSON.stringify(work);
+  assert.match(packed, /"evidence\\":\{\d+\}/u);
+  assert.match(packed, /toJSON\(needs\.select-work-slot\.outputs\.evidence\)/u);
+  assert.match(JSON.stringify(unblock), /toJSON\(needs\.resolve-unblock\.outputs\)/u);
+});
+
+test("missing settings fail and are not guessed", () => {
+  const root = makeTemporaryDirectory("evidence-settings-");
+  fs.writeFileSync(path.join(root, "clip.webm"), "media");
+  const run = spawnSync("bash", [SCRIPT, "stage"], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      RUNNER_TEMP: root,
+      GITHUB_OUTPUT: path.join(root, "output"),
+      PR_NUMBER: "42",
+      HANDOVER_DIR: root,
+      SETTINGS: "",
+    },
+  });
+  assert.notEqual(run.status, 0);
+});

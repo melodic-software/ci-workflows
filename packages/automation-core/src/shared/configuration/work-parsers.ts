@@ -89,7 +89,7 @@ export function parseEvidenceConfig(
   rejectUnknownKeys(raw, EVIDENCE_KEYS, "evidence", rejections, "evidence property");
   return {
     retentionDays:
-      readOptionalInteger(raw, "retentionDays", "evidence", rejections, { min: 1, max: 400 }) ??
+      readOptionalInteger(raw, "retentionDays", "evidence", rejections, { min: 1, max: 90 }) ??
       defaults.retentionDays,
   };
 }

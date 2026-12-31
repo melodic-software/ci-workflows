@@ -323,7 +323,7 @@
         "retentionDays": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 400,
+          "maximum": 90,
           "description": "Days that the files are kept. GitHub can shorten this to the limit of the repository."
         }
       }

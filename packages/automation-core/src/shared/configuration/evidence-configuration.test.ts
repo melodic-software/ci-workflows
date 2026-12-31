@@ -7,15 +7,15 @@ import { loadConfig } from "./index.ts";
 
 test("the evidence setting has a default that an override replaces", () => {
   assert.deepEqual(loadConfig(VERSION_1).evidence, { retentionDays: 90 });
-  assert.deepEqual(loadConfig({ ...VERSION_1, evidence: { retentionDays: 400 } }).evidence, {
-    retentionDays: 400,
+  assert.deepEqual(loadConfig({ ...VERSION_1, evidence: { retentionDays: 30 } }).evidence, {
+    retentionDays: 30,
   });
 });
 
 test("the schema and the loader both reject evidence values out of range", () => {
   for (const [key, value] of [
     ["retentionDays", 0],
-    ["retentionDays", 401],
+    ["retentionDays", 91],
     ["retentionDays", 1.5],
   ] as const) {
     const config = { ...VERSION_1, evidence: { [key]: value } };

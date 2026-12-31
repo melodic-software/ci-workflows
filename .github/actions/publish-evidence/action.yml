@@ -27,7 +27,7 @@ runs:
   steps:
     - name: Name the hand-over
       id: handover
-      if: ${{ inputs.pr-number != '' && inputs.structured-output-artifact != '' && inputs.settings != '' }}
+      if: ${{ inputs.pr-number != '' && inputs.structured-output-artifact != '' }}
       continue-on-error: true
       shell: bash
       env:

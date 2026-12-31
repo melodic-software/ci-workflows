@@ -10,7 +10,7 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(REPO_ROOT, ".github", "workflows");
 const MAX_ARTIFACT_RETENTION_DAYS = 30;
-const MAX_EVIDENCE_RETENTION_DAYS = 400;
+const MAX_EVIDENCE_RETENTION_DAYS = 90;
 
 const expr = (body) => `\${{ ${body} }}`;
 
