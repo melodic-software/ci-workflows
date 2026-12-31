@@ -126,6 +126,7 @@ export function buildClaudeSettingsDocument(params: {
   readonly secretEnvNames: readonly string[];
   readonly readOnlyPaths: readonly string[];
   readonly permissionMode: string | undefined;
+  readonly shellReachesAllHosts: boolean;
   readonly blockOutsideReads: boolean | undefined;
   readonly denyRules: readonly string[];
 }): Record<string, unknown> {
@@ -146,7 +147,7 @@ export function buildClaudeSettingsDocument(params: {
             credentials: {
               envVars: params.secretEnvNames.map((name) => ({ name, mode: "deny" })),
             },
-            network: { allowedDomains: params.permissionMode === "auto" ? ["*"] : GITHUB_HOSTS },
+            network: { allowedDomains: params.shellReachesAllHosts ? ["*"] : GITHUB_HOSTS },
             filesystem: {
               allowWrite: params.writeLimits.allowed,
               denyRead: params.denyRead,

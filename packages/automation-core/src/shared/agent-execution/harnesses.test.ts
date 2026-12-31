@@ -238,7 +238,7 @@ test("claude-code driver maps capability toolProfile into native tool flags and 
     );
     assert.equal(
       args[args.indexOf("--allowedTools") + 1],
-      `Read,Grep,Glob,Edit(/${process.cwd()}/**),Bash`,
+      `Read,Grep,Glob,Edit(/${process.cwd()}/**)`,
     );
     assert.equal(args.includes("--disallowedTools"), false);
   } finally {

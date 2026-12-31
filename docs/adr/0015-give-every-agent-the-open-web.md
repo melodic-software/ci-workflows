@@ -2,7 +2,7 @@
 
 The owner decided that cloud agents may reach what local agents reach, whatever their model and harness; more hardening may follow. So every tool profile loads web search and fetch, and a sandboxed shell reaches every public host.
 
-- **Claude Code** runs these agents in auto mode, which checks each web request and shell command. The driver refuses web tools without that check, and a run that started in another mode fails and hands over neither a report nor a patch. Outside auto mode, a shell reaches only GitHub.
+- **Claude Code** runs these agents in auto mode, which checks each web request and shell command. The driver refuses web tools without that check, and passes no allow rule for the shell, because a rule such as `Bash(curl *)` skips it. A run that started in another mode fails and hands over neither a report nor a patch. Outside auto mode, a shell reaches only GitHub.
 - **Codex** searches live, and its network proxy filters shell traffic. A permission profile hides its login file.
 - **Gemini CLI** has the web tools but no shell. The driver approves them ahead, because its plan mode refuses `web_fetch` without a person.
 
@@ -21,6 +21,7 @@ Research differs in two ways: it fails without an opened page, and in a private 
 ## Consequences
 
 - An agent tricked by a web page, an issue or a package can send out everything it can read, including the code of a private repository. Auto mode lowers this risk but is model judgment; Codex and Gemini have no such check.
+- Auto mode judges a command, not the connections of the program it starts. The specification check runs the code and packages of the pull request in its shell, so they can send out the checkout unchecked. The same holds for tests and installs of every agent with a shell.
 - A Linux runner that cannot set firewall rules, such as a container without that right, runs no agents.
 - An agent with a shell can read files outside the repository, except logins and settings that the driver names.
 - Claude Code's shell reaches services on its own machine by address. The agent job starts none, but Ubicloud runs the Actions cache there, behind a random path that the driver hides. The sandbox itself connects over loopback, so a firewall cannot refuse it, and deny rules for single addresses miss 127.0.0.2 and the decimal form.

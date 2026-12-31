@@ -56,6 +56,8 @@ import {
   confinesReads,
   limitEditsToDir,
   loadsShell,
+  opensAllHosts,
+  resolveClaudeAllowRules,
   resolveClaudeLoadedTools,
   resolveClaudeTools,
   WEB_DENY_RULES,
@@ -136,7 +138,7 @@ function pushOptionalClaudeFlags(
   }
   const allowedTools = [
     ...new Set([
-      ...limitEditsToDir(resolveClaudeTools(invocation.allowedTools), realWorkingDir),
+      ...limitEditsToDir(resolveClaudeAllowRules(invocation), realWorkingDir),
       ...extraAllowedTools,
     ]),
   ];
@@ -197,6 +199,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
     assertPowerfulToolsNamed(invocation);
 
     const sandboxEnabled = invocation.sandbox.mode !== "external";
+    const shellReachesAllHosts = opensAllHosts(invocation);
     if (invocation.blockOutsideReads && sandboxEnabled) {
       assertRunnerTempReadBlocked();
     }
@@ -282,6 +285,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
             secretEnvNames: hiddenEnvNames,
             readOnlyPaths,
             permissionMode: invocation.permissionMode,
+            shellReachesAllHosts,
             blockOutsideReads: confinesReads(invocation),
             denyRules: WEB_DENY_RULES,
           }),
@@ -354,6 +358,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         isolatedHomeDir: layout.homeDir,
         settingsFiles: Object.freeze([...layout.createdFiles]),
         supportsNativeOutputSchema: true,
+        shellReachesAllHosts,
         discloseLimits,
         ...(harnessProblemsSinkPath === undefined ? {} : { harnessProblemsSinkPath }),
         prepareCheckout: () => prepareProtectedPaths(invocation, sandboxEnabled, realWorkingDir),

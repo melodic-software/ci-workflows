@@ -39,6 +39,7 @@ export function resolveClaudeLoadedTools(
 }
 
 const SHELL_TOOLS: readonly string[] = Object.freeze([CLAUDE_SHELL, "PowerShell"]);
+export const isShellTool = (rule: string): boolean => SHELL_TOOLS.includes(toolBaseName(rule));
 const TOOLS_TO_NAME: readonly string[] = Object.freeze([...SHELL_TOOLS, ...CLAUDE_TOOL_MAP.web]);
 
 export function assertPowerfulToolsNamed(
@@ -65,8 +66,22 @@ export function loadsShell(
 ): boolean {
   const denied = resolveClaudeTools(invocation.disallowedTools ?? []);
   return resolveClaudeLoadedTools(invocation).some(
-    (tool) => SHELL_TOOLS.includes(toolBaseName(tool)) && !denied.includes(toolBaseName(tool)),
+    (tool) => isShellTool(tool) && !denied.includes(toolBaseName(tool)),
   );
+}
+
+export function opensAllHosts(
+  invocation: Pick<AgentInvocation, "permissionMode" | "sandbox">,
+): boolean {
+  return invocation.permissionMode === "auto" && invocation.sandbox.mode !== "external";
+}
+
+export function resolveClaudeAllowRules(
+  invocation: Pick<AgentInvocation, "allowedTools" | "permissionMode" | "sandbox">,
+): readonly string[] {
+  const rules = resolveClaudeTools(invocation.allowedTools);
+  // Why: a rule for some commands, such as Bash(curl *), skips the auto mode check. Measured with Claude Code 2.1.358.
+  return opensAllHosts(invocation) ? rules.filter((rule) => !isShellTool(rule)) : rules;
 }
 
 export function confinesReads(

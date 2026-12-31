@@ -379,7 +379,7 @@ test("readonly-verify profile permits sandboxed shell on read-only capabilities 
   try {
     const args = prepared.args ?? [];
     assert.equal(args[args.indexOf("--tools") + 1], "Read,Grep,Glob,WebFetch,WebSearch,Bash");
-    assert.equal(args[args.indexOf("--allowedTools") + 1], "Read,Grep,Glob,Bash");
+    assert.equal(args[args.indexOf("--allowedTools") + 1], "Read,Grep,Glob");
     assert.equal(args[args.indexOf("--disallowedTools") + 1], "Edit,MultiEdit,Write");
     const settings = JSON.parse(
       fs.readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8"),

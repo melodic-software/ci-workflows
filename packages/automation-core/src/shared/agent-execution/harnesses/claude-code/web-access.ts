@@ -1,11 +1,13 @@
 import { asRecord } from "../../stream-state.ts";
-import type { WebAccessReport } from "../types.ts";
+import type { PreparedHarnessInvocation, WebAccessReport } from "../types.ts";
+import { isShellTool } from "./tools.ts";
 
 const WEB_TOOLS = ["WebFetch", "WebSearch"];
 
 interface WebEvidence {
   mode: unknown;
   loaded: readonly unknown[];
+  calledShell: boolean;
   readonly calls: Map<unknown, string>;
   readonly opened: Set<unknown>;
   readonly unchecked: Set<unknown>;
@@ -32,7 +34,9 @@ function readToolBlocks(evidence: WebEvidence, event: Record<string, unknown>): 
   const status = asRecord(event.tool_use_result)?.code;
   const isPage = typeof status === "number" && status >= 200 && status < 300;
   for (const block of recordsIn(asRecord(event.message)?.content)) {
-    if (block.type === "tool_use" && WEB_TOOLS.includes(String(block.name))) {
+    if (block.type === "tool_use" && isShellTool(String(block.name))) {
+      evidence.calledShell = true;
+    } else if (block.type === "tool_use" && WEB_TOOLS.includes(String(block.name))) {
       evidence.calls.set(block.id, String(block.name));
     } else if (
       block.type === "tool_result" &&
@@ -45,9 +49,13 @@ function readToolBlocks(evidence: WebEvidence, event: Record<string, unknown>): 
   }
 }
 
-function findUncheckedMode({ mode, loaded, calls }: WebEvidence): string | undefined {
+function findUncheckedMode(
+  { mode, loaded, calledShell, calls }: WebEvidence,
+  shellReachesAllHosts: boolean,
+): string | undefined {
   const hadWeb = calls.size > 0 || WEB_TOOLS.some((tool) => loaded.includes(tool));
-  return mode === "auto" || !hadWeb
+  const hadShell = calledShell || loaded.some((tool) => isShellTool(String(tool)));
+  return mode === "auto" || !(hadWeb || (shellReachesAllHosts && hadShell))
     ? undefined
     : `it ran in permission mode ${String(mode)} instead of auto`;
 }
@@ -61,10 +69,14 @@ function findProblem({ loaded, calls, opened, unchecked }: WebEvidence): string 
     : undefined;
 }
 
-export function inspectClaudeWebAccess(stdout: string): WebAccessReport {
+export function inspectClaudeWebAccess(
+  stdout: string,
+  { shellReachesAllHosts = false }: Pick<PreparedHarnessInvocation, "shellReachesAllHosts">,
+): WebAccessReport {
   const evidence: WebEvidence = {
     mode: undefined,
     loaded: [],
+    calledShell: false,
     calls: new Map(),
     opened: new Set(),
     unchecked: new Set(),
@@ -81,7 +93,7 @@ export function inspectClaudeWebAccess(stdout: string): WebAccessReport {
   }
   return {
     evidence: `permission mode ${String(evidence.mode)}; tools ${evidence.loaded.join(", ")}; web pages opened: ${evidence.opened.size}`,
-    uncheckedMode: findUncheckedMode(evidence),
+    uncheckedMode: findUncheckedMode(evidence, shellReachesAllHosts),
     problem: findProblem(evidence),
   };
 }

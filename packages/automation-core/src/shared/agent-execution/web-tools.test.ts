@@ -50,6 +50,15 @@ test("every profile loads the web tools, and auto mode checks each request", () 
   }
 });
 
+test("no shell rule reaches the allowed tools while the shell reaches every host", () => {
+  const shell = { tools: ["Read", "Bash"], allowedTools: ["Read", "Bash", "Bash(curl *)"] };
+  const open = prepareClaude({ ...inSandbox, ...shell, permissionMode: "auto" });
+  assert.deepEqual(open.settings.sandbox.network, { allowedDomains: ["*"] });
+  assert.deepEqual(open.allowed, ["Read"]);
+  const limited = prepareClaude({ ...inSandbox, ...shell, permissionMode: "dontAsk" });
+  assert.deepEqual(limited.allowed, shell.allowedTools);
+});
+
 test("a research agent loads only read, search and web tools", () => {
   const run = prepareClaude({ toolProfile: "readonly-research" });
   assert.deepEqual(run.loaded.toSorted(), ["Glob", "Grep", "Read", ...WEB_TOOLS]);

@@ -2,9 +2,9 @@ import type { ExecutionMiddleware } from "./types.ts";
 
 export const withWebAccessCheck: ExecutionMiddleware = async (ctx, next) => {
   await next();
-  const report = ctx.driver?.inspectWebAccess?.(ctx.transportResponse?.stdout ?? "");
+  const report = ctx.driver?.inspectWebAccess?.(ctx.transportResponse?.stdout ?? "", ctx.prepared);
   if (report?.uncheckedMode !== undefined) {
-    const violation = `the agent's web requests were not checked: ${report.uncheckedMode}`;
+    const violation = `the agent's network requests were not checked: ${report.uncheckedMode}`;
     ctx.policyViolations.push(violation);
     ctx.validatedStructuredOutput = undefined;
     process.stderr.write(`::error title=Agent web access::${violation}\n`);
