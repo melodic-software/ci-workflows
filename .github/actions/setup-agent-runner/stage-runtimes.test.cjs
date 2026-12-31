@@ -28,7 +28,7 @@ function stage(libraries, env = {}) {
   const calls = path.join(root, "calls");
   const browsers = path.join(root, "browsers");
   const pathFile = path.join(root, "github-path");
-  const outputFile = path.join(root, "github-output");
+  const envFile = path.join(root, "github-env");
   const base = {
     PATH: `${bin}:${process.env.PATH}`,
     CALLS: calls,
@@ -42,7 +42,7 @@ function stage(libraries, env = {}) {
         ...base,
         RUNNER_OS: "Linux",
         GITHUB_PATH: pathFile,
-        GITHUB_OUTPUT: outputFile,
+        GITHUB_ENV: envFile,
         PLAYWRIGHT_BROWSERS_DIR: browsers,
         INSTALL_PLAYWRIGHT: "true",
         ...env,
@@ -51,7 +51,7 @@ function stage(libraries, env = {}) {
     });
   const readCalls = () =>
     fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").trim().split("\n") : [];
-  return { base, bin, browsers, outputFile, pathFile, readCalls, run };
+  return { base, bin, browsers, envFile, pathFile, readCalls, run };
 }
 
 test("an agent that gets only PATH can run Playwright with the headless browser", () => {
@@ -61,7 +61,10 @@ test("an agent that gets only PATH can run Playwright with the headless browser"
   const install = `${staged.browsers}\t\tinstall --only-shell chromium`;
   assert.deepEqual(staged.readCalls(), [install], "no system packages when no library is missing");
 
-  assert.equal(fs.readFileSync(staged.outputFile, "utf8"), "playwright=true\n");
+  assert.equal(
+    fs.readFileSync(staged.envFile, "utf8"),
+    `PLAYWRIGHT_BROWSERS_PATH=${staged.browsers}\n`,
+  );
   const toolBin = fs.readFileSync(staged.pathFile, "utf8").trim();
   const agentPath = `${toolBin}:${staged.base.PATH}`;
   const agent = spawnSync("playwright", ["test", "a b"], {
@@ -99,7 +102,7 @@ for (const [fault, env] of [
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stderr, /::warning::Playwright was not installed/u);
     assert.equal(fs.existsSync(staged.pathFile), false);
-    assert.equal(fs.existsSync(staged.outputFile), false);
+    assert.equal(fs.existsSync(staged.envFile), false);
   });
 }
 

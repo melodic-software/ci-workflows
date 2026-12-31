@@ -39,4 +39,3 @@ fi
 
 printf '%s\n' "$tool_dir/bin" >>"${GITHUB_PATH:-/dev/null}"
 printf 'PLAYWRIGHT_BROWSERS_PATH=%s\n' "$browsers_dir" >>"${GITHUB_ENV:-/dev/null}"
-printf 'playwright=true\n' >>"${GITHUB_OUTPUT:-/dev/null}"

@@ -154,7 +154,6 @@ test("the agent job uploads media of a run with Playwright after the credential 
   const at = steps.findIndex(({ uses }) => uses === "$/.github/actions/upload-agent-media");
   assert.ok(steps.findIndex(({ id }) => id === "normalize") < at);
   assert.ok(at < steps.findIndex(({ id }) => id === "export-patch"));
-  const setup = steps.find(({ uses }) => uses === "$/.github/actions/setup-agent-runner");
-  assert.ok(steps[at].if.includes(`steps.${setup.id}.outputs.playwright == 'true'`));
+  assert.match(steps[at].if, /&& env\.PLAYWRIGHT_BROWSERS_PATH != '' &&/u);
   assert.match(steps[at].if, /steps\.normalize\.outputs\.execution-file-clean == 'true'/u);
 });

@@ -25,11 +25,6 @@ inputs:
     required: false
     default: "{}"
 
-outputs:
-  playwright:
-    description: "`true` when the `playwright` command was installed."
-    value: ${{ steps.runtimes.outputs.playwright }}
-
 runs:
   using: composite
   steps:
@@ -49,7 +44,6 @@ runs:
         allow-preinstalled: ${{ inputs.allow-preinstalled }}
 
     - name: Stage privileged host runtimes
-      id: runtimes
       if: ${{ runner.os == 'Linux' }}
       shell: bash
       env:
