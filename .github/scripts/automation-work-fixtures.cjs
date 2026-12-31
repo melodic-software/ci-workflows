@@ -57,7 +57,9 @@ function githubWith(issue, { pulls = [], unreadable = false, others = [] } = {})
           repository: {
             issues: {
               pageInfo: { hasNextPage: false },
-              nodes: [issue, ...others].map((shown) => node(query, shown)),
+              nodes: [issue, ...others]
+                .filter(({ state }) => state !== "CLOSED")
+                .map((shown) => node(query, shown)),
             },
           },
         };
