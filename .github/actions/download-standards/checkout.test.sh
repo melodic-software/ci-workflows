@@ -206,8 +206,7 @@ done
 STANDARDS_DIR="$clone/downloads" STANDARDS_REF="$second" run checkout.sh
 [[ $rc -eq 0 && $out == "$clone/downloads/$second" ]] || fail "a folder inside a working tree: got '$out' (exit $rc, $err)"
 
-# A planted git hangs on the first tries of ls-remote. The planted timeout records the limit that each
-# try asked for and cuts it to 1 s, so the test does not wait for the real one.
+# Why: the planted timeout cuts each limit to 1 s, so the test does not wait for the real one.
 hang="$temporary_directory/hang"
 mkdir -p -- "$hang"
 cat >"$hang/git" <<SH
