@@ -151,7 +151,7 @@ function describeVerification(work, legLabel) {
   const command = commands[0];
   return command
     ? `Ran \`${command}\` inside the isolated ${legLabel} leg.`
-    : `Verified inside the isolated ${legLabel} leg prior to patch export.`;
+    : `The ${legLabel} leg reported no verification command, so nothing is recorded as checked.`;
 }
 
 function stageWorkPush(env) {

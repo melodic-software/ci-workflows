@@ -60,6 +60,7 @@ for (const text of [
 ]) {
   test(`renderPrBriefing closes no issue named in its text: ${text}`, () => {
     const briefing = renderPrBriefing({
+      noIssueReason: "fixture run.",
       summaryLines: [text],
       fixLines: [text],
       verificationLines: [text],
@@ -79,6 +80,7 @@ for (const command of [
 ]) {
   test(`renderPrBriefing leaves code as it can be copied: ${command}`, () => {
     const briefing = renderPrBriefing({
+      noIssueReason: "fixture run.",
       summaryLines: [],
       fixLines: [],
       verificationLines: [`Ran ${command} for #12`],
@@ -90,6 +92,7 @@ for (const command of [
 for (const text of ["Fi**xes** #12", "F<b>ix</b>es #12", "Fi\u{AD}xes #12", "Fi_xe_s [x](y)"]) {
   test(`renderPrBriefing closes nothing with a closing word in parts: ${text}`, () => {
     const briefing = renderPrBriefing({
+      noIssueReason: "fixture run.",
       summaryLines: [text],
       fixLines: [],
       verificationLines: [],
@@ -103,6 +106,7 @@ for (const text of ["Fi**xes** #12", "F<b>ix</b>es #12", "Fi\u{AD}xes #12", "Fi_
 test("renderPrBriefing keeps an address that contains a closing word", () => {
   const address = "https://example.com/docs/fix-guide/close.html#top";
   const briefing = renderPrBriefing({
+    noIssueReason: "fixture run.",
     summaryLines: [`See ${address}`],
     fixLines: [],
     verificationLines: [],
@@ -112,6 +116,7 @@ test("renderPrBriefing keeps an address that contains a closing word", () => {
 
 test("renderPrBriefing shows character references as written", () => {
   const briefing = renderPrBriefing({
+    noIssueReason: "fixture run.",
     summaryLines: ["Part of &#x23;12 and &num;12, a < b --> c"],
     fixLines: [],
     verificationLines: [],
@@ -122,6 +127,7 @@ test("renderPrBriefing shows character references as written", () => {
 
 test("renderPrBriefing keeps its own closing references and plain text", () => {
   const briefing = renderPrBriefing({
+    noIssueReason: "fixture run.",
     summaryLines: ["Fixes a typo in section 12"],
     fixLines: ["Closed the file handle"],
     verificationLines: ["See #12"],
