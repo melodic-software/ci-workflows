@@ -66,10 +66,7 @@ export function loadStandardsGlossaryModules({ standardsDir, notify }) {
     ) {
       return null;
     }
-    return {
-      loadConfig: configMod.loadConfig,
-      stageGlossaries: stageMod.stageGlossaries,
-    };
+    return { loadConfig: configMod.loadConfig, stageGlossaries: stageMod.stageGlossaries };
   } catch (error) {
     notify(error instanceof Error ? error.message : String(error));
     return null;

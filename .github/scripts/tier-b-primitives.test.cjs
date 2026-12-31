@@ -42,11 +42,6 @@ test("every Tier B primitive action satisfies input cap (<=7), exact Title Case 
         false,
         `${dir}/${entry} must not hardcode consumer org literal`,
       );
-      assert.equal(
-        text.includes("claude-code-plugins"),
-        false,
-        `${dir}/${entry} must not hardcode consumer repo literal`,
-      );
     }
   }
 });

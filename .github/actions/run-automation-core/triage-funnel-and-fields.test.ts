@@ -19,7 +19,7 @@ async function loadOps(): Promise<Ops> {
   return import(pathToFileURL(path.join(SCRIPTS, "automation-work-triage-ops.mjs")).href);
 }
 
-test("applyWorkTriage emits Work status 'ready' (2-stage funnel), normalizes legacy size, and populates handoff bodySha256/url", async () => {
+test("applyWorkTriage writes no Work status, normalizes legacy size, and populates handoff bodySha256/url", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "triage-2stage-"));
   try {
     const ops = await loadOps();
@@ -58,8 +58,8 @@ test("applyWorkTriage emits Work status 'ready' (2-stage funnel), normalizes leg
           },
         },
       }),
-      request: async (_route: string, params: { issue_field_values: unknown[] }) => {
-        postedValues.push(...params.issue_field_values);
+      request: async (_route: string, params: { issue_field_values?: unknown[] }) => {
+        postedValues.push(...(params.issue_field_values ?? []));
         return {};
       },
     };
@@ -81,10 +81,7 @@ test("applyWorkTriage emits Work status 'ready' (2-stage funnel), normalizes leg
         SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
       },
     });
-    assert.deepEqual(postedValues, [
-      { field_id: 101, value: "ready" },
-      { field_id: 102, value: "medium" },
-    ]);
+    assert.deepEqual(postedValues, [{ field_id: 102, value: "medium" }]);
 
     const handoffInputPath = path.join(dir, "handoff.json");
     writeFileSync(

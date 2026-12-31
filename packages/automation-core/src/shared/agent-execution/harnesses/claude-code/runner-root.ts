@@ -144,9 +144,7 @@ export function buildClaudeSettingsDocument(params: {
             allowUnsandboxedCommands: false,
             autoAllowBashIfSandboxed: false,
             failIfUnavailable: true,
-            credentials: {
-              envVars: params.secretEnvNames.map((name) => ({ name, mode: "deny" })),
-            },
+            credentials: { envVars: params.secretEnvNames.map((name) => ({ name, mode: "deny" })) },
             network: { allowedDomains: params.shellReachesAllHosts ? ["*"] : GITHUB_HOSTS },
             filesystem: {
               allowWrite: params.writeLimits.allowed,

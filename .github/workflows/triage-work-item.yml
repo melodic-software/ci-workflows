@@ -98,6 +98,8 @@ jobs:
       triage-admission-reason: ${{ steps.admission.outputs.triage-admission-reason || '' }}
       run-agent: ${{ steps.plan.outputs.run-agent }}
       run-apply: ${{ steps.plan.outputs.run-apply }}
+      restore-todo: ${{ steps.plan.outputs.restore-todo }}
+      triage-held: ${{ steps.admission.outputs.triage-held || '' }}
       investigation-enabled: ${{ steps.config.outputs.investigation-enabled }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
@@ -208,7 +210,7 @@ jobs:
 
       - name: Evaluate work triage scope and admission
         id: admission
-        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.dedup.outputs.already-triaged != 'true' }}
+        if: ${{ steps.config.outputs.stage-enabled == 'true' }}
         uses: $/.github/actions/run-automation-core
         with:
           command: evaluate-work-triage-admission
@@ -222,9 +224,11 @@ jobs:
           ALREADY_TRIAGED: ${{ steps.dedup.outputs.already-triaged }}
           DETERMINISTIC_FEATURE: ${{ steps.preclassify.outputs.deterministic-feature }}
           ENABLED: ${{ steps.config.outputs.stage-enabled }}
+          EVENT_ACTION: ${{ github.event.action }}
           EVENT_NAME: ${{ github.event_name }}
           HELD: ${{ steps.admission.outputs.triage-held }}
           ISSUE_NUMBER: ${{ inputs.issue-number || inputs.work-item-id }}
+          RESTORE_TODO: ${{ steps.dedup.outputs.restore-todo }}
           SCOPE_EXCLUDED: ${{ steps.admission.outputs.scope-excluded }}
         with:
           script: work-triage:plan
@@ -306,6 +310,12 @@ jobs:
           name: ${{ needs.triage-work-item.outputs.structured-output-artifact }}
           path: ${{ runner.temp }}/triage-out
 
+      - name: Download standards
+        id: standards
+        if: ${{ steps.mint.outputs.skip-status == '' }}
+        continue-on-error: true
+        uses: $/.github/actions/download-standards
+
       - name: Apply triage labels and prepare payloads
         id: apply
         if: ${{ steps.mint.outputs.skip-status == '' }}
@@ -317,6 +327,7 @@ jobs:
           ALREADY_TRIAGED: ${{ needs.resolve-config.outputs.already-triaged }}
           DETERMINISTIC_FEATURE: ${{ needs.resolve-config.outputs.deterministic-feature }}
           PRECLASSIFY_REASON: ${{ needs.resolve-config.outputs.preclassify-reason }}
+          HELD: ${{ needs.resolve-config.outputs.triage-held }}
           SCOPE_EXCLUDED: ${{ needs.resolve-config.outputs.scope-excluded }}
           SCOPE_EXCLUSION_REASON: ${{ needs.resolve-config.outputs.scope-exclusion-reason }}
           TRUSTED_ORG_AUTHOR: ${{ needs.resolve-config.outputs.trusted-org-author }}
@@ -327,6 +338,8 @@ jobs:
           BODY_SHA256: ${{ needs.resolve-config.outputs.body-sha256 }}
           ARTIFACT_NAME: ${{ needs.triage-work-item.outputs.structured-output-artifact }}
           TRIAGE_RESULT: ${{ needs.triage-work-item.result }}
+          RESTORE_TODO: ${{ needs.resolve-config.outputs.restore-todo }}
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
           OUTPUT_DIR: ${{ runner.temp }}/triage-out
           COMMENT_PAYLOAD: ${{ runner.temp }}/triage-comment-payload.json
           COMMENT_OUT: ${{ runner.temp }}/triage-comment.md
@@ -389,7 +402,7 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
         with:
-          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"triage-work-item","task-name":"work-triage","stage":"work-triage","capability":"work-triage","task-result":{0},"entity-kind":"issue","entity-id":{1},"parent-traceparent":{2},"artifact-name":{3},"file-stem":{4},"include-rollup":"true","retention-days":"7"}}', toJSON(steps.mint.outputs.skip-status == 'skipped-kill-switch' && 'skipped' || (steps.apply.outputs.triage-applied == 'true' && 'success' || 'failure')), toJSON(needs.resolve-config.outputs.issue-number), toJSON(needs.resolve-config.outputs.traceparent), toJSON(format('automation-otel-triage-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('triage-{0}-{1}', github.run_id, github.run_attempt))) }}
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"triage-work-item","task-name":"work-triage","stage":"work-triage","capability":"work-triage","task-result":{0},"entity-kind":"issue","entity-id":{1},"parent-traceparent":{2},"artifact-name":{3},"file-stem":{4},"include-rollup":"true","retention-days":"7"}}', toJSON(steps.mint.outputs.skip-status == 'skipped-kill-switch' && 'skipped' || ((steps.apply.outputs.triage-applied == 'true' || (needs.resolve-config.outputs.restore-todo == 'true' && steps.apply.outcome == 'success')) && 'success' || 'failure')), toJSON(needs.resolve-config.outputs.issue-number), toJSON(needs.resolve-config.outputs.traceparent), toJSON(format('automation-otel-triage-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('triage-{0}-{1}', github.run_id, github.run_attempt))) }}
 
       - name: Revoke triage write lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

@@ -78,17 +78,6 @@ export const COMMAND_MODULE_SPECS = buildModuleIndex([
     "SCAN_ARCHITECTURE_COMMANDS",
     ["filter-architecture-disclosures"],
   ],
-  [
-    "./commands/mutation-plan.ts",
-    "MUTATION_PLAN_COMMANDS",
-    ["resolve-mutation-config", "build-mutation-partitions"],
-  ],
-  ["./commands/mutation-exec.ts", "MUTATION_EXEC_COMMANDS", ["execute-mutation-partition"]],
-  [
-    "./commands/mutation-triage.ts",
-    "MUTATION_TRIAGE_COMMANDS",
-    ["prepare-survivor-triage", "merge-verify-classify-mutations"],
-  ],
   ["./commands/telemetry.ts", "TELEMETRY_SYNC_COMMANDS", ["derive-trace-context"]],
   ["./commands/telemetry-analysis.ts", "TELEMETRY_ANALYSIS_COMMANDS", ["analyze-telemetry"]],
   [
