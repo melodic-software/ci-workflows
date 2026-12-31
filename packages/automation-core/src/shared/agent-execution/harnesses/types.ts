@@ -28,6 +28,8 @@ export interface PrepareHarnessInput {
   readonly enableProblemReportingMcp?: boolean | undefined;
 }
 
+type RestoreCheckout = () => void;
+
 export interface PreparedHarnessInvocation {
   readonly harness: HarnessId;
   readonly command?: string | undefined;
@@ -40,8 +42,7 @@ export interface PreparedHarnessInvocation {
   readonly supportsNativeOutputSchema: boolean;
   readonly discloseLimits?: DiscloseLimitsConfig | undefined;
   readonly harnessProblemsSinkPath?: string | undefined;
-  /** Changes the checkout for as long as the command runs, and returns the function that restores it. */
-  readonly prepareCheckout?: (() => () => void) | undefined;
+  readonly prepareCheckout?: (() => RestoreCheckout) | undefined;
   readonly cleanup: () => void;
 }
 
