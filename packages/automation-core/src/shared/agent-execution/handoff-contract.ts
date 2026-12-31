@@ -186,7 +186,6 @@ export function judgeLeg({
   return { failureClass, resets: failureClass === "rate-limit" ? resetsAt : null, messages };
 }
 
-/** Null when no limit refused the run, or the harness named no time. */
 export function refusalResetsAt(run: {
   readonly failureClass: FailureClass | undefined;
   readonly limitRejected?: boolean | undefined;

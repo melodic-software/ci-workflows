@@ -9,7 +9,6 @@ export interface RunOutcome {
 }
 
 export interface LimitRefusal {
-  /** Null when no refusal named a time. */
   readonly resetsAt: string | null;
 }
 
@@ -27,7 +26,6 @@ export function earliestReset(runs: readonly RunOutcome[] = []): string | null {
   return times.length === 0 ? null : new Date(Math.min(...times)).toISOString();
 }
 
-/** Undefined when the runs of a stage end with a result, or one of them failed for another reason. */
 export function limitRefusal(runs: readonly RunOutcome[] = []): LimitRefusal | undefined {
   const hasResult = runs.some(
     (run) => run?.result === "success" && !run.handoff && failureClassOf(run) === "",
