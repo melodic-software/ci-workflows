@@ -1,0 +1,22 @@
+name: Report Unpublished Ad-Hoc Run
+description: >-
+  Comment on the issue that an ad-hoc run was started for when the run ended without a pull
+  request. The run's result comes in as environment variables of the calling step.
+
+inputs:
+  github-token:
+    description: GitHub token with `issues` write permission.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Comment on the issue
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: node "$GITHUB_ACTION_PATH/comment.mjs"

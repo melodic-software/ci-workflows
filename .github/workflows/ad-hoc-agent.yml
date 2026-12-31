@@ -79,6 +79,12 @@ on:
       branch:
         description: Published branch name in `draft-pr` or `pr` mode, or empty.
         value: ${{ jobs.publish-ad-hoc-result.outputs.branch }}
+      publish-blocked-reason:
+        description: Why a `draft-pr` or `pr` run opened no pull request although it had something to publish or failed, otherwise empty.
+        value: ${{ jobs.publish-ad-hoc-result.outputs.publish-blocked-reason }}
+      publish-next-step:
+        description: What is left to do when `publish-blocked-reason` is set, otherwise empty.
+        value: ${{ jobs.publish-ad-hoc-result.outputs.publish-next-step }}
       report-artifact:
         description: Canonical Actions artifact name holding `result.json` and `report.md`.
         value: ${{ jobs.publish-ad-hoc-result.outputs.report-artifact }}
@@ -239,6 +245,15 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           overwrite: false
+
+      - name: Fail a run for an issue that was refused
+        if: >-
+          ${{ !cancelled() && steps.prepare.outputs.should-run != 'true'
+          && (inputs.mode == 'draft-pr' || inputs.mode == 'pr')
+          && ((fromJSON(inputs.options-json || '{}')['closes-issue'] || '') != '' || inputs.issue-artifact-ref != '') }}
+        run: |
+          echo "::error::This run was started for an issue and will open no pull request."
+          exit 1
 
   stage-context-repos:
     name: Stage Cross-Repo Context
@@ -420,6 +435,8 @@ jobs:
     outputs:
       outcome: ${{ steps.publish.outputs.outcome || 'failed' }}
       pr-number: ${{ steps.publish.outputs.pr-number }}
+      publish-blocked-reason: ${{ steps.publish.outputs.publish-blocked-reason }}
+      publish-next-step: ${{ steps.publish.outputs.publish-next-step }}
       branch: ${{ needs.push-ad-hoc-draft.outputs.pushed == 'true' && needs.push-ad-hoc-draft.outputs.branch || '' }}
       report-artifact: ${{ format('automation-ad-hoc-report-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt) }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-ad-hoc.outputs.traceparent }}
@@ -490,6 +507,17 @@ jobs:
           entity-kind: ${{ steps.publish.outputs.pr-number != '' && 'pr' || 'repo' }}
           entity-id: ${{ steps.publish.outputs.pr-number || github.run_id }}
           options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"ad-hoc-agent","task-name":"ad-hoc","stage":"ad-hoc","capability":{0},"parent-traceparent":{1},"artifact-name":{2},"file-stem":{3},"retention-days":"7","push-result":{4},"harness-problems":{5},"harness-problems-json":{6}}}', toJSON(needs.resolve-ad-hoc.outputs.capability), toJSON(needs.resolve-ad-hoc.outputs.traceparent), toJSON(format('automation-otel-ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(format('ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(needs.push-ad-hoc-draft.result), toJSON((steps.publish.outputs.harness-problems-count != '0' && steps.publish.outputs.harness-problems-count) || needs.run-ad-hoc-agent.outputs.harness-problems || steps.publish.outputs.harness-problems-count), toJSON(steps.publish.outputs.harness-problems-json || needs.run-ad-hoc-agent.outputs.harness-problems-json)) }}
+
+      - name: Fail a run for an issue that published nothing
+        if: >-
+          ${{ !cancelled() && steps.publish.outputs.publish-blocked-reason != ''
+          && (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr')
+          && (needs.resolve-ad-hoc.outputs.closes-issue != '' || inputs.issue-artifact-ref != '') }}
+        env:
+          BLOCKED_REASON: ${{ steps.publish.outputs.publish-blocked-reason }}
+        run: |
+          echo "::error::No pull request was opened: $BLOCKED_REASON"
+          exit 1
 
       - name: Revoke lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

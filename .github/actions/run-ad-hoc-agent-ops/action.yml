@@ -9,7 +9,7 @@ inputs:
     description: Operation to run (`prepare`, `stage-repos`, `evaluate`, or `publish`).
     required: true
   github-token:
-    description: Scoped GitHub token for API reads or pull request publication.
+    description: Scoped GitHub token for API reads, pull request publication.
     required: false
     default: ""
   hold:
@@ -78,6 +78,9 @@ outputs:
   publish-blocked-reason:
     description: Reason pull request publication was blocked, or empty.
     value: ${{ steps.run.outputs.publish-blocked-reason }}
+  publish-next-step:
+    description: What is left to do when `publish-blocked-reason` is set, or empty.
+    value: ${{ steps.run.outputs.publish-next-step }}
   harness-problems-count:
     description: Count of reported harness problems persisted in result.json.
     value: ${{ steps.run.outputs.harness-problems-count }}

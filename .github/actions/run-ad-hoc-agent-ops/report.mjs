@@ -120,6 +120,7 @@ function buildBaseOutputs(evaluation, reportDir, title) {
     "should-publish": String(evaluation.shouldPublishPr),
     "pr-title": title,
     "publish-blocked-reason": evaluation.publishBlockedReason,
+    "publish-next-step": evaluation.publishNextStep,
     "harness-problems-count": String(evaluation.harnessProblems.length),
     "harness-problems-json":
       sanitizedProblems.length === 0 ? "" : JSON.stringify(sanitizedProblems),
@@ -137,11 +138,13 @@ export function recordPublishFailure({ reportDir, evaluation, env, error }) {
     ? { prNumber: partialPr.number, prUrl: partialPr.url || "" }
     : {};
   const failedReason = `PR creation failed: ${detail}`;
+  const nextStep = "Open the pull request from the pushed branch, or start the run again.";
   const failedResult = {
     ...evaluation.resultJson,
     outcome: "failed",
     shouldPublishPr: false,
     publishBlockedReason: failedReason,
+    publishNextStep: nextStep,
     ...partialFields,
   };
   writeFileSync(path.join(reportDir, RESULT_FILE), `${JSON.stringify(failedResult, null, 2)}\n`);
@@ -153,6 +156,7 @@ export function recordPublishFailure({ reportDir, evaluation, env, error }) {
         "task-result": "failure",
         "should-publish": "false",
         "publish-blocked-reason": failedReason,
+        "publish-next-step": nextStep,
         ...partialOutputs,
       },
       env.GITHUB_OUTPUT,
