@@ -236,10 +236,16 @@ test("pr-plan-stages computes policySelfEdit from RUNNER_TEMP/pr-raw.tsv and fai
     const text = fs.readFileSync(file, "utf8");
     const { run, mode } = JSON.parse(/^semantic-classifier-json=(.*)$/mu.exec(text)[1]);
     const merges = /^run-auto-merge=(.*)$/mu.exec(text)[1] === "true";
-    return { run, mode, merges };
+    const mayArm = /^merge-enabled=(.*)$/mu.exec(text)[1] === "true";
+    return { run, mode, merges, mayArm };
   };
   for (const config of [{}, { enabled: false, mode: "off" }, { enabled: true, mode: "advisory" }]) {
-    assert.deepEqual(planned(config), { run: true, mode: "enforcing", merges: false });
+    assert.deepEqual(planned(config), {
+      run: true,
+      mode: "enforcing",
+      merges: true,
+      mayArm: false,
+    });
     assert.equal(planned(config, { ALL_AI_DISABLED: "true" }).run, false);
   }
   fs.writeFileSync(
@@ -252,7 +258,9 @@ test("pr-plan-stages computes policySelfEdit from RUNNER_TEMP/pr-raw.tsv and fai
     run: true,
     mode: "advisory",
     merges: true,
+    mayArm: true,
   });
+  assert.equal(planned({}, { MERGE_EN: "false" }).mayArm, false);
   const mergesAfter = (EVENT_NAME, DEPENDABOT_TIER = "not-dependabot") =>
     planned({}, { EVENT_NAME, DEPENDABOT_TIER }).merges;
   assert.equal(mergesAfter("workflow_run"), true);

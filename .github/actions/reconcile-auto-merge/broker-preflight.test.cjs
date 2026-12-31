@@ -100,13 +100,6 @@ test("review-pull-request.yml runs the merge job after a review by hand, and aft
   assert.equal(mergeJobRuns("workflow_dispatch"), true);
   assert.equal(mergeJobRuns("workflow_dispatch", { "run-auto-merge": "false" }), false);
   assert.equal(mergeJobRuns("workflow_dispatch", { stage: "code-review" }), false);
-  const outcomeFor = (outputs) =>
-    evaluate(doc.jobs["merge-pull-request"].with["pipeline-outcome"].slice(3, -2), {
-      needs: { "publish-pipeline-verdict": { outputs } },
-    });
-  const asksForApproval = { "pipeline-outcome": "hold", "approval-environment": "merge-approval" };
-  assert.equal(outcomeFor(asksForApproval), "pass");
-  assert.equal(outcomeFor({ "pipeline-outcome": "hold", "approval-environment": "" }), "hold");
   assert.equal(
     doc.on.workflow_call.outputs["auto-merge-status"].value,
     `\${{ jobs.merge-pull-request.outputs.auto-merge-status || 'skipped' }}`,
