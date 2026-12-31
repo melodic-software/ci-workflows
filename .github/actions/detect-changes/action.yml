@@ -3,7 +3,8 @@ description: >-
   Decide which CI jobs a pull request's or merge group's changed files make
   relevant, so a caller can skip them at JOB level while its single aggregated
   required check still reports. Checkout-free: the file listing comes from the
-  API, and matching runs in a scratch repository. Every operational fault — a
+  API, and matching runs in a scratch repository. A merge group runs full CI
+  unless `merge-queue-selective-ci` is `true`. Every operational fault — a
   non-pull_request/non-merge_group event, an API failure, an oversized file
   listing — fails OPEN to relevant: a run wasted on an out-of-scope change beats
   a silently skipped check. Never reach for workflow-level `on.<event>.paths`
@@ -42,6 +43,13 @@ inputs:
       matches in any letter case.
     required: false
     default: ""
+  merge-queue-selective-ci:
+    description: >-
+      Value of `vars.MERGE_QUEUE_SELECTIVE_CI_ENABLED`. Only `true` filters a
+      merge group like a pull request (selective CI). Any other value, an empty
+      one included, makes every group relevant there (full CI).
+    required: false
+    default: ""
 
 outputs:
   results:
@@ -64,7 +72,7 @@ runs:
   steps:
     - name: List changed files
       id: changed-files
-      if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+      if: github.event_name == 'pull_request' || (github.event_name == 'merge_group' && inputs.merge-queue-selective-ci == 'true')
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         ACTION_PATH: ${{ github.action_path }}
@@ -81,4 +89,5 @@ runs:
         DEFAULTS: ${{ inputs.defaults }}
         FILES_LIST_PATH: ${{ steps.changed-files.outputs.path }}
         FILES_LIST_FAILED: ${{ steps.changed-files.outputs.failed }}
+        MERGE_QUEUE_SELECTIVE_CI: ${{ inputs.merge-queue-selective-ci }}
       run: bash "$GITHUB_ACTION_PATH/match.sh"

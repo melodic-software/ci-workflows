@@ -54,6 +54,7 @@ jobs:
         if: ${{ !cancelled() && steps.earlier-pass.outputs.run-url == '' }}
         uses: $/.github/actions/detect-changes
         with:
+          merge-queue-selective-ci: ${{ vars.MERGE_QUEUE_SELECTIVE_CI_ENABLED }}
           filters: |
             powershell:
               .github/**
