@@ -231,7 +231,8 @@ test("only the hooks of a commit stay in the checkout, and a failure is a proble
     git(checkout, "init", "--quiet");
     fs.mkdirSync(path.join(checkout, ".git/hooks"), { recursive: true });
     commitFiles(checkout, { "lefthook.yml": "pre-commit: {}\n" });
-    const result = run("install.sh", ["git-hooks"], { cwd: checkout });
+    fs.writeFileSync(path.join(root, ".gitconfig"), `[core]\n\thooksPath = ${root}/other\n`);
+    const result = run("install.sh", ["git-hooks"], { cwd: checkout, env: { HOME: root } });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(fs.readdirSync(path.join(checkout, ".git/hooks")).sort(), HOOKS_OF_A_COMMIT);
     const author = (key) => git(checkout, "config", "--local", `user.${key}`);

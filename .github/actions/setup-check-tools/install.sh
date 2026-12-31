@@ -43,12 +43,12 @@ install_system_packages() {
 }
 
 install_git_hooks() {
-  local hooks
-  hooks="$(git rev-parse --path-format=absolute --git-path hooks)" || return
+  local repository
+  repository="$(git rev-parse --path-format=absolute --git-common-dir)" || return
   : >"$missing"
   run_clean 90 bash "$here/install-git-hooks.sh" "$library" "$tools" ||
     printf 'git-hooks\tlefthook install stopped before the end\n' >>"$missing"
-  find "$hooks" -mindepth 1 ! -name pre-commit ! -name prepare-commit-msg ! -name commit-msg -delete
+  find "$repository/hooks" -mindepth 1 ! -name pre-commit ! -name prepare-commit-msg ! -name commit-msg -delete
 }
 
 report_missing() {
