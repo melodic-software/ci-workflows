@@ -7,9 +7,17 @@ import { test } from "node:test";
 
 import { loadConfig } from "#automation-core/config";
 
-import { chooseLogin } from "./prepare.ts";
+import { chooseCredential, limitToAllowed } from "./prepare.ts";
 
 const SHA = "a".repeat(40);
+const STAGE = {
+  enabled: true,
+  harness: "claude-code",
+  model: "opus",
+  effort: "high",
+  maxTurns: 40,
+  timeoutMinutes: 20,
+};
 const settings = (json: object) =>
   loadConfig({
     jsonText: JSON.stringify({ schemaVersion: 1, ...json }),
@@ -33,11 +41,10 @@ function prepare(env: Record<string, string>, config: object = {}) {
         env: {
           PATH: process.env.PATH,
           TRIGGER_REASON: "ok",
-          IS_ENABLED: "true",
           GITHUB_REPOSITORY: "owner/caller",
           GITHUB_SHA: SHA,
-          MAX_TURNS: "40",
-          TIMEOUT_MINUTES: "20",
+          STAGE_JSON: JSON.stringify(STAGE),
+          IS_PUBLIC: "true",
           CONFIG_JSON: JSON.stringify(settings(config)),
           CONTEXT_FILE: file("context.json"),
           INPUT_DIR: file("input"),
@@ -75,7 +82,24 @@ test("the agent gets the allowed activities, sources and limits, and has to answ
 
 const REFUSED: readonly [string, Record<string, string>, object, RegExp][] = [
   ["an untrusted person", { TRIGGER_REASON: "untrusted-actor" }, {}, /untrusted-actor/u],
-  ["the switched-off stage", { IS_ENABLED: "false" }, {}, /switch investigations off/u],
+  [
+    "the switched-off stage",
+    { STAGE_JSON: JSON.stringify({ ...STAGE, enabled: false }) },
+    {},
+    /switch investigations off/u,
+  ],
+  [
+    "the settings with investigations off",
+    {},
+    { investigation: { enabled: false } },
+    /switch investigations off/u,
+  ],
+  [
+    "a harness without an adapter",
+    { STAGE_JSON: JSON.stringify({ ...STAGE, harness: "codex" }) },
+    {},
+    /harness `codex`/u,
+  ],
   ["no allowed activity", {}, { investigation: { activities: [] } }, /switch investigations off/u],
   ["a branch instead of a commit", { OTHER_COMMIT: "main" }, {}, /full SHA/u],
   ["another repository without a commit", { OTHER_REPOSITORY: "owner/other" }, {}, /full SHA/u],
@@ -89,9 +113,20 @@ for (const [name, env, config, reason] of REFUSED) {
   });
 }
 
+test("the web is open only for research in a public repository", () => {
+  const both = { activities: ["research", "diagnosis"], sources: ["web"] } as const;
+  const closed = { activities: ["diagnosis"], sources: [] };
+  const limit = (other: object, isPublic: boolean) =>
+    limitToAllowed(settings({ investigation: { ...both, ...other } }).investigation, isPublic);
+  assert.deepEqual(limit({}, true), both);
+  assert.deepEqual(limit({}, false), closed);
+  assert.deepEqual(limit({ sources: [] }, true), closed);
+  assert.deepEqual(limit({ activities: ["diagnosis"] }, true), closed);
+});
+
 test("the paid key needs the setting of the repository and the switch of the organization", () => {
   const paid = settings({ secrets: { credentialModes: { anthropic: "metered-api-key" } } });
-  assert.equal(chooseLogin(settings({}), true), "subscription");
-  assert.equal(chooseLogin(paid, false), "subscription");
-  assert.equal(chooseLogin(paid, true), "api-key");
+  assert.equal(chooseCredential(settings({}), true), "subscription");
+  assert.equal(chooseCredential(paid, false), "subscription");
+  assert.equal(chooseCredential(paid, true), "api-key");
 });

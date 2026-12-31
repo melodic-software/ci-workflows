@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
@@ -15,15 +15,16 @@ import {
 } from "#automation-core/runtime";
 
 import type { InvestigationInput } from "../prepare-investigation/prepare.ts";
+import { readRequired } from "../prepare-investigation/required-env.ts";
 
-export const EVIDENCE_NAME = "investigation-evidence.md";
 const EVIDENCE_IN_COMMENT = 3;
 const NO_RESULT =
-  "The agent did not start, stopped before the end, or returned no result. The job `Investigate` of the run shows which.";
+  "The agent did not start, stopped before the end, or returned no result. The job `Answer Questions` of the run shows which.";
 
 type Evidence = { readonly shows: string } & (
   | { readonly kind: "code"; readonly path: string; readonly line: number }
   | { readonly kind: "command"; readonly command: string; readonly output: string }
+  | { readonly kind: "file"; readonly name: string; readonly content: string }
   | { readonly kind: "source"; readonly url: string; readonly date: string }
 );
 
@@ -46,12 +47,11 @@ export function readOutcome(params: {
   readonly resultFile: string;
 }): Outcome {
   if (params.notStarted !== "") return { reason: params.notStarted };
-  if (params.agentResult !== "success" || !existsSync(params.resultFile)) {
-    return { reason: NO_RESULT };
-  }
+  if (params.agentResult !== "success") return { reason: NO_RESULT };
+  const text = readFileSync(params.resultFile, "utf8");
   let answers: Answers;
   try {
-    answers = JSON.parse(readFileSync(params.resultFile, "utf8"));
+    answers = JSON.parse(text);
   } catch {
     return { reason: "The agent returned a result that is not JSON." };
   }
@@ -62,6 +62,14 @@ export function readOutcome(params: {
   return {
     reason: `The result of the agent does not have the agreed format: ${sanitizeInlineText(problem)}.`,
   };
+}
+
+// Why: the secret scan refuses a text that names the home folder of a person.
+const HOME_FOLDER =
+  /((?:^|[^\w.~}$/@-]|file:\/\/)(?:\/mnt)?(?:\/[a-z])?\/(?:home|Users)\/|\b[A-Za-z]:[\\/]+[Uu]sers[\\/]+|\\home\\+)[\p{L}\p{N}_][\p{L}\p{N}_.@+~-]*(?:(?: [\p{L}\p{N}_.@+~'()&-]+){1,3}(?=[\\/]))?/gmu;
+
+export function hideHomeFolders(text: string): string {
+  return text.replace(HOME_FOLDER, "$1[user]");
 }
 
 const inCode = (text: string) => `\`${sanitizeInlineText(text).replaceAll("`", "'")}\``;
@@ -82,6 +90,8 @@ function describeEvidence(evidence: Evidence, { repository, commit }: Origin): s
     }
     case "command":
       return `${inCode(evidence.command)}: ${shows}`;
+    case "file":
+      return `${inCode(evidence.name)}, in the artifact: ${shows}`;
     case "source":
       return `<${evidence.url}> (${evidence.date}): ${shows}`;
   }
@@ -89,7 +99,7 @@ function describeEvidence(evidence: Evidence, { repository, commit }: Origin): s
 
 const titleOf = (answer: Answer) => `${answer.result[0]?.toUpperCase()}${answer.result.slice(1)}`;
 
-export function renderComment(answers: Answers, origin: Origin): string {
+export function renderComment(answers: Answers, origin: Origin, evidenceName: string): string {
   const all = Object.entries(answers);
   const answered = all.filter(([, { result }]) => result === "answered").length;
   const parts = all.map(([id, answer]) => {
@@ -102,6 +112,7 @@ export function renderComment(answers: Answers, origin: Origin): string {
         ? []
         : [`**Needs a person:** ${sanitizeInlineText(answer.needs_person)}`]),
       [
+        ...(answer.evidence.length === 0 ? ["**Evidence:** none"] : []),
         ...answer.evidence
           .slice(0, EVIDENCE_IN_COMMENT)
           .map((evidence) => `- ${describeEvidence(evidence, origin)}`),
@@ -114,7 +125,7 @@ export function renderComment(answers: Answers, origin: Origin): string {
   return [
     `### Investigation: ${answered} of ${all.length} questions answered`,
     ...parts,
-    `Written by an agent that worked alone on ${inCode(origin.repository)} at commit ${inCode(origin.commit.slice(0, 9))}. All evidence, with the output of the commands, is in the artifact \`${EVIDENCE_NAME}\` of this issue.\n`,
+    `Written by an agent that worked alone on ${inCode(origin.repository)} at commit ${inCode(origin.commit.slice(0, 9))}. All evidence, with files and the output of commands, is in the artifact \`${evidenceName}\` of this issue.\n`,
   ].join("\n\n");
 }
 
@@ -126,13 +137,14 @@ export function renderEvidence(answers: Answers, origin: Origin): string {
       `### ${sanitizeInlineText(evidence.shows)}`,
       describeEvidence(evidence, origin),
       ...(evidence.kind === "command" ? [inFence(evidence.output)] : []),
+      ...(evidence.kind === "file" ? [inFence(evidence.content)] : []),
     ]),
   ]);
   return `${["# Evidence of the investigation", ...parts].join("\n\n")}\n`;
 }
 
 function main(env: NodeJS.ProcessEnv): void {
-  const inputDir = env.INPUT_DIR ?? "";
+  const inputDir = readRequired(env, "INPUT_DIR");
   const outcome = readOutcome({
     notStarted:
       env.IS_STARTED === "true"
@@ -140,18 +152,22 @@ function main(env: NodeJS.ProcessEnv): void {
         : env.NOT_STARTED_REASON || "The job `Prepare` of the run stopped with an error.",
     agentResult: env.AGENT_RESULT ?? "",
     inputDir,
-    resultFile: env.RESULT_FILE ?? "",
+    resultFile: readRequired(env, "RESULT_FILE"),
   });
   const answers = "answers" in outcome ? outcome.answers : {};
+  const evidenceName = `investigation-evidence-${readRequired(env, "GITHUB_RUN_ID")}.md`;
   if ("answers" in outcome) {
     const origin: Origin = JSON.parse(readFileSync(path.join(inputDir, "input.json"), "utf8"));
-    const directory = env.OUTPUT_DIR ?? "";
+    const directory = readRequired(env, "OUTPUT_DIR");
     mkdirSync(directory, { recursive: true });
-    writeFileSync(path.join(directory, "comment.md"), renderComment(answers, origin));
-    writeFileSync(path.join(directory, EVIDENCE_NAME), renderEvidence(answers, origin));
+    const write = (name: string, text: string) =>
+      writeFileSync(path.join(directory, name), hideHomeFolders(text));
+    write("comment.md", renderComment(answers, origin, evidenceName));
+    write(evidenceName, renderEvidence(answers, origin));
   }
   writeGithubOutputs({
     reason: outcome.reason,
+    "evidence-name": evidenceName,
     "needs-person": Object.values(answers).some((answer) => answer.needs_person !== null),
   });
 }

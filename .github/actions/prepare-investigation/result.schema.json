@@ -6,7 +6,7 @@
     "properties": {
       "result": {
         "enum": ["answered", "inconclusive", "blocked"],
-        "description": "answered: the evidence shows that the answer is right. inconclusive: the work was done, but the evidence does not decide it. blocked: something that was missing or not allowed stopped the work."
+        "description": "answered: the evidence shows that the answer is right, and a search for evidence against it found none that stands. inconclusive: the work was done, but the evidence does not decide the question. blocked: something that was missing or not allowed stopped the work."
       },
       "reason": {
         "type": "string",
@@ -32,6 +32,9 @@
               "$ref": "#/definitions/command"
             },
             {
+              "$ref": "#/definitions/file"
+            },
+            {
               "$ref": "#/definitions/source"
             }
           ]
@@ -39,6 +42,7 @@
       },
       "needs_person": {
         "type": ["string", "null"],
+        "pattern": "\\S",
         "maxLength": 400,
         "description": "The question that only a person can answer, or null."
       }
@@ -46,7 +50,7 @@
     "if": {
       "properties": {
         "result": {
-          "const": "answered"
+          "enum": ["answered", "inconclusive"]
         }
       }
     },
@@ -104,6 +108,30 @@
         "type": "string",
         "maxLength": 3000,
         "description": "The part of its real output that matters, unchanged."
+      },
+      "shows": {
+        "$ref": "#/definitions/shows"
+      }
+    }
+  },
+  "file": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["kind", "name", "content", "shows"],
+    "properties": {
+      "kind": {
+        "const": "file"
+      },
+      "name": {
+        "type": "string",
+        "pattern": "\\S",
+        "maxLength": 100
+      },
+      "content": {
+        "type": "string",
+        "pattern": "\\S",
+        "maxLength": 5000,
+        "description": "A file that you wrote, such as the failing test or the core of the throwaway code."
       },
       "shows": {
         "$ref": "#/definitions/shows"

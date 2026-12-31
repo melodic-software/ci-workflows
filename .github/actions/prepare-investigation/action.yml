@@ -12,17 +12,14 @@ inputs:
   context-file:
     description: Path of the `context.json` that `investigation:stage-context` wrote.
     required: true
-  enabled:
-    description: "`true` when the settings allow investigations."
-    required: true
   config-json:
     description: Resolved `automation.json`, the `result-json` output of `resolve-config`.
     required: true
-  max-turns:
-    description: Largest number of turns of the agent.
+  stage-json:
+    description: Settings of the stage `investigation`, the `stage-config` output of `resolve-config`.
     required: true
-  timeout-minutes:
-    description: Time limit of the job of the agent.
+  is-public:
+    description: "`true` when the repository of the issue is public. Anything else keeps the web closed."
     required: true
   metered-api-keys-enabled:
     description: "`true` when the organization allows paid API keys."
@@ -53,9 +50,9 @@ outputs:
   commit:
     description: Commit to check out for the agent.
     value: ${{ steps.prepare.outputs.commit }}
-  login:
-    description: The one login to pass on, `subscription` or `api-key`.
-    value: ${{ steps.prepare.outputs.login }}
+  credential:
+    description: The one credential to pass on, `subscription` or `api-key`.
+    value: ${{ steps.prepare.outputs.credential }}
 
 runs:
   using: composite
@@ -70,10 +67,9 @@ runs:
       env:
         TRIGGER_REASON: ${{ inputs.trigger-reason }}
         CONTEXT_FILE: ${{ inputs.context-file }}
-        IS_ENABLED: ${{ inputs.enabled }}
         CONFIG_JSON: ${{ inputs.config-json }}
-        MAX_TURNS: ${{ inputs.max-turns }}
-        TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+        STAGE_JSON: ${{ inputs.stage-json }}
+        IS_PUBLIC: ${{ inputs.is-public }}
         METERED_API_KEYS_ENABLED: ${{ inputs.metered-api-keys-enabled }}
         OTHER_REPOSITORY: ${{ inputs.repository }}
         OTHER_COMMIT: ${{ inputs.commit }}

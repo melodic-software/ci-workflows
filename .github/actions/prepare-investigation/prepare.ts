@@ -7,8 +7,11 @@ import { writeGithubOutputs } from "#automation-core/runtime";
 import type { ResolvedAutomationConfig } from "#automation-core/types";
 
 import { type IssueText, readQuestions } from "./questions.ts";
+import { readRequired } from "./required-env.ts";
 import definitions from "./result.schema.json" with { type: "json" };
 
+const HARNESS = "claude-code";
+// Why: with the longest answers, ten questions stay below the limit of GitHub for one comment.
 const MAX_QUESTIONS = 10;
 const FULL_SHA = /^[0-9a-f]{40}$/u;
 const INSTRUCTIONS = path.join(import.meta.dirname, "instructions");
@@ -20,12 +23,33 @@ export interface InvestigationInput {
   readonly questions: Readonly<Record<string, string>>;
   readonly activities: readonly string[];
   readonly sources: readonly string[];
+  readonly model: string;
+  readonly effort: string;
   readonly limits: { readonly turns: number; readonly minutes: number };
 }
 
 type Settings = Pick<ResolvedAutomationConfig, "investigation" | "secrets">;
 
-export function chooseLogin({ secrets }: Settings, isPaidAllowed: boolean) {
+interface Stage {
+  readonly enabled: boolean;
+  readonly harness: string;
+  readonly model: string;
+  readonly effort: string;
+  readonly maxTurns: number;
+  readonly timeoutMinutes: number;
+}
+
+// Why: a private repository holds text that an open web could carry away.
+export function limitToAllowed(
+  { activities, sources }: Settings["investigation"],
+  isPublic: boolean,
+): Pick<InvestigationInput, "activities" | "sources"> {
+  return isPublic && sources.includes("web") && activities.includes("research")
+    ? { activities, sources }
+    : { activities: activities.filter((name) => name !== "research"), sources: [] };
+}
+
+export function chooseCredential({ secrets }: Settings, isPaidAllowed: boolean) {
   return isPaidAllowed && secrets.credentialModes.anthropic === "metered-api-key"
     ? "api-key"
     : "subscription";
@@ -34,15 +58,19 @@ export function chooseLogin({ secrets }: Settings, isPaidAllowed: boolean) {
 export function findReasonNotToStart(params: {
   readonly trigger: string;
   readonly isEnabled: boolean;
+  readonly harness: string;
   readonly activities: readonly string[];
   readonly questions: readonly string[];
   readonly commit: string;
 }): string {
   if (params.trigger !== "ok") {
-    return `The check of who started it answered \`${params.trigger || "nothing"}\`.`;
+    return `The run was not allowed to start: \`${params.trigger || "no reason given"}\`.`;
   }
   if (!params.isEnabled || params.activities.length === 0) {
     return "The settings of this repository switch investigations off.";
+  }
+  if (params.harness !== HARNESS) {
+    return `The settings choose the harness \`${params.harness}\`, and an investigation can only use \`${HARNESS}\`.`;
   }
   if (!FULL_SHA.test(params.commit)) {
     return "The commit to start from has to be a full SHA, and another repository needs one.";
@@ -85,34 +113,39 @@ export function chooseCheckout(env: NodeJS.ProcessEnv) {
 }
 
 function main(env: NodeJS.ProcessEnv): void {
-  const settings: Settings = JSON.parse(env.CONFIG_JSON ?? "");
-  const { activities, sources } = settings.investigation;
+  const settings: Settings = JSON.parse(readRequired(env, "CONFIG_JSON"));
+  const stage: Stage = JSON.parse(readRequired(env, "STAGE_JSON"));
+  const allowed = limitToAllowed(settings.investigation, env.IS_PUBLIC === "true");
   const checkout = chooseCheckout(env);
   const isTrusted = env.TRIGGER_REASON === "ok";
-  const issue = isTrusted ? JSON.parse(readFileSync(env.CONTEXT_FILE ?? "", "utf8")) : {};
+  const issue = isTrusted
+    ? JSON.parse(readFileSync(readRequired(env, "CONTEXT_FILE"), "utf8"))
+    : {};
   const questions = isTrusted ? readQuestions(issue) : [];
   const reason = findReasonNotToStart({
     trigger: env.TRIGGER_REASON ?? "",
-    isEnabled: env.IS_ENABLED === "true",
-    activities,
+    isEnabled: stage.enabled && settings.investigation.enabled,
+    harness: stage.harness,
+    activities: allowed.activities,
     questions,
     commit: checkout.commit,
   });
   if (reason === "") {
-    writeInput(env.INPUT_DIR ?? "", {
+    writeInput(readRequired(env, "INPUT_DIR"), {
       ...checkout,
       issue,
       questions: Object.fromEntries(questions.map((text, index) => [`q${index + 1}`, text])),
-      activities,
-      sources,
-      limits: { turns: Number(env.MAX_TURNS), minutes: Number(env.TIMEOUT_MINUTES) },
+      ...allowed,
+      model: stage.model,
+      effort: stage.effort,
+      limits: { turns: stage.maxTurns, minutes: stage.timeoutMinutes },
     });
   }
   writeGithubOutputs({
     start: reason === "",
     reason,
     ...checkout,
-    login: chooseLogin(settings, env.METERED_API_KEYS_ENABLED === "true"),
+    credential: chooseCredential(settings, env.METERED_API_KEYS_ENABLED === "true"),
   });
 }
 

@@ -63,6 +63,7 @@ runs:
       run: node "$GITHUB_ACTION_PATH/../publish-verified-commit/install-gitleaks.mjs"
 
     - name: Scan the texts for secrets
+      id: scan
       if: ${{ steps.render.outputs.reason == '' }}
       shell: bash
       env:
@@ -80,8 +81,8 @@ runs:
       with:
         kind: issue
         target: ${{ inputs.issue-number }}
-        name: investigation-evidence.md
-        body-file: ${{ runner.temp }}/investigation-report/investigation-evidence.md
+        name: ${{ steps.render.outputs.evidence-name }}
+        body-file: ${{ runner.temp }}/investigation-report/${{ steps.render.outputs.evidence-name }}
         github-token: ${{ inputs.github-token }}
 
     - name: Write on the issue
@@ -92,6 +93,7 @@ runs:
         ISSUE_NUMBER: ${{ inputs.issue-number }}
         IS_PUBLISHED: ${{ steps.evidence.outputs.published }}
         REASON: ${{ steps.render.outputs.reason }}
+        SCAN_OUTCOME: ${{ steps.scan.outcome }}
         NEEDS_PERSON: ${{ steps.render.outputs.needs-person }}
         COMMENT_FILE: ${{ runner.temp }}/investigation-report/comment.md
       with:

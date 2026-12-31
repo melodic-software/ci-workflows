@@ -8,18 +8,18 @@ on:
         type: string
         required: true
       repository:
-        description: Public repository to investigate instead of the calling one, `owner/name`. Needs `commit`.
+        description: Temporary, for the trial. Public repository to investigate instead of the calling one, `owner/name`. Needs `commit`.
         type: string
         required: false
         default: ""
       commit:
-        description: Full SHA to start from. The agent then sees only this commit and the ones before it, without tags and other branches.
+        description: Temporary, for the trial. Full SHA to start from. The agent then sees only this commit and the ones before it, without tags and other branches. With the web open, it can still find newer versions there.
         type: string
         required: false
         default: ""
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN:
-        description: Subscription login of the agent.
+        description: Subscription credential of the agent.
         required: false
       CLAUDE_API_KEY:
         description: >-
@@ -45,11 +45,9 @@ jobs:
     outputs:
       start: ${{ steps.prepare.outputs.start }}
       reason: ${{ steps.prepare.outputs.reason }}
-      login: ${{ steps.prepare.outputs.login }}
+      credential: ${{ steps.prepare.outputs.credential }}
       repository: ${{ steps.prepare.outputs.repository }}
       commit: ${{ steps.prepare.outputs.commit }}
-      model: ${{ steps.config.outputs.model }}
-      effort: ${{ steps.config.outputs.effort }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,10 +108,9 @@ jobs:
         with:
           trigger-reason: ${{ steps.switches.outputs.reason }}
           context-file: ${{ runner.temp }}/investigation-context/context.json
-          enabled: ${{ steps.config.outputs.stage-enabled == 'true' && steps.config.outputs.investigation-enabled == 'true' }}
           config-json: ${{ steps.config.outputs.result-json }}
-          max-turns: ${{ steps.config.outputs.max-turns }}
-          timeout-minutes: ${{ steps.config.outputs.timeout-minutes }}
+          stage-json: ${{ steps.config.outputs.stage-config }}
+          is-public: ${{ github.event.repository.visibility == 'public' }}
           metered-api-keys-enabled: ${{ vars.METERED_API_KEYS_ENABLED == 'true' }}
           repository: ${{ inputs.repository }}
           commit: ${{ inputs.commit }}
@@ -130,7 +127,7 @@ jobs:
           overwrite: true
 
   investigate:
-    name: Investigate
+    name: Answer Questions
     needs: prepare
     if: ${{ needs.prepare.outputs.start == 'true' }}
     runs-on: ${{ vars.RUNNER_ROLE_AGENT || 'ubuntu-24.04' }}
@@ -158,10 +155,8 @@ jobs:
         with:
           input-dir: ${{ runner.temp }}/investigation
           output-dir: ${{ runner.temp }}/investigation-result
-          model: ${{ needs.prepare.outputs.model }}
-          effort: ${{ needs.prepare.outputs.effort }}
-          claude-code-oauth-token: ${{ needs.prepare.outputs.login == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          anthropic-api-key: ${{ needs.prepare.outputs.login == 'api-key' && secrets.CLAUDE_API_KEY || '' }}
+          claude-code-oauth-token: ${{ needs.prepare.outputs.credential == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          anthropic-api-key: ${{ needs.prepare.outputs.credential == 'api-key' && secrets.CLAUDE_API_KEY || '' }}
 
       - name: Upload the result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
