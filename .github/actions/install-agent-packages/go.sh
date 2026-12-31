@@ -94,6 +94,7 @@ for sum_file in "${sum_files[@]}"; do
         GOPROXY="https://proxy.golang.org" \
         GOSUMDB="sum.golang.org" \
         GOTOOLCHAIN="local" \
+        GOFLAGS="-modcacherw" \
         GOWORK="off" \
         go mod download
   ) >"$home/log" 2>&1 || status=$?
@@ -102,15 +103,16 @@ for sum_file in "${sum_files[@]}"; do
   ((status == 0)) || stop "go mod download failed for $mod_file: exit code $status: $(tail -n 3 "$home/log")"
 done
 
-mkdir -p "$agent/bin"
-rm -rf "$agent/mod"
-mv -T "$home/mod" "$agent/mod"
-cat >"$agent/bin/go" <<EOF
-#!/usr/bin/env bash
-export GOMODCACHE='$agent/mod' GOPROXY=off GOTOOLCHAIN=local
-exec '$(command -v go)' "\$@"
-EOF
-chmod 0755 "$agent/bin/go"
+delete_lists_that_hide_newer_versions() {
+  find "$1" -path '*/@v/list' -delete
+}
+
+mkdir -p "$agent/bin" "$home/mod/cache/download"
+delete_lists_that_hide_newer_versions "$home/mod/cache/download"
+rm -rf "$agent/download"
+mv -T "$home/mod/cache/download" "$agent/download"
+ln -sfn "$(command -v go)" "$agent/go"
+install -m 755 "$here/go-command.sh" "$agent/bin/go"
 if [[ -n "${GITHUB_PATH:-}" ]]; then
   printf '%s\n' "$agent/bin" >>"$GITHUB_PATH"
 fi

@@ -47,6 +47,9 @@ outputs:
   approval-environment:
     description: Environment in which the held pull request waits for approval, or empty when no approval is asked.
     value: ${{ steps.publish.outputs.approval-environment }}
+  review-status-required:
+    description: "`true` when the base branch has a merge queue and requires the review status."
+    value: ${{ steps.review-status.outputs.required }}
   traceparent:
     description: Propagated W3C `traceparent`.
     value: ${{ steps.emit-telemetry.outputs.traceparent || inputs.traceparent }}
