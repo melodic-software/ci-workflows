@@ -88,7 +88,7 @@ const NOT_COMPARED = "Read-only stage: git could not compare the workspace with 
 
 test("a read-only stage that git could not read from the start on says so", async (t) => {
   const gitExecutor = async () => ({ exitCode: 1, stdout: "" });
-  const { problems, status } = await runStage(makeRoot(t), READ_STAGE, () => {}, gitExecutor);
+  const { problems, status } = await runStage(makeRoot(t), READ_STAGE, () => {}, { gitExecutor });
   assert.deepEqual(problems, [NOT_COMPARED]);
   assert.equal(status, "pass");
 });
@@ -97,7 +97,7 @@ for (const failingCommand of ["diff", "ls-files"] as const) {
   test(`a read-only stage fails when ${failingCommand} fails during start snapshot`, async (t) => {
     const gitExecutor = async (args: readonly string[]) =>
       args[0] === failingCommand ? { exitCode: 1, stdout: "" } : { exitCode: 0, stdout: "" };
-    const { problems, status } = await runStage(makeRoot(t), READ_STAGE, () => {}, gitExecutor);
+    const { problems, status } = await runStage(makeRoot(t), READ_STAGE, () => {}, { gitExecutor });
     assert.deepEqual(problems, [NOT_COMPARED]);
     assert.equal(status, "fail");
   });
@@ -226,4 +226,65 @@ test("a write stage withholds changes.patch when the diff contains a collected c
   assert.equal(patch, "");
   assert.equal(status, "fail");
   assert.ok(problems.some((entry) => typeof entry === "string" && /patch withheld/u.test(entry)));
+});
+
+const withSandboxedShell = (root: string) => ({
+  tempRootDir: root,
+  invocation: {
+    tools: ["Bash"],
+    allowedTools: ["Bash"],
+    sandbox: {
+      workspaceDir: path.join(root, "repo"),
+      allowNetworkHosts: [],
+      readOnlyPaths: [],
+      mode: "bwrap" as const,
+    },
+  },
+});
+const listHarnessHomes = (root: string) =>
+  fs.readdirSync(root).filter((name) => name.startsWith("automation-harness-"));
+
+for (const [name, effects] of [
+  ["write", WRITE_STAGE],
+  ["read-only", READ_STAGE],
+] as const) {
+  test(`a ${name} stage neither exports nor reports the files that the sandbox needs`, async (t) => {
+    const root = makeRootWithCheckout(t);
+    let seen = "";
+    const { patch, problems, status } = await runStage(
+      root,
+      effects,
+      (repo) => {
+        seen = fs.readFileSync(path.join(repo, ".mcp.json"), "utf8");
+      },
+      withSandboxedShell(root),
+    );
+    assert.equal(seen, "{}\n");
+    assert.equal(patch, "");
+    assert.deepEqual(problems, []);
+    assert.equal(status, "pass");
+  });
+}
+
+test("a folder that the agent made unreadable fails the run, and the isolated home is deleted", async (t) => {
+  const root = makeRootWithCheckout(t);
+  const config = path.join(root, "repo", ".claude");
+  let homes: readonly string[] = [];
+  const run = runStage(
+    root,
+    WRITE_STAGE,
+    () => {
+      homes = listHarnessHomes(root);
+      fs.chmodSync(config, 0o000);
+    },
+    withSandboxedShell(root),
+  );
+  try {
+    await assert.rejects(run, { code: "EACCES" });
+  } finally {
+    fs.chmodSync(config, 0o755);
+  }
+  assert.equal(homes.length, 1);
+  assert.deepEqual(listHarnessHomes(root), []);
+  assert.equal(fs.existsSync(path.join(root, "out", "changes.patch")), false);
 });

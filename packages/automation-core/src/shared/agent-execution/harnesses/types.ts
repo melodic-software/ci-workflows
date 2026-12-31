@@ -28,6 +28,8 @@ export interface PrepareHarnessInput {
   readonly enableProblemReportingMcp?: boolean | undefined;
 }
 
+type RestoreCheckout = () => void;
+
 export interface PreparedHarnessInvocation {
   readonly harness: HarnessId;
   readonly command?: string | undefined;
@@ -40,6 +42,7 @@ export interface PreparedHarnessInvocation {
   readonly supportsNativeOutputSchema: boolean;
   readonly discloseLimits?: DiscloseLimitsConfig | undefined;
   readonly harnessProblemsSinkPath?: string | undefined;
+  readonly prepareCheckout?: (() => RestoreCheckout) | undefined;
   readonly cleanup: () => void;
 }
 
