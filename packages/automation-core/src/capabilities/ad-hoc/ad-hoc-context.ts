@@ -38,7 +38,7 @@ const EVENT_SET = new Set<string>(AD_HOC_ALLOWED_EVENTS);
 const SAFE_BRANCH_TOKEN_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/u;
 const SAFE_RUN_ID_RE = /^[1-9]\d{0,19}$/u;
 
-function isValidBaseBranch(branch: string): boolean {
+export function isValidBaseBranch(branch: string): boolean {
   if (!SAFE_BRANCH_TOKEN_RE.test(branch)) return false;
   if (branch.includes("..") || branch.includes("//")) return false;
   if (branch.endsWith("/") || branch.endsWith(".") || branch.endsWith(".lock")) return false;

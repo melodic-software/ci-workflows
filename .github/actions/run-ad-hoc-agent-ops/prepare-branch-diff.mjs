@@ -1,7 +1,11 @@
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { isAdHocPrMode, omitExcludedPatchBlocks } from "#automation-core/capabilities/ad-hoc";
+import {
+  isAdHocPrMode,
+  isValidBaseBranch,
+  omitExcludedPatchBlocks,
+} from "#automation-core/capabilities/ad-hoc";
 import { buildGithubApiHeaders, GITHUB_MAX_PAGE_SIZE } from "#automation-core/code-hosting";
 import { paginateRestList } from "#automation-core/runtime";
 import workflowCommands from "#scripts/workflow-commands";
@@ -60,6 +64,12 @@ async function chooseBase(params, branch) {
   const bases = [...new Set(pulls.map((pr) => pr.base.ref))];
   if (bases.length === 0) return defaultBase(params);
   const numbers = pulls.map((pr) => `#${pr.number}`).join(", ");
+  if (!bases.every(isValidBaseBranch)) {
+    return defaultBase(
+      params,
+      `, because the base branch name of ${numbers} has a character that is not allowed here`,
+    );
+  }
   if (bases.length > 1) {
     return defaultBase(
       params,
