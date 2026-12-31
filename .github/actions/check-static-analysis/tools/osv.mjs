@@ -9,7 +9,7 @@ import osvPin from "#osv-scanner-pin" with { type: "json" };
 
 import { judgeWithOwnAndBaseConfig } from "./base-config.mjs";
 import { assumeAlreadyPresent, warn } from "./baseline.mjs";
-import { SKIP_DIRS_PATTERN, stageBaseSnapshots } from "./git-snapshots.mjs";
+import { stageBaseSnapshots } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
 import { resolvePinnedTool } from "./pinned-tool.mjs";
 
@@ -109,7 +109,7 @@ function judgeLockfiles(ctx, osvBinary) {
   const { findings, unreadable } = runOsvScanner(rootDir, env, osvBinary);
   assertAllReadable(unreadable);
   const changedLocks = snapshot.changedAll?.filter(
-    (p) => !SKIP_DIRS_PATTERN.test(p) && LOCKFILE_PATTERN.test(p),
+    (p) => !snapshot.isSkipped(p) && LOCKFILE_PATTERN.test(p),
   );
   const baseFindings =
     mode === "auto" && snapshot.diffBaseRef

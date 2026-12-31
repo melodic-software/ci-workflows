@@ -1,12 +1,10 @@
 import { spawnSync } from "node:child_process";
 
-import { SKIP_DIRS_PATTERN } from "./file-patterns.mjs";
 import { gitOutput, listChanges, listRepoEntries } from "./git-files.mjs";
 import { normalizeBaseBranchName, resolveDiffBaseRef, resolveGitBaseRef } from "./git-refs.mjs";
 
 export * from "./base-content.mjs";
 export * from "./base-files.mjs";
-export * from "./file-patterns.mjs";
 export {
   listChanges,
   listIgnoredTrackedFiles,
@@ -25,6 +23,12 @@ function assertNotBareRepository(rootDir) {
   }
 }
 
+const skipFolders = (names) => (file) =>
+  file
+    .split("/")
+    .slice(0, -1)
+    .some((folder) => names.includes(folder));
+
 function buildRepoSnapshot(rootDir, data) {
   const {
     baseRef,
@@ -34,7 +38,9 @@ function buildRepoSnapshot(rootDir, data) {
     symlinkFiles = [],
     changedAll,
     renames,
+    skippedFolders,
   } = data;
+  const isSkipped = skipFolders(skippedFolders);
   let cachedBaseTree = null;
 
   const listBaseTreeFiles = (predicate) => {
@@ -42,7 +48,7 @@ function buildRepoSnapshot(rootDir, data) {
     if (cachedBaseTree === null) {
       cachedBaseTree = gitOutput(rootDir, ["ls-tree", "-r", "--name-only", "-z", diffBaseRef])
         .split("\0")
-        .filter((p) => p.length > 0 && !SKIP_DIRS_PATTERN.test(p));
+        .filter((p) => p.length > 0 && !isSkipped(p));
     }
     return cachedBaseTree.filter(predicate);
   };
@@ -58,6 +64,8 @@ function buildRepoSnapshot(rootDir, data) {
     symlinkFiles,
     changedAll,
     renames,
+    skippedFolders,
+    isSkipped,
     atCurrentPaths,
     listBaseTreeFiles,
     ...(typeof data.hasChangedSettings === "boolean"
@@ -76,6 +84,7 @@ export function serializeRepoSnapshot(snapshot) {
     symlinkFiles: snapshot.symlinkFiles ?? [],
     changedAll: snapshot.changedAll,
     renames: [...snapshot.renames.entries()],
+    skippedFolders: snapshot.skippedFolders,
     hasChangedSettings: Boolean(snapshot.hasChangedSettings),
   };
 }
@@ -85,13 +94,14 @@ export function hydrateRepoSnapshot(rootDir, serialized) {
   return buildRepoSnapshot(rootDir, { ...serialized, renames: new Map(serialized.renames) });
 }
 
-export function createRepoSnapshot(rootDir, rawBaseRef) {
+export function createRepoSnapshot(rootDir, rawBaseRef, { skippedFolders = [] } = {}) {
   assertNotBareRepository(rootDir);
   const resolvedBaseRef = resolveGitBaseRef(rootDir, rawBaseRef);
   const diffBaseRef = resolveDiffBaseRef(rootDir, resolvedBaseRef);
   const entries = listRepoEntries(rootDir);
-  const repoFiles = entries.repoFiles.filter((p) => !SKIP_DIRS_PATTERN.test(p));
-  const symlinkFiles = entries.symlinkFiles.filter((p) => !SKIP_DIRS_PATTERN.test(p));
+  const isSkipped = skipFolders(skippedFolders);
+  const repoFiles = entries.repoFiles.filter((p) => !isSkipped(p));
+  const symlinkFiles = entries.symlinkFiles.filter((p) => !isSkipped(p));
   const { changedAll, renames } = listChanges(rootDir, diffBaseRef);
   return buildRepoSnapshot(rootDir, {
     baseRef: normalizeBaseBranchName(rawBaseRef),
@@ -101,5 +111,6 @@ export function createRepoSnapshot(rootDir, rawBaseRef) {
     symlinkFiles,
     changedAll,
     renames,
+    skippedFolders,
   });
 }

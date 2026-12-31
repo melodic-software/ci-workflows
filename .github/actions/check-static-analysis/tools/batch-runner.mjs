@@ -13,6 +13,7 @@ import {
   resolveActiveStaticAnalysisTools,
 } from "./batch-settings.mjs";
 import { createRepoSnapshot } from "./git-snapshots.mjs";
+import { readSkippedFolders } from "./skipped-folders.mjs";
 import {
   ACTION_DIR,
   buildExecutionErrorResult,
@@ -32,11 +33,15 @@ function prepareBatchContext(opts) {
     detectResults: opts.detectResults,
     env,
   });
+  const standardsDir = (opts.standardsDir || "").trim();
   const repository =
-    enabledTools.length > 0 ? createRepoSnapshot(rootDir, opts.baseRef || "") : null;
+    enabledTools.length > 0
+      ? createRepoSnapshot(rootDir, opts.baseRef || "", {
+          skippedFolders: readSkippedFolders(standardsDir),
+        })
+      : null;
   const limitSources = repository && readLimitSources(rootDir, opts, repository);
   const snapshot = repository && { ...repository, hasChangedSettings: limitSources.hasChanged };
-  const standardsDir = (opts.standardsDir || "").trim();
   const includePlugins = typeof opts.includePlugins !== "boolean" || opts.includePlugins;
   const explicitKeys = parseExplicitOptionsKeys(env);
   return {

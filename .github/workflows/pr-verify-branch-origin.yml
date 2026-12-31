@@ -14,7 +14,7 @@ jobs:
   verify-branch-origin:
     name: Verify Branch Origin
     if: ${{ github.event_name == 'pull_request' && vars.WORKFLOWS_DISABLED != 'true' }}
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
     permissions: {}

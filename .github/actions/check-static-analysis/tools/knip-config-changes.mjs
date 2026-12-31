@@ -6,7 +6,6 @@ import {
   createBaseFileReader,
   isSameContent,
   repoPrefix,
-  SKIP_DIRS_PATTERN,
 } from "./git-snapshots.mjs";
 import { parseManifest } from "./json-config.mjs";
 import {
@@ -210,11 +209,10 @@ function listFoldersWithoutTheirPackage(rootDir, snapshot) {
     .filter((folder) => isRealFolder(rootDir, folder));
 }
 
-export const movedManifests = ({ renames }) =>
+export const movedManifests = ({ renames, isSkipped }) =>
   [...renames].filter(
     ([former, current]) =>
-      [former, current].every((file) => MANIFEST_PATTERN.test(file)) &&
-      !SKIP_DIRS_PATTERN.test(current),
+      [former, current].every((file) => MANIFEST_PATTERN.test(file)) && !isSkipped(current),
   );
 
 export function listFormerFolders({ rootDir, snapshot }, base = undefined) {

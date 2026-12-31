@@ -22,6 +22,7 @@ import type {
   PrepareHarnessInput,
 } from "../types.ts";
 import { writeBranchConfig } from "./branch-config.ts";
+import { prepareProtectedPaths } from "./checkout-placeholders.ts";
 import {
   DEFAULT_CLAUDE_MANAGED_SETTINGS_PATH,
   type ManagedSettingsIo,
@@ -372,6 +373,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         supportsNativeOutputSchema: true,
         discloseLimits,
         ...(harnessProblemsSinkPath === undefined ? {} : { harnessProblemsSinkPath }),
+        prepareCheckout: () => prepareProtectedPaths(invocation, sandboxEnabled, realWorkingDir),
         cleanup: () => layout.cleanup(),
       });
     } catch (error) {

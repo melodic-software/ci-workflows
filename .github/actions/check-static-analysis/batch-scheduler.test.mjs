@@ -7,7 +7,12 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
-import { changeFixtureRepo, initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
+import {
+  changeFixtureRepo,
+  initFixtureRepo,
+  writePinnedTool,
+  writeStandards,
+} from "./git-fixture.mjs";
 import { runStaticAnalysisBatch, runStaticAnalysisBatchConcurrent } from "./run.mjs";
 import {
   canRunConcurrently,
@@ -349,7 +354,7 @@ test("runStaticAnalysisBatchConcurrent matches sync batch results across worker 
 });
 
 function createHadolintAndYamllintStubs(binDir, standardsDir) {
-  writeFiles(standardsDir, {
+  writeStandards(standardsDir, {
     ".hadolint.yaml": "ignored: []\n",
     ".yamllint.yaml": "extends: default\n",
   });
@@ -610,7 +615,7 @@ test("parent defers SIGTERM until active worker restores swapped files before ex
   });
   git("add", "-A");
 
-  writeFiles(standardsDir, {
+  writeStandards(standardsDir, {
     ".hadolint.yaml": "ignored: []\n",
     ".yamllint.yaml": "extends: default\n",
   });

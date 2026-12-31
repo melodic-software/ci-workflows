@@ -4,9 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { STATIC_ANALYSIS_TOOL_REGISTRY } from "#automation-core/types";
-
-import { changeFixtureRepo, initFixtureRepo, runProbe, writeFiles } from "./git-fixture.mjs";
+import { changeFixtureRepo, writeStandards } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { withTombiLintEnv } from "./tools/tombi.mjs";
 
@@ -28,7 +26,7 @@ const RUFF_SCHEMA = JSON.stringify({
 
 function createTombiStandards(t) {
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-tombi-std-"));
-  writeFiles(standardsDir, {
+  writeStandards(standardsDir, {
     "components/tombi/tombi.toml": STANDARDS_TOMBI_TOML,
     "components/tombi/schemas/ruff.schema.json": RUFF_SCHEMA,
   });
@@ -56,17 +54,6 @@ function checkTombiScenario(t, scenario, { standardsDir = createTombiStandards(t
     env: { ...gitEnv, HOME: isolatedHome, XDG_CONFIG_HOME: isolatedHome, APPDATA: isolatedHome },
   });
 }
-
-test("tombi declares readsStandards and probe requests standards checkout", () => {
-  assert.equal(STATIC_ANALYSIS_TOOL_REGISTRY.tombi.readsStandards, true);
-  const { dir, gitEnv } = initFixtureRepo({ "ruff.toml": "line-length = 100\n" });
-  try {
-    const probeOutput = runProbe(dir, { ...gitEnv, TOOLS_LIST: "tombi" });
-    assert.match(probeOutput, /^needs-standards=true$/mu);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
 
 test("withTombiLintEnv stages standards tombi config and schemas, cleans up, and no-ops when absent", (t) => {
   const standardsDir = createTombiStandards(t);

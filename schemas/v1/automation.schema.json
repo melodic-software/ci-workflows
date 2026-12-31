@@ -62,7 +62,7 @@
     },
     "setup": {
       "$ref": "./setup.schema.json",
-      "description": "Runner bootstrap for the stages `ad-hoc`, `ad-hoc-draft` and `work-implementation` only; every other stage ignores it. Files that `preSandboxCommand` writes in the repository must be gitignored."
+      "description": "Runner bootstrap settings; `setup.schema.json` says which stages use them. Files that `preSandboxCommand` writes in the repository must be gitignored."
     },
     "checks": {
       "type": "object",
@@ -116,7 +116,9 @@
               "tombi",
               "gdtoolkit",
               "sqruff",
-              "complexipy"
+              "complexipy",
+              "check-jsonschema",
+              "editorconfig-checker"
             ]
           }
         },

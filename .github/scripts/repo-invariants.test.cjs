@@ -99,6 +99,14 @@ test("workflows that an organization ruleset can require never cancel a run in p
   }
 });
 
+test("organization required branch-origin workflow stays on hosted light runner", () => {
+  const { jobs } = readYaml(path.join(WORKFLOWS_DIR, "pr-verify-branch-origin.yml"));
+  assert.equal(
+    jobs["verify-branch-origin"]["runs-on"],
+    `\${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}`,
+  );
+});
+
 test("Claude and automation review lanes stay advisory and never gate CI Status", () => {
   const ciStatusJobs = listJobs().filter(
     ({ jobId, job }) => jobId === "ci-status" || job.name === "CI Status",

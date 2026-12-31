@@ -4,6 +4,7 @@ import process from "node:process";
 
 import { DEFAULT_WORK_STATUS_FIELD } from "#automation-core/capabilities/work-admission";
 import { DEFAULT_AUTOMATION_CONFIG } from "#automation-core/config";
+import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { readIssueHold } from "./automation-issue-hold.mjs";
@@ -38,10 +39,10 @@ export const WORK_READY_ISSUES_FALLBACK_QUERY =
   "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } } }";
 
 export const WORK_EXPLICIT_ISSUE_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
 
 export const WORK_EXPLICIT_ISSUE_FALLBACK_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
 
 export const WORK_ISSUE_COMMENTS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { issue(number: $number) { comments(last: 100, before: $cursor) { pageInfo { hasPreviousPage startCursor } nodes { databaseId author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation editor { __typename login } lastEditedAt createdAt body bodyText } } } } }";
@@ -602,7 +603,14 @@ export async function readExplicitItem({ github, repo, issue, node, statusField 
 
 async function pickIfEligible({ item, issue, name, openIds, ...intake }) {
   const { github, repo, core, trustedList, policyConfig, nowMs } = intake;
-  const eligibility = judgeWorkItem(item, { policyConfig, openIds, nowMs });
+  if (!item.labels.includes(RUN_IMPLEMENT_LABEL)) {
+    core?.info?.(`Skipping ${name} #${item.number}: it has no ${RUN_IMPLEMENT_LABEL} label.`);
+    return [];
+  }
+  const eligibility = judgeWorkItem(
+    { ...item, dispatch: { ready: true } },
+    { policyConfig, openIds, nowMs },
+  );
   if (!eligibility.eligible) {
     core?.info?.(`Skipping ${name} #${item.number}: ${eligibility.reason}.`);
     return [];
@@ -644,7 +652,8 @@ async function pickExplicitIssue({ number, ...intake }) {
       labels: queued.labels,
       blockedBy: node.blockedBy?.nodes || [],
     });
-    const item = { ...queued, number: node.number ?? number, deps, latestFailure };
+    const state = readIssueState(node);
+    const item = { ...queued, state, number: node.number ?? number, deps, latestFailure };
     return pickIfEligible({ ...intake, item, issue: node, name, openIds });
   }
   const issue = await loadExplicitIssue({ github, repo, number });
@@ -670,7 +679,7 @@ async function pickReadyIssues({ openPullRequests, ...intake }) {
   const openIds = toWorkItemIds(openIssueNumbers);
   const candidates = [];
   for (const issue of issues) {
-    if (!issue || readIssueField(issue, statusField.toLowerCase()) !== "agent-ready") continue;
+    if (!readLabelNames(issue?.labels?.nodes).includes(RUN_IMPLEMENT_LABEL)) continue;
     const item = readQueuedItem(issue, { statusField, openIssueNumbers });
     const isBlocked =
       item.size === "large" || item.openSubIssuesCount > 0 || item.deps.blockedByCount > 0;

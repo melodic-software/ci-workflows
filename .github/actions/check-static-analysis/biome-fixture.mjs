@@ -4,14 +4,14 @@ import path from "node:path";
 
 import { STANDARDS_ROOT } from "../../scripts/standards-checkout-fixture.cjs";
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
-import { writeFiles } from "./git-fixture.mjs";
+import { writeStandards } from "./git-fixture.mjs";
 import { resolveBiomeInvocation } from "./tools/biome.mjs";
 
 const LAYERS_FOLDER = path.join("components", "lefthook", "lib");
 const NO_RULES = '{ "root": false }\n';
 
 export function writeBiomeStandards(dir, { rules = NO_RULES, limits = NO_RULES } = {}) {
-  writeFiles(dir, {
+  writeStandards(dir, {
     "components/biome/biome.json": rules,
     "components/biome/biome-complexity.json": limits,
   });

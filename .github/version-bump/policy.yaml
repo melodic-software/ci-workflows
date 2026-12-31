@@ -274,13 +274,6 @@ tools:
     version: .inputs.version.default
     source: { type: pypi, package: pyright }
 
-  check-jsonschema:
-    class: third-party
-    line: major
-    file: .github/actions/check-jsonschema/action.yml
-    version: .inputs.version.default
-    source: { type: pypi, package: check-jsonschema }
-
   ruff:
     class: third-party
     line: any-minor
