@@ -34,7 +34,6 @@ function buildPayload(settings, partition, outputDir, env) {
     blockOutsideReads: true,
     trustedPromptsOnly: true,
     exportPatchOnSuccess: false,
-    otelReceiver: true,
     fallbackReady: false,
     outputDir,
   };

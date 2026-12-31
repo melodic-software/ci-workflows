@@ -112,6 +112,39 @@ base_with "$key" "$shipped"
 rm -- "$repository/$org_copy"
 expect_level "a change that deletes the synced copy keeps the organization policy" "$shipped"
 
+expect_repo_lint() {
+  printf '# narrates the assignment\nx = 2\n' >"$repository/app.py"
+  commit change
+  local status=0 head_sha=''
+  mkdir -p "$tmp/runner"
+  [[ -z $2 ]] || head_sha="$(git -C "$repository" rev-parse HEAD)"
+  (
+    cd "$repository"
+    HEAD_SHA="$head_sha" BASE_REF="$2" COMMENT_LINT_SCOPE=repo STANDARDS_DIR="$REAL_STANDARDS_ROOT" \
+      RUNNER_TEMP="$tmp/runner" GITHUB_OUTPUT="$repository/.git/output" GITHUB_STEP_SUMMARY='' \
+      bash "$action_directory/run.sh" lint
+  ) >"$repository/.git/log" 2>&1 || status=$?
+  if [[ $status -eq $3 ]] && { [[ $3 -eq 0 ]] || grep -q '^app\.py:1: ' "$repository/.git/log"; }; then
+    echo "ok: $1"
+  else
+    echo "FAIL: $1: exit $status, want $3 ($(<"$repository/.git/log"))"
+    failures=$((failures + 1))
+  fi
+}
+excluding='{"schemaVersion":1,"conventions":{"commentPolicy":{"exclude":["app.py"]}}}'
+
+base_with '' block '{"schemaVersion":1}'
+printf '%s\n' "$excluding" >"$repository/automation.json"
+expect_repo_lint "a whole-repository scan ignores the exclude entry that the change adds" main 1
+
+base_with '' block '{"schemaVersion":1}'
+printf '%s\n' "$excluding" >"$repository/automation.json"
+expect_repo_lint "a whole-repository scan without a change takes the exclude entry at HEAD" '' 0
+
+base_with '' block '{ "commentPolicy"'
+printf '{"schemaVersion":1,"conventions":{"commentPolicy":{}}}\n' >"$repository/automation.json"
+expect_repo_lint "a whole-repository scan judges a change that repairs the settings of its base" main 1
+
 ((failures == 0)) || {
   echo "$failures comment policy source case(s) failed"
   exit 1

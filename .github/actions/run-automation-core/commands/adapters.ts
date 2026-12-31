@@ -43,6 +43,7 @@ import {
 } from "./adapter-payload.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { publishableHarnessProblems } from "./harness-problems.ts";
+import { maxSubagentsFor } from "./harness-settings.ts";
 import { nonEmptyString, readTrimmedString } from "./payload.ts";
 import {
   buildResolvedAdapterResult,
@@ -139,7 +140,7 @@ function readInvocation(
   payload: InvokePayload,
   resolved: Pick<AgentInvocation, "credential" | "model" | "workingDir"> & {
     readonly stage: string;
-    readonly harness: string;
+    readonly harness: HarnessId;
   },
 ): AgentInvocation {
   return {
@@ -148,6 +149,7 @@ function readInvocation(
     jsonSchemaPath: nonEmptyString(payload.jsonSchemaPath),
     effort: parseEffortLevel(payload.effort),
     maxTurns: readMaxTurns(payload.maxTurns),
+    maxSubagents: maxSubagentsFor(resolved.harness, payload.harnessSettings),
     ...resolveToolConstraints(payload),
     pluginDirs: nonEmptyList(pluginDirsForRun(ctx, payload, resolved.workingDir)),
     permissionMode: nonEmptyString(payload.permissionMode),

@@ -3,8 +3,6 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
-import http from "node:http";
-import type { AddressInfo } from "node:net";
 import path from "node:path";
 import test from "node:test";
 
@@ -15,6 +13,7 @@ import {
   makeInvocation,
 } from "../src/shared/agent-execution/harnesses.fixture.ts";
 import { HARNESS_DRIVERS } from "../src/shared/agent-execution/index.ts";
+import { startStandInModel, toolResultsIn } from "./stand-in-model.ts";
 
 const MARK = "planted-";
 const LOGIN = `${MARK}${randomUUID()}`;
@@ -25,67 +24,6 @@ interface Step {
   readonly name: string;
   readonly input: Readonly<Record<string, unknown>>;
   readonly finds?: string;
-}
-
-type Block = Readonly<Record<string, unknown>>;
-
-function streamReply(response: http.ServerResponse, block: Block, delta: Block): void {
-  const usage = { input_tokens: 1, output_tokens: 1 };
-  const stopReason = block.type === "tool_use" ? "tool_use" : "end_turn";
-  const events: readonly Block[] = [
-    {
-      type: "message_start",
-      message: { id: "msg_1", type: "message", role: "assistant", model: "m", content: [], usage },
-    },
-    { type: "content_block_start", index: 0, content_block: block },
-    { type: "content_block_delta", index: 0, delta },
-    { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: stopReason }, usage },
-    { type: "message_stop" },
-  ];
-  response.writeHead(200, { "content-type": "text/event-stream" });
-  for (const event of events) {
-    response.write(`event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`);
-  }
-  response.end();
-}
-
-async function startStandInModel(steps: readonly Step[]) {
-  const results = new Map<string, string>();
-  let next = 0;
-  const server = http.createServer(async (request, response) => {
-    let body = "";
-    for await (const chunk of request) body += String(chunk);
-    if (!/\/v1\/messages(?:\?|$)/u.test(request.url ?? "")) {
-      response.writeHead(404).end("{}");
-      return;
-    }
-    const { messages, tools = [] } = JSON.parse(body) as {
-      messages: readonly { content: unknown }[];
-      tools?: readonly { name: string }[];
-    };
-    for (const block of messages.flatMap(({ content }) =>
-      Array.isArray(content) ? (content as readonly Block[]) : [],
-    )) {
-      if (block.type === "tool_result") {
-        results.set(String(block.tool_use_id), JSON.stringify(block.content));
-      }
-    }
-    const step = tools.some(({ name }) => name === "Read") ? steps[next] : undefined;
-    if (step === undefined) {
-      streamReply(response, { type: "text", text: "" }, { type: "text_delta", text: "Done." });
-      return;
-    }
-    streamReply(
-      response,
-      { type: "tool_use", id: `toolu_${next}`, name: step.name, input: {} },
-      { type: "input_json_delta", partial_json: JSON.stringify(step.input) },
-    );
-    next += 1;
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  return { results, server, port: (server.address() as AddressInfo).port };
 }
 
 function readsOf(pids: readonly number[], repo: string, runnerRoot: string): readonly Step[] {
@@ -143,7 +81,15 @@ async function assertLoginHidden(t: test.TestContext, overrides: Partial<AgentIn
   assert.ok(fs.readFileSync(path.join(repo, "link"), "utf8").includes(LOGIN));
 
   const steps: Step[] = [];
-  const model = await startStandInModel(steps);
+  const results = new Map<string, string>();
+  let next = 0;
+  const model = await startStandInModel((request) => {
+    for (const [id, result] of toolResultsIn(request)) results.set(id, result);
+    const step = request.tools?.some(({ name }) => name === "Read") ? steps[next] : undefined;
+    if (step === undefined) return undefined;
+    next += 1;
+    return { id: `toolu_${next - 1}`, name: step.name, input: step.input };
+  });
   t.after(() => model.server.close());
   const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
     invocation: makeInvocation({
@@ -160,11 +106,7 @@ async function assertLoginHidden(t: test.TestContext, overrides: Partial<AgentIn
   t.after(() => prepared.cleanup());
   const agent = spawn("claude", [...(prepared.args ?? [])], {
     cwd: repo,
-    env: {
-      ...prepared.env,
-      ANTHROPIC_BASE_URL: `http://127.0.0.1:${model.port}`,
-      CLAUDE_CODE_OAUTH_TOKEN: LOGIN,
-    },
+    env: { ...prepared.env, ANTHROPIC_BASE_URL: model.url, CLAUDE_CODE_OAUTH_TOKEN: LOGIN },
     timeout: TIMEOUT_MS,
   });
   const pids = [runnerPid, Number(agent.pid)];
@@ -181,7 +123,7 @@ async function assertLoginHidden(t: test.TestContext, overrides: Partial<AgentIn
 
   for (const [index, { name, input, finds }] of steps.entries()) {
     const step = `${name} ${JSON.stringify(input)}`;
-    const result = model.results.get(`toolu_${index}`);
+    const result = results.get(`toolu_${index}`);
     assert.ok(result !== undefined, `${step} gave no result: ${output.slice(-2000)}`);
     if (finds !== undefined) assert.ok(result.includes(finds), `${step}: ${result}`);
     assert.equal(result.includes(LOGIN), false, `${step} shows the login`);
