@@ -20,6 +20,7 @@ export {
 } from "./pr-briefing.ts";
 export {
   boundPrBody,
+  completePrContract,
   containsNegatedClosingKeyword,
   extractClosedIssueIds,
   extractClosingIssueNumbers,

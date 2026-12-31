@@ -202,7 +202,7 @@ test("normalize-pr-body writes a body, or adds what a written one lacks", async 
   const normalize = async (payload: Readonly<Record<string, unknown>>) =>
     (await run(t, "normalize-pr-body", payload))["pr-body"] ?? "";
   const composed = await normalize({ summary: " Sum ", fixLines: ["Fix"], issueNumber: "#6" });
-  for (const text of ["Sum", "Fix", "Verified in CI prior to merge", "#6"]) {
+  for (const text of ["Sum", "Fix", "Nothing was recorded as checked", "#6"]) {
     assert.ok(composed.includes(text), text);
   }
   assert.doesNotMatch(await normalize({ summary: "Sum" }), /Closes #/);

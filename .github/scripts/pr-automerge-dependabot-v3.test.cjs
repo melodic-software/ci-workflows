@@ -257,6 +257,7 @@ test("v3 AI verdict rejects findings, hold outcome and degraded provenance altho
     ["code finding", aiVerdictComment({ codeFindings: "1" })],
     ["security finding", aiVerdictComment({ securityFindings: "1" })],
     ["outcome hold", aiVerdictComment({ outcome: "hold" })],
+    ["outcome waiting", aiVerdictComment({ outcome: "waiting" })],
     ["degraded code provenance", aiVerdictComment({ codeProvenance: "degraded-deterministic" })],
     [
       "automation-off security provenance",

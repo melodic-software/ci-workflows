@@ -215,6 +215,7 @@ function buildReducePayloadObject({
     securityClaudeDisabled: env.SEC_DISABLED === "true",
     codeLegOutcomes: legs.code,
     securityLegOutcomes: legs.sec,
+    classifierLegOutcomes: legs.classifier,
     codexProviderDisabled: Boolean(sw.codexProviderDisabled),
     isSameRepo: env.IS_SAME_REPO === "true",
     degradation: { ...sw, isSameRepo: env.IS_SAME_REPO === "true", specLegOutcomes: legs.spec },
@@ -230,6 +231,7 @@ export function handlePrReducePayload(env) {
     code: parseStageLegs(env.CODE_LEGS),
     sec: parseStageLegs(env.SEC_LEGS),
     spec: parseStageLegs(env.SPEC_LEGS),
+    classifier: parseStageLegs(env.CLASSIFIER_LEGS),
   };
   const ctxOk = env.CTX_RESULT === "success";
   const blocked = Boolean(sw.codexProviderDisabled || sw.automationOff || sw.automationLanesOff);
@@ -355,6 +357,7 @@ function buildVerdictCommentPayloadObject(env, r, highRiskFiles, overlaps) {
     degradedReasons: toArray(r.degradedReasons),
     advisoryReasons: toArray(r.advisoryReasons),
     codexAdvisory: r.codexAdvisory,
+    waiting: r.waiting,
     highRiskFiles,
     overlapFindings: overlaps,
     findings: toArray(r.findingsSummary),

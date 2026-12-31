@@ -7,6 +7,7 @@ import type {
 } from "#shared/kernel/index.ts";
 import type { StickyJudgeProvenance } from "#shared/presentation/index.ts";
 
+import type { ReviewWait } from "./review-wait.ts";
 import type { SecurityReviewFileInput } from "./security-review-skip.ts";
 
 export const REVIEW_STATE_SCHEMA_VERSION = 2 as const;
@@ -77,6 +78,7 @@ export interface UnseenFileRecord {
 
 export interface ReviewStatePayload {
   readonly held?: HeldReviewVerdicts | undefined;
+  readonly waiting?: (ReviewWait & HeldReviewVerdicts) | undefined;
   readonly comment_digest?: string | undefined;
   readonly released?: string | undefined;
   readonly schema_version: typeof REVIEW_STATE_SCHEMA_VERSION;

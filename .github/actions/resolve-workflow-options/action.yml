@@ -496,6 +496,9 @@ outputs:
   spec-legs:
     description: Resolved `spec-legs` option.
     value: ${{ steps.resolve.outputs.spec-legs }}
+  classifier-legs:
+    description: Resolved `classifier-legs` option.
+    value: ${{ steps.resolve.outputs.classifier-legs }}
   spec-verify-enabled:
     description: Resolved `spec-verify-enabled` option.
     value: ${{ steps.resolve.outputs.spec-verify-enabled }}
