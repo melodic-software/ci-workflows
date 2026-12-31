@@ -6,13 +6,13 @@ import test from "node:test";
 
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
+import { WEB_DENY_RULES } from "./harnesses/claude-code/tools.ts";
 import {
   findRunnerInstallRoot,
   missingRunnerRootProblem,
   RUNNER_ROOT_SECRET_ENTRIES,
   runnerRootDenyRead,
-} from "./harnesses/claude-code/runner-root.ts";
-import { WEB_DENY_RULES } from "./harnesses/claude-code/tools.ts";
+} from "./harnesses/runner-files.ts";
 import { isolatedSandbox, makeInvocation } from "./harnesses.fixture.ts";
 import {
   createExecutionPipeline,

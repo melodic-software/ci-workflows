@@ -11,11 +11,6 @@ import {
   TOOL_PROFILE_PERMISSIONS,
 } from "../../tool-policy.ts";
 import {
-  MACHINE_ENVIRONMENT_FILE,
-  resolveRunnerRoot,
-  runnerRootDenyRead,
-} from "../claude-code/runner-root.ts";
-import {
   assertHostedRunnerOnly,
   buildStageLimits,
   WORKSPACE_WRITE_EFFECTS,
@@ -26,6 +21,11 @@ import {
   harnessTempBase,
 } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
+import {
+  MACHINE_ENVIRONMENT_FILE,
+  resolveRunnerRoot,
+  runnerRootDenyRead,
+} from "../runner-files.ts";
 import type { HarnessDriver, PreparedHarnessInvocation, PrepareHarnessInput } from "../types.ts";
 import { adaptSchemaForCodex, denormalizeCodexStructuredOutput } from "./schema-codex.ts";
 import { handleCodexEvent } from "./stream-codex.ts";

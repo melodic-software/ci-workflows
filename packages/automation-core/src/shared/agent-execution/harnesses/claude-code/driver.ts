@@ -15,6 +15,11 @@ import {
 } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
 import { writeMcpConfigForHarness } from "../mcp-config.ts";
+import {
+  MACHINE_ENVIRONMENT_FILE,
+  resolveRunnerRoot,
+  runnerRootDenyRead,
+} from "../runner-files.ts";
 import type {
   HarnessDriver,
   HarnessManagedSettingsCheckInput,
@@ -31,12 +36,9 @@ import {
 import {
   assertRunnerTempReadBlocked,
   buildClaudeSettingsDocument,
-  MACHINE_ENVIRONMENT_FILE,
   READ_BLOCKED_ROOTS,
   resolveExternalPluginCandidates,
-  resolveRunnerRoot,
   resolveSandboxReadOnlyPaths,
-  runnerRootDenyRead,
   underReadBlockedRoot,
 } from "./runner-root.ts";
 import {
