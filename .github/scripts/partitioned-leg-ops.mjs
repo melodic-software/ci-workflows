@@ -11,7 +11,6 @@ import {
   buildPartitionPlan,
   buildSelectPendingInput,
   isPrimaryKeyMissing,
-  resolvePriorFallbackReason,
   shouldFallbackSinglePartition,
 } from "./partitioned-leg-plan-helpers.mjs";
 
@@ -335,7 +334,10 @@ export function selectPendingPartitionsPlan(input) {
   const parsed = JSON.parse(partitionMatrixJson || '{"partition":[]}');
   const candidatePartitions = Array.isArray(parsed.partition) ? parsed.partition : [];
   const maxAttempt = parseAttempt(runAttempt) ?? 1;
-  const priorReason = resolvePriorFallbackReason(priorHandoffReason, VALID_FALLBACK_REASONS);
+  const priorReason = resolveFallbackReason({
+    handoffReason: priorHandoffReason,
+    failureClass: priorFailureClass,
+  });
   const flags = parseStageFlags(stageFlags);
   const fallback = resolvePartitionFallback({
     stage,

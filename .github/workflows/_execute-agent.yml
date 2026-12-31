@@ -73,7 +73,7 @@ on:
         description: Closed handoff reason (`credit-stop`, `limit-stop`, or `auth`).
         value: ${{ jobs.run-agent.outputs.handoff-reason }}
       credential-resets:
-        description: ISO 8601 UTC reset timestamp when available.
+        description: ISO 8601 UTC time at which the limit that refused the run resets, or empty when no limit refused it or none was named.
         value: ${{ jobs.run-agent.outputs.credential-resets }}
       turns-used:
         description: Number of turns consumed.

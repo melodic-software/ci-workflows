@@ -108,19 +108,3 @@ test("unblock forwards verifier and agent JSON to distinct inputs", () => {
   assert.equal(result["verify-harness-problems-json"], '["verifier"]');
   assert.equal(result["resolved-thread-count"], "");
 });
-
-test("mutation generation requires a reported, nonzero eligible file count", () => {
-  const { jobs } = workflow("run-mutation-tests.yml");
-  const plan = jobs["resolve-mutation-plan"];
-  const generate = jobs["generate-mutants"].if;
-  for (const count of ["", "0", "1"]) {
-    const steps = { scope: { outputs: { "eligible-file-count": count } } };
-    const reported = evaluate(plan.outputs["eligible-file-count"], { steps });
-    assert.equal(reported, count);
-    const outputs = { enabled: "true", "eligible-file-count": reported };
-    assert.equal(
-      evaluate(generate, { needs: { "resolve-mutation-plan": { outputs } } }),
-      count === "1",
-    );
-  }
-});

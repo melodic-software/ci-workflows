@@ -5,31 +5,12 @@ import { assertConfigRejected } from "#shared/runtime/configuration.fixture.ts";
 
 import { DEFAULT_STAGE_ROUTING, loadConfigStrict } from "./index.ts";
 
-test("checks.mutation, checks.mutationTesting, stages.mutationTesting, and stages.scanArchitecture resolve additively", () => {
+test("stages.scanArchitecture resolves additively", () => {
   assert.equal(DEFAULT_STAGE_ROUTING["architecture-scanning"]?.profile?.capabilityTier, "strong");
-  assert.equal(DEFAULT_STAGE_ROUTING["mutation-testing"]?.profile?.capabilityTier, "balanced");
 
   const parsed = loadConfigStrict({
     schemaVersion: 1,
-    checks: {
-      mutation: { setupCommand: "npm ci --offline", coveringTestCommand: "npm test" },
-      mutationTesting: {
-        excludePaths: ["**/*.test.ts", "dist/**"],
-        partitionRules: [
-          {
-            name: "core",
-            paths: ["packages/core/src/**"],
-            coveringTestCommand: "npm --prefix packages/core test",
-            maxMutants: 12,
-          },
-        ],
-        maxMutants: 24,
-        maxMutantsPerPartition: 8,
-        timeoutMs: 120000,
-      },
-    },
     stages: {
-      mutationTesting: { coveringTestCommand: "npm run test:unit", mutateGlobs: ["src/**/*.ts"] },
       scanArchitecture: {
         maxOpenIssues: 4,
         maxProposalsPerRun: 3,
@@ -41,12 +22,6 @@ test("checks.mutation, checks.mutationTesting, stages.mutationTesting, and stage
     },
   });
 
-  assert.equal(parsed.checks.mutation?.setupCommand, "npm ci --offline");
-  assert.equal(parsed.checks.mutationTesting?.coveringTestCommand, "npm test");
-  assert.deepEqual(parsed.checks.mutationTesting?.excludePaths, ["**/*.test.ts", "dist/**"]);
-  assert.equal(parsed.checks.mutationTesting?.partitionRules?.length, 1);
-  assert.equal(parsed.stages["mutation-testing"]?.coveringTestCommand, "npm run test:unit");
-  assert.deepEqual(parsed.stages["mutation-testing"]?.mutateGlobs, ["src/**/*.ts"]);
   assert.equal(parsed.stages["architecture-scanning"]?.maxOpenIssues, 4);
   assert.equal(parsed.stages["architecture-scanning"]?.maxProposalsPerRun, 3);
   assert.equal(parsed.stages["architecture-scanning"]?.cadenceDays, 14);
@@ -54,13 +29,12 @@ test("checks.mutation, checks.mutationTesting, stages.mutationTesting, and stage
   assert.equal(parsed.execution.stages["architecture-scanning"]?.profile?.capabilityTier, "strong");
 });
 
-test("execution.stages normalizes scanArchitecture, mutationTesting, and specVerify aliases into canonical stage policies", () => {
+test("execution.stages normalizes scanArchitecture and specVerify aliases into canonical stage policies", () => {
   const disabled = loadConfigStrict({
     schemaVersion: 1,
     execution: {
       stages: {
         scanArchitecture: { mode: "off" },
-        mutationTesting: { enabled: false },
         specVerify: { mode: "off" },
       },
     },
@@ -73,11 +47,6 @@ test("execution.stages normalizes scanArchitecture, mutationTesting, and specVer
   assert.equal(Object.hasOwn(disabled.stages, "scanArchitecture"), false);
   assert.equal(Object.hasOwn(disabled.execution.stages, "scanArchitecture"), false);
 
-  assert.equal(disabled.stages["mutation-testing"]?.enabled, false);
-  assert.equal(disabled.execution.stages["mutation-testing"]?.enabled, false);
-  assert.equal(Object.hasOwn(disabled.stages, "mutationTesting"), false);
-  assert.equal(Object.hasOwn(disabled.execution.stages, "mutationTesting"), false);
-
   assert.equal(disabled.stages["spec-verify"]?.mode, "off");
   assert.equal(disabled.stages["spec-verify"]?.enabled, false);
   assert.equal(disabled.execution.stages["spec-verify"]?.enabled, false);
@@ -87,8 +56,6 @@ test("execution.stages normalizes scanArchitecture, mutationTesting, and specVer
   const aliasMatrix = [
     ["scanArchitecture", "architecture-scanning"],
     ["architecture-scanning", "architecture-scanning"],
-    ["mutationTesting", "mutation-testing"],
-    ["mutation-testing", "mutation-testing"],
     ["specVerify", "spec-verify"],
     ["spec-verify", "spec-verify"],
   ] as const;

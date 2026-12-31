@@ -27,10 +27,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     harnessRunners: {},
   },
   setup: { installPlaywright: true },
-  checks: {
-    languages: ["typescript"],
-    customChecks: [],
-  },
+  checks: { languages: ["typescript"], customChecks: [] },
   execution: {
     defaultHarness: "claude-code",
     harnesses: ["claude-code"],

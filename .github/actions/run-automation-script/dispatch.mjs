@@ -2,7 +2,6 @@ const admission = () => import("../../scripts/automation-admission-ops.mjs");
 const architecture = () => import("../../scripts/automation-architecture-ops.mjs");
 const investigationFailure = () => import("../../scripts/automation-investigation-failure.mjs");
 const investigation = () => import("../../scripts/automation-investigation-ops.mjs");
-const mutation = () => import("../../scripts/automation-mutation-ops.mjs");
 const prReview = () => import("../../scripts/automation-pr-review-ops.mjs");
 const prReviewApproval = () => import("../../scripts/find-approval-environment.mjs");
 const prReviewOwnerRelease = () => import("../../scripts/collect-owner-release.mjs");
@@ -16,6 +15,7 @@ const unblock = () => import("../../scripts/automation-unblock-ops.mjs");
 const unblockResolvePr = () => import("../../scripts/automation-unblock-resolve-pr.mjs");
 const work = () => import("../../scripts/automation-work-ops.mjs");
 const wipBranch = () => import("../../scripts/automation-wip-branch.mjs");
+const workStart = () => import("../../scripts/automation-work-start.mjs");
 const workQueue = () => import("../../scripts/automation-work-queue.mjs");
 const workTriage = () => import("../../scripts/automation-work-triage-ops.mjs");
 const partitionedLeg = () => import("../../scripts/partitioned-leg-ops.mjs");
@@ -40,7 +40,6 @@ export const OPERATIONS = Object.freeze({
     (await investigation()).stageInvestigationContext(runtime),
   "investigation:stage-files": async (runtime) =>
     (await investigation()).stageInvestigationFiles(runtime),
-  "mutation:publish-report": async (runtime) => (await mutation()).publishMutationReport(runtime),
   "partitioned-stage:select-pending": async (runtime) =>
     (await partitionedLeg()).selectPendingPartitions(runtime),
   "pr-review:collect-owner-release": async (runtime) =>
@@ -89,7 +88,10 @@ export const OPERATIONS = Object.freeze({
   "work:precheck-fetch": async (runtime) => (await precheck()).fetchPrecheckContext(runtime),
   "work:resolve-wip-branch": async (runtime) =>
     (await wipBranch()).resolveVerifiedWipBranch(runtime),
+  "work:return-cancelled-issue": async (runtime) =>
+    (await workStart()).returnCancelledWorkIssue(runtime),
   "work:stage-context": async (runtime) => (await work()).stageWorkContext(runtime),
+  "work:start-issue": async (runtime) => (await workStart()).startWorkIssue(runtime),
 });
 
 export async function dispatchAutomationScript(operationId, runtime) {

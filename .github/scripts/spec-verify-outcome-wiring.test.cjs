@@ -129,7 +129,7 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
   });
   assert.equal(
     advisorySoftFail.specLegs,
-    "primary,failure,policy-denied,policy-denied,;fallback,skipped,,,",
+    "primary,failure,policy-denied,policy-denied,,;fallback,skipped,,,,",
   );
   assert.equal(advisorySoftFail.payload.specResult, "failure");
   assert.equal(advisorySoftFail.payload.degradation.specLegOutcomes[0].result, "failure");
@@ -177,7 +177,7 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
   });
   assert.equal(
     crashedThenFallbackFailed.specLegs,
-    "primary,failure,,,;fallback,failure,schema-invalid,schema-invalid,",
+    "primary,failure,,,,;fallback,failure,schema-invalid,schema-invalid,,",
   );
   assert.equal(crashedThenFallbackFailed.payload.specResult, "failure");
   assert.equal(crashedThenFallbackFailed.reduced.specStatus, "hold");
@@ -216,7 +216,7 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
     });
     assert.equal(
       quotaThenFallbackCrashed.specLegs,
-      `primary,failure,rate-limit,rate-limit,true;fallback,${fallbackResult},,,`,
+      `primary,failure,rate-limit,rate-limit,true,;fallback,${fallbackResult},,,,`,
     );
     assert.equal(quotaThenFallbackCrashed.reduced.specStatus, "hold");
     assert.equal(quotaThenFallbackCrashed.reduced.verifyHold, true);

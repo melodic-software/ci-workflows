@@ -51,10 +51,7 @@ export function writeLimits(harnessRoot: string): {
 export function shareStandards(
   invocation: AgentInvocation,
   sandboxEnabled: boolean,
-): {
-  readonly readOnlyPaths: readonly string[];
-  readonly env: Readonly<Record<string, string>>;
-} {
+): { readonly readOnlyPaths: readonly string[]; readonly env: Readonly<Record<string, string>> } {
   const { standardsDir } = invocation;
   // Why: only the sandbox keeps a shell command from writing to the checkout.
   if (standardsDir === undefined || !sandboxEnabled || !loadsShell(invocation)) {

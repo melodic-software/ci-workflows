@@ -180,7 +180,6 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
         execution: {
           stages: {
             scanArchitecture: { mode: "off" },
-            mutationTesting: { enabled: false },
             specVerify: { mode: "off" },
           },
         },
@@ -190,8 +189,6 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
     for (const stage of [
       "architecture-scanning",
       "scanArchitecture",
-      "mutation-testing",
-      "mutationTesting",
       "spec-verify",
       "specVerify",
     ]) {

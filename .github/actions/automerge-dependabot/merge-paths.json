@@ -53,7 +53,6 @@
       "owner": [],
       "session": [
         ".github/actions/_review-verdict/**",
-        ".github/actions/apply-claude-managed-settings/**",
         ".github/actions/automerge-dependabot*/**",
         ".github/actions/check-kill-switch/**",
         ".github/actions/check-merge-kill-switch/**",
