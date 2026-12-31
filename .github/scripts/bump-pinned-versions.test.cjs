@@ -57,7 +57,7 @@ const FAILURE_STEP = "Open, update or close the bump failure issue";
 const GROUPS_STEP = "Open, update or close the issue of each group outside its line";
 const FINISH_STEP = "Publish the bumps and report the run";
 
-test("a caller passes options-json, optional environment, and optional App secrets, and grants no more than three scopes", () => {
+test("a caller passes options-json, optional environment, and optional App secrets, and grants no more than four scopes", () => {
   const { inputs, secrets } = workflow.on.workflow_call;
   assert.deepEqual(Object.keys(inputs), ["options-json", "environment"]);
   assert.equal(inputs.environment.default, "");
@@ -72,7 +72,11 @@ test("a caller passes options-json, optional environment, and optional App secre
     assert.equal(spec.required, false);
   }
   assert.deepEqual(workflow.permissions, {});
-  assert.deepEqual(bump.permissions, { contents: "read", "pull-requests": "read" });
+  assert.deepEqual(bump.permissions, {
+    contents: "read",
+    "id-token": "write",
+    "pull-requests": "read",
+  });
   assert.deepEqual(report.permissions, { issues: "write" });
 });
 
@@ -111,8 +115,10 @@ test("the App token reaches only the calling repository, resolves per-App creden
       { MELODIC_PRIVATE_KEY: "melodic-key" },
       { PLUGIN_RELEASE_APP_CLIENT_ID: "unrelated-release-id" },
     ),
-    { clientId: "Iv23liB36cN0ipXYShXh", privateKey: "melodic-key" },
+    { clientId: "Iv23liB36cN0ipXYShXh", privateKey: "" },
+    "the melodic-ai App signs in without a key, also while a caller still passes one",
   );
+  assert.deepEqual(resolveToken({}), { clientId: "Iv23liB36cN0ipXYShXh", privateKey: "" });
   assert.deepEqual(
     resolveToken(
       { PLUGIN_RELEASE_APP_PRIVATE_KEY: "release-key" },
