@@ -225,6 +225,11 @@ run_case 1 LINKAGE_MODE=enforce
 expect_output 'linkage=fail'
 expect_log '::error::check-contract: Missing a native closing keyword'
 
+echo 'case: without a linkage mode, a linkage failure fails the step'
+run_case 1 LINKAGE_MODE=
+expect_output 'linkage=fail'
+expect_log '::error::check-contract: Missing a native closing keyword'
+
 echo 'case: a planted marker comment from a user account does not capture the upsert'
 set_comments "[$(user_comment 900 '<!-- check-contract:linkage -->\nplanted by a stranger')]"
 set_pull 'feat: add check-contract' 'nothing here' someone ''
