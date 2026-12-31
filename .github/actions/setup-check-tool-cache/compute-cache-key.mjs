@@ -24,6 +24,13 @@ export function resolveRepoRoot(startDir = path.dirname(fileURLToPath(import.met
   }
 }
 
+const digestFile = (file) =>
+  crypto
+    .createHash("sha256")
+    .update(fs.readFileSync(file))
+    .digest("hex")
+    .slice(0, DIGEST_PREFIX_LENGTH);
+
 function readActionInputDefault(filePath, inputName) {
   const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/u);
   const start = lines.indexOf(`  ${inputName}:`);
@@ -84,13 +91,7 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
     if (value) optionalPins[key] = value;
   };
   const lockPath = path.join(repoRoot, "package-lock.json");
-  addOptional("automation-core.lock-sha256", lockPath, () =>
-    crypto
-      .createHash("sha256")
-      .update(fs.readFileSync(lockPath))
-      .digest("hex")
-      .slice(0, DIGEST_PREFIX_LENGTH),
-  );
+  addOptional("automation-core.lock-sha256", lockPath, () => digestFile(lockPath));
   const lycheeAction = path.join(actionsDir, "install-lychee", "action.yml");
   addOptional("install-lychee.version", lycheeAction, () =>
     readActionInputDefault(lycheeAction, "version"),
@@ -107,7 +108,10 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
     ...optionalPins,
     ...inputPins("actionlint", ["version", "sha256", "shellcheck-version", "shellcheck-sha256"]),
     ...inputPins("check-comment-lint", ["python-version"]),
-    ...inputPins("check-jsonschema", ["version", "python-version"]),
+    ...inputPins("check-jsonschema", ["python-version"]),
+    "check-jsonschema.requirements-sha256": digestFile(
+      path.join(actionsDir, "check-jsonschema", "requirements.txt"),
+    ),
     ...inputPins("editorconfig-checker", ["version", "sha256"]),
     ...inputPins("gitleaks", ["version", "sha256"]),
     "node.version": nodeVersion,

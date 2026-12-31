@@ -18,6 +18,7 @@ printf '%s\n' "$@" >"$UVX_ARGS_LOG"
 SHIM
 chmod +x "$shim_dir/uvx"
 
+locked="--no-build --with-requirements ${script_dir}/requirements.txt check-jsonschema"
 target_file="$tmp_dir/automation.json"
 printf '{}\n' >"$target_file"
 
@@ -27,7 +28,7 @@ assert_args() {
   shift 2
   : >"$args_log"
   local rc=0
-  env -i PATH="$shim_dir:$PATH" UVX_ARGS_LOG="$args_log" VERSION="0.40.0" \
+  env -i PATH="$shim_dir:$PATH" UVX_ARGS_LOG="$args_log" \
     "$@" bash "$script_dir/run.sh" >/dev/null 2>&1 || rc=$?
   local got
   got="$(tr '\n' ' ' <"$args_log" | sed 's/ $//')"
@@ -43,25 +44,25 @@ assert_args() {
 }
 
 assert_args "defaults to bundled automation schema when builtin-schema and schemafile are omitted" \
-  "check-jsonschema@0.40.0 --schemafile ${expected_schema} ${target_file}" \
+  "${locked} --schemafile ${expected_schema} ${target_file}" \
   FILES="$target_file"
 
 assert_args "transparently maps canonical raw.githubusercontent.com automation schema URL to bundled file" \
-  "check-jsonschema@0.40.0 --schemafile ${expected_schema} ${target_file}" \
+  "${locked} --schemafile ${expected_schema} ${target_file}" \
   FILES="$target_file" \
   SCHEMAFILE="https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/automation.schema.json"
 
 assert_args "preserves builtin-schema without conflict" \
-  "check-jsonschema@0.40.0 --builtin-schema vendor.dependabot ${target_file}" \
+  "${locked} --builtin-schema vendor.dependabot ${target_file}" \
   FILES="$target_file" \
   BUILTIN="vendor.dependabot"
 
 assert_args "passes through non-canonical schemafile URLs unchanged" \
-  "check-jsonschema@0.40.0 --schemafile https://example.test/custom.schema.json ${target_file}" \
+  "${locked} --schemafile https://example.test/custom.schema.json ${target_file}" \
   FILES="$target_file" \
   SCHEMAFILE="https://example.test/custom.schema.json"
 
-if env -i PATH="$shim_dir:$PATH" UVX_ARGS_LOG="$args_log" VERSION="0.40.0" \
+if env -i PATH="$shim_dir:$PATH" UVX_ARGS_LOG="$args_log" \
   FILES="$target_file" BUILTIN="vendor.dependabot" SCHEMAFILE="custom.json" \
   bash "$script_dir/run.sh" >/dev/null 2>&1; then
   echo "FAIL mutually exclusive builtin-schema and schemafile must fail"
