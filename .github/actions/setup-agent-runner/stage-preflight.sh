@@ -8,7 +8,7 @@ here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # Why: the agent cannot read the runner's temporary folder when outside reads are blocked.
 tools_dir="${PREFLIGHT_TOOLS_DIR:-/opt/gh-preflight}"
 
-GITHUB_PATH=/dev/null bash "$here/../pr-require-checks/check-contract/install-gh-preflight.sh"
+GITHUB_PATH=/dev/null timeout --kill-after=5 "${PREFLIGHT_TIME_LIMIT:-30}" bash "$here/../pr-require-checks/check-contract/install-gh-preflight.sh"
 sudo install -D -m 0755 -- "${RUNNER_TEMP%/}/ci-workflows/bin/gh-preflight" "$tools_dir/libexec/gh-preflight"
 
 # Why: the agent's environment passes no new variable through, so the command names the rules itself.
