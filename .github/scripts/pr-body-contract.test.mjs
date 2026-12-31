@@ -187,6 +187,8 @@ const GENERATORS = {
         [
           { body: writtenBody },
           { body: "Text" },
+          { body: `Refs #12\n\n${writtenBody}` },
+          { body: `Refs: #12 and some prose\n\n${writtenBody}` },
           { body: "## Summary\n\n## Fix\n\n## Verification\n" },
           { body: "```\nnever closed" },
           { body: "", summary: "Adds it." },

@@ -114,6 +114,22 @@ test("resolve-pr-template prefers a non-blank repository template, then the orga
   assert.equal(fallback["required-sections"], '["Summary","Changes","Verification"]');
 });
 
+test("a body that closes an issue does not keep the no-issue line of the default template", async () => {
+  const template = await run("resolve-pr-template", { repoTemplate: "", orgTemplate: "" });
+  const kept = template["pr-template-markdown"] ?? "";
+  assert.match(kept, /^No related issue:/);
+  for (const body of [kept, `Closes #7\n\n${kept}`]) {
+    const { "pr-body": normalized = "" } = await run("normalize-pr-body", {
+      body,
+      issueNumber: "7",
+    });
+    assert.match(normalized, /^Closes #7$/m);
+    assert.doesNotMatch(normalized, /no related issue/i);
+  }
+  const { "pr-body": without = "" } = await run("normalize-pr-body", { body: kept });
+  assert.match(without, /^No related issue:/);
+});
+
 test("normalize-pr-body and render-unblock-comment write a requested output file and skip a blank one", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "work-output-file-"));
   try {

@@ -49,7 +49,14 @@ export function extractClosedIssueIds(body: string, repository = ""): readonly s
 }
 
 const LINKAGE_LINE_PATTERN =
-  /\bno (?:linked|related) issue\b|\b(?:refs|relates to):?\s+(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+/i;
+  /\bno (?:linked|related) issue\b|^[ \t]*(?:[-*+][ \t]+)?(?:refs|relates to):[ \t]+(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+[ \t]*$/im;
+const NO_ISSUE_LINE_PATTERN = /^[ \t]*no (?:linked|related) issue:.*(?:\r?\n)*/gim;
+
+export function withoutContradictingNoIssueLine(body: string): string {
+  return extractClosingIssueNumbers(body).length === 0
+    ? body
+    : body.replaceAll(NO_ISSUE_LINE_PATTERN, "").trim();
+}
 
 function hasIssueLinkage(body: string): boolean {
   return (
