@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -19,43 +20,47 @@ function startingIssueNumber(env) {
   return ref.issueNumber;
 }
 
-function unpublishedCause(env) {
+function readResult(env) {
+  try {
+    return JSON.parse(readFileSync(path.join(env.REPORT_DIR ?? "", "result.json"), "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+function unpublishedCause(result, env) {
+  if (result.publishBlockedReason) {
+    return { reason: result.publishBlockedReason, nextStep: result.publishNextStep };
+  }
   if (env.REFUSAL_REASON) {
     return {
       reason: env.REFUSAL_REASON,
       nextStep: "Remove this cause, then start the run again.",
     };
   }
-  if (env.BLOCKED_REASON) return { reason: env.BLOCKED_REASON, nextStep: env.NEXT_STEP };
-  if (env.RUN_OUTCOME === "skipped") {
-    return {
-      reason: "the run was skipped, because the ad-hoc stage is switched off",
-      nextStep: "Switch the stage on, then start the run again.",
-    };
-  }
   return {
-    reason: "the run failed before it could give a reason",
-    nextStep: "Read the log of the job that failed, then start the run again.",
+    reason: "the run stored no result, so its log is the only source",
+    nextStep: "Read the log of the run, then start it again.",
   };
 }
 
-function foundNothingToChange(env) {
-  return env.RUN_OUTCOME === "clean" && !env.BLOCKED_REASON && !env.REFUSAL_REASON;
-}
+const foundNothingToChange = (result) => result.outcome === "clean" && !result.publishBlockedReason;
 
-function renderComment(env) {
+function renderComment(result, env) {
   const server = env.GITHUB_SERVER_URL || "https://github.com";
   const repositoryUrl = `${server}/${env.GITHUB_REPOSITORY}`;
   const run = `[run](${repositoryUrl}/actions/runs/${env.GITHUB_RUN_ID})`;
-  if (foundNothingToChange(env)) {
+  if (foundNothingToChange(result)) {
     return `The ad-hoc ${run} found nothing to change, so it opened no pull request.`;
   }
-  const { reason, nextStep } = unpublishedCause(env);
-  const change = env.BRANCH
-    ? `[pushed branch](${repositoryUrl}/compare/${env.BASE_BRANCH || "main"}...${env.BRANCH})`
-    : `not pushed. A change that the agent made is the patch artifact of the ${run}, until it expires.`;
+  const { reason, nextStep } = unpublishedCause(result, env);
+  const change = result.branch
+    ? `[pushed branch](${repositoryUrl}/compare/${env.BASE_BRANCH || "main"}...${result.branch})`
+    : `If the agent made one, it is the patch artifact of the ${run}, until it expires.`;
   return [
-    `The ad-hoc ${run} ended without a pull request.`,
+    result.outcome || env.REFUSAL_REASON
+      ? `The ad-hoc ${run} ended without a pull request.`
+      : `The result of the ad-hoc ${run} is missing.`,
     "",
     `- **Reason:** ${sanitizeProseLine(reason)}`,
     `- **Left to do:** ${sanitizeProseLine(nextStep ?? "")}`,
@@ -65,7 +70,8 @@ function renderComment(env) {
 
 export async function runComment({ env = process.env, fetchImpl = fetch } = {}) {
   const issueNumber = startingIssueNumber(env);
-  if (issueNumber === undefined || env.PR_NUMBER) return;
+  const result = readResult(env);
+  if (issueNumber === undefined || result.shouldPublishPr || result.prNumber) return;
   const apiUrl = (env.GITHUB_API_URL || "https://api.github.com").replace(/\/$/u, "");
   const url = `${apiUrl}/repos/${env.GITHUB_REPOSITORY}/issues/${issueNumber}/comments`;
   const response = await fetchImpl(url, {
@@ -75,12 +81,12 @@ export async function runComment({ env = process.env, fetchImpl = fetch } = {}) 
       jsonBody: true,
       userAgent: AD_HOC_USER_AGENT,
     }),
-    body: JSON.stringify({ body: renderComment(env) }),
+    body: JSON.stringify({ body: renderComment(result, env) }),
   });
   if (!response.ok) {
     throw new Error(`Failed to comment on issue #${issueNumber} (HTTP ${response.status})`);
   }
-  if (!foundNothingToChange(env)) {
+  if (!foundNothingToChange(result)) {
     throw new Error(`No pull request was opened; the reason is on issue #${issueNumber}`);
   }
 }

@@ -122,11 +122,6 @@ jobs:
           CLOSES_ISSUE: ${{ inputs.closes_issue }}
           ISSUE_ARTIFACT_REF: ${{ inputs.issue_artifact_ref }}
           BASE_BRANCH: ${{ inputs.base_branch }}
-          RUN_OUTCOME: ${{ needs.run-ad-hoc-agent.outputs.outcome }}
           REFUSAL_REASON: ${{ needs.run-ad-hoc-agent.outputs.refusal-reason }}
-          BLOCKED_REASON: ${{ needs.run-ad-hoc-agent.outputs.publish-blocked-reason }}
-          NEXT_STEP: ${{ needs.run-ad-hoc-agent.outputs.publish-next-step }}
-          PR_NUMBER: ${{ needs.run-ad-hoc-agent.outputs.pr-number }}
-          BRANCH: ${{ needs.run-ad-hoc-agent.outputs.branch }}
         with:
           github-token: ${{ github.token }}

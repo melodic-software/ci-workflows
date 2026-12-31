@@ -20,12 +20,14 @@ const VERIFIED = {
   verification_passed: true,
 };
 
-async function evaluateRun({ output = VERIFIED, patch = PATCH, env = {} } = {}) {
-  const { evaluateReport } = await import("../run-ad-hoc-agent-ops/report.mjs");
+async function storeResult({ output = VERIFIED, patch = PATCH, env = {}, publishError } = {}) {
+  const { evaluateReport, recordPublishFailure } = await import(
+    "../run-ad-hoc-agent-ops/report.mjs"
+  );
   const root = makeTemporaryDirectory("ad-hoc-comment-");
   fs.writeFileSync(path.join(root, "structured.json"), JSON.stringify(output));
   fs.writeFileSync(path.join(root, "changes.patch"), patch);
-  const { baseOutputs } = evaluateReport({
+  const { evaluation, reportDir } = evaluateReport({
     capability: "custom",
     mode: "draft-pr",
     env: {
@@ -36,11 +38,13 @@ async function evaluateRun({ output = VERIFIED, patch = PATCH, env = {} } = {}) 
       FINAL_REPORT: "true",
       PUSHED: "true",
       AD_HOC_OPERATION: "publish",
+      TARGET_BRANCH: "automation/x",
       VALIDATED_PR_TITLE: "",
       ...env,
     },
   });
-  return baseOutputs;
+  if (publishError) recordPublishFailure({ reportDir, evaluation, env: {}, error: publishError });
+  return { REPORT_DIR: reportDir };
 }
 
 async function report(env) {
@@ -60,12 +64,6 @@ async function report(env) {
   return { posted, isGreen };
 }
 
-const commentEnv = (outputs) => ({
-  RUN_OUTCOME: outputs.outcome,
-  BLOCKED_REASON: outputs["publish-blocked-reason"],
-  NEXT_STEP: outputs["publish-next-step"],
-});
-
 const REASONS = [
   [{ env: { AGENT_OUTCOME: "failure" } }, /agent stage outcome was failure/u],
   [{ output: {} }, /invalid or missing structured output/u],
@@ -79,12 +77,12 @@ const REASONS = [
   [{ env: { PUSHED: "false", PUSH_RESULT: "failure" } }, /push job failed/u],
   [{ env: { PUSHED: "false" } }, /was not pushed/u],
   [{ env: { MINT_SKIP_STATUS: "skipped-kill-switch" } }, /token mint was skipped/u],
+  [{ publishError: new Error("HTTP 502") }, /PR creation failed: HTTP 502/u],
 ];
 
 for (const [run, reason] of REASONS) {
   test(`an unpublished run comments the reason ${reason.source} and what is left`, async () => {
-    const outputs = await evaluateRun(run);
-    const { posted, isGreen } = await report(commentEnv(outputs));
+    const { posted, isGreen } = await report(await storeResult(run));
     assert.equal(isGreen, false);
     assert.equal(posted.length, 1);
     assert.equal(posted[0].url, "https://api.github.com/repos/o/r/issues/7/comments");
@@ -94,30 +92,32 @@ for (const [run, reason] of REASONS) {
   });
 }
 
-test("a refusal and a run without a reason are commented, and a pushed branch is linked", async () => {
-  const refused = await report({ RUN_OUTCOME: "refused", REFUSAL_REASON: "cap-reached" });
-  assert.match(refused.posted[0].body, /cap-reached/u);
-  const silent = await report({ RUN_OUTCOME: "", BRANCH: "automation/x" });
-  assert.match(silent.posted[0].body, /before it could give a reason/u);
+test("a refusal gives its reason, and a run without a result says that it is missing", async () => {
+  const refused = await report({ REFUSAL_REASON: "cap-reached" });
+  assert.match(refused.posted[0].body, /ended without a pull request[\s\S]*cap-reached/u);
+  const silent = await report({});
+  assert.match(silent.posted[0].body, /result of the ad-hoc \[run\]\(\S+\) is missing/u);
   assert.deepEqual([refused.isGreen, silent.isGreen], [false, false]);
-  assert.match(
-    silent.posted[0].body,
-    /https:\/\/github\.com\/o\/r\/compare\/main\.\.\.automation\/x/u,
-  );
 });
 
-test("the issue of an artifact reference gets the comment, in this repository only", async () => {
+test("a branch that was pushed is linked", async () => {
+  const { posted } = await report(await storeResult({ publishError: new Error("HTTP 502") }));
+  assert.match(posted[0].body, /https:\/\/github\.com\/o\/r\/compare\/main\.\.\.automation\/x/u);
+});
+
+test("only a run for an issue of this repository without a pull request is reported", async () => {
   const own = await report({ CLOSES_ISSUE: "", ISSUE_ARTIFACT_REF: "#9" });
   assert.match(own.posted[0].url, /issues\/9\/comments$/u);
   const nothing = { posted: [], isGreen: true };
   assert.deepEqual(await report({ CLOSES_ISSUE: "", ISSUE_ARTIFACT_REF: "o/other#9" }), nothing);
-  assert.deepEqual(await report({ PR_NUMBER: "3" }), nothing);
+  assert.deepEqual(await report(await storeResult()), nothing);
+  const labelError = Object.assign(new Error("no label"), { pr: { number: 3 } });
+  assert.deepEqual(await report(await storeResult({ publishError: labelError })), nothing);
 });
 
-test("a run with nothing to change has no blocked reason and says so", async () => {
-  const outputs = await evaluateRun({ output: { ...VERIFIED, status: "clean" }, patch: "" });
-  assert.equal(outputs["publish-blocked-reason"], "");
-  const { posted, isGreen } = await report(commentEnv(outputs));
+test("a run with nothing to change stays green and says so", async () => {
+  const stored = await storeResult({ output: { ...VERIFIED, status: "clean" }, patch: "" });
+  const { posted, isGreen } = await report(stored);
   assert.equal(isGreen, true);
   assert.match(posted[0].body, /found nothing to change/u);
 });
