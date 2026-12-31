@@ -171,7 +171,6 @@ test("checks.staticAnalysis parses per-tool toggles and modes and rejects unknow
     schemaVersion: 1,
     checks: {
       languages: ["python", "dockerfile", "yaml", "toml"],
-      tools: ["ty", "hadolint", "yamllint", "tombi"],
       staticAnalysis: {
         mode: "advisory",
         tools: {

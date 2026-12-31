@@ -1,0 +1,44 @@
+name: Setup Check Tools
+description: >-
+  Give an agent the tools, versions and settings of the shared checks from the
+  one list in melodic-software/standards, before its sandbox starts. A tool that
+  cannot be installed stops nothing: the prompt and the result of the run name it.
+
+inputs:
+  part:
+    description: >-
+      `tools` installs the tools and fetches the history that the checks compare
+      with. `git-hooks` runs `lefthook install`; use it as the last step before
+      the agent, because git would run a hook of the checkout outside the sandbox.
+    required: false
+    default: tools
+
+runs:
+  using: composite
+  steps:
+    - name: Find the standards checkout of this job
+      id: standards
+      uses: $/.github/actions/download-standards
+
+    - name: Set up uv
+      if: ${{ inputs.part == 'tools' }}
+      continue-on-error: true
+      uses: $/.github/actions/setup-uv
+      with:
+        python-version: "3.14.11"
+
+    - name: Install
+      continue-on-error: true
+      shell: bash
+      env:
+        PART: ${{ inputs.part }}
+        STANDARDS_CHECKOUT: ${{ steps.standards.outputs.path }}
+      run: bash "$GITHUB_ACTION_PATH/install.sh" "$PART"
+
+    - name: Fetch the history back to the merge base
+      if: ${{ inputs.part == 'tools' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        FETCH_TOKEN: ${{ github.token }}
+      run: timeout --kill-after=10 300 bash "$GITHUB_ACTION_PATH/fetch-merge-base.sh"

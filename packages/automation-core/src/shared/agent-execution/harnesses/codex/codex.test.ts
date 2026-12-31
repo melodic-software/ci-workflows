@@ -192,7 +192,7 @@ test("codexDriver names the runner and the standards checkout for the shell and 
   );
   assert.equal(
     readConfig("/runner/standards").trimEnd(),
-    `${before}\nSTANDARDS_DIR = "/runner/standards"`,
+    `${before}\nSTANDARDS_DIR = "/runner/standards"\nGH_PREFLIGHT_PROVIDERS = "/runner/standards/components/preflight-providers/manifest.json"`,
   );
 });
 

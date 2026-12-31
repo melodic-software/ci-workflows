@@ -140,6 +140,7 @@ export type {
   SchemaValidateFn,
 } from "./middleware/types.ts";
 export { withWorkspacePatchValidator } from "./middleware/workspace-patch-validator.ts";
+export { MISSING_CHECK_TOOLS_FILE } from "./missing-check-tools.ts";
 export {
   createExecutionPipeline,
   DEFAULT_EXECUTION_MIDDLEWARES,

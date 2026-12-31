@@ -218,15 +218,6 @@ jobs:
         shell: bash
         run: echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
 
-      - name: Ensure requested check tools
-        if: ${{ steps.opts.outputs.tools-to-install != '' && steps.opts.outputs.tools-to-install != '[]' }}
-        uses: $/.github/actions/run-automation-core
-        env:
-          AUTOMATION_CHECK_TOOLS: ${{ steps.opts.outputs.tools-to-install }}
-        with:
-          command: ensure-check-tools
-          write-summary: "false"
-
       - name: Download shared files
         id: shared-files
         if: ${{ steps.checkout.outcome == 'success' }}
@@ -333,11 +324,20 @@ jobs:
         id: standards
         uses: $/.github/actions/download-standards
 
+      - name: Give the agent the tools of the shared checks
+        if: ${{ steps.opts.outputs.has-shell == 'true' }}
+        uses: $/.github/actions/setup-check-tools
+
       - name: Install the repository's locked packages
         if: ${{ steps.opts.outputs.export-patch == 'true' || inputs.stage == 'spec-verify' || inputs.install-packages == true }}
         continue-on-error: ${{ inputs.stage == 'pull-request-unblocking' || steps.opts.outputs.prior-patch-artifact != '' || (inputs.stage == 'work-implementation' && steps.opts.outputs.checkout-ref != github.sha) }}
         timeout-minutes: 20
         uses: $/.github/actions/install-agent-packages
+
+      - name: Install the git hooks of the repository
+        if: ${{ steps.opts.outputs.has-shell == 'true' }}
+        uses: $/.github/actions/setup-check-tools
+        with: { part: git-hooks }
 
       - name: Invoke headless agent adapter
         id: adapter
@@ -476,7 +476,7 @@ jobs:
           lane: ${{ inputs.stage }}
           lane-id: ${{ inputs.stage }}
           credential: ${{ steps.normalize.outputs.credential }}
-          options-json: ${{ format('{{"log-file":{0},"fallback-reason":{1},"max-turns":{2},"handoff":{3},"known-failure-class":{4},"parent-traceparent":{5},"detect-failed-shell":{6}}}', toJSON(steps.normalize.outputs.log-file), toJSON(steps.opts.outputs.fallback-reason), toJSON(steps.opts.outputs.max-turns), toJSON(steps.normalize.outputs.handoff), toJSON(steps.normalize.outputs.failure-class), toJSON(steps.prepare.outputs.traceparent), toJSON((contains(steps.opts.outputs.allowed-tools, 'Bash') || steps.opts.outputs.tool-profile == 'workspace-edit' || steps.opts.outputs.tool-profile == 'readonly-verify') && 'true' || 'false')) }}
+          options-json: ${{ format('{{"log-file":{0},"fallback-reason":{1},"max-turns":{2},"handoff":{3},"known-failure-class":{4},"parent-traceparent":{5},"detect-failed-shell":{6}}}', toJSON(steps.normalize.outputs.log-file), toJSON(steps.opts.outputs.fallback-reason), toJSON(steps.opts.outputs.max-turns), toJSON(steps.normalize.outputs.handoff), toJSON(steps.normalize.outputs.failure-class), toJSON(steps.prepare.outputs.traceparent), toJSON(steps.opts.outputs.has-shell == 'true' && 'true' || 'false')) }}
 
       - name: Publish stage trace telemetry
         id: emit-telemetry

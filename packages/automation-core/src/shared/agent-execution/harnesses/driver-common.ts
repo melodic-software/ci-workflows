@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import {
   type AllowedEffect,
   type DiscloseLimitsConfig,
@@ -13,6 +15,13 @@ export const WORKSPACE_WRITE_EFFECTS: ReadonlySet<AllowedEffect> = new Set([
   "branch-push",
   "pull-request-write",
 ]);
+
+export function standardsVariables(standardsDir: string): Readonly<Record<string, string>> {
+  return {
+    STANDARDS_DIR: standardsDir,
+    GH_PREFLIGHT_PROVIDERS: path.join(standardsDir, "components/preflight-providers/manifest.json"),
+  };
+}
 
 export function assertHostedRunnerOnly(harnessName: string, input: PrepareHarnessInput): void {
   const hostEnv = input.baseEnv ?? process.env;

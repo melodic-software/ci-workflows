@@ -13,6 +13,7 @@ import {
 import {
   assertHostedRunnerOnly,
   buildStageLimits,
+  standardsVariables,
   WORKSPACE_WRITE_EFFECTS,
 } from "../driver-common.ts";
 import {
@@ -349,7 +350,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
             ...deadlineVariable,
             ...MISSING_COMMAND_VARIABLES,
             ...(env.GITHUB_ACTIONS === undefined ? {} : { GITHUB_ACTIONS: env.GITHUB_ACTIONS }),
-            ...(standardsDir === undefined ? {} : { STANDARDS_DIR: standardsDir }),
+            ...(standardsDir === undefined ? {} : standardsVariables(standardsDir)),
           },
         }),
       );

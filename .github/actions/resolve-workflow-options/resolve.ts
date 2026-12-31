@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import workflowCommands from "../../scripts/workflow-commands.cjs";
 
 const SAFE_KEY_PATTERN = /^[a-z][a-z0-9-]*$/u;
+const PROFILES_WITH_SHELL = new Set(["readonly-verify", "workspace-edit"]);
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 function isSafeKey(key: string): boolean {
@@ -169,6 +170,12 @@ function resolveOption(
   return readOption(options, key) || input || fallback;
 }
 
+function hasShell(resolved: Readonly<Record<string, string>>): boolean {
+  const profile = resolved["tool-profile"];
+  if (profile) return PROFILES_WITH_SHELL.has(profile);
+  return /\bBash\b/u.test(`${resolved.tools ?? ""}\n${resolved["allowed-tools"] ?? ""}`);
+}
+
 export function resolveWorkflowOptions(input: ResolveWorkflowOptionsInput): Record<string, string> {
   const inputs = parseJsonObject(input.inputsJson, "inputs-json");
   const legacyOptions = inputs["options-json"];
@@ -190,9 +197,7 @@ export function resolveWorkflowOptions(input: ResolveWorkflowOptionsInput): Reco
       resolved[key] = resolveOption(key, sources);
     }
   }
-  if (!resolved["tools-to-install"] && resolved["check-tools"]) {
-    resolved["tools-to-install"] = resolved["check-tools"];
-  }
+  if (hasShell(resolved)) resolved["has-shell"] = "true";
   return resolved;
 }
 

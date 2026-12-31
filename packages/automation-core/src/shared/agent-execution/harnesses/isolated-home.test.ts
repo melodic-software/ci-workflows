@@ -64,3 +64,26 @@ test("npx names a command that is missing and downloads nothing", async () => {
     assert.deepEqual(control.downloads, ["/biome.tgz"]);
   });
 });
+
+test("the isolated home has the extensions of gh that the setup installed", async (t) => {
+  await withTempRoot("gh-extensions-", async (root) => {
+    const tools = path.join(root, "check-tools");
+    const installed = path.join(tools, "share/gh/extensions/gh-actions-lock");
+    fs.mkdirSync(installed, { recursive: true });
+    const saved = process.env.AUTOMATION_CHECK_TOOLS_DIR;
+    t.after(() => {
+      if (saved === undefined) delete process.env.AUTOMATION_CHECK_TOOLS_DIR;
+      else process.env.AUTOMATION_CHECK_TOOLS_DIR = saved;
+    });
+    process.env.AUTOMATION_CHECK_TOOLS_DIR = tools;
+    const { homeDir, xdgDataHome } = createIsolatedHomeLayout(root);
+    for (const dataHome of [xdgDataHome, path.join(homeDir, ".local/share")]) {
+      assert.equal(
+        fs.realpathSync(path.join(dataHome, "gh/extensions/gh-actions-lock")),
+        fs.realpathSync(installed),
+      );
+    }
+    delete process.env.AUTOMATION_CHECK_TOOLS_DIR;
+    assert.equal(fs.existsSync(path.join(createIsolatedHomeLayout(root).xdgDataHome, "gh")), false);
+  });
+});

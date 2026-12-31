@@ -98,7 +98,6 @@ export interface ArchitectureScanningConfig {
 
 export interface ChecksConfig {
   readonly languages: readonly string[];
-  readonly tools: readonly string[];
   readonly staticAnalysis?: StaticAnalysisChecksConfig | undefined;
   readonly runChecks?: RunChecksConfig | undefined;
   readonly codeql?: CodeqlChecksConfig | undefined;

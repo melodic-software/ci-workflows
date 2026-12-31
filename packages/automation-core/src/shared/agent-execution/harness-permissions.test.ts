@@ -287,6 +287,10 @@ test("claude-code gives only an agent with a sandboxed shell the standards check
       const after = prepare({ ...shell, blockOutsideReads, standardsDir });
       assert.equal(before.environment.STANDARDS_DIR, undefined);
       assert.equal(after.environment.STANDARDS_DIR, standardsDir);
+      assert.equal(
+        after.environment.GH_PREFLIGHT_PROVIDERS,
+        path.join(standardsDir, "components/preflight-providers/manifest.json"),
+      );
       assert.deepEqual(after.addedDirs, blockOutsideReads ? [standardsDir] : []);
       const { filesystem } = before.settings.sandbox;
       assert.deepEqual(after.settings, {

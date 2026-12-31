@@ -205,9 +205,6 @@ outputs:
   reviewers-trusted-bots:
     description: JSON array of configured trusted reviewer bot logins.
     value: ${{ steps.run.outputs.reviewers-trusted-bots }}
-  check-tools:
-    description: JSON array of configured check tools from `automation.json`.
-    value: ${{ steps.run.outputs.check-tools }}
   checks-pre-pr-command:
     description: Configured `checks.prePrCommand` parity check command from `automation.json`, or empty.
     value: ${{ steps.run.outputs.checks-pre-pr-command }}
@@ -742,9 +739,6 @@ outputs:
   spec-prompt:
     description: Batch-prefixed `prompt` output for step id `spec`.
     value: ${{ steps.run.outputs.spec-prompt }}
-  spec-check-tools:
-    description: Batch-prefixed `check-tools` output for step id `spec`.
-    value: ${{ steps.run.outputs.spec-check-tools }}
   classifier-provider:
     description: Batch-prefixed `provider` output for step id `classifier`.
     value: ${{ steps.run.outputs.classifier-provider }}
@@ -762,7 +756,6 @@ runs:
   using: composite
   steps:
     - name: Ensure Node is available
-      if: ${{ inputs.command != 'ensure-check-tools' }}
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
@@ -771,14 +764,9 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/install-provider-cli.sh"
 
-    - name: Ensure requested check tools
-      if: ${{ inputs.command == 'ensure-check-tools' }}
-      shell: bash
-      run: bash "$GITHUB_ACTION_PATH/install-check-tools.sh"
-
     - name: Execute automation core subcommand
       id: run
-      if: ${{ inputs.command != 'ensure-provider-cli' && inputs.command != 'ensure-check-tools' }}
+      if: ${{ inputs.command != 'ensure-provider-cli' }}
       shell: bash
       env:
         AUTOMATION_COMMAND: ${{ inputs.command }}

@@ -74,7 +74,6 @@ jobs:
       timeout-minutes: ${{ steps.config.outputs.timeout-minutes }}
       model-level: ${{ steps.config.outputs.model-level }}
       prompt-file: ${{ steps.config.outputs.prompt }}
-      check-tools: ${{ steps.config.outputs.check-tools }}
       pre-sandbox-command: ${{ steps.config.outputs.setup-pre-sandbox-command }}
       pre-sandbox-script-sha256: ${{ steps.config.outputs.setup-pre-sandbox-script-sha256 }}
       pre-sandbox-trusted-ref: ${{ steps.config.outputs.setup-trusted-ref }}

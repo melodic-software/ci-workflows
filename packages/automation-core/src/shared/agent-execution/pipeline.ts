@@ -34,6 +34,7 @@ import type {
 } from "./middleware/types.ts";
 import { withWebAccessCheck } from "./middleware/web-access-check.ts";
 import { withWorkspacePatchValidator } from "./middleware/workspace-patch-validator.ts";
+import { describeMissingCheckTools } from "./missing-check-tools.ts";
 import { getProviderMetadata } from "./provider-catalog.ts";
 import {
   assertBwrapRoBindAvailable,
@@ -326,7 +327,7 @@ export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
       const { driver, provider } = resolvePipelineDriverAndProvider(input, defaults);
       assertAllowedEffectsMatched(input.invocation, input.allowedEffects ?? ["read-only"], driver);
       const promptText = prependStandingInstructions(
-        loadPromptText(input),
+        loadPromptText(input) + describeMissingCheckTools(),
         input.standingInstructionsPath,
       );
       const jsonSchema = loadJsonSchema(input);

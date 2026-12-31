@@ -108,7 +108,6 @@ jobs:
       timeout-minutes: ${{ steps.config.outputs.timeout-minutes }}
       model-level: ${{ steps.config.outputs.model-level }}
       prompt-file: ${{ steps.config.outputs.prompt }}
-      check-tools: ${{ steps.config.outputs.check-tools }}
       install-playwright: ${{ steps.config.outputs.setup-install-playwright || 'false' }}
       checks-pre-pr-command: ${{ steps.config.outputs.checks-pre-pr-command }}
       role: ${{ steps.opts.outputs.role }}

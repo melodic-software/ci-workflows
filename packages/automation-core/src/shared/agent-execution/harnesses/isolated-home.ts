@@ -65,6 +65,17 @@ export function assertSafeExtraEnv(extraEnv: Readonly<Record<string, string>> | 
   }
 }
 
+function shareGhExtensions(dataHomes: readonly string[]): void {
+  const toolsDir = (process.env.AUTOMATION_CHECK_TOOLS_DIR ?? "").trim();
+  const extensions = path.join(toolsDir, "share", "gh", "extensions");
+  if (!path.isAbsolute(toolsDir) || !fs.existsSync(extensions)) return;
+  for (const dataHome of dataHomes) {
+    const ghData = path.join(dataHome, "gh");
+    fs.mkdirSync(ghData, { recursive: true, mode: 0o700 });
+    fs.symlinkSync(extensions, path.join(ghData, "extensions"), "dir");
+  }
+}
+
 export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayout {
   const baseTemp = tempRootDir ?? os.tmpdir();
   const rootDir = fs.mkdtempSync(path.join(baseTemp, "automation-harness-"));
@@ -77,6 +88,7 @@ export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayo
   for (const dir of [homeDir, xdgConfigHome, xdgDataHome]) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
+  shareGhExtensions([xdgDataHome, path.join(homeDir, ".local", "share")]);
 
   const createdFiles: string[] = [];
 

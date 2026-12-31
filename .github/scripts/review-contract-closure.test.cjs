@@ -50,18 +50,13 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".github/scripts/stage-workflow-payload.mjs",
     ".github/scripts/review-contract-closure.mjs",
     ".node-version",
-    ".github/osv-scanner-pin.json",
     ".github/actions/install-claude-code/install.cjs",
-    ".github/actions/check-static-analysis/install-golangci.sh",
-    ".github/actions/check-static-analysis/install-sqruff.sh",
-    ".github/actions/check-static-analysis/tools/gdscript.mjs",
-    ".github/actions/install-golangci-lint/action.yml",
-    ".github/actions/install-golangci-lint/install-linux.sh",
-    ".github/actions/typos/action.yml",
-    ".github/actions/ruff/action.yml",
-    ".github/actions/editorconfig-checker/action.yml",
-    ".github/actions/check-jsonschema/install.sh",
-    ".github/actions/check-jsonschema/requirements.txt",
+    ".github/actions/setup-check-tools/install.sh",
+    ".github/actions/setup-check-tools/install-git-hooks.sh",
+    ".github/actions/setup-check-tools/install-unlisted-tools.sh",
+    ".github/actions/setup-check-tools/fetch-merge-base.sh",
+    ".github/actions/install-lychee/action.yml",
+    ".github/actions/_shared/install-release.sh",
     ".github/scripts/review-contract-code-paths.mjs",
     ".github/scripts/review-contract-shell-paths.mjs",
     ".github/actions/run-automation-core/command-modules.ts",
@@ -157,7 +152,7 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".github/actions/run-automation-core/install-provider-cli.sh":
       'node "$action_dir/../install-claude-code/install.cjs"\n',
     ".github/actions/install-claude-code/install.cjs": "module.exports = 1;\n",
-    ".github/actions/run-automation-core/install-check-tools.sh": `action_dir="$(cd "$(dirname "$\{BASH_SOURCE[0]}")" && pwd)"\nactions_root="$(cd "$action_dir/.." && pwd)"\nbash "$actions_root/check-static-analysis/install-golangci.sh"\n`,
+    ".github/actions/run-automation-core/run-cli.sh": `action_dir="$(cd "$(dirname "$\{BASH_SOURCE[0]}")" && pwd)"\nactions_root="$(cd "$action_dir/.." && pwd)"\nbash "$actions_root/check-static-analysis/install-golangci.sh"\n`,
     ".github/actions/check-static-analysis/install-golangci.sh": `installer_dir="$(cd -- "$(dirname -- "$\{BASH_SOURCE[0]}")/../install-golangci-lint" && pwd)"\naction_yml="$installer_dir/action.yml"\nexec bash "$installer_dir/install-linux.sh"\n`,
     ".github/actions/install-golangci-lint/action.yml": "name: golangci\n",
     ".github/actions/install-golangci-lint/install-linux.sh": "#!/bin/sh\n",
@@ -268,7 +263,7 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
   const action = ".github/actions/publish-pr-verdict/action.yml";
   const runStep = (command) =>
     `name: publish\nruns:\n  steps:\n    - run: ${command}\n      shell: bash\n`;
-  const shell = ".github/actions/run-automation-core/install-check-tools.sh";
+  const shell = ".github/actions/run-automation-core/run-cli.sh";
   const ownDirectory = `here="$(cd "$(dirname -- "$\{BASH_SOURCE[0]}")" && pwd)"\n`;
   for (const [label, rel, content] of [
     ["a relative import", state, 'import "./gone.mjs";\n'],

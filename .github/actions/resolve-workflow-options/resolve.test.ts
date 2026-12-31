@@ -112,25 +112,15 @@ test("multi-level nested ctx and defaults objects flatten with outer > ctx > inn
   assert.equal(resolved["credential-kind"], "subscription");
 });
 
-test("check-tools aliases to tools-to-install unless tools-to-install is explicitly set", () => {
-  const fromCtx = resolveWorkflowOptions({
-    optionsJson: JSON.stringify({ ctx: { "check-tools": '["biome","ruff"]' } }),
-  });
-  assert.equal(fromCtx["tools-to-install"], '["biome","ruff"]');
-  assert.equal(fromCtx["check-tools"], '["biome","ruff"]');
-
-  const explicitWins = resolveWorkflowOptions({
-    optionsJson: JSON.stringify({
-      ctx: { "check-tools": '["biome"]' },
-      "tools-to-install": '["shfmt"]',
-    }),
-  });
-  assert.equal(explicitWins["tools-to-install"], '["shfmt"]');
-
-  const explicitEmptyArrayWins = resolveWorkflowOptions({
-    optionsJson: JSON.stringify({ ctx: { "check-tools": '["biome"]' }, "tools-to-install": "[]" }),
-  });
-  assert.equal(explicitEmptyArrayWins["tools-to-install"], "[]");
+test("has-shell names the options that give the agent a shell, and the profile wins over the tools", () => {
+  const hasShell = (options: Record<string, string>) =>
+    resolveWorkflowOptions({ optionsJson: JSON.stringify({ ctx: options }) })["has-shell"];
+  assert.equal(hasShell({ tools: "Read\nBash", "allowed-tools": "Read" }), "true");
+  assert.equal(hasShell({ "allowed-tools": "Read\nBash(git log:*)" }), "true");
+  assert.equal(hasShell({ "tool-profile": "workspace-edit" }), "true");
+  assert.equal(hasShell({ "tool-profile": "readonly-verify" }), "true");
+  assert.equal(hasShell({ "tool-profile": "readonly-inspect", tools: "Bash" }), undefined);
+  assert.equal(hasShell({ tools: "Read\nGrep", "allowed-tools": "Read" }), undefined);
 });
 
 test("soft-fail resolves from options-json with false default and is declared in action.yml", () => {
@@ -164,61 +154,6 @@ test("soft-fail resolves from options-json with false default and is declared in
     /^ {2}soft-fail:\r?\n {4}description: Resolved `soft-fail` option\.\r?\n {4}value: \$\{\{ steps\.resolve\.outputs\.soft-fail \}\}$/mu,
     "resolve-workflow-options/action.yml must declare output 'soft-fail'",
   );
-});
-
-test("spec-verify receives repo-declared checks.tools via spec-check-tools without leaking check-tools to other review jobs", () => {
-  const resolveContext = readWorkflow("_resolve-pr-context.yml");
-  assert.match(
-    resolveContext,
-    /spec-check-tools:\s*\$\{\{\s*steps\.stage-configs\.outputs\.spec-check-tools\s*\|\|\s*'?\[\]'?\s*\}\}/u,
-    "_resolve-pr-context.yml must export spec-check-tools from stage-configs",
-  );
-  assert.doesNotMatch(
-    resolveContext,
-    /^\s+check-tools:/mu,
-    "_resolve-pr-context.yml must not export check-tools into shared ctx outputs",
-  );
-
-  const reviewWorkflow = readWorkflow("review-pull-request.yml");
-  const verifySpecBlock =
-    reviewWorkflow.match(/^\s{2}verify-spec:\r?\n[\s\S]*?(?=^\s{2}[a-z0-9-]+:)/mu)?.[0] ?? "";
-  assert.match(
-    verifySpecBlock,
-    /"tools-to-install":\{\d+\}[\s\S]*needs\.resolve-pr-context\.outputs\.spec-check-tools/u,
-    "verify-spec job in review-pull-request.yml must forward spec-check-tools as tools-to-install",
-  );
-
-  for (const jobName of ["review-code", "review-security", "assess-merge-risk"]) {
-    const jobBlock =
-      reviewWorkflow.match(
-        new RegExp(`^\\s{2}${jobName}:\\r?\\n[\\s\\S]*?(?=^\\s{2}[a-z0-9-]+:)`, "mu"),
-      )?.[0] ?? "";
-    assert.ok(jobBlock.length > 0, `expected ${jobName} job in review-pull-request.yml`);
-    assert.doesNotMatch(
-      jobBlock,
-      /tools-to-install|spec-check-tools/u,
-      `${jobName} must not install spec-verify check tools`,
-    );
-  }
-
-  const sharedCtx = { "spec-check-tools": '["shfmt","biome"]' };
-  const otherReviewStage = resolveWorkflowOptions({
-    optionsJson: JSON.stringify({ ctx: sharedCtx }),
-  });
-  assert.equal(otherReviewStage["tools-to-install"], undefined);
-
-  const verifySpecWithTools = resolveWorkflowOptions({
-    optionsJson: JSON.stringify({
-      ctx: sharedCtx,
-      "tools-to-install": sharedCtx["spec-check-tools"],
-    }),
-  });
-  assert.equal(verifySpecWithTools["tools-to-install"], '["shfmt","biome"]');
-
-  const verifySpecWithoutTools = resolveWorkflowOptions({
-    optionsJson: JSON.stringify({ ctx: { "spec-check-tools": "[]" }, "tools-to-install": "[]" }),
-  });
-  assert.equal(verifySpecWithoutTools["tools-to-install"], "[]");
 });
 
 test("malformed or non-object options-json fails closed", () => {

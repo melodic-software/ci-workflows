@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
 import { dropSecurityDisclosures } from "#automation-core";
+import { MISSING_CHECK_TOOLS_FILE } from "#automation-core/agent-execution";
 import {
   disclosesSecurityFinding,
   filtersSecurityDisclosures,
@@ -97,7 +98,7 @@ function readMidRunSinkProblems(workspaceDir: string): readonly RawProblem[] {
     : [];
   const runnerTemp = (process.env.RUNNER_TEMP ?? "").trim();
   const fromRunnerTemp = runnerTemp
-    ? readHarnessProblemsJsonlFile(runnerTemp, "check-tools-harness-problems.jsonl")
+    ? readHarnessProblemsJsonlFile(runnerTemp, MISSING_CHECK_TOOLS_FILE)
     : [];
   return [...fromRunnerTemp, ...fromWorkspace];
 }
