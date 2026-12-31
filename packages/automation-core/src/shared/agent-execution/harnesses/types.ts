@@ -65,8 +65,13 @@ export interface SubagentTranscripts {
   readonly leftOut: number;
 }
 
+export interface SubagentActivity {
+  readonly started: number;
+  readonly leftSandbox: boolean;
+}
+
 export interface SubagentSupport {
-  createCounter(): (line: string) => number;
+  createWatch(): (line: string) => SubagentActivity;
   readTranscripts(homeDir: string, maxBytes: number): SubagentTranscripts;
 }
 

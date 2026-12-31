@@ -5,8 +5,14 @@ import test from "node:test";
 
 import type { AgentInvocation } from "#shared/kernel/index.ts";
 
+import { MAX_STDOUT_LINE_BYTES } from "./constants.ts";
 import { isolatedSandbox, makeInvocation } from "./harnesses.fixture.ts";
-import { createExecutionPipeline, createProcessTransport, HARNESS_DRIVERS } from "./index.ts";
+import {
+  createExecutionPipeline,
+  createProcessTransport,
+  HARNESS_DRIVERS,
+  type RunAgentPipelineInput,
+} from "./index.ts";
 import {
   EXPLORATION_REQUEST,
   makeInvocation as makePipelineInvocation,
@@ -52,7 +58,9 @@ test("without the limit, and in a run without tools, nothing is loaded", () => {
     false,
   );
   assert.equal(off.prompt.includes("subagent"), false);
-  assert.deepEqual(prepare({ tools: [], maxSubagents: 5 }).tools, [""]);
+  const single = prepare({ tools: [], maxSubagents: 5 });
+  assert.deepEqual(single.tools, [""]);
+  assert.equal(single.prompt.includes("subagent"), false);
 });
 
 const started = (id: string, type = "local_agent") => ({
@@ -72,9 +80,10 @@ const progress = (id: string, indexes: readonly number[]) => ({
 });
 
 test("subagents and the agents of every workflow count once, the queued ones too", () => {
-  const count = claude.subagents?.createCounter();
+  const watch = claude.subagents?.createWatch();
   const events = [
     [started("shell", "local_bash"), 0],
+    [started("a"), 1],
     [started("a"), 1],
     [started("w", "local_workflow"), 1],
     [progress("w", [1, 2, 3]), 4],
@@ -84,9 +93,16 @@ test("subagents and the agents of every workflow count once, the queued ones too
     [{ type: "user", message: { content: '"subtype":"task_started"' } }, 6],
   ] as const;
   for (const [event, expected] of events) {
-    assert.equal(count?.(JSON.stringify(event)), expected, JSON.stringify(event));
+    const activity = watch?.(JSON.stringify(event));
+    assert.deepEqual(activity, { started: expected, leftSandbox: false }, JSON.stringify(event));
   }
 });
+
+interface RunOptions
+  extends Partial<Pick<RunAgentPipelineInput, "maxOutputBytes" | "liveLog" | "liveLogWriter">> {
+  readonly firstLineBytes?: number;
+  readonly limit?: number | null;
+}
 
 const RESULT = { type: "result", subtype: "success", result: "done", num_turns: 1 };
 const FAKE_CLI = `
@@ -104,11 +120,16 @@ const other = process.env.HOME + "/.claude/projects/p/s2/subagents";
 fs.mkdirSync(other, { recursive: true });
 fs.symlinkSync(dir + "/..", other + "/workflows");
 process.on("SIGTERM", () => { console.log(JSON.stringify({ type: "log", text: "ended" })); process.exit(143); });
+console.log(JSON.stringify({ type: "log", text: "x".repeat(Number(process.env.FIRST_LINE_BYTES)) }));
 for (const line of JSON.parse(process.env.EVENTS)) console.log(JSON.stringify(line));
 if (process.env.HANG) setInterval(() => {}, 1000);
 `;
 
-async function run(events: readonly object[], hang: boolean) {
+async function run(
+  events: readonly object[],
+  hang: boolean,
+  { firstLineBytes = 0, limit = 2, ...input }: RunOptions = {},
+) {
   let report: Awaited<ReturnType<ReturnType<typeof createExecutionPipeline>["run"]>> | undefined;
   let transcript = "";
   await withTempRoot("subagents-", async (tempRoot, outputDir) => {
@@ -116,31 +137,37 @@ async function run(events: readonly object[], hang: boolean) {
     report = await createExecutionPipeline().run({
       ...EXPLORATION_REQUEST,
       runId: "run-1",
-      invocation: makePipelineInvocation(tempRoot, { maxSubagents: 2 }),
+      invocation: makePipelineInvocation(tempRoot, { maxSubagents: limit ?? undefined }),
       outputDir,
       promptText: "Go.",
       timeoutMs: 20_000,
+      ...input,
       transport: {
         execute: (request: TransportRequest) =>
           real.execute({
             ...request,
             command: process.execPath,
             args: ["-e", FAKE_CLI],
-            env: { ...request.env, EVENTS: JSON.stringify(events), ...(hang ? { HANG: "1" } : {}) },
+            env: {
+              ...request.env,
+              EVENTS: JSON.stringify(events),
+              FIRST_LINE_BYTES: String(firstLineBytes),
+              ...(hang ? { HANG: "1" } : {}),
+            },
           }),
       },
     });
     transcript = fs.readFileSync(path.join(outputDir, "transcript.jsonl"), "utf8");
   });
   assert.ok(report);
-  return {
-    ...report,
-    transcript: transcript
-      .trimEnd()
-      .split("\n")
-      .map((line) => JSON.parse(line)),
-  };
+  return { ...report, transcript };
 }
+
+const linesOf = (transcript: string) =>
+  transcript
+    .trimEnd()
+    .split("\n")
+    .map((line) => JSON.parse(line));
 
 test("a run that asks for more subagents than its limit is stopped with a clear message", async () => {
   const { runResult, outcome, transcript } = await run(
@@ -153,7 +180,55 @@ test("a run that asks for more subagents than its limit is stopped with a clear 
     JSON.stringify(outcome.harnessProblems),
     /stopped because it asked for more than 2 subagents, the limit in execution\.harnessSettings\.claude-code\.maxSubagents of automation\.json/u,
   );
-  assert.equal(transcript.at(-1).text, "ended", "the output after the stop is kept");
+  assert.equal(linesOf(transcript).at(-1).text, "ended", "the output after the stop is kept");
+});
+
+test("the limit holds when the stored output is full, a line is too long or the live log fails", async () => {
+  const tooMany = [progress("w", [1, 2, 3])];
+  const hello = { type: "assistant", message: { content: [{ type: "text", text: "hello" }] } };
+  const shown: string[] = [];
+  const full = await run([hello, ...tooMany], true, {
+    maxOutputBytes: 512,
+    firstLineBytes: 1024,
+    liveLog: true,
+    liveLogWriter: (text) => shown.push(text),
+  });
+  assert.equal(full.runResult.stopReason, "budget-exhausted");
+  assert.equal(full.transcript.includes("workflow_progress"), false);
+  assert.equal(shown.join("").includes("hello"), false, "the live log keeps the same size limit");
+
+  const long = await run([RESULT], true, { firstLineBytes: MAX_STDOUT_LINE_BYTES });
+  assert.equal(long.runResult.stopReason, "budget-exhausted");
+  assert.match(JSON.stringify(long.outcome.harnessProblems), /too long to count its subagents/u);
+
+  let failed = false;
+  const liveLogWriter = (text: string) => {
+    if (failed || !text.includes("hello")) return;
+    failed = true;
+    throw new Error("the live log is gone");
+  };
+  const mute = await run([hello, ...tooMany], true, { liveLog: true, liveLogWriter });
+  assert.equal(failed, true);
+  assert.equal(mute.runResult.stopReason, "budget-exhausted");
+});
+
+test("a run that sends work to a cloud session is stopped and hands over nothing", async () => {
+  const launched = { status: "remote_launched", taskId: "r", sessionUrl: "https://claude.ai/x" };
+  for (const event of [
+    started("r", "remote_agent"),
+    { type: "user", message: { content: [] }, tool_use_result: launched },
+  ]) {
+    for (const limit of [2, null]) {
+      const answer = { ...RESULT, result: '{"verdict":"pass"}' };
+      const { runResult, outcome } = await run([event, answer], true, { limit });
+      assert.equal(runResult.stopReason, "policy-blocked");
+      assert.equal(outcome.structuredOutputPath, undefined);
+      assert.match(
+        JSON.stringify(outcome.harnessProblems),
+        /a cloud session, outside its sandbox/u,
+      );
+    }
+  }
 });
 
 test("a run that also broke the policy is reported for that, so it hands over nothing", async () => {
@@ -163,8 +238,9 @@ test("a run that also broke the policy is reported for that, so it hands over no
 });
 
 test("a run at its limit ends normally, and its transcript holds the agents of a workflow", async () => {
-  const { runResult, transcript } = await run([started("a"), progress("w", [1]), RESULT], false);
-  assert.equal(runResult.status, "pass");
+  const report = await run([started("a"), progress("w", [1]), RESULT], false);
+  const transcript = linesOf(report.transcript);
+  assert.equal(report.runResult.status, "pass");
   assert.equal(transcript.at(-1).type, "result");
   const [saved, ...others] = transcript.filter((line) => line.agent_id === "a1");
   assert.deepEqual(others, []);
@@ -237,5 +313,33 @@ test("a worktree that a subagent leaves behind is removed, and an older one stay
     fs.mkdirSync(worktrees);
     runWith(() => fs.mkdirSync(path.join(worktrees, "agent-2")));
     assert.equal(fs.existsSync(worktrees), true);
+  });
+});
+
+test("a worktree that cannot be removed leaves no other trace in the checkout", async (t) => {
+  await withTempRoot("subagent-restore-", async (tempRoot) => {
+    const exclude = path.join(tempRoot, ".git", "info", "exclude");
+    fs.mkdirSync(path.dirname(exclude), { recursive: true });
+    fs.writeFileSync(exclude, "own\n");
+    const prepared = claude.prepareInvocation({
+      invocation: makePipelineInvocation(tempRoot, {
+        tools: ["Read", "Bash"],
+        sandbox: isolatedSandbox("bwrap"),
+      }),
+      promptText: "Go.",
+    });
+    const restore = prepared.prepareCheckout?.();
+    assert.notEqual(fs.readFileSync(exclude, "utf8"), "own\n");
+    const worktrees = path.join(tempRoot, ".claude", "worktrees");
+    fs.mkdirSync(worktrees, { recursive: true });
+    const { rmSync } = fs;
+    t.mock.method(fs, "rmSync", (target: string, options?: fs.RmOptions) => {
+      if (target === fs.realpathSync(worktrees)) throw new Error("ENOTEMPTY");
+      rmSync(target, options);
+    });
+    assert.throws(() => restore?.(), /ENOTEMPTY/u);
+    t.mock.restoreAll();
+    prepared.cleanup();
+    assert.equal(fs.readFileSync(exclude, "utf8"), "own\n");
   });
 });

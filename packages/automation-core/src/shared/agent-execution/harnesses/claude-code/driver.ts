@@ -53,6 +53,7 @@ import { handleClaudeEvent, parseClaudeLiveLogLine } from "./stream-claude.ts";
 import {
   addSubagentTools,
   claudeSubagentSupport,
+  dropUnusableLimit,
   removeNewWorktrees,
   SUBAGENT_DENY_RULES,
   subagentEnv,
@@ -200,7 +201,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
   },
 
   prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation {
-    const invocation = applyClaudeToolProfile(input.invocation);
+    const invocation = dropUnusableLimit(applyClaudeToolProfile(input.invocation));
     const effectiveInput: PrepareHarnessInput =
       invocation === input.invocation ? input : { ...input, invocation };
     const allowedEffects = input.allowedEffects ?? ["read-only"];
@@ -334,7 +335,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         extraAllowedTools,
       );
 
-      const { discloseLimits, limitsNotice } = buildStageLimits(input, stage);
+      const { discloseLimits, limitsNotice } = buildStageLimits(effectiveInput, stage);
       const deadlineMs = discloseLimits.deadlineAt
         ? Date.parse(discloseLimits.deadlineAt)
         : Number.NaN;
@@ -376,8 +377,11 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
           const removeWorktrees = removeNewWorktrees(realWorkingDir);
           const restore = prepareProtectedPaths(invocation, sandboxEnabled, realWorkingDir);
           return () => {
-            removeWorktrees();
-            restore();
+            try {
+              removeWorktrees();
+            } finally {
+              restore();
+            }
           };
         },
         cleanup: () => layout.cleanup(),

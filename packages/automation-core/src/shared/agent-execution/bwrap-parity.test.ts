@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { MAX_STDOUT_LINE_BYTES } from "./constants.ts";
 import {
   createProcessTransport,
   HANDOFF_REASONS,
@@ -73,6 +74,25 @@ test("process transport enforces custom maxOutputBytes up to 256 MiB ceiling and
   });
   assert.equal(smallCut.outputCut, "stdout");
   assert.equal(Buffer.byteLength(smallCut.stdout, "utf8"), 512);
+
+  const seen: string[] = [];
+  const pastTheCap = await transport.execute({
+    command: process.execPath,
+    args: [
+      "-e",
+      `process.stdout.write("x".repeat(${MAX_STDOUT_LINE_BYTES + 5}) + "\\n\\nlast\\n")`,
+    ],
+    cwd: import.meta.dirname,
+    env: {},
+    stdinText: "",
+    maxOutputBytes: 512,
+    onStdoutLine: (line) => seen.push(line),
+  });
+  assert.equal(pastTheCap.stdout.length, 512);
+  assert.deepEqual(
+    seen.map((line) => (line.startsWith("x") ? line.length : line)),
+    [MAX_STDOUT_LINE_BYTES, "", "last"],
+  );
 
   const lines: string[] = [];
   const bigAllowed = await transport.execute({

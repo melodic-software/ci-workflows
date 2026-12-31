@@ -1,22 +1,29 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import type { AgentInvocation } from "#shared/kernel/index.ts";
+
 import { DEFAULT_COMMAND_TIMEOUT_MS } from "../../constants.ts";
-import { parseJsonRecord } from "../../stream-state.ts";
-import type { SubagentSupport, SubagentTranscripts } from "../types.ts";
+import { asRecord, parseJsonRecord } from "../../stream-state.ts";
+import type { SubagentActivity, SubagentSupport, SubagentTranscripts } from "../types.ts";
+import { resolveClaudeLoadedTools } from "./tools.ts";
 
 const SUBAGENT_TOOLS: readonly string[] = Object.freeze(["Agent", "Workflow"]);
 
 // Why: Claude Code can also start a subagent on another machine, outside this sandbox: https://code.claude.com/docs/en/agent-sdk/typescript#agent
 export const SUBAGENT_DENY_RULES: readonly string[] = Object.freeze(["Agent(isolation:remote)"]);
 
+export function dropUnusableLimit(invocation: AgentInvocation): AgentInvocation {
+  return invocation.maxSubagents === undefined || resolveClaudeLoadedTools(invocation).length > 0
+    ? invocation
+    : { ...invocation, maxSubagents: undefined };
+}
+
 export function addSubagentTools(
   tools: readonly string[],
   maxSubagents: number | undefined,
 ): readonly string[] {
-  return maxSubagents === undefined || tools.length === 0
-    ? tools
-    : [...new Set([...tools, ...SUBAGENT_TOOLS])];
+  return maxSubagents === undefined ? tools : [...new Set([...tools, ...SUBAGENT_TOOLS])];
 }
 
 export function subagentEnv(
@@ -33,21 +40,23 @@ export function subagentEnv(
   };
 }
 
-const AGENT_TASKS: ReadonlySet<unknown> = new Set(["local_agent", "remote_agent"]);
-
 function highestAgentIndex(progress: unknown): number {
   if (!Array.isArray(progress)) return 0;
-  const agents = progress.filter((entry) => entry?.type === "workflow_agent");
-  return Math.max(0, ...agents.map(({ index }) => (typeof index === "number" ? index : 0)));
+  return progress.reduce<number>(
+    (highest, entry) =>
+      entry?.type === "workflow_agent" && entry.index > highest ? entry.index : highest,
+    0,
+  );
 }
 
-function createCounter(): (line: string) => number {
+function createWatch(): (line: string) => SubagentActivity {
+  const subagents = new Set<unknown>();
   const workflowAgents = new Map<unknown, number>();
-  let subagents = 0;
+  let leftSandbox = false;
   return (line) => {
-    const event = line.includes('"task_') ? parseJsonRecord(line) : null;
+    const event = /"task_|"remote_/u.test(line) ? parseJsonRecord(line) : null;
     if (event?.type === "system" && event.subtype === "task_started") {
-      if (AGENT_TASKS.has(event.task_type)) subagents += 1;
+      if (event.task_type === "local_agent") subagents.add(event.task_id);
     } else if (event?.type === "system" && event.subtype === "task_progress") {
       const known = workflowAgents.get(event.task_id) ?? 0;
       workflowAgents.set(
@@ -55,7 +64,14 @@ function createCounter(): (line: string) => number {
         Math.max(known, highestAgentIndex(event.workflow_progress)),
       );
     }
-    return [...workflowAgents.values()].reduce((sum, count) => sum + count, subagents);
+    // Why: work that went to a cloud session reports this status: https://code.claude.com/docs/en/agent-sdk/typescript#workflow-2
+    leftSandbox ||=
+      event?.task_type === "remote_agent" ||
+      asRecord(event?.tool_use_result)?.status === "remote_launched";
+    return {
+      started: [...workflowAgents.values()].reduce((sum, count) => sum + count, subagents.size),
+      leftSandbox,
+    };
   };
 }
 
@@ -104,7 +120,7 @@ function readWorkflowTranscripts(homeDir: string, maxBytes: number): SubagentTra
 }
 
 export const claudeSubagentSupport: SubagentSupport = Object.freeze({
-  createCounter,
+  createWatch,
   readTranscripts: readWorkflowTranscripts,
 });
 
@@ -116,6 +132,7 @@ export function removeNewWorktrees(checkout: string): () => void {
   const worktrees = path.join(configDir, "worktrees");
   if (entryAt(worktrees) !== undefined) return () => {};
   return () => {
-    if (entryAt(configDir)?.isDirectory()) fs.rmSync(worktrees, { recursive: true, force: true });
+    if (entryAt(configDir)?.isDirectory())
+      fs.rmSync(worktrees, { recursive: true, force: true, maxRetries: 3 });
   };
 }

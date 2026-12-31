@@ -1,24 +1,45 @@
-import { DEFAULT_OUTPUT_MAX_BYTES } from "../constants.ts";
+import { DEFAULT_OUTPUT_MAX_BYTES, MAX_STDOUT_LINE_BYTES } from "../constants.ts";
 import type { SubagentSupport } from "../harnesses/types.ts";
 import type { ExecutionContext, ExecutionMiddleware } from "./types.ts";
 
-function stopAboveLimit(
-  ctx: ExecutionContext,
-  support: SubagentSupport,
-  limit: number,
-): AbortSignal {
-  const count = support.createCounter();
+interface StopReasons {
+  leftSandbox: boolean;
+  limitProblem?: string | undefined;
+}
+
+function limitProblemIn(ctx: ExecutionContext, line: string, started: number): string | undefined {
+  const limit = ctx.invocation.maxSubagents;
+  if (limit === undefined) return undefined;
+  const setting = `the limit in execution.harnessSettings.${ctx.harness}.maxSubagents of automation.json`;
+  if (started > limit) {
+    return `the run was stopped because it asked for more than ${limit} subagents, ${setting}`;
+  }
+  return Buffer.byteLength(line) >= MAX_STDOUT_LINE_BYTES
+    ? `the run was stopped because a line of its output was too long to count its subagents against ${setting}`
+    : undefined;
+}
+
+function watchSubagents(ctx: ExecutionContext, support: SubagentSupport): StopReasons {
+  const watch = support.createWatch();
   const stop = new AbortController();
-  const { onStdoutLine } = ctx.transportRequest;
+  const reasons: StopReasons = { leftSandbox: false };
+  let { onStdoutLine } = ctx.transportRequest;
   ctx.transportRequest = Object.freeze({
     ...ctx.transportRequest,
     signal: stop.signal,
     onStdoutLine: (line: string) => {
-      onStdoutLine?.(line);
-      if (count(line) > limit) stop.abort();
+      const { started, leftSandbox } = watch(line);
+      reasons.leftSandbox = leftSandbox;
+      reasons.limitProblem ??= limitProblemIn(ctx, line, started);
+      if (leftSandbox || reasons.limitProblem !== undefined) stop.abort();
+      try {
+        onStdoutLine?.(line);
+      } catch {
+        onStdoutLine = undefined;
+      }
     },
   });
-  return stop.signal;
+  return reasons;
 }
 
 function insertAfterFirstLine(stdout: string, lines: readonly string[]): string {
@@ -41,15 +62,24 @@ function saveTranscripts(ctx: ExecutionContext, support: SubagentSupport): void 
   });
 }
 
+const reportStop = (title: string, problem: string) =>
+  process.stderr.write(`::error title=${title}::${problem}\n`);
+
 export const withSubagents: ExecutionMiddleware = async (ctx, next) => {
-  const limit = ctx.invocation.maxSubagents;
   const support = ctx.driver?.subagents;
-  if (limit === undefined || support === undefined) return next();
-  const stopped = stopAboveLimit(ctx, support, limit);
+  if (support === undefined) return next();
+  const reasons = watchSubagents(ctx, support);
   await next();
-  saveTranscripts(ctx, support);
-  if (!stopped.aborted) return;
-  ctx.subagentLimitProblem = `the run was stopped because it asked for more than ${limit} subagents, the limit in execution.harnessSettings.${ctx.harness}.maxSubagents of automation.json`;
-  ctx.extraProblems.push(ctx.subagentLimitProblem);
-  process.stderr.write(`::error title=Subagent limit::${ctx.subagentLimitProblem}\n`);
+  if (ctx.invocation.maxSubagents !== undefined) saveTranscripts(ctx, support);
+  if (reasons.leftSandbox) {
+    const violation =
+      "the run was stopped because it sent work to a cloud session, outside its sandbox; that session may still run";
+    ctx.policyViolations.push(violation);
+    reportStop("Subagent outside the sandbox", violation);
+  }
+  if (reasons.limitProblem !== undefined) {
+    ctx.subagentLimitProblem = reasons.limitProblem;
+    ctx.extraProblems.push(reasons.limitProblem);
+    reportStop("Subagent limit", reasons.limitProblem);
+  }
 };

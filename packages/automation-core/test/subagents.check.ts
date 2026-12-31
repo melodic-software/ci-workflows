@@ -184,3 +184,21 @@ test("a workflow above the limit is stopped", async (t) => {
   assert.equal(report.runResult.stopReason, "budget-exhausted");
   assert.match(JSON.stringify(report.outcome.harnessProblems), /asked for more than 2 subagents/u);
 });
+
+test("a workflow cannot send work to a cloud session", async (t) => {
+  const meta = 'export const meta = { name: "w", description: "d" }';
+  const script = `${meta}\nreturn await agent("Go.", { isolation: "remote" })`;
+  const { report, seen, transcript } = await runAgent(t, 2, ({ subagent }) =>
+    subagent
+      ? []
+      : [
+          { name: "Workflow", input: { script, remote: true } },
+          { name: "Workflow", input: { script } },
+        ],
+  );
+  assert.match(transcript, /unexpected parameter `remote`/u);
+  assert.match(transcript, /isolation:'remote'\}\) is not available/u);
+  assert.equal(transcript.includes("remote_launched"), false);
+  assert.equal(seen.filter(({ subagent }) => subagent).length, 0);
+  assert.equal(report.runResult.status, "pass", JSON.stringify(report.outcome.harnessProblems));
+});
