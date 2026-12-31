@@ -45,16 +45,20 @@ type Language = (typeof LANGUAGES)[number];
 type AgentTool = (typeof AGENT_TOOLS)[number];
 
 const EVERY_REPOSITORY: readonly AgentTool[] = [
-  "osv-scanner",
-  "check-jsonschema",
+  "biome",
+  "typos",
   "editorconfig-checker",
+  "actionlint",
+  "zizmor",
+  "check-jsonschema",
+  "osv-scanner",
 ];
 
 const BY_LANGUAGE: Readonly<Record<Language, readonly AgentTool[]>> = {
   shell: ["shellcheck", "shfmt", "ast-grep"],
-  javascript: ["biome", "ast-grep"],
-  typescript: ["biome", "ast-grep"],
-  python: ["ruff", "ast-grep"],
+  javascript: ["knip", "ast-grep"],
+  typescript: ["knip", "ast-grep"],
+  python: ["ruff", "ty", "ast-grep"],
   dotnet: ["ast-grep"],
   go: ["golangci-lint", "ast-grep"],
   powershell: [],
