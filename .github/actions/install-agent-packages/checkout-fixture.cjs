@@ -94,7 +94,20 @@ function assertRefused(run, reason, left = []) {
   assert.equal(run.changed, "");
 }
 
+function assertLinksStayInside(temp, folder) {
+  const filled = path.join(temp, folder);
+  for (const entry of fs.readdirSync(filled, { recursive: true, withFileTypes: true })) {
+    if (!entry.isSymbolicLink()) continue;
+    const target = fs.realpathSync(path.join(entry.parentPath, entry.name));
+    assert.ok(
+      !target.startsWith(`${temp}/`) || target.startsWith(`${filled}/`),
+      `${folder} links to ${target}, which the agent cannot read`,
+    );
+  }
+}
+
 module.exports = {
+  assertLinksStayInside,
   assertRefused,
   findCommand,
   makeCheckout,

@@ -30,7 +30,7 @@ if [[ ! -f "$home/manifest.tsv" ]]; then
 fi
 
 agent="$RUNNER_TEMP/agent-python"
-uv_python_dir="${UV_PYTHON_INSTALL_DIR:-$agent/uv-python}"
+uv_python_dir="$agent/uv-python"
 mkdir -p "$home/venvs" "$home/cache" "$uv_python_dir"
 
 fail_clean() {
@@ -60,7 +60,7 @@ while IFS=$'\t' read -r idx dir; do
   (
     cd "$home" &&
       "${isolated[@]}" "${uv_env[@]}" \
-        uv venv --quiet --no-config --no-project --python "$UV_PYTHON" "$venv_final"
+        uv venv --quiet --no-config --no-project --managed-python --python "$UV_PYTHON" "$venv_final"
   ) >"$home/log" 2>&1 || status=$?
   cat "$home/log"
   ((status != 124)) || fail_clean "uv venv took longer than $limit seconds for $dir/uv.lock. Run the job again."

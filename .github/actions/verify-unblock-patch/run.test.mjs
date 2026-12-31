@@ -47,6 +47,7 @@ test("verifyUnblockPatch passes valid prePrCommand, returns patch sha256, and st
       prePushCommand: `node -e 'const fs=require("node:fs");fs.writeFileSync(${JSON.stringify(envDump)},JSON.stringify(process.env));'`,
       baseEnv: {
         PATH: process.env.PATH,
+        GITHUB_ACTIONS: "true",
         GH_TOKEN: "ghs_secret",
         GITHUB_ENV: "/tmp/evil_env",
         GITHUB_PATH: "/tmp/evil_path",
@@ -65,6 +66,7 @@ test("verifyUnblockPatch passes valid prePrCommand, returns patch sha256, and st
 
     const captured = JSON.parse(fs.readFileSync(envDump, "utf8"));
     assert.equal(captured.AI_AGENT, "ci");
+    assert.equal(captured.GITHUB_ACTIONS, "true");
     assert.equal(captured.GIT_NO_REPLACE_OBJECTS, "1");
     for (const forbidden of [
       "GH_TOKEN",

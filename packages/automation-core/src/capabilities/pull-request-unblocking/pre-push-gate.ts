@@ -13,6 +13,7 @@ export const DEFAULT_PRE_PUSH_GATE_ENV_ALLOWLIST: readonly string[] = Object.fre
   "TMP",
   "TEMP",
   "CI",
+  "GITHUB_ACTIONS",
   "TERM",
   "NODE_PATH",
 ]);

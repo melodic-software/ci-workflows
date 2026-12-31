@@ -45,6 +45,7 @@ import {
   createStartupFiles,
   envScrub,
   hiddenNames,
+  sharePackages,
   shareStandards,
   writeLimits,
 } from "./shell-isolation.ts";
@@ -259,6 +260,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         [
           ...invocation.sandbox.readOnlyPaths,
           ...standards.readOnlyPaths,
+          ...sharePackages(invocation, sandboxEnabled).readOnlyPaths,
           ...externalPluginCandidates,
         ],
         [harnessRoot, ...runnerRootDenyRead(runnerRoot)],

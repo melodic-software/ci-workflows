@@ -172,7 +172,7 @@ test("codexDriver runs through createExecutionPipeline with secret scrubbing, no
   }
 });
 
-test("codexDriver names the standards checkout for the shell and changes no other setting", () => {
+test("codexDriver names the runner and the standards checkout for the shell and changes no other setting", () => {
   const readConfig = (standardsDir?: string) => {
     const prepared = codexDriver.prepareInvocation({
       invocation: makeCodexInvocation({ standardsDir }),
@@ -186,9 +186,10 @@ test("codexDriver names the standards checkout for the shell and changes no othe
     }
   };
   const before = readConfig().trimEnd();
+  assert.match(before, /\[shell_environment_policy\.set\]\nGITHUB_ACTIONS = "true"$/u);
   assert.equal(
     readConfig("/runner/standards").trimEnd(),
-    `${before}\n\n[shell_environment_policy.set]\nSTANDARDS_DIR = "/runner/standards"`,
+    `${before}\nSTANDARDS_DIR = "/runner/standards"`,
   );
 });
 

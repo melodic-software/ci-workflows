@@ -1,3 +1,4 @@
+import { toolsForLanguages } from "./agent-tools.ts";
 import { DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING } from "./defaults-routing.ts";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "./extension-stage-parsers.ts";
 import { DEFAULT_POLICY_CASCADE_CONFIG } from "./policy-cascade-parsers.ts";
@@ -29,7 +30,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   setup: { installPlaywright: true },
   checks: {
     languages: ["typescript"],
-    tools: ["biome", "ast-grep", "osv-scanner", "check-jsonschema", "editorconfig-checker"],
+    tools: toolsForLanguages(["typescript"]),
     customChecks: [],
   },
   execution: {

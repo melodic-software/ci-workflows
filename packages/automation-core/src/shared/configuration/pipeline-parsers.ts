@@ -1,3 +1,4 @@
+import { AGENT_TOOLS, LANGUAGES, toolsForLanguages } from "./agent-tools.ts";
 import {
   parseCodeqlChecksConfig,
   parsePrContractChecksConfig,
@@ -43,51 +44,12 @@ const CHECKS_KEYS: ReadonlySet<string> = new Set([
   "statefulVerification",
 ]);
 const LANGUAGE_SPEC = {
-  allowed: [
-    "shell",
-    "javascript",
-    "typescript",
-    "python",
-    "dotnet",
-    "go",
-    "powershell",
-    "markdown",
-    "yaml",
-    "rust",
-    "dockerfile",
-    "toml",
-  ],
+  allowed: LANGUAGES,
   label: "language",
   notAFix: DEFAULT_THEN_APPLIES,
 };
 const AGENT_TOOL_SPEC = {
-  allowed: [
-    "shfmt",
-    "typos",
-    "ruff",
-    "shellcheck",
-    "zip",
-    "markdownlint-cli2",
-    "pyright",
-    "pytest",
-    "biome",
-    "ast-grep",
-    "golangci-lint",
-    "osv-scanner",
-    "knip",
-    "actionlint",
-    "zizmor",
-    "gitleaks",
-    "ty",
-    "hadolint",
-    "yamllint",
-    "tombi",
-    "gdtoolkit",
-    "sqruff",
-    "complexipy",
-    "check-jsonschema",
-    "editorconfig-checker",
-  ],
+  allowed: AGENT_TOOLS,
   label: "tool for agent runs",
   otherFix: "delete the entry if agent runs do not need it",
   notAFix: "switching a check on or off here, because this list only names what agent runs install",
@@ -259,7 +221,8 @@ export function parseChecksConfig(
     readEnumList(raw.languages, "checks.languages", LANGUAGE_SPEC, rejections) ??
     defaults.languages;
   const tools =
-    readEnumList(raw.tools, "checks.tools", AGENT_TOOL_SPEC, rejections) ?? defaults.tools;
+    readEnumList(raw.tools, "checks.tools", AGENT_TOOL_SPEC, rejections) ??
+    toolsForLanguages(languages);
   const staticAnalysis = parseStaticAnalysisChecksConfig(raw.staticAnalysis, rejections);
   const runChecks = parseRunChecksConfig(raw.runChecks, rejections);
   const codeql = parseCodeqlChecksConfig(raw.codeql, rejections);
