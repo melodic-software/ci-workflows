@@ -17,7 +17,7 @@ test("D7 ruff ignores a preset in the repository and composes extend-select with
   const consumerDir = makeTemporaryDirectory("sa-ruff-cons-");
   const standardsDir = makeTemporaryDirectory("sa-ruff-std-");
   writeFiles(standardsDir, {
-    "components/ruff/ruff-complexity.toml": "extend-select = ['C901', 'PLR0913']\n",
+    "components/ruff/ruff-complexity.toml": "extend-select = ['PLR0913']\n",
   });
   writeFiles(consumerDir, {
     "ruff.toml": "line-length = 100\n",
@@ -25,13 +25,13 @@ test("D7 ruff ignores a preset in the repository and composes extend-select with
   });
   const composedInv = resolveRuffInvocation(consumerDir, standardsDir, process.env);
   assert.equal(composedInv.configPath, path.join(consumerDir, "ruff.toml"));
-  assert.deepEqual(composedInv.extendSelect, ["C901", "PLR0913"]);
+  assert.deepEqual(composedInv.extendSelect, ["PLR0913"]);
 
   const noLocalCfgDir = makeTemporaryDirectory("sa-ruff-nolocal-");
   fs.writeFileSync(path.join(standardsDir, "ruff.toml"), "line-length = 88\n");
   const fallbackInv = resolveRuffInvocation(noLocalCfgDir, standardsDir, process.env);
   assert.equal(fallbackInv.configPath, path.join(standardsDir, "ruff.toml"));
-  assert.deepEqual(fallbackInv.extendSelect, ["C901", "PLR0913"]);
+  assert.deepEqual(fallbackInv.extendSelect, ["PLR0913"]);
 });
 
 const COMPLEXITY_PRESET = JSON.stringify({
