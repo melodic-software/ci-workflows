@@ -9,9 +9,7 @@ const { evaluate } = require("./actions-expression.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const read = (file) =>
-  parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "..", "workflows", file), "utf8"),
-  );
+  parseWorkflow(fs.readFileSync(path.join(__dirname, "..", "workflows", file), "utf8"));
 
 test("an edit starts the review trigger job only when the base changed", () => {
   const job = read("pr-review-resolve-trigger.yml").jobs["resolve-review-trigger"];
@@ -43,7 +41,9 @@ for (const [file, jobId] of [
       "ready_for_review",
     ]);
     const starts = (eventName, event) =>
-      Boolean(evaluate(workflow.jobs[jobId].if, { github: { event_name: eventName, event }, vars: {} }));
+      Boolean(
+        evaluate(workflow.jobs[jobId].if, { github: { event_name: eventName, event }, vars: {} }),
+      );
     assert.equal(starts("pull_request", { pull_request: { draft: true } }), false);
     assert.equal(starts("pull_request", { pull_request: { draft: false } }), true);
     assert.equal(starts("schedule", {}), true);
@@ -74,7 +74,6 @@ test("jobs that need only the commit history download no old file contents", () 
     "test-shell-and-evals": "blob:none",
     "test-actions": "blob:none",
     "test-scripts": "blob:none",
-    // Its checks read the files of the base commit.
     "check-callers": "",
   });
 });
