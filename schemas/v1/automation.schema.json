@@ -818,7 +818,6 @@
         "machineSpecificPathsExclude": { "type": "string" },
         "eolRenormalize": { "$ref": "#/$defs/checkSwitch" },
         "commentHygiene": { "$ref": "#/$defs/checkSwitch" },
-        "commentHygieneExclude": { "type": "string" },
         "commentLint": { "$ref": "#/$defs/checkSwitch" },
         "commentLintScope": {
           "enum": ["diff", "repo"],

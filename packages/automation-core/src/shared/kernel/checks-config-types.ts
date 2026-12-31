@@ -52,7 +52,6 @@ export interface RunChecksConfig extends StaticAnalysisToolSwitches, StaticAnaly
   readonly machineSpecificPathsExclude?: string | undefined;
   readonly eolRenormalize?: boolean | undefined;
   readonly commentHygiene?: boolean | undefined;
-  readonly commentHygieneExclude?: string | undefined;
   readonly commentLint?: boolean | undefined;
   readonly lycheeOffline?: boolean | undefined;
   readonly lycheeOfflineExclude?: string | undefined;

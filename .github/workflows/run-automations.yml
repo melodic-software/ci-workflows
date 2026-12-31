@@ -107,42 +107,6 @@ jobs:
       pull-requests: write
     uses: $/.github/workflows/_automation-red-main-recovery.yml
 
-  run-work-admission:
-    name: Work Admission
-    if: >-
-      contains(inputs.allowlist, ' work-admission ')
-      && (github.event.inputs.automation == 'work-admission'
-      || startsWith(github.event.schedule, '23 4 ')
-      || (github.event.workflow_run.name == 'PR Require Checks' && github.event.workflow_run.head_branch == 'main'))
-    cache-mode: none
-    permissions:
-      actions: read
-      contents: read
-      id-token: write
-      issues: write
-    uses: $/.github/workflows/_automation-work-admission.yml
-
-  run-work-admission-after-triage:
-    name: Work Admission After Triage
-    needs: [run-issue-triage]
-    if: >-
-      contains(inputs.allowlist, ' work-admission ')
-      && needs.run-issue-triage.outputs.proceed == 'true'
-      && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-      && (github.event.repository.private != true || vars.CI_BUDGET_ACTIVE_TIER == 'tier-0-ghec')
-    concurrency:
-      group: on-work-admission-admission
-      cancel-in-progress: false
-    cache-mode: none
-    permissions:
-      contents: read
-      id-token: write
-      issues: write
-    uses: $/.github/workflows/admit-work-items.yml
-    with:
-      issue-number: ""
-      options-json: ${{ format('{{"config-path":"automation.json","broker-url":{0},"broker-audience":{1},"traceparent":""}}', toJSON(vars.LANES_BROKER_URL || ''), toJSON(vars.LANES_BROKER_AUDIENCE || '')) }}
-
   run-work-implement:
     name: Work Implement
     if: >-
