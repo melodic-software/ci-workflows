@@ -12,13 +12,12 @@ import { isolatedSandbox, makeInvocation } from "./harnesses.fixture.ts";
 import { claudeCodeDriver } from "./index.ts";
 import { prependStandingInstructions } from "./standing-instructions.ts";
 
-// The standards files at the commit that shared-files.json records, so a change there turns
-// nothing red here until that commit moves.
+// Why: a change in standards turns nothing red here until shared-files.json records it.
 const RECORDED = path.join(findRepoRoot(), ".shared-files/standards");
 const INSTRUCTIONS_FILE = "components/global-agent-instructions/instructions.md";
 const RULE = "Bash(gh release create*)";
 
-// A test folder is outside the read block that a driver requires of a runner.
+// Why: on a runner the driver refuses a working folder outside its read block.
 delete process.env.GITHUB_ACTIONS;
 delete process.env.RUNNER_TEMP;
 
@@ -38,9 +37,7 @@ interface Difference {
   readonly reason: string;
 }
 
-// Every way an agent here differs from one on the owner's computer. `cut -` marks what the
-// computer gets and a run does not, `add -` the reverse. A difference that is found and not
-// listed fails, and so does a listed one that is no longer found.
+// Invariant: `cut -` is only on the owner's computer, `add -` only in a run.
 const LISTED_DIFFERENCES: readonly Difference[] = [
   {
     id: "add - instructions preface",
@@ -67,16 +64,6 @@ const LISTED_DIFFERENCES: readonly Difference[] = [
   {
     id: "add - refusal of the run's own files",
     reason: "a run hides its settings and the runner's secrets, and shares standards read-only",
-  },
-];
-
-// Tool differences. The shared settings declare no tools, so nothing computes these.
-const TOOL_DIFFERENCES: readonly Difference[] = [
-  { id: "cut - reviewers edit and write", reason: "reviewers read the text of strangers" },
-  // Delete this entry when planning issue 302 switches both on.
-  {
-    id: "cut - subagents and workflows",
-    reason: "not switched on for runs yet: planning issue 302",
   },
 ];
 
@@ -110,7 +97,6 @@ function prepare(overrides: Partial<AgentInvocation>) {
     const settingsPath = String(args[args.indexOf("--settings") + 1]);
     const text = fs.readFileSync(settingsPath, "utf8");
     const root = path.dirname(path.dirname(path.dirname(settingsPath)));
-    // Each run has its own folder, so it is replaced to make two runs comparable.
     const normalize = (value: string) => value.replaceAll(root, "<run>");
     return {
       args: args.map(normalize),
@@ -175,7 +161,7 @@ const recordedSettings = () => fs.readFileSync(path.join(RECORDED, SHARED_SETTIN
 
 test("a run gets what the owner's computer gets, apart from the listed differences", () => {
   assertParity(findDifferences(standardsDirWith(recordedSettings())));
-  for (const { reason } of [...LISTED_DIFFERENCES, ...TOOL_DIFFERENCES]) assert.ok(reason);
+  for (const { reason } of LISTED_DIFFERENCES) assert.ok(reason);
 });
 
 test("the parity check fails for a difference that is not listed", () => {
@@ -217,7 +203,7 @@ test("shared settings give no job a tool or permission, only refusals", () => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const write = (settings: unknown) => fs.writeFileSync(file, JSON.stringify(settings));
   for (const [job, tools] of Object.entries(JOB_TOOLS)) {
-    // A refusal that the run already has stands for the file without the shared list.
+    // Invariant: the run refuses this already, so it stands for no shared refusal.
     write({ permissions: { deny: ["Agent(web-fetch)"] } });
     const before = prepare({ ...tools, standardsDir });
     write({
