@@ -83,7 +83,6 @@ export interface MergeRiskAssessment {
 export interface SpecVerifySkipDecision {
   readonly skip: boolean;
   readonly reason: string;
-  readonly unskippedPaths: readonly string[];
 }
 
 export interface SecurityReviewSkipDecision {

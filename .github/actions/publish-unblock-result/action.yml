@@ -90,7 +90,6 @@ runs:
         HARNESS: ${{ steps.opts.outputs.harness }}
         HARNESS_PROBLEMS: ${{ steps.opts.outputs.harness-problems }}
         HARNESS_PROBLEMS_JSON: ${{ steps.opts.outputs.harness-problems-json }}
-        VERIFY_HARNESS_PROBLEMS_JSON: ${{ steps.opts.outputs.verify-harness-problems-json }}
         AGENT_OUTCOME: ${{ steps.opts.outputs.agent-outcome }}
         OUTPUT_DIR: ${{ runner.temp }}/unblock-out
         MINT_OUTCOME: ${{ steps.opts.outputs.mint-outcome }}
@@ -157,6 +156,17 @@ runs:
         name: pr-unblock-result
         commit: ${{ steps.opts.outputs.new-head-sha || steps.opts.outputs.stale-base-commit-sha || steps.opts.outputs.old-head-sha }}
         body-file: ${{ runner.temp }}/unblock-comment.md
+        github-token: ${{ inputs.github-token }}
+
+    - name: Keep the recording with the pull request
+      if: ${{ !cancelled() && (steps.opts.outputs.patch-name == '' || steps.opts.outputs.pushed == 'true') }}
+      continue-on-error: true
+      uses: $/.github/actions/publish-evidence
+      with:
+        pr-number: ${{ inputs.pr-number }}
+        structured-output-artifact: ${{ steps.opts.outputs.artifact-name }}
+        commit: ${{ steps.opts.outputs.new-head-sha || steps.opts.outputs.old-head-sha }}
+        settings: ${{ steps.opts.outputs.evidence }}
         github-token: ${{ inputs.github-token }}
 
     - name: Write unblock step summary

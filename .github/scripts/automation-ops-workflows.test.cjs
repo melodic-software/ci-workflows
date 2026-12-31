@@ -78,13 +78,13 @@ function readyIssue(number, labels = []) {
     number,
     author: { __typename: "User", login: "member" },
     authorAssociation: "MEMBER",
-    labels: { nodes: labels },
+    labels: { nodes: [{ name: "run:implement" }, ...labels] },
     issueFieldValues: { nodes: [{ name: "agent-ready", field: { name: "Work status" } }] },
     comments: { nodes: [] },
   };
 }
 
-test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-ready and manual work cleanly", async () => {
+test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled and manual work cleanly", async () => {
   const { fetchCandidateQueue } = await loadEsm("automation-work-queue.mjs");
   const { executeCommandAsync } = await import(
     pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts")).href
@@ -346,26 +346,6 @@ test("triage-work-item.yml should-invoke-investigation triggers on all as well a
   assert.equal(run("true", "all"), true);
   assert.equal(run("false", "all"), false);
   assert.equal(run("true", ""), false);
-});
-
-test("issue triage starts each investigation that a label asks for, and both for two labels", () => {
-  const { jobs } = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows/_automation-issue-triage.yml"), "utf8"),
-  );
-  const startedFor = (command, invoke = "true") =>
-    ["explore", "research"].filter((id) =>
-      evaluate(jobs[id].if, {
-        needs: {
-          "triage-work-item": {
-            outputs: { "should-invoke-investigation": invoke, "investigation-command": command },
-          },
-        },
-      }),
-    );
-  assert.deepEqual(startedFor("needs-exploration"), ["explore"]);
-  assert.deepEqual(startedFor("needs-research"), ["research"]);
-  assert.deepEqual(startedFor("all"), ["explore", "research"]);
-  assert.deepEqual(startedFor("all", "false"), []);
 });
 
 test("implement-work-item.yml skips cleanly on kill-switch and forwards workAdmission and WORK_STATUS_FIELD config", () => {

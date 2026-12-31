@@ -20,15 +20,9 @@ test("stageWorkTriageContext writes the facts of an issue with few fields", asyn
     await stageWorkTriageContext({
       github: {
         rest: { issues: { get: async () => ({ data: issue }) }, pulls },
-        graphql: async (query) => ({
+        graphql: async () => ({
           repository: {
-            issue: query.includes("comments(")
-              ? { comments: { nodes: [{ id: "c", user: { login: "x", type: "User" } }] } }
-              : {
-                  issueFieldValues: {
-                    nodes: [{ name: " Ready ", field: { name: "Work Status" } }],
-                  },
-                },
+            issue: { comments: { nodes: [{ id: "c", user: { login: "x", type: "User" } }] } },
           },
         }),
       },
@@ -53,7 +47,6 @@ test("stageWorkTriageContext writes the facts of an issue with few fields", asyn
   assert.deepEqual(dedup, {
     ...facts,
     body: "",
-    workStatus: "Ready",
     repository: "acme/demo",
     openPullRequests: [],
     comments: [

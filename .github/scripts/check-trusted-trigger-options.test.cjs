@@ -158,3 +158,17 @@ test("a push checks only who started the run, not the sender", async () => {
     "untrusted-rerunner",
   );
 });
+
+test("a person and the lanes App may start a build with the label, and nobody else", async () => {
+  const OPTIONS_JSON = JSON.stringify({ "app-label": "run:implement" });
+  const added = (id, name = "run:implement") => {
+    const event = { action: "labeled", sender: { id }, issue: { number: 12 }, label: { name } };
+    return runMain({ event, rerunner: id, env: { OPTIONS_JSON } });
+  };
+  assert.equal(await added(HUMAN), "ok");
+  assert.equal(await added(LANES_APP), "ok");
+  assert.equal(await added(999901), "untrusted-actor");
+  assert.equal(await added(DENIED), "bot-actor");
+  assert.equal(await added(HUMAN, "bug"), "unmatched-trigger");
+  assert.equal(await added(LANES_APP, "bug"), "bot-actor");
+});

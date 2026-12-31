@@ -11,8 +11,9 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 
 import gitFixtures from "../../scripts/git-fixtures.cjs";
+import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 import { makeBiomeStandards } from "./biome-fixture.mjs";
-import { initFixtureRepo, runProbe, writePinnedTool } from "./git-fixture.mjs";
+import { initFixtureRepo, runProbe, writePinnedTool, writeStandards } from "./git-fixture.mjs";
 import {
   parseRequestedTools,
   resolveGitBaseRef,
@@ -237,10 +238,13 @@ test("ruff reads .github and names that only resemble a skipped folder", (t) => 
     "fixtures/sample.py": "import os\n",
   });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const standardsDir = makeTemporaryDirectory("sa-skipped-std-");
+  writeStandards(standardsDir, {});
   const { blockingFindings } = runStaticAnalysisCheck({
     tool: "ruff",
     rootDir: dir,
     mode: "enforcing",
+    standardsDir,
   });
   assert.deepEqual(blockingFindings.map(({ file }) => file).sort(), [
     ".github/scripts/tool.py",
@@ -601,7 +605,7 @@ test("runStaticAnalysisBatch absorbs automation.json staticAnalysis config and d
     }),
   });
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-batch-std-"));
-  fs.writeFileSync(path.join(standardsDir, ".yamllint.yaml"), "rules: {}\n");
+  writeStandards(standardsDir, { ".yamllint.yaml": "rules: {}\n" });
   try {
     const batch = runStaticAnalysisBatch({
       tools: ["ty", "hadolint", "yamllint", "tombi"],

@@ -4,16 +4,15 @@ import path from "node:path";
 
 import { normalizeFindingPath } from "#automation-core/checks";
 
-import { SKIP_DIRS_PATTERN } from "./file-patterns.mjs";
-
 export const LINK_MODE = "120000";
+const NEVER_COMMITTED = [".git", "node_modules"];
 const MAX_GIT_LISTING_BYTES = 16 * 1024 * 1024;
 
 function collectWalkFiles(rootDir, relDir, out) {
   const absDir = relDir ? path.join(rootDir, relDir) : rootDir;
   for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
     const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
-    if (SKIP_DIRS_PATTERN.test(`${rel}/`)) continue;
+    if (NEVER_COMMITTED.includes(entry.name)) continue;
     if (entry.isDirectory()) collectWalkFiles(rootDir, rel, out);
     else if (entry.isFile()) out.push(rel);
   }

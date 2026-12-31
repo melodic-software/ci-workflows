@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
+import { initFixtureRepo, writeFiles, writePinnedTool, writeStandards } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const RUN_PATH = path.join(import.meta.dirname, "run.mjs");
@@ -32,7 +32,7 @@ function repoWithOneOldFinding(t, baseRatchets, baseFiles = {}) {
   });
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ratchet-bin-"));
   writePinnedTool(bin, "yamllint", ONE_FINDING_PER_FILE);
-  writeFiles(bin, { ".yamllint.yaml": "" });
+  writeStandards(bin, { ".yamllint.yaml": "" });
   t.after(() => {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(bin, { recursive: true, force: true });

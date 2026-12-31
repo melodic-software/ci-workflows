@@ -4,11 +4,14 @@ const test = require("node:test");
 const SELF_HOSTED = { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "self-hosted" };
 
 test("a containerized runner needs no install root, and the read block needs a supported CLI and root", async () => {
+  const { missingRunnerRootProblem, RUNNER_ROOT_SECRET_ENTRIES } = await import(
+    "../../packages/automation-core/src/shared/agent-execution/harnesses/runner-files.ts"
+  );
   const engine = await import(
     "../../packages/automation-core/src/shared/agent-execution/harnesses/claude-code/runner-root.ts"
   );
   assert.equal(
-    engine.missingRunnerRootProblem(
+    missingRunnerRootProblem(
       undefined,
       SELF_HOSTED,
       "linux",
@@ -19,7 +22,7 @@ test("a containerized runner needs no install root, and the read block needs a s
   assert.equal(engine.underReadBlockedRoot("/opt/runner/_temp", "/opt/runner"), true);
   assert.equal(engine.underReadBlockedRoot("/homework/_temp"), false);
   assert.deepEqual(
-    [...engine.RUNNER_ROOT_SECRET_ENTRIES],
+    [...RUNNER_ROOT_SECRET_ENTRIES],
     [
       ".credentials",
       ".credentials_migrated",

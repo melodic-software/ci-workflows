@@ -152,7 +152,7 @@ test("geminiDriver registers with google provider and runs end-to-end with chunk
   }
 });
 
-test("geminiDriver maps readonly-inspect and workspace-edit toolProfiles into isolated settings blocking web and readonly writes", () => {
+test("geminiDriver maps readonly-inspect and workspace-edit toolProfiles into isolated settings with web tools and without a shell or readonly writes", () => {
   const readonlyPrepared = geminiDriver.prepareInvocation({
     invocation: makeGeminiInvocation({ toolProfile: "readonly-inspect" }),
     allowedEffects: ["read-only"],
@@ -166,18 +166,20 @@ test("geminiDriver maps readonly-inspect and workspace-edit toolProfiles into is
     assert.ok(settingsPath.endsWith(path.join(".gemini", "settings.json")));
     const settings = JSON.parse(fs.readFileSync(settingsPath, "utf8")) as {
       general: { defaultApprovalMode: string; enableAutoUpdate: boolean };
-      tools: { core: string[]; exclude: string[] };
+      tools: { core: string[]; exclude: string[]; allowed: string[] };
     };
     assert.equal(settings.general.defaultApprovalMode, "plan");
     assert.equal(settings.general.enableAutoUpdate, false);
-    assert.deepEqual(settings.tools.core, ["read_file", "list_directory", "grep_search", "glob"]);
-    for (const blocked of [
-      "google_web_search",
-      "web_fetch",
-      "run_shell_command",
-      "write_file",
-      "replace",
-    ]) {
+    const webTools = ["google_web_search", "web_fetch"];
+    assert.deepEqual(settings.tools.core, [
+      "read_file",
+      "list_directory",
+      "grep_search",
+      "glob",
+      ...webTools,
+    ]);
+    assert.deepEqual(settings.tools.allowed, webTools, "plan mode refuses web_fetch otherwise");
+    for (const blocked of ["run_shell_command", "write_file", "replace"]) {
       assert.ok(settings.tools.exclude.includes(blocked), `expected ${blocked} excluded`);
       assert.equal(settings.tools.core.includes(blocked), false, `${blocked} must not be in core`);
     }
@@ -223,8 +225,8 @@ test("geminiDriver maps readonly-inspect and workspace-edit toolProfiles into is
     assert.ok(settings.tools.core.includes("write_file"));
     assert.equal(settings.tools.core.includes("run_shell_command"), false);
     assert.ok(settings.tools.exclude.includes("run_shell_command"));
-    assert.ok(settings.tools.exclude.includes("google_web_search"));
-    assert.ok(settings.tools.exclude.includes("web_fetch"));
+    assert.ok(settings.tools.core.includes("google_web_search"));
+    assert.ok(settings.tools.core.includes("web_fetch"));
   } finally {
     editPrepared.cleanup();
   }
@@ -290,12 +292,7 @@ test("geminiDriver fails closed on readonly violations, bypassPermissions, incom
         stage: "ad-hoc-draft",
         toolProfile: undefined,
         allowedTools: ["read", "shell"],
-        sandbox: {
-          workspaceDir: process.cwd(),
-          allowNetworkHosts: [],
-          readOnlyPaths: [],
-          mode: "bwrap",
-        },
+        sandbox: { workspaceDir: process.cwd(), readOnlyPaths: [], mode: "bwrap" },
       },
       { allowedEffects: ["read-only", "branch-push"] },
       "HARNESS_CAPABILITY_UNSUPPORTED",

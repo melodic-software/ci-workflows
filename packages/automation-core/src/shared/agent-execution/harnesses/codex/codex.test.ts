@@ -20,7 +20,7 @@ import {
   withStructuredOutputValidator,
 } from "../../index.ts";
 import { TEST_MODELS } from "../../invocation-models.fixture.ts";
-import { HOSTED_ENV, makeCodexInvocation, PACKAGE_ROOT } from "./codex.fixture.ts";
+import { HOSTED_ENV, makeCodexInvocation, PACKAGE_ROOT, readCodexConfig } from "./codex.fixture.ts";
 
 test("codexDriver runs through createExecutionPipeline with secret scrubbing, normalized usage, and real Ajv schema validation", async () => {
   assert.equal(DEFAULT_HARNESS_REGISTRY.hasDriver("codex"), true);
@@ -172,7 +172,7 @@ test("codexDriver runs through createExecutionPipeline with secret scrubbing, no
   }
 });
 
-test("codexDriver names the standards checkout for the shell and changes no other setting", () => {
+test("codexDriver names the runner and the standards checkout for the shell and changes no other setting", () => {
   const readConfig = (standardsDir?: string) => {
     const prepared = codexDriver.prepareInvocation({
       invocation: makeCodexInvocation({ standardsDir }),
@@ -180,15 +180,16 @@ test("codexDriver names the standards checkout for the shell and changes no othe
       promptText: "Implement change",
     });
     try {
-      return fs.readFileSync(path.join(prepared.env.CODEX_HOME ?? "", "config.toml"), "utf8");
+      return readCodexConfig(prepared).replaceAll(path.dirname(prepared.isolatedHomeDir), "/root");
     } finally {
       prepared.cleanup();
     }
   };
   const before = readConfig().trimEnd();
+  assert.match(before, /\[shell_environment_policy\.set\]\nGITHUB_ACTIONS = "true"$/u);
   assert.equal(
     readConfig("/runner/standards").trimEnd(),
-    `${before}\n\n[shell_environment_policy.set]\nSTANDARDS_DIR = "/runner/standards"`,
+    `${before}\nSTANDARDS_DIR = "/runner/standards"`,
   );
 });
 
@@ -201,17 +202,20 @@ test("codexDriver derives sandbox from allowedEffects, writes hardened config.to
     promptText: "Review only",
   });
   try {
-    assert.ok(readOnlyPrepared.args?.includes("read-only"));
-    assert.ok(!readOnlyPrepared.args?.includes("workspace-write"));
-    const configTomlPath = path.join(readOnlyPrepared.env.CODEX_HOME ?? "", "config.toml");
-    assert.equal(fs.existsSync(configTomlPath), true);
-    const configToml = fs.readFileSync(configTomlPath, "utf8");
+    // Why: Codex ignores the permission profile when the older sandbox flag is present.
+    assert.equal(readOnlyPrepared.args?.includes("--sandbox"), false);
+    const configToml = readCodexConfig(readOnlyPrepared);
+    assert.match(configToml, /^default_permissions = "automation"$/mu);
+    assert.match(configToml, /^extends = ":read-only"$/mu);
     assert.doesNotMatch(configToml, /project_doc_max_bytes/u);
-    assert.match(configToml, /web_search = "disabled"/u);
+    assert.match(configToml, /^web_search = "live"$/mu);
+    assert.match(configToml, /^network_proxy = true$/mu);
+    assert.match(configToml, /\.network\]\nenabled = true\n/u);
+    assert.match(configToml, /^"\*" = "allow"\n"168\.63\.129\.16" = "deny"$/mu);
+    for (const file of ["/etc/environment", "/opt/runner/.credentials", "/opt/runner/_diag"]) {
+      assert.ok(configToml.includes(`\n${JSON.stringify(file)} = "deny"\n`), file);
+    }
     assert.match(configToml, /model_reasoning_effort = "high"/u);
-    assert.match(configToml, /\[sandbox_workspace_write\]/u);
-    assert.match(configToml, /exclude_slash_tmp = true/u);
-    assert.match(configToml, /exclude_tmpdir_env_var = true/u);
     assert.match(configToml, /\[shell_environment_policy\]/u);
     assert.equal(readOnlyPrepared.discloseLimits?.maxTurns, false);
     assert.doesNotMatch(readOnlyPrepared.stdinText, /max_turns=/u);
@@ -244,9 +248,12 @@ test("codexDriver derives sandbox from allowedEffects, writes hardened config.to
     promptText: "Implement change",
   });
   try {
-    assert.ok(oauthPrepared.args?.includes("workspace-write"));
     assert.equal(oauthPrepared.env.CODEX_AUTH_JSON, undefined);
     const authFile = path.join(oauthPrepared.env.CODEX_HOME ?? "", "auth.json");
+    const configToml = readCodexConfig(oauthPrepared);
+    assert.match(configToml, /^extends = ":workspace"$/mu);
+    assert.match(configToml, /^":slash_tmp" = "read"\n":tmpdir" = "read"$/mu);
+    assert.ok(configToml.includes(`\n${JSON.stringify(authFile)} = "deny"\n`), configToml);
     assert.equal(fs.existsSync(authFile), true);
     assert.deepEqual(JSON.parse(fs.readFileSync(authFile, "utf8")), {
       tokens: { access_token: "tok-test-1", refresh_token: "" },

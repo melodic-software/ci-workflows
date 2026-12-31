@@ -9,6 +9,7 @@ import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 import { type AgentInvocation, TOOL_PROFILES } from "#shared/kernel/index.ts";
 
 import { STRIPPED_PROVIDER_ENV_KEYS } from "./constants.ts";
+import { SHARED_SETTINGS_FILE } from "./harnesses/claude-code/shared-refusals.ts";
 import { isolatedSandbox, makeInvocation } from "./harnesses.fixture.ts";
 import {
   buildHarnessManifestSubset,
@@ -164,7 +165,12 @@ test("Claude appends one cd warning only for a shell with outside reads blocked"
     ["workspace-edit", true, 1],
   ] as const) {
     const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
-      invocation: makeInvocation({ toolProfile, allowedTools: [], blockOutsideReads }),
+      invocation: makeInvocation({
+        toolProfile,
+        allowedTools: [],
+        blockOutsideReads,
+        sandbox: isolatedSandbox("bwrap"),
+      }),
       allowedEffects: ["branch-push"],
       promptText: "Inspect the repository.",
     });
@@ -257,6 +263,9 @@ test("claude-code driver exposes sandbox readOnlyPaths via allowRead, denyWrite,
 
 test("claude-code gives only an agent with a sandboxed shell the standards checkout, to read and not to write", () => {
   const standardsDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "standards-ro-")));
+  const shared = path.join(standardsDir, SHARED_SETTINGS_FILE);
+  fs.mkdirSync(path.dirname(shared), { recursive: true });
+  fs.writeFileSync(shared, JSON.stringify({ permissions: { deny: ["Agent(web-fetch)"] } }));
   const prepare = (overrides: Partial<AgentInvocation>) => {
     const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
       invocation: makeInvocation({ sandbox: isolatedSandbox("bwrap"), ...overrides }),
@@ -348,10 +357,15 @@ test("claude-code strips unsupported top-level if/then/else keywords from --json
   }
 });
 
-test("readonly-verify profile permits sandboxed shell on read-only capabilities while denying edits, writes, and web", () => {
+test("readonly-verify profile permits sandboxed shell on read-only capabilities while denying edits and writes", () => {
   assert.ok(TOOL_PROFILES.includes("readonly-verify"));
-  assert.deepEqual(TOOL_PROFILE_PERMISSIONS["readonly-verify"].allow, ["read", "search", "shell"]);
-  assert.deepEqual(TOOL_PROFILE_PERMISSIONS["readonly-verify"].deny, ["edit", "write", "web"]);
+  assert.deepEqual(TOOL_PROFILE_PERMISSIONS["readonly-verify"].allow, [
+    "read",
+    "search",
+    "web",
+    "shell",
+  ]);
+  assert.deepEqual(TOOL_PROFILE_PERMISSIONS["readonly-verify"].deny, ["edit", "write"]);
 
   const claude = HARNESS_DRIVERS["claude-code"];
   const prepared = claude.prepareInvocation({
@@ -359,27 +373,23 @@ test("readonly-verify profile permits sandboxed shell on read-only capabilities 
       allowedTools: [],
       disallowedTools: [],
       toolProfile: "readonly-verify",
-      permissionMode: "dontAsk",
+      permissionMode: "auto",
       blockOutsideReads: true,
-      sandbox: { ...isolatedSandbox("bwrap"), allowNetworkHosts: [] },
+      sandbox: isolatedSandbox("bwrap"),
     }),
     allowedEffects: ["read-only"],
     promptText: "Run verification checks and report.",
   });
   try {
     const args = prepared.args ?? [];
-    assert.equal(args[args.indexOf("--tools") + 1], "Read,Grep,Glob,Bash");
-    assert.equal(args[args.indexOf("--allowedTools") + 1], "Read,Grep,Glob,Bash");
-    assert.equal(
-      args[args.indexOf("--disallowedTools") + 1],
-      "Edit,MultiEdit,Write,WebFetch,WebSearch",
-    );
+    assert.equal(args[args.indexOf("--tools") + 1], "Read,Grep,Glob,WebFetch,WebSearch,Bash");
+    assert.equal(args[args.indexOf("--allowedTools") + 1], "Read,Grep,Glob");
+    assert.equal(args[args.indexOf("--disallowedTools") + 1], "Edit,MultiEdit,Write");
     const settings = JSON.parse(
       fs.readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8"),
     );
     assert.equal(settings.sandbox?.enabled, true);
     assert.equal(settings.sandbox?.allowUnsandboxedCommands, false);
-    assert.deepEqual(settings.sandbox?.network?.allowedDomains, []);
     assert.equal(settings.permissions?.blockReadsOutsideWorkingDirectories, true);
   } finally {
     prepared.cleanup();
@@ -393,14 +403,14 @@ test("readonly-verify profile permits sandboxed shell on read-only capabilities 
       disallowedTools: [],
       toolProfile: "readonly-verify",
       permissionMode: "dontAsk",
-      sandbox: { ...isolatedSandbox("bwrap"), allowNetworkHosts: [] },
+      sandbox: isolatedSandbox("bwrap"),
     }),
     allowedEffects: ["read-only"],
     promptText: "Run verification checks in read-only sandbox.",
   });
   try {
-    const args = codexPrepared.args ?? [];
-    assert.equal(args[args.indexOf("--sandbox") + 1], "read-only");
+    const config = fs.readFileSync(path.join(codexPrepared.env.CODEX_HOME ?? "", "config.toml"));
+    assert.match(config.toString(), /^extends = ":read-only"$/mu);
   } finally {
     codexPrepared.cleanup();
   }
@@ -415,7 +425,7 @@ test("readonly-verify profile permits sandboxed shell on read-only capabilities 
           disallowedTools: [],
           toolProfile: "readonly-verify",
           permissionMode: "dontAsk",
-          sandbox: { ...isolatedSandbox("bwrap"), allowNetworkHosts: [] },
+          sandbox: isolatedSandbox("bwrap"),
         }),
         allowedEffects: ["read-only"],
         promptText: "Gemini must refuse readonly-verify fail-closed.",

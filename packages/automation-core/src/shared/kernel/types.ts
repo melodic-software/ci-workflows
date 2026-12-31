@@ -78,7 +78,6 @@ export interface AgentCredential {
 
 export interface SandboxPolicy {
   readonly workspaceDir: string;
-  readonly allowNetworkHosts: readonly string[];
   readonly readOnlyPaths: readonly string[];
   readonly mode?: "bwrap" | "external" | undefined;
 }

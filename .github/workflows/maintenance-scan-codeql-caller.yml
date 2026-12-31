@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: "15 7 * * *"
   workflow_dispatch:
@@ -22,7 +23,7 @@ concurrency:
 jobs:
   maintenance-scan-codeql:
     name: Maintenance Scan CodeQL
-    if: (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch')
+    if: ${{ (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') && !github.event.pull_request.draft }}
     permissions:
       actions: read
       contents: read

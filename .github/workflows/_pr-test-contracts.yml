@@ -21,6 +21,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Give the tests user Git settings that cannot sign
         run: bash .github/scripts/write-unusable-git-settings.sh "$HOME/.gitconfig"
@@ -249,6 +250,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Give the tests user Git settings that cannot sign
         run: bash .github/scripts/write-unusable-git-settings.sh "$HOME/.gitconfig"
@@ -291,6 +293,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Give the tests user Git settings that cannot sign
         run: bash .github/scripts/write-unusable-git-settings.sh "$HOME/.gitconfig"
@@ -336,6 +339,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Give the tests user Git settings that cannot sign
         run: bash .github/scripts/write-unusable-git-settings.sh "$HOME/.gitconfig"
@@ -357,6 +361,37 @@ jobs:
       - name: Test selector and generated workflow contracts
         if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
         run: bash .github/scripts/with-test-git-settings.sh node --test --test-concurrency=4 --test-shard=${{ matrix.test-shard }} '.github/scripts/**/*.test.{cjs,mjs,ts}'
+
+  test-agent-isolation:
+    name: Test Agent Isolation
+    if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    cache-mode: none
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install test dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install Claude Code
+        uses: $/.github/actions/install-claude-code
+      - name: Isolate the runner as an agent job does
+        timeout-minutes: 5
+        uses: $/.github/actions/install-subprocess-isolation
+        with:
+          budget-seconds: "240"
+          remove-sudo: "true"
+      - name: Test that the runner user reaches the internet and no private address
+        run: bash .github/actions/install-subprocess-isolation/check-private-addresses.sh 10.1.0.1 100.64.0.1 168.63.129.16 169.254.169.254 172.31.0.1 192.168.0.1
+      - name: Test that Claude Code cannot read its login
+        run: node --test packages/automation-core/test/login-reads.check.ts
 
   check-callers:
     name: Check Callers

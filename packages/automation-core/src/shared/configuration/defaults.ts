@@ -1,3 +1,4 @@
+import { toolsForLanguages } from "./agent-tools.ts";
 import { DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING } from "./defaults-routing.ts";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "./extension-stage-parsers.ts";
 import { DEFAULT_POLICY_CASCADE_CONFIG } from "./policy-cascade-parsers.ts";
@@ -26,12 +27,8 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     tokenBrokerRunner: "ubuntu-slim",
     harnessRunners: {},
   },
-  setup: { installPlaywright: false },
-  checks: {
-    languages: ["typescript"],
-    tools: ["biome", "ast-grep", "osv-scanner"],
-    customChecks: [],
-  },
+  setup: { installPlaywright: true },
+  checks: { languages: ["typescript"], tools: toolsForLanguages(["typescript"]), customChecks: [] },
   execution: {
     defaultHarness: "claude-code",
     harnesses: ["claude-code"],
@@ -54,7 +51,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
       incremental: DEFAULT_STAGE_INCREMENTAL_CONFIG,
     },
     "merge-risk": { enabled: true, mode: "tiered", escalateOn: ["security-path", "billing"] },
-    "spec-verify": { enabled: false, mode: "advisory", skipPaths: ["docs/**", "**/*.md"] },
+    "spec-verify": { enabled: false, mode: "advisory" },
     "pull-request-unblocking": { enabled: true },
     "telemetry-analysis": { enabled: true },
   },
@@ -64,6 +61,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   investigation: { enabled: true, branchPrefix: "investigation/item-" },
   discovery: { crossRepoRead: false },
   implementation: { inlineRefine: { enabled: false } },
+  evidence: { retentionDays: 90 },
   simplification: {
     cadence: { kind: "merge-count", threshold: 5 },
     trigger: "post-merge-count",

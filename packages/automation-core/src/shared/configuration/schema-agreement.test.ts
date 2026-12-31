@@ -155,11 +155,11 @@ test("the setup schema matches the command parser and stage allowlist", () => {
   const command = setupSchema.properties.preSandboxCommand;
   assert.equal(command.maxLength, PRE_SANDBOX_COMMAND_MAX_LENGTH);
   assert.equal(command.pattern, PRE_SANDBOX_COMMAND_PATTERN.source);
-  const descriptions = [setupSchema.description, LOADER_SCHEMA.schema.properties.setup.description];
-  for (const description of descriptions) {
-    const named = [...description.matchAll(/`([a-z]+(?:-[a-z]+)*)`/gu)].map(([, name]) => name);
-    assert.deepEqual(named, [...PRE_SANDBOX_ALLOWED_STAGES]);
-  }
+  const inBackticks = setupSchema.description.matchAll(/`([a-z]+(?:-[a-z]+)*)`/gu);
+  assert.deepEqual(
+    [...inBackticks].map(([, name]) => name),
+    [...PRE_SANDBOX_ALLOWED_STAGES],
+  );
 });
 
 test("a JSON null is a broken document, not a request for the defaults", () => {

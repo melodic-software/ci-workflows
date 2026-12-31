@@ -239,7 +239,6 @@ function writeRiskInput(
   plan: PartitionPlan,
 ): void {
   if (!payload.riskInputOutFile) return;
-  const skipPaths = stages["spec-verify"]?.skipPaths ?? [];
   const escalateOn = stages["merge-risk"]?.escalateOn ?? [];
   const mergeRiskEnabled = stages["merge-risk"]?.enabled ?? true;
   const { body, linkedIssues, commitsCount, commitsTruncated } = pullRequest;
@@ -251,7 +250,6 @@ function writeRiskInput(
       filesTruncated: false,
       commitsTruncated,
       mergeRiskEnabled,
-      ...(skipPaths.length > 0 ? { skipPaths } : {}),
       ...(escalateOn.length > 0 ? { escalateOn } : {}),
       hasLinkedIssueCriteria: resolveHasLinkedIssueCriteria(payload, body, linkedIssues),
     }),

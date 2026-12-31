@@ -28,6 +28,8 @@ export interface PrepareHarnessInput {
   readonly enableProblemReportingMcp?: boolean | undefined;
 }
 
+type RestoreCheckout = () => void;
+
 export interface PreparedHarnessInvocation {
   readonly harness: HarnessId;
   readonly command?: string | undefined;
@@ -38,8 +40,10 @@ export interface PreparedHarnessInvocation {
   readonly isolatedHomeDir: string;
   readonly settingsFiles: readonly string[];
   readonly supportsNativeOutputSchema: boolean;
+  readonly shellReachesAllHosts?: boolean | undefined;
   readonly discloseLimits?: DiscloseLimitsConfig | undefined;
   readonly harnessProblemsSinkPath?: string | undefined;
+  readonly prepareCheckout?: (() => RestoreCheckout) | undefined;
   readonly cleanup: () => void;
 }
 
@@ -52,6 +56,7 @@ export interface HarnessManagedSettingsCheckInput {
 
 export interface WebAccessReport {
   readonly evidence: string;
+  readonly uncheckedMode: string | undefined;
   readonly problem: string | undefined;
 }
 
@@ -64,7 +69,10 @@ export interface HarnessDriver {
   readonly mutatingTools: readonly string[];
   resolveTools(requestedTools: readonly string[]): readonly string[];
   parseStream(stdout: string, stdoutCut?: boolean): ParsedStreamResult;
-  inspectWebAccess?(stdout: string): WebAccessReport;
+  inspectWebAccess?(
+    stdout: string,
+    prepared: Pick<PreparedHarnessInvocation, "shellReachesAllHosts">,
+  ): WebAccessReport;
   parseLiveLogLine?(rawLine: string): LiveLogParsedLine | null;
   normalizeStructuredOutput?(
     rawOutput: unknown,

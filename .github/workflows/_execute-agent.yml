@@ -73,7 +73,7 @@ on:
         description: Closed handoff reason (`credit-stop`, `limit-stop`, or `auth`).
         value: ${{ jobs.run-agent.outputs.handoff-reason }}
       credential-resets:
-        description: ISO 8601 UTC reset timestamp when available.
+        description: ISO 8601 UTC time at which the limit that refused the run resets, or empty when no limit refused it or none was named.
         value: ${{ jobs.run-agent.outputs.credential-resets }}
       turns-used:
         description: Number of turns consumed.
@@ -151,7 +151,7 @@ jobs:
         with:
           inputs-json: ${{ toJSON(inputs) }}
           options-json: ${{ inputs.options-json }}
-          defaults-json: '{"credential-kind":"primary","permission-mode":"dontAsk","block-outside-reads":false,"sandbox":"true","otel-receiver":"true","cli-version":"latest","timeout-minutes":"45","trusted-prompts-only":true,"export-patch":false,"soft-fail":"false","config-path":"automation.json","install-pwsh":"false","install-playwright":"false","pre-sandbox-command":"","pre-sandbox-script-sha256":"","pre-sandbox-trusted-ref":""}'
+          defaults-json: '{"credential-kind":"primary","permission-mode":"auto","block-outside-reads":false,"sandbox":"true","otel-receiver":"true","cli-version":"latest","timeout-minutes":"45","trusted-prompts-only":true,"export-patch":false,"soft-fail":"false","config-path":"automation.json","install-pwsh":"false","install-playwright":"false","pre-sandbox-command":"","pre-sandbox-script-sha256":"","pre-sandbox-trusted-ref":""}'
 
       - name: Prepare agent runner environment
         uses: $/.github/actions/setup-agent-runner
@@ -254,12 +254,9 @@ jobs:
 
       - name: Flatten partition context directory
         if: ${{ steps.opts.outputs.context-artifact != '' && steps.opts.outputs.context-subdir != '' }}
-        shell: bash
         env:
           SUBDIR: ${{ steps.opts.outputs.context-subdir }}
-        run: |
-          set -euo pipefail
-          [[ ! -d ".automation-context/$SUBDIR" ]] || cp -f ".automation-context/$SUBDIR"/* .automation-context/
+        run: '[[ ! -d ".automation-context/$SUBDIR" ]] || cp -f ".automation-context/$SUBDIR"/* .automation-context/'
 
       - name: Tell the agent about the shared files
         if: ${{ steps.shared-files.outcome == 'failure' || steps.shared-files.outputs.found == 'true' }}
@@ -419,6 +416,10 @@ jobs:
         with:
           runner: bash
           script: agent-stage-normalize-outputs.sh
+
+      - name: Upload the videos and images of the agent
+        if: ${{ !cancelled() && env.PLAYWRIGHT_BROWSERS_PATH != '' && steps.normalize.outputs.execution-file-clean == 'true' }}
+        uses: $/.github/actions/upload-agent-media
 
       - name: Export workspace patch
         id: export-patch

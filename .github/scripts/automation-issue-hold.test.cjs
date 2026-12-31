@@ -54,7 +54,7 @@ const issueBy = (
   bodyText: shown,
   lastEditedAt,
   timelineItems: { nodes: events },
-  labels: { nodes: [] },
+  labels: { nodes: [{ name: "run:implement" }] },
   comments: { nodes: [], pageInfo: { hasPreviousPage: false } },
   issueFieldValues: { nodes: [{ name: workStatus, field: WORK_STATUS }] },
   ...author,

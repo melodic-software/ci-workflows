@@ -14,6 +14,7 @@ import {
   formatUntrustedIssueArtifactDocument,
   inspectPatchPaths,
   MAX_TASK_INSTRUCTIONS_CHARS,
+  omitExcludedPatchBlocks,
   PERF_HILL_CLIMB_MAX_OPEN_PRS,
   parseExcludePaths,
   parseIssueArtifactRef,
@@ -114,6 +115,28 @@ test("perf-hill-climb always enforces maxOpenPrs=1 even if caller requests a hig
   assert.equal(skipped.context?.target_branch, buildAdHocBranchName("perf-hill-climb", "999"));
 });
 
+test("a schedule stops at 3 open pull requests, a start on demand does not", () => {
+  const prepare = (eventName: string, openPrCount: number, maxOpenPrs?: number) =>
+    prepareAdHocContext({
+      eventName,
+      capability: "custom",
+      mode: "draft-pr",
+      taskInstructions: "Build one thing",
+      headSha: "b".repeat(40),
+      repository: "melodic-software/ci-workflows",
+      runId: "999",
+      openPrCount,
+      ...(maxOpenPrs === undefined ? {} : { maxOpenPrs }),
+    });
+  assert.match(prepare("schedule", 3).skipReason, /open-pr-limit-reached \(3\/3\)/u);
+  assert.match(prepare("schedule", 3, 50).skipReason, /open-pr-limit-reached \(3\/3\)/u);
+  assert.equal(prepare("workflow_dispatch", 3).shouldRun, true);
+  assert.equal(prepare("workflow_dispatch", 49).shouldRun, true);
+  assert.match(prepare("workflow_dispatch", 50).skipReason, /open-pr-limit-reached \(50\/50\)/u);
+  assert.match(prepare("workflow_dispatch", 1, 1).skipReason, /open-pr-limit-reached \(1\/1\)/u);
+  assert.match(prepare("workflow_dispatch", 50, 99).skipReason, /\(50\/50\)/u);
+});
+
 test("parseExcludePaths rejects path traversal and absolute paths while accepting JSON and newline lists", () => {
   assert.deepEqual(parseExcludePaths('["sources/**","courses/**"]'), {
     ok: true,
@@ -190,12 +213,7 @@ test("ad-hoc-draft grants write effects in Claude driver while ad-hoc stays stri
     tools: allowedTools,
     allowedTools,
     disallowedTools: ["WebFetch", "WebSearch"],
-    sandbox: {
-      workspaceDir: "/tmp/repo",
-      allowNetworkHosts: [],
-      readOnlyPaths: [],
-      mode: "external" as const,
-    },
+    sandbox: { workspaceDir: "/tmp/repo", readOnlyPaths: [], mode: "external" as const },
     traceparent: "00-11111111111111111111111111111111-2222222222222222-01",
     credential: {
       provider: "env" as const,
@@ -400,6 +418,26 @@ test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block pa
   assert.equal(blocked.shouldPublishPr, false);
   assert.equal(blocked.outcome, "failed");
   assert.match(blocked.publishBlockedReason, /excluded path\(s\): hosts\/example-host\/wslconfig/u);
+});
+
+test("an excluded folder covers a file whose name holds a line break", () => {
+  const patch = [
+    String.raw`diff --git "a/private/a\nb" "b/private/a\nb"`,
+    String.raw`--- "a/private/a\nb"`,
+    String.raw`+++ "b/private/a\nb"`,
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  for (const pattern of ["private/**", "private"]) {
+    assert.deepEqual(findExcludedPatchPaths(patch, [pattern]), ["private/a\nb"]);
+    assert.deepEqual(omitExcludedPatchBlocks(patch, [pattern]), {
+      patchText: "",
+      omittedBlocks: 1,
+      unparsedBlocks: 0,
+    });
+  }
 });
 
 test("only a named closes-issue number closes an issue in the PR body", () => {

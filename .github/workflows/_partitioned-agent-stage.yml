@@ -75,11 +75,11 @@ on:
         description: "`true` when both structured output and final exported patch artifacts were produced."
         value: ${{ (jobs.run-fallback.outputs.structured-output-artifact || jobs.run-primary.outputs.structured-output-artifact) != '' && (jobs.run-fallback.outputs.patch-artifact || (jobs.run-fallback.outputs.outcome != 'success' && jobs.run-primary.outputs.patch-artifact || '')) != '' && (jobs.run-fallback.outputs.patch-artifact != '' && jobs.run-fallback.outputs.patch-kind || (jobs.run-fallback.outputs.outcome != 'success' && jobs.run-primary.outputs.patch-artifact != '' && jobs.run-primary.outputs.patch-kind || jobs.run-fallback.outputs.patch-kind || jobs.run-primary.outputs.patch-kind)) == 'final' }}
       partition-outcomes:
-        description: Semicolon-separated leg outcome rows (`leg,result,failureClass,laneClass,handoff`) for verdict reduction.
+        description: Semicolon-separated leg outcome rows (`leg,result,failureClass,laneClass,handoff,resetsAt`) for verdict reduction. `resetsAt` is empty unless a limit refused the leg and named the time.
         value: >-
-          ${{ format('primary,{0},{1},{2},{3};fallback,{4},{5},{6},',
-            jobs.run-primary.outputs.outcome || jobs.run-primary.result || 'skipped', jobs.run-primary.outputs.failure-class, jobs.run-primary.outputs.failure-class, jobs.run-primary.outputs.handoff,
-            jobs.run-fallback.outputs.outcome || jobs.run-fallback.result || 'skipped', jobs.run-fallback.outputs.failure-class, jobs.run-fallback.outputs.failure-class) }}
+          ${{ format('primary,{0},{1},{2},{3},{4};fallback,{5},{6},{7},,{8}',
+            jobs.run-primary.outputs.outcome || jobs.run-primary.result || 'skipped', jobs.run-primary.outputs.failure-class, jobs.run-primary.outputs.failure-class, jobs.run-primary.outputs.handoff, jobs.run-primary.outputs.credential-resets,
+            jobs.run-fallback.outputs.outcome || jobs.run-fallback.result || 'skipped', jobs.run-fallback.outputs.failure-class, jobs.run-fallback.outputs.failure-class, jobs.run-fallback.outputs.credential-resets) }}
       traceparent:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.run-fallback.outputs.traceparent || jobs.run-primary.outputs.traceparent }}
@@ -112,7 +112,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: p${{ matrix.partition.id }}-primary
       install-packages: ${{ inputs.install-packages }}
-      options-json: ${{ format('{{"defaults":{{"allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":{1},"fallback-ready":"next-credential","context-artifact":{2},"context-subdir":{3},"max-turns":{4}}}', inputs.options-json || '{}', toJSON(contains(inputs.stage-flags, 'metered=true') && 'api-key' || 'subscription'), toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || '')) }}
+      options-json: ${{ format('{{"defaults":{{"tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch","allowed-tools":"Read\nGrep\nGlob","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":{1},"fallback-ready":"next-credential","context-artifact":{2},"context-subdir":{3},"max-turns":{4}}}', inputs.options-json || '{}', toJSON(contains(inputs.stage-flags, 'metered=true') && 'api-key' || 'subscription'), toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || '')) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -204,7 +204,7 @@ jobs:
       leg-id: p${{ matrix.partition.id }}-fallback
       fallback-reason: ${{ needs.select-fallback-partitions.outputs.fallback-reason }}
       install-packages: ${{ inputs.install-packages }}
-      options-json: ${{ format('{{"defaults":{{"allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":{5},"provider":{6},"model":{7},"tool-profile":{8},"context-artifact":{1},"context-subdir":{2},"max-turns":{3},"prior-patch-artifact":{4}}}', inputs.options-json || '{}', toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || ''), toJSON(contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && needs.run-primary.outputs.patch-artifact || ''), toJSON(needs.select-fallback-partitions.outputs.fallback-credential-kind), toJSON(needs.select-fallback-partitions.outputs.fallback-provider), toJSON(needs.select-fallback-partitions.outputs.fallback-model), toJSON(needs.select-fallback-partitions.outputs.fallback-tool-profile)) }}
+      options-json: ${{ format('{{"defaults":{{"tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch","allowed-tools":"Read\nGrep\nGlob","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":{5},"provider":{6},"model":{7},"tool-profile":{8},"context-artifact":{1},"context-subdir":{2},"max-turns":{3},"prior-patch-artifact":{4}}}', inputs.options-json || '{}', toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || ''), toJSON(contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && needs.run-primary.outputs.patch-artifact || ''), toJSON(needs.select-fallback-partitions.outputs.fallback-credential-kind), toJSON(needs.select-fallback-partitions.outputs.fallback-provider), toJSON(needs.select-fallback-partitions.outputs.fallback-model), toJSON(needs.select-fallback-partitions.outputs.fallback-tool-profile)) }}
     secrets:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.select-fallback-partitions.outputs.fallback-credential-kind == 'fallback' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN || '' }}
       GEMINI_API_KEY: ${{ needs.select-fallback-partitions.outputs.fallback-credential-kind == 'api-key' && vars.METERED_API_KEYS_ENABLED == 'true' && secrets.GEMINI_API_KEY || '' }}

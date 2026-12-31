@@ -9,9 +9,6 @@ const { pathToFileURL } = require("node:url");
 const { evaluate } = require("./actions-expression.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
-const READ_ONLY_TOOLS = "Read\nGrep\nGlob";
-const DENIED_TOOLS = "Bash\nEdit\nWrite\nWebFetch\nWebSearch";
-
 function readWorkflow(name) {
   return parseWorkflow(fs.readFileSync(path.join(__dirname, "../workflows", name), "utf8"));
 }
@@ -29,75 +26,39 @@ async function loadScript(relativePath) {
   return import(pathToFileURL(path.join(__dirname, relativePath)).href);
 }
 
-const mutationNeeds = {
-  "resolve-mutation-plan": {
-    outputs: {
-      provider: "claude",
-      "context-artifact": "plan-context",
-      "head-sha": "a".repeat(40),
-      "max-turns": "30",
-    },
-  },
-  "resolve-survivor-triage": { outputs: { "triage-context-artifact": "triage-context" } },
-};
-
-async function resolveMutationLeg(jobName, partition) {
+async function resolveLeg(leg, partition, stageFlags) {
   const { resolveWorkflowOptions } = await loadScript(
     "../actions/resolve-workflow-options/resolve.ts",
   );
-  const caller = readWorkflow("run-mutation-tests.yml").jobs[jobName].with;
   const stage = readWorkflow("_partitioned-agent-stage.yml").jobs;
-  const agentSteps = Object.values(readWorkflow("_execute-agent.yml").jobs)
+  const optionsStep = Object.values(readWorkflow("_execute-agent.yml").jobs)
     .flatMap((job) => job.steps ?? [])
-    .filter((step) => step.id === "opts");
-  const inputs = {
-    "stage-flags": "primary=true;metered=false;partitions=1;provider=claude",
-    "options-json": render(caller["options-json"], { needs: mutationNeeds }),
-    "matrix-partition": partition,
-  };
-  return ["run-primary", "run-fallback"].map((leg) =>
-    resolveWorkflowOptions({
-      optionsJson: render(stage[leg].with["options-json"], { inputs }),
-      defaultsJson: agentSteps[0].with["defaults-json"],
-    }),
-  );
+    .find((step) => step.id === "opts");
+  const inputs = { "stage-flags": stageFlags, "options-json": "{}", "matrix-partition": partition };
+  return resolveWorkflowOptions({
+    optionsJson: render(stage[leg].with["options-json"], { inputs }),
+    defaultsJson: optionsStep.with["defaults-json"],
+  });
 }
 
-function pick(resolved) {
-  return {
-    allowed: resolved["allowed-tools"],
-    denied: resolved["disallowed-tools"],
-    exportPatch: resolved["export-patch"],
-    context: resolved["context-artifact"],
-    ref: resolved["checkout-ref"],
-    maxTurns: resolved["max-turns"],
-  };
+for (const leg of ["run-primary", "run-fallback"]) {
+  test(`${leg} hands each partition its own context and turn limit`, async () => {
+    const partition = { id: "02", artifact: "ctx", max_turns: "30" };
+    const pick = (resolved) => [
+      resolved["context-artifact"],
+      resolved["context-subdir"],
+      resolved["max-turns"],
+      resolved["allowed-tools"],
+    ];
+    const readOnly = "Read\nGrep\nGlob";
+
+    const split = await resolveLeg(leg, partition, "primary=true;metered=false;partitions=2");
+    assert.deepEqual(pick(split), ["ctx", "02", "30", readOnly]);
+
+    const whole = await resolveLeg(leg, partition, "primary=true;metered=false;partitions=1");
+    assert.deepEqual(pick(whole), ["ctx", "", "30", readOnly]);
+  });
 }
-
-test("both mutation agent stages stay read-only and export no patch on either leg", async () => {
-  const generate = await resolveMutationLeg("generate-mutants", {
-    id: "01",
-    artifact: "",
-    max_turns: "",
-  });
-  const generated = {
-    allowed: READ_ONLY_TOOLS,
-    denied: DENIED_TOOLS,
-    exportPatch: "false",
-    context: "plan-context",
-    ref: "a".repeat(40),
-    maxTurns: "30",
-  };
-  assert.deepEqual(generate.map(pick), [generated, generated]);
-
-  const triage = await resolveMutationLeg("triage-survivors", {
-    id: "t01",
-    artifact: "triage-context",
-    max_turns: "30",
-  });
-  const triaged = { ...generated, context: "triage-context" };
-  assert.deepEqual(triage.map(pick), [triaged, triaged]);
-});
 
 async function selectPending(env) {
   const { selectPendingPartitions } = await loadScript("partitioned-leg-ops.mjs");
@@ -165,11 +126,35 @@ test("the planner treats the primary leg as missing whenever run-primary is gate
   assert.deepEqual(planned, [fallbackOnly, fallbackOnly, fallbackOnly]);
 });
 
-test("a selected fallback always carries a matrix and a reason", async () => {
+test("a fallback names a limit only when a limit stopped the primary run", async () => {
+  for (const [reason, failureClass, fallbackReason] of [
+    ["limit-stop", "rate-limit", "limit-stop"],
+    ["", "rate-limit", "limit-stop"],
+    ["credit-stop", "credit-stop", "credit-stop"],
+    ["auth", "auth", "auth"],
+    ["", "auth", "auth"],
+    ["", "shell-failed", ""],
+    ["", "timeout", ""],
+    ["", "overloaded", ""],
+    ["", "schema-invalid", ""],
+    ["", "", ""],
+  ]) {
+    const outputs = await selectPending({
+      STAGE_FLAGS: "primary=true;metered=false;partitions=1;provider=claude",
+      PRIOR_RESULT: "failure",
+      PRIOR_HANDOFF_REASON: reason,
+      PRIOR_FAILURE_CLASS: failureClass,
+    });
+    assert.equal(outputs.run, "true", failureClass);
+    assert.equal(outputs["fallback-reason"], fallbackReason, failureClass);
+  }
+});
+
+test("a selected fallback always carries a matrix", async () => {
   const expected = {
     run: "true",
     "pending-matrix": '{"partition":[{"id":"01"}]}',
-    "fallback-reason": "limit-stop",
+    "fallback-reason": "",
     ...REVIEW_FALLBACK,
   };
   assert.deepEqual(

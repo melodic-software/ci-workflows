@@ -232,6 +232,7 @@ test("compute-cache-key reports the first broken pin in manifest order", async (
     ".node-version",
     "package-lock.json",
     path.join(".github", "osv-scanner-pin.json"),
+    path.join(".github", "actions", "check-jsonschema", "requirements.txt"),
     ...[
       "actionlint",
       "check-comment-lint",

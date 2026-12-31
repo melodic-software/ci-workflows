@@ -197,12 +197,7 @@ test("claudeCodeDriver emits --add-dir for pluginDirs and limits edits to the re
         permissionMode: "auto",
         pluginDirs: [pluginA, pluginB, pluginA],
         blockOutsideReads: false,
-        sandbox: {
-          workspaceDir: process.cwd(),
-          allowNetworkHosts: [],
-          readOnlyPaths: [],
-          mode: "bwrap",
-        },
+        sandbox: { workspaceDir: process.cwd(), readOnlyPaths: [], mode: "bwrap" },
       }),
       promptText: "Run plugin.",
       runnerInstallRoot: fakeRunnerRoot,
@@ -250,12 +245,7 @@ test("claudeCodeDriver emits --add-dir for pluginDirs and limits edits to the re
       invocation: makeInvocation(process.cwd(), {
         pluginDirs: [fs.realpathSync(pluginA)],
         blockOutsideReads: true,
-        sandbox: {
-          workspaceDir: process.cwd(),
-          allowNetworkHosts: [],
-          readOnlyPaths: [pluginA],
-          mode: "external",
-        },
+        sandbox: { workspaceDir: process.cwd(), readOnlyPaths: [pluginA], mode: "external" },
       }),
       promptText: "Run plugin with blockOutsideReads.",
     });
@@ -276,12 +266,7 @@ test("claudeCodeDriver emits --add-dir for pluginDirs and limits edits to the re
           permissionMode: "acceptEdits",
           pluginDirs: [".", "plugins/local", pluginA],
           blockOutsideReads: false,
-          sandbox: {
-            workspaceDir: checkoutDir,
-            allowNetworkHosts: [],
-            readOnlyPaths: [],
-            mode: "bwrap",
-          },
+          sandbox: { workspaceDir: checkoutDir, readOnlyPaths: [], mode: "bwrap" },
         }),
         promptText: "Edit in-checkout plugin while keeping external plugin read-only.",
         runnerInstallRoot: fakeRunnerRoot,
