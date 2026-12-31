@@ -176,6 +176,7 @@ function productionEnv(caseDef, { dir, standardsRoot }) {
     NUMSTAT_FILE: at("pr-numstat.tsv"),
     SELECT_PAYLOAD: at("select-paths-payload.json"),
     PATHS_FILE: at("paths-to-fetch.nul"),
+    RENAMES_FILE: at("edited-renames.nul"),
     PATCH_FILE: at("pr-full.patch"),
     PARTITION_PAYLOAD: at("partition-payload.json"),
     RISK_FILE: at("merge-risk-input.json"),
@@ -203,11 +204,17 @@ async function partitionDiff(git, env) {
   fs.writeFileSync(env.COMBINED_DIFF_FILE, await git([...RAW_DIFF_ARGS, ...range], inBase));
   runPrPayloadAction("diff-select-paths", env);
   await runCoreCommand(env, "select-diff-paths", env.SELECT_PAYLOAD);
-  const paths = fs.readFileSync(env.PATHS_FILE, "utf8").split("\0").filter(Boolean);
+  const namesIn = (file) => fs.readFileSync(file, "utf8").split("\0").filter(Boolean);
+  const paths = namesIn(env.PATHS_FILE);
   fs.writeFileSync(
     env.PATCH_FILE,
     paths.length > 0 ? await git([...PATCH_DIFF_ARGS, ...range, "--", ...paths], inBase) : "",
   );
+  const renames = namesIn(env.RENAMES_FILE);
+  for (let i = 0; i < renames.length; i += 2) {
+    const versions = [`${env.MERGE_BASE}:${renames[i]}`, `${env.HEAD_SHA}:${renames[i + 1]}`];
+    fs.appendFileSync(env.PATCH_FILE, await git([...PATCH_DIFF_ARGS, ...versions, "--"], inBase));
+  }
   runPrPayloadAction("pr-partition-payload", env);
   const outputs = await runCoreCommand(env, "partition-pr-diff", env.PARTITION_PAYLOAD);
   return {

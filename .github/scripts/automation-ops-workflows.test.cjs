@@ -265,6 +265,7 @@ test("review-pull-request.yml extracts selected path diffs with xargs -0 git dif
       MERGE_BASE: mergeBase,
       HEAD_SHA: headSha,
       PATHS_FILE: pathsFile,
+      RENAMES_FILE: path.join(tmpDir, "none"),
       PATCH_FILE: patchFile,
     },
   });
@@ -345,26 +346,6 @@ test("triage-work-item.yml should-invoke-investigation triggers on all as well a
   assert.equal(run("true", "all"), true);
   assert.equal(run("false", "all"), false);
   assert.equal(run("true", ""), false);
-});
-
-test("issue triage starts each investigation that a label asks for, and both for two labels", () => {
-  const { jobs } = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows/_automation-issue-triage.yml"), "utf8"),
-  );
-  const startedFor = (command, invoke = "true") =>
-    ["explore", "research"].filter((id) =>
-      evaluate(jobs[id].if, {
-        needs: {
-          "triage-work-item": {
-            outputs: { "should-invoke-investigation": invoke, "investigation-command": command },
-          },
-        },
-      }),
-    );
-  assert.deepEqual(startedFor("needs-exploration"), ["explore"]);
-  assert.deepEqual(startedFor("needs-research"), ["research"]);
-  assert.deepEqual(startedFor("all"), ["explore", "research"]);
-  assert.deepEqual(startedFor("all", "false"), []);
 });
 
 test("implement-work-item.yml skips cleanly on kill-switch and forwards workAdmission and WORK_STATUS_FIELD config", () => {

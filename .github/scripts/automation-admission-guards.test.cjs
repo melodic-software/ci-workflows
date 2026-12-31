@@ -338,7 +338,18 @@ test("publishSimplifyResult opens a pull request for pushed changes and records 
     created: [
       {
         title: "chore(simplify): simplify recent changes",
-        body: "No related issue: periodic code simplification.",
+        body: [
+          "No related issue: periodic code simplification.",
+          "",
+          "## Summary",
+          "- Simplifies recent changes. The run wrote no description.",
+          "",
+          "## Fix",
+          "- See the diff of this pull request.",
+          "",
+          "## Verification",
+          "- Nothing was recorded as checked.",
+        ].join("\n"),
         head: "chore/simplify-batch",
         base: "main",
       },

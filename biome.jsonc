@@ -8,6 +8,7 @@
       "!vendor/yaml.min.cjs"
     ]
   },
+  "javascript": { "formatter": { "expand": "never" } },
   "overrides": [
     {
       // Why: these folders decide and format only. An action or a script in .github reads and writes for them.

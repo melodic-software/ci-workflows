@@ -222,12 +222,7 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
       path.join(aliasDir, "automation.json"),
       JSON.stringify({
         schemaVersion: 1,
-        execution: {
-          stages: {
-            scanArchitecture: { mode: "off" },
-            specVerify: { mode: "off" },
-          },
-        },
+        execution: { stages: { scanArchitecture: { mode: "off" }, specVerify: { mode: "off" } } },
       }),
       "utf8",
     );
@@ -733,7 +728,12 @@ test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --p
 test("invoke-agent-adapter hands AUTOMATION_INVOKE_STANDARDS_DIR to the shell of an ad-hoc run, which blocks outside reads", async () => {
   const tmp = makeTemporaryDirectory("invoke-standards-dir-");
   const standardsDir = path.join(realpathSync(tmp), "standards");
-  mkdirSync(standardsDir);
+  const settingsDir = path.join(standardsDir, "components/global-agent-settings/rendered");
+  mkdirSync(settingsDir, { recursive: true });
+  writeFileSync(
+    path.join(settingsDir, "claude-code.json"),
+    JSON.stringify({ permissions: { deny: ["RemoteTrigger"] } }),
+  );
   const promptPath = path.join(tmp, "prompt.md");
   writeFileSync(promptPath, "Run the checks.", "utf8");
   const env = {
@@ -756,6 +756,7 @@ test("invoke-agent-adapter hands AUTOMATION_INVOKE_STANDARDS_DIR to the shell of
           readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8"),
         );
         assert.equal(options.env.STANDARDS_DIR, standardsDir);
+        assert.ok(permissions.deny.includes("RemoteTrigger"));
         assert.equal(permissions.blockReadsOutsideWorkingDirectories, true);
         assert.deepEqual(sandbox.filesystem.allowRead, [standardsDir]);
         assert.ok(sandbox.filesystem.denyWrite.includes(standardsDir));

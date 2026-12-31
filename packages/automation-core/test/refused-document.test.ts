@@ -115,7 +115,7 @@ test("a refused document changes no other outcome", async () => {
   assert.equal(acceptedThenLimit.runResult.failureClass, "rate-limit");
 });
 
-test("spec-verify holds after a refused document and still degrades on a plain limit stop", async () => {
+test("spec-verify holds after a refused document and waits after a plain limit stop", async () => {
   const refused = await runLeg("spec-verify", [...REFUSED, RATE_LIMIT], 1);
   const held = reduceSpec(refused.runResult.failureClass);
   assert.equal(held.specStatus, "hold");
@@ -123,10 +123,10 @@ test("spec-verify holds after a refused document and still degrades on a plain l
   assert.equal(held.pipelineOutcome, "hold");
 
   const plain = await runLeg("spec-verify", [RATE_LIMIT], 1);
-  const degraded = reduceSpec(plain.runResult.failureClass);
-  assert.equal(degraded.specStatus, "skip");
-  assert.equal(degraded.verifyHold, false);
-  assert.equal(degraded.pipelineOutcome, "pass");
+  const waiting = reduceSpec(plain.runResult.failureClass);
+  assert.equal(waiting.specStatus, "waiting");
+  assert.equal(waiting.verifyHold, false);
+  assert.equal(waiting.pipelineOutcome, "waiting");
 
   const advisory = reduceSpec(refused.runResult.failureClass, "advisory");
   assert.equal(advisory.specStatus, "hold");
@@ -151,6 +151,6 @@ for (const lane of ["code-review", "security-review"] as const) {
     const refused = await runLeg(lane, [...REFUSED, RATE_LIMIT], 1);
     const blocked = reduceReview(lane, [refused.runResult.failureClass, "rate-limit"]);
     assert.equal(blocked.pipelineOutcome, "fail");
-    assert.equal(reduceReview(lane, ["rate-limit", "rate-limit"]).pipelineOutcome, "pass");
+    assert.equal(reduceReview(lane, ["rate-limit", "rate-limit"]).pipelineOutcome, "waiting");
   });
 }

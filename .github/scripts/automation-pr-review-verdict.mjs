@@ -6,6 +6,7 @@ import {
   upsertIssueComment,
 } from "#automation-core/code-hosting";
 import { renderStageStepSummary } from "#automation-core/presentation";
+import { describeWait } from "#automation-core/types";
 
 import {
   formatProvenanceSuffix,
@@ -71,6 +72,7 @@ export function publishReviewOutputs(core, reduced, resolvedCount) {
     outcome,
     reasons,
     holdReasons,
+    waiting: reduced.waiting,
     resolvedCount,
     codeProvenance,
     secProvenance,
@@ -83,7 +85,7 @@ export function publishReviewOutputs(core, reduced, resolvedCount) {
 }
 
 export function writeReviewSummary(env, verdict) {
-  const { outcome, reasons, holdReasons, resolvedCount } = verdict;
+  const { outcome, reasons, holdReasons, resolvedCount, waiting } = verdict;
   const stageStatus = resolveReviewStageStatus(outcome);
   const summaryInput = {
     stageId: `review-pull-request (PR #${env.PR_NUMBER})`,
@@ -93,7 +95,9 @@ export function writeReviewSummary(env, verdict) {
         ? reasons.join("; ")
         : holdReasons.length > 0
           ? holdReasons.join("; ")
-          : `Review ${outcome} at ${(env.HEAD_SHA || "").slice(0, 7)}`,
+          : waiting
+            ? describeWait(waiting)
+            : `Review ${outcome} at ${(env.HEAD_SHA || "").slice(0, 7)}`,
     metrics: {
       ...reviewContextMetrics(env),
       codeReview: verdict.codeMetric,

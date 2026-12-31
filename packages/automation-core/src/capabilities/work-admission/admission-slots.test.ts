@@ -84,6 +84,7 @@ test("an item is claimed by an open PR that closes it in this repository", () =>
 
 test("an item that a pull request only names in its summary stays free for work", () => {
   const body = renderPrBriefing({
+    noIssueReason: "fixture run.",
     summaryLines: ["Fixes #21"],
     fixLines: [],
     verificationLines: [],

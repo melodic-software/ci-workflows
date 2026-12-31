@@ -17,19 +17,19 @@ function evaluateOptions(expression, needs) {
   return JSON.parse(evaluate(expression, { needs }).replaceAll("\n", "\\n"));
 }
 
-test("review-pull-request.yml soft-fails verify-spec only in advisory mode and reduces from verify-spec outcome", async () => {
+test("review-pull-request.yml soft-fails an enforced stage only after a limit and reduces from verify-spec outcome", async () => {
   const { jobs } = readWorkflow("review-pull-request.yml");
   const verifyOpts = String(jobs["verify-spec"]?.with?.["options-json"] ?? "");
   for (const mode of ["advisory", "enforcing"]) {
     const outputs = { "spec-verify-mode": mode, "stage-budgets-json": '{"spec":{}}' };
     const bound = evaluateOptions(verifyOpts, { "resolve-pr-context": { outputs } });
-    assert.equal(bound["soft-fail"], String(mode === "advisory"));
+    assert.equal(bound["soft-fail"], mode === "advisory" ? "true" : "limit");
   }
   for (const enforcingJob of ["review-code", "review-security"]) {
-    assert.doesNotMatch(
+    assert.match(
       String(jobs[enforcingJob]?.with?.["options-json"] ?? ""),
-      /"soft-fail"/u,
-      `${enforcingJob} must never soft-fail`,
+      /"soft-fail":"limit"/u,
+      `${enforcingJob} must fail unless a limit refused it`,
     );
   }
 
@@ -230,6 +230,7 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
     primary: { outcome: "failure", "failure-class": "rate-limit", handoff: "true" },
     fallback: { outcome: "failure", "failure-class": "credit-stop" },
   });
-  assert.equal(quotaOnBothLegs.reduced.specStatus, "skip");
-  assert.notEqual(quotaOnBothLegs.reduced.specProvenance, "");
+  assert.equal(quotaOnBothLegs.reduced.specStatus, "waiting");
+  assert.equal(quotaOnBothLegs.reduced.pipelineOutcome, "waiting");
+  assert.equal(quotaOnBothLegs.reduced.shouldSetFailed, false);
 });

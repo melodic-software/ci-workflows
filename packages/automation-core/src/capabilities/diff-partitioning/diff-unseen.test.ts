@@ -49,6 +49,7 @@ for (const [label, file] of [
   ["code in a vendor folder", change("plugins/p/vendor/lib/a.js")],
   ["the lock file of a package that runs with sudo", change("vendor/playwright/package-lock.json")],
   ["a rename that only adds lines", change("a.ts", { status: "R090", deletions: 0 })],
+  ["a rename whose diff has its removed lines", change("a.ts", { status: "R090" })],
 ] as const) {
   test(`${label} has no unseen content`, () => {
     assert.deepEqual(unseenIn([file]), []);
@@ -88,8 +89,12 @@ for (const [label, file, reason] of [
     change("a.ts", { ...RENAMED, status: "C100", newBlob: NEW }),
     /not identical/u,
   ],
-  ["a rename that removes lines", change("a.ts", { status: "R090" }), /removed lines/u],
-  ["a file that became a link", change("a.ts", { status: "T" }), /removed lines/u],
+  [
+    "a rename whose diff misses a removed line",
+    change("a.ts", { status: "R090", deletions: 2 }),
+    /removed lines/u,
+  ],
+  ["a file that became a link", change("a.ts", { status: "T", deletions: 2 }), /removed lines/u],
   [
     "a pure rename to a name that stands for more than one file",
     change("x\uFFFD.ts", RENAMED),

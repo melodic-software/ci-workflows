@@ -361,12 +361,33 @@ const { jobs } = parseWorkflow(
   fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
 );
 
-test("the job that runs the patched repository code before the push holds read access only", () => {
-  const verifyJob = jobs["verify-unblock"];
-  assert.ok(verifyJob.steps.some(({ uses }) => uses === "$/.github/actions/verify-unblock-patch"));
-  assert.deepEqual(verifyJob.permissions, { contents: "read" });
-  assert.ok(jobs["push-unblock"].needs.includes("verify-unblock"));
-  assert.ok(jobs["publish-unblock"].needs.includes("verify-unblock"));
+test("no job checks the repair on a second machine before the push", () => {
+  assert.equal(jobs["verify-unblock"], undefined);
+  for (const [name, { needs }] of Object.entries(jobs)) {
+    assert.ok(![needs].flat().includes("verify-unblock"), name);
+  }
+});
+
+test("a repair that the push refuses ends as needs-session with the reason", async () => {
+  const { resolveUnblockOutcome } = await import("./automation-unblock-stage-outcome.mjs");
+  const reason = "patch failed git apply --check";
+  const push = { steps: { push: { outputs: { "rejected-reason": reason } } } };
+  const rejected = evaluate(jobs["push-unblock"].outputs["rejected-reason"], push);
+  const publish = jobs["publish-unblock"].steps.find(({ id }) => id === "publish");
+  const needs = { "push-unblock": { outputs: { "rejected-reason": rejected } } };
+  const options = JSON.parse(evaluate(publish.with["options-json"], { needs }));
+  const outputDir = makeTemporaryDirectory("unblock-refused-");
+  fs.writeFileSync(path.join(outputDir, "out.json"), JSON.stringify({ status: "fixed" }));
+  const outcome = resolveUnblockOutcome(
+    {
+      OUTPUT_DIR: outputDir,
+      ARTIFACT_NAME: "out.json",
+      PUSH_REJECTED_REASON: options["push-rejected-reason"],
+    },
+    { hasPatch: true, pushFailed: true },
+  );
+  assert.equal(outcome.status, "needs-session");
+  assert.equal(outcome.escalationReason, reason);
 });
 
 test("publish reports explicit closing failures and failed or cancelled thread-only pushes", () => {
@@ -431,29 +452,29 @@ test("a pull request that closed during the repair ends the push and publish job
   }
 });
 
-test("only verified patches reach push and thread resolution waits for any patch to land", () => {
+test("only a final repair with a branch reaches push and thread resolution waits for it to land", () => {
   const step = (id) => jobs["push-unblock"].steps.find((candidate) => candidate.id === id);
-  const digest = "verified-patch-digest";
   const pushedHead = "b".repeat(40);
   const validated = JSON.stringify([{ id: "PRRT_1", reply: "Fixed" }]);
   const pushSteps = ["mint", "merge-queue-guard", "push"];
   const threadSteps = ["standards", "resolve-threads"];
   const guarded = [...pushSteps, ...threadSteps];
   for (const [scenario, expected, expectedHead] of [
-    [{ verified: "" }, []],
-    [{ verified: "false" }, []],
+    [{ final: "false" }, []],
+    [{ headRef: "" }, []],
     [{ patch: "" }, ["mint", ...threadSteps], HEAD],
-    [{ verified: "true", queued: true }, ["mint", "merge-queue-guard"]],
-    [{ verified: "true", pushed: "false" }, pushSteps],
-    [{ verified: "true", pushed: "true" }, guarded, pushedHead],
-    [{ verified: "true", pushed: "true", threads: "[]" }, pushSteps],
-    [{ verified: "true", pushed: "true", threads: "" }, pushSteps],
-    [{ verified: "true", mintSkip: "skipped-pr-closed" }, ["mint"]],
+    [{ queued: true }, ["mint", "merge-queue-guard"]],
+    [{ pushed: "false" }, pushSteps],
+    [{ pushed: "true" }, guarded, pushedHead],
+    [{ pushed: "true", threads: "[]" }, pushSteps],
+    [{ pushed: "true", threads: "" }, pushSteps],
+    [{ mintSkip: "skipped-pr-closed" }, ["mint"]],
     [{ patch: "", mintSkip: "skipped-pr-closed" }, ["mint"]],
   ]) {
     const {
-      verified = "false",
       patch = "unblock.patch",
+      final = String(patch !== ""),
+      headRef = "feature",
       queued = false,
       pushed = "",
       threads = validated,
@@ -461,9 +482,10 @@ test("only verified patches reach push and thread resolution waits for any patch
     } = scenario;
     const context = {
       needs: {
-        "resolve-unblock": { outputs: { "has-broker": "true", "head-sha": HEAD } },
-        "unblock-pr": { outputs: { "patch-artifact": patch } },
-        "verify-unblock": { outputs: { verified, "patch-sha256": digest } },
+        "resolve-unblock": {
+          outputs: { "has-broker": "true", "head-sha": HEAD, "head-ref": headRef },
+        },
+        "unblock-pr": { outputs: { "patch-artifact": patch, "has-structured-patch": final } },
       },
       steps: {
         mint: { outputs: { "skip-status": mintSkip } },
@@ -482,10 +504,6 @@ test("only verified patches reach push and thread resolution waits for any patch
       expected,
       JSON.stringify(scenario),
     );
-    if (expected.includes("push")) {
-      const options = JSON.parse(evaluate(step("push").with["options-json"], context));
-      assert.equal(options["expected-patch-sha256"], digest);
-    }
     if (expected.includes("resolve-threads")) {
       const { env } = step("resolve-threads");
       assert.equal(evaluate(env.EXPECTED_HEAD_SHA, context), expectedHead);

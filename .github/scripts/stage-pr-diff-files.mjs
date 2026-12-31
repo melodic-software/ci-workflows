@@ -88,6 +88,7 @@ export function handleDiffSelectPaths(env) {
       rawFile: env.RAW_FILE,
       numstatFile: env.NUMSTAT_FILE,
       pathsOutputFile: env.PATHS_FILE,
+      renamesOutputFile: env.RENAMES_FILE,
       usesSkipPaths: usesSkipPaths(readJson(env.META_FILE)),
     }),
     "utf8",
