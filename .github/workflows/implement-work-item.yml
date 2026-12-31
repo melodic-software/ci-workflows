@@ -277,6 +277,27 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
+      - name: Mint OIDC work start token
+        id: start-mint
+        if: ${{ steps.allocate.outputs.selected-issue != '' && steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}
+        continue-on-error: true
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ steps.opts.outputs.broker-url }}
+          broker-audience: ${{ steps.opts.outputs.broker-audience }}
+          lane: implement-work-item
+          activity: open-pr
+
+      - name: Set the issue to In progress and remove own assignments
+        if: ${{ steps.allocate.outputs.selected-issue != '' }}
+        continue-on-error: true
+        uses: $/.github/actions/run-automation-script
+        env:
+          SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
+        with:
+          github-token: ${{ steps.start-mint.outputs.token || github.token }}
+          script: work:start-issue
+
       - name: Revoke selection lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
@@ -284,6 +305,14 @@ jobs:
         uses: $/.github/actions/delete-lane-token
         with:
           token: ${{ steps.mint.outputs.token }}
+
+      - name: Revoke work start lane token
+        if: ${{ always() && steps.start-mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.start-mint.outputs.token }}
 
   implement-issue:
     name: Implement Issue
@@ -401,6 +430,45 @@ jobs:
           options-json: ${{ format('{{"slot-id":{0},"required-sections":{1},"artifact-name":{2},"pushed":{3},"branch":{4},"resolve-outcome":{5},"resolve-failure-class":{6},"push-work-result":{7},"push-rejected-reason":{8},"patch-kind":{9},"patch-artifact":{10},"wip-branch-sha":{11},"harness-problems":{12},"harness-problems-json":{13},"evidence":{14},"commit":{15}}}', toJSON(needs.select-work-slot.outputs.slot-id), toJSON(needs.select-work-slot.outputs.required-sections), toJSON(needs.implement-issue.outputs.structured-output-artifact), toJSON((needs.push-work.outputs.pushed == 'true' || (needs.select-work-slot.outputs.wip-branch-sha != '' && needs.implement-issue.outputs.outcome == 'success' && needs.implement-issue.outputs.patch-kind == 'none')) && 'true' || 'false'), toJSON(needs.push-work.outputs.branch || (needs.select-work-slot.outputs.wip-branch-sha != '' && format('automation/issue-{0}', needs.select-work-slot.outputs.selected-issue) || '')), toJSON(needs.implement-issue.outputs.outcome || needs.implement-issue.result), toJSON(needs.implement-issue.outputs.failure-class), toJSON(needs.push-work.result), toJSON(needs.push-work.outputs.rejected-reason), toJSON(needs.implement-issue.outputs.patch-kind), toJSON(needs.implement-issue.outputs.patch-artifact), toJSON(needs.select-work-slot.outputs.wip-branch-sha), toJSON(needs.implement-issue.outputs.harness-problems), toJSON(needs.implement-issue.outputs.harness-problems-json), toJSON(needs.select-work-slot.outputs.evidence), toJSON(needs.push-work.outputs.head-sha || needs.select-work-slot.outputs.wip-branch-sha)) }}
 
       - name: Revoke pull-request lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
+
+  return-cancelled-work:
+    name: Return Cancelled Work
+    needs: [select-work-slot, publish-work]
+    if: ${{ always() && cancelled() && needs.select-work-slot.outputs.selected-issue != '' && needs.publish-work.outputs.pr-number == '' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Mint OIDC work return token
+        id: mint
+        if: ${{ always() && needs.select-work-slot.outputs.broker-url != '' && needs.select-work-slot.outputs.broker-audience != '' }}
+        continue-on-error: true
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ needs.select-work-slot.outputs.broker-url }}
+          broker-audience: ${{ needs.select-work-slot.outputs.broker-audience }}
+          lane: implement-work-item
+          activity: open-pr
+
+      - name: Set the issue back to Todo
+        if: ${{ always() }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          SELECTED_ISSUE: ${{ needs.select-work-slot.outputs.selected-issue }}
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          script: work:return-cancelled-issue
+
+      - name: Revoke work return lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
         timeout-minutes: 1

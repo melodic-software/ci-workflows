@@ -16,6 +16,7 @@ const unblock = () => import("../../scripts/automation-unblock-ops.mjs");
 const unblockResolvePr = () => import("../../scripts/automation-unblock-resolve-pr.mjs");
 const work = () => import("../../scripts/automation-work-ops.mjs");
 const wipBranch = () => import("../../scripts/automation-wip-branch.mjs");
+const workStart = () => import("../../scripts/automation-work-start.mjs");
 const workQueue = () => import("../../scripts/automation-work-queue.mjs");
 const workTriage = () => import("../../scripts/automation-work-triage-ops.mjs");
 const partitionedLeg = () => import("../../scripts/partitioned-leg-ops.mjs");
@@ -89,7 +90,10 @@ export const OPERATIONS = Object.freeze({
   "work:precheck-fetch": async (runtime) => (await precheck()).fetchPrecheckContext(runtime),
   "work:resolve-wip-branch": async (runtime) =>
     (await wipBranch()).resolveVerifiedWipBranch(runtime),
+  "work:return-cancelled-issue": async (runtime) =>
+    (await workStart()).returnCancelledWorkIssue(runtime),
   "work:stage-context": async (runtime) => (await work()).stageWorkContext(runtime),
+  "work:start-issue": async (runtime) => (await workStart()).startWorkIssue(runtime),
 });
 
 export async function dispatchAutomationScript(operationId, runtime) {
