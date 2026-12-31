@@ -99,6 +99,10 @@ fs.writeFileSync(dir + "/agent-a1.jsonl", [
 ].map((line) => JSON.stringify(line)).join("\\n").replace("TOKEN", process.env.CLAUDE_CODE_OAUTH_TOKEN));
 fs.writeFileSync(dir + "/outside", JSON.stringify({ type: "user", agentId: "linked" }));
 fs.symlinkSync(dir + "/outside", dir + "/agent-a2.jsonl");
+fs.symlinkSync(dir + "/nothing", dir + "/agent-a3.jsonl");
+const other = process.env.HOME + "/.claude/projects/p/s2/subagents";
+fs.mkdirSync(other, { recursive: true });
+fs.symlinkSync(dir + "/..", other + "/workflows");
 process.on("SIGTERM", () => { console.log(JSON.stringify({ type: "log", text: "ended" })); process.exit(143); });
 for (const line of JSON.parse(process.env.EVENTS)) console.log(JSON.stringify(line));
 if (process.env.HANG) setInterval(() => {}, 1000);

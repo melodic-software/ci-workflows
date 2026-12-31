@@ -81,7 +81,10 @@ function readWorkflowTranscripts(homeDir: string, maxBytes: number): SubagentTra
     .globSync(".claude/projects/*/*/subagents/workflows/*/agent-*.jsonl", { cwd: home })
     .sort()
     .map((name) => path.join(home, name))
-    .filter((file) => fs.realpathSync(file) === file && fs.statSync(file).isFile());
+    .filter((file) => {
+      const folder = path.dirname(file);
+      return fs.realpathSync(folder) === folder && fs.lstatSync(file).isFile();
+    });
   const lines: string[] = [];
   let bytes = 0;
   let leftOut = 0;
