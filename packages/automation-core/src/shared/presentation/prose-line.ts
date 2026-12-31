@@ -17,7 +17,7 @@ const CODE_SPAN = /(`[^`]+`)/u;
 const LINE_BREAK = /\r\n?|\n/u;
 const BLOCK_START =
   /^(?<indent>[ \t]*)(?:(?<heading>#{1,6})(?:[ \t]+|$)|(?<item>[-*+]|\d{1,3}[.)])[ \t]+)?/u;
-const BLOCK_RULE = /^[ \t]*(?:`{3,}[^`]*|~{3,}.*|=+|(?:[-*_][ \t]*){2,})$/u;
+const BLOCK_RULE = /^[ \t]*(?:`{3,}[^`]*|~{3,}.*|=+|-[ \t]*|(?:[-*_][ \t]*){2,})$/u;
 const TAG_OPEN = /<(?!https?:\/\/[^\s<>`]*>)(?=[a-z/!?])/giu;
 const UNCLEAR_CODE = /``|\\`|</u;
 const opensInAddress = (beforeCode: string): boolean =>

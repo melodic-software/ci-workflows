@@ -43,6 +43,13 @@ test("a tag stays only inside text that GitHub shows as code", () => {
   }
 });
 
+test("a line of dashes, also a single one, never turns the line above it into a heading", () => {
+  for (const underline of ["-", "- ", "  -", "--", "==="]) {
+    assert.equal(sanitizeProseBlock(`Text\n${underline}\nmore`), "Text\n\nmore", underline);
+  }
+  assert.equal(sanitizeProseBlock("- one\n- two"), "- one\n- two");
+});
+
 test("a block keeps its paragraphs and lists and cannot change the document around it", () => {
   const text = [
     "First paragraph.",
