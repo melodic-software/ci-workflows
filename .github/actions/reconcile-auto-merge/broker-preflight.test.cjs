@@ -74,26 +74,39 @@ test("merge-pull-request.yml preflight skips cleanly with a notice when broker-u
   }
 });
 
-test("review-pull-request.yml runs the merge job only for a review that a person started", () => {
+test("review-pull-request.yml runs the merge job after a review by hand, and after others only where the review status is required", () => {
   const doc = loadWorkflow("review-pull-request.yml");
-  const mergeJobRuns = (eventName, outputs = {}) =>
+  const mergeJobRuns = (eventName, outputs = {}, required = "") =>
     evaluate(doc.jobs["merge-pull-request"].if, {
       github: { event_name: eventName },
       needs: {
         "resolve-pr-context": { outputs: { stage: "all", "run-auto-merge": "true", ...outputs } },
         "publish-pipeline-verdict": {
           result: "success",
-          outputs: { "pipeline-outcome": "pass", "mint-skip-status": "" },
+          outputs: {
+            "pipeline-outcome": "pass",
+            "mint-skip-status": "",
+            "review-status-required": required,
+          },
         },
       },
     });
 
+  assert.equal(mergeJobRuns("workflow_run", {}, "true"), true);
+  assert.equal(mergeJobRuns("workflow_run", { "run-auto-merge": "false" }, "true"), false);
   for (const eventName of ["pull_request", "pull_request_target", "workflow_run", "schedule"]) {
     assert.equal(mergeJobRuns(eventName), false, eventName);
   }
   assert.equal(mergeJobRuns("workflow_dispatch"), true);
   assert.equal(mergeJobRuns("workflow_dispatch", { "run-auto-merge": "false" }), false);
   assert.equal(mergeJobRuns("workflow_dispatch", { stage: "code-review" }), false);
+  const outcomeFor = (outputs) =>
+    evaluate(doc.jobs["merge-pull-request"].with["pipeline-outcome"].slice(3, -2), {
+      needs: { "publish-pipeline-verdict": { outputs } },
+    });
+  const asksForApproval = { "pipeline-outcome": "hold", "approval-environment": "merge-approval" };
+  assert.equal(outcomeFor(asksForApproval), "pass");
+  assert.equal(outcomeFor({ "pipeline-outcome": "hold", "approval-environment": "" }), "hold");
   assert.equal(
     doc.on.workflow_call.outputs["auto-merge-status"].value,
     `\${{ jobs.merge-pull-request.outputs.auto-merge-status || 'skipped' }}`,

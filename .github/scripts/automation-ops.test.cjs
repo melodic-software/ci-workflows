@@ -230,6 +230,7 @@ test("pr-plan-stages computes policySelfEdit from RUNNER_TEMP/pr-raw.tsv and fai
       RUNNER_TEMP: tmpDir,
       GITHUB_OUTPUT: file,
       MERGE_EN: "true",
+      EVENT_NAME: "workflow_dispatch",
       ...more,
     });
     const text = fs.readFileSync(file, "utf8");
@@ -252,6 +253,12 @@ test("pr-plan-stages computes policySelfEdit from RUNNER_TEMP/pr-raw.tsv and fai
     mode: "advisory",
     merges: true,
   });
+  const mergesAfter = (EVENT_NAME, DEPENDABOT_TIER = "not-dependabot") =>
+    planned({}, { EVENT_NAME, DEPENDABOT_TIER }).merges;
+  assert.equal(mergesAfter("workflow_run"), true);
+  assert.equal(mergesAfter("workflow_run", "review"), false);
+  assert.equal(mergesAfter("pull_request"), false);
+  assert.equal(mergesAfter("workflow_dispatch", "review"), true);
 
   const missingDir = makeTemporaryDirectory("plan-stages-missing-raw-");
   assert.throws(

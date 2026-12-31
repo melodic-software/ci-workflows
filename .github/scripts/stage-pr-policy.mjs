@@ -302,6 +302,12 @@ function applyStageOverrides(
   }
 }
 
+function eventMayMerge(eventName, dependabotTier) {
+  if (eventName === "workflow_dispatch") return true;
+  const isDependabotUpdate = !["", "not-dependabot"].includes(dependabotTier || "");
+  return eventName === "workflow_run" && !isDependabotUpdate;
+}
+
 export function handlePrPlanStages(env) {
   const workflowRef = env.WORKFLOW_REF || env.GITHUB_WORKFLOW_REF;
   const eventName = env.EVENT_NAME || env.GITHUB_EVENT_NAME;
@@ -328,7 +334,7 @@ export function handlePrPlanStages(env) {
   });
 
   const policySelfEdit = editsPolicy(rawFile);
-  if (policySelfEdit) flags.runAutoMerge = false;
+  if (policySelfEdit || !eventMayMerge(eventName, env.DEPENDABOT_TIER)) flags.runAutoMerge = false;
 
   const plan = readJsonIfPresent(
     path.join(tempPath(env, "CONTEXT_DIR", "pr-context"), INCREMENTAL_PLAN_FILE),
