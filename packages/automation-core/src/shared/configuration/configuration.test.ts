@@ -171,7 +171,7 @@ test("loader parses canonical automation.json matching kernel ResolvedAutomation
         customChecks: [{ id: "smoke", command: "npm run smoke" }],
         statefulVerification: { command: "npm run verify:tui", mode: "tui", seedFlag: "--seed" },
       },
-      stages: { specVerify: { mode: "enforcing", skipPaths: ["README.md"] } },
+      stages: { specVerify: { mode: "enforcing" } },
       "x-customVendor": { enabled: true },
     },
   });

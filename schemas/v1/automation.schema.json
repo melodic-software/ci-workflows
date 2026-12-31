@@ -562,8 +562,7 @@
       "properties": {
         "enabled": { "type": "boolean" },
         "mode": { "$ref": "#/$defs/specVerifyMode" },
-        "escalateOn": { "$ref": "#/$defs/escalateOn" },
-        "skipPaths": { "$ref": "#/$defs/skipPaths" }
+        "escalateOn": { "$ref": "#/$defs/escalateOn" }
       }
     },
     "stageExecutionMap": {

@@ -179,7 +179,7 @@ test("select-diff-paths and partition-pr-diff write path lists and one context p
 
   writeJson(tmp, "automation.json", {
     schemaVersion: 1,
-    stages: { specVerify: { skipPaths: ["docs/**"] }, "merge-risk": { escalateOn: ["size"] } },
+    stages: { "merge-risk": { escalateOn: ["size"] } },
   });
   const contextOutDir = path.join(tmp, "context");
   const partitionsOutDir = path.join(tmp, "partitions");
@@ -214,7 +214,6 @@ test("select-diff-paths and partition-pr-diff write path lists and one context p
     [],
   );
   const risk = JSON.parse(read(riskInputOutFile));
-  assert.deepEqual(risk.skipPaths, ["docs/**"]);
   assert.deepEqual(risk.escalateOn, ["size"]);
 });
 
