@@ -8,7 +8,7 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const ROOT = path.join(__dirname, "..", "..");
 const WORKFLOWS = path.join(ROOT, ".github", "workflows");
-const OVERFLOW_ROLE = /RUNNER_ROLE_(?:LIGHT|BUILD|AGENT)/u;
+const OVERFLOW_ROLE = /RUNNER_ROLE_(?:LIGHT|BUILD|AGENT|\{0\})/u;
 const SETS_UP_NODE = /setup-pinned-node|actions\/setup-node/u;
 const RUNS_NODE = /(?:^|[\s;|&(])node\s/u;
 
@@ -19,6 +19,7 @@ function readAction(uses) {
 
 function flattenSteps(steps = []) {
   return steps.flatMap((step) => {
+    if (step.parallel) return flattenSteps(step.parallel);
     const uses = String(step.uses ?? "");
     if (!uses.startsWith("$/") || SETS_UP_NODE.test(uses)) return [step];
     return flattenSteps(readAction(uses)?.runs?.steps);
@@ -36,15 +37,24 @@ function runsNodeBeforeSetup(job) {
 
 // Why: the runners of the overflow tier have an older Node than those of GitHub, so code that works on GitHub stops there.
 test("every job that can move to the overflow runners sets up Node before it runs node", () => {
-  const offenders = fs
+  const jobs = fs
     .readdirSync(WORKFLOWS)
     .filter((name) => name.endsWith(".yml"))
     .flatMap((name) => {
-      const { jobs = {} } = parseWorkflow(fs.readFileSync(path.join(WORKFLOWS, name), "utf8"));
-      return Object.entries(jobs)
-        .filter(([, job]) => OVERFLOW_ROLE.test(JSON.stringify(job["runs-on"] ?? "")))
-        .filter(([, job]) => runsNodeBeforeSetup(job))
-        .map(([id]) => `${name}: ${id}`);
-    });
+      const workflow = parseWorkflow(fs.readFileSync(path.join(WORKFLOWS, name), "utf8"));
+      return Object.entries(workflow.jobs ?? {}).map(([id, job]) => ({
+        id: `${name}: ${id}`,
+        job,
+      }));
+    })
+    .filter(({ job }) => OVERFLOW_ROLE.test(JSON.stringify(job["runs-on"] ?? "")));
+  const ids = jobs.map(({ id }) => id);
+  assert.ok(
+    ids.includes("run-checks.yml: run-checks"),
+    "the dynamic runner role is no longer found",
+  );
+  assert.ok(ids.includes("pr-review-resolve-trigger.yml: resolve-review-trigger"));
+
+  const offenders = jobs.filter(({ job }) => runsNodeBeforeSetup(job)).map(({ id }) => id);
   assert.deepEqual(offenders, []);
 });
