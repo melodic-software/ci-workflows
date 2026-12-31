@@ -41,6 +41,7 @@ import {
   resolveSandboxReadOnlyPaths,
   underReadBlockedRoot,
 } from "./runner-root.ts";
+import { readSharedRefusals } from "./shared-refusals.ts";
 import {
   createStartupFiles,
   envScrub,
@@ -214,6 +215,14 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       assertRunnerTempReadBlocked();
     }
 
+    const denyRules = [
+      ...new Set([
+        ...WEB_DENY_RULES,
+        ...SUBAGENT_DENY_RULES,
+        ...readSharedRefusals(invocation.standardsDir),
+      ]),
+    ];
+
     const onActions = process.env.GITHUB_ACTIONS === "true";
     const runnerRoot = resolveRunnerRoot("claude-code", input.runnerInstallRoot);
     const layout = createIsolatedHomeLayout(input.tempRootDir ?? harnessTempBase());
@@ -298,7 +307,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
             permissionMode: invocation.permissionMode,
             shellReachesAllHosts,
             blockOutsideReads: confinesReads(invocation),
-            denyRules: [...WEB_DENY_RULES, ...SUBAGENT_DENY_RULES],
+            denyRules,
           }),
           null,
           2,
