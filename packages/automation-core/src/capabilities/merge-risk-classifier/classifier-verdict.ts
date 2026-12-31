@@ -199,7 +199,6 @@ export function evaluateSemanticClassifierGate(
     });
   }
 
-  // Why: nobody has compared a changed review rule yet, so a person decides that change also after a limit.
   if (params.refusal && !params.rawOutput && mode === "enforcing" && !policySelfEdit) {
     return Object.freeze({
       mode,

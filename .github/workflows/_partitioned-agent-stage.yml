@@ -177,7 +177,6 @@ jobs:
           HAS_GEMINI_KEY: ${{ needs.run-primary.outputs.has-gemini-key }}
           EFFECTIVE_PROVIDER: ${{ needs.run-primary.outputs.provider }}
           PRIOR_LEG: primary
-          # Why: with `soft-fail` a refused job ends in success, and its fallback must still start.
           PRIOR_RESULT: ${{ (needs.run-primary.outputs.failure-class == 'rate-limit' || needs.run-primary.outputs.failure-class == 'credit-stop') && needs.run-primary.outputs.handoff != 'true' && 'failure' || needs.run-primary.result }}
           PRIOR_HANDOFF: ${{ needs.run-primary.outputs.handoff }}
           PRIOR_HANDOFF_REASON: ${{ needs.run-primary.outputs.handoff-reason }}
