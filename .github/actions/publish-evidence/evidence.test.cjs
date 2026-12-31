@@ -14,7 +14,7 @@ const { steps } = parseWorkflow(fs.readFileSync(path.join(__dirname, "action.yml
 const expr = (body) => `\${{ ${body} }}`;
 const step = (id) => steps.find((candidate) => candidate.id === id);
 
-function stage(files, prNumber = "42") {
+function runStage(files, prNumber = "42") {
   const root = makeTemporaryDirectory("evidence-");
   const handover = path.join(root, "handover");
   for (const file of files) {
@@ -34,10 +34,30 @@ function stage(files, prNumber = "42") {
       SETTINGS: '{"retentionDays":60}',
     },
   });
+  return { ...run, output: fs.readFileSync(output, "utf8") };
+}
+
+function stage(files, prNumber) {
+  const run = runStage(files, prNumber);
   assert.equal(run.status, 0, run.stderr);
-  const lines = fs.readFileSync(output, "utf8").split("\n").filter(Boolean);
+  const lines = run.output.split("\n").filter(Boolean);
   return Object.fromEntries(lines.map((line) => line.split("=")));
 }
+
+test("a file that is no video or image by its name stops the upload", () => {
+  for (const files of [
+    ["page.html"],
+    ["noextension"],
+    ["clip.webm", "page.html"],
+    ["a.png\npath=/etc/x.png"],
+    ["a.x\npath=y"],
+  ]) {
+    const run = runStage(files);
+    assert.notEqual(run.status, 0, files.join());
+    assert.equal(run.output, "");
+    assert.match(run.stderr, /::warning::/u);
+  }
+});
 
 test("one file is uploaded unzipped under a name from the pull request number", () => {
   for (const [file, name] of [

@@ -10,6 +10,13 @@ stage() {
   local -a files
   mapfile -d '' -t files < <(find -P "$HANDOVER_DIR" -type f -print0)
   [[ ${#files[@]} -gt 0 ]] || return 0
+  local file
+  for file in "${files[@]}"; do
+    if [[ ! $file =~ ^[^[:cntrl:]]+\.(webm|mp4|png|jpg|jpeg)$ ]]; then
+      echo "::warning::The recording has a file that is no video or image by its name." >&2
+      return 1
+    fi
+  done
   local name="pr-$PR_NUMBER-evidence" path="$HANDOVER_DIR" archive=true
   if [[ ${#files[@]} -eq 1 ]]; then
     local extension="${files[0]##*.}"
