@@ -109,7 +109,7 @@ function resolveSnapshotPartitionVerdict(params: {
   const isMissingEntry = !params.entry?.data || typeof params.entry.data !== "object";
   if (isMissingEntry && params.refused) return { verdict: "waiting", findings: [] };
   if (!validated.ok && isMissingEntry && params.stageProvenance === CODEX_FALLBACK_PROVENANCE) {
-    return { verdict: params.stageVerdict, findings: [] };
+    return { verdict: "pass", findings: [] };
   }
   return { verdict: validated.verdict, findings: validated.findings };
 }

@@ -225,10 +225,9 @@ function applyFallbackHierarchy(params: FallbackHierarchyParams): ResolvedReview
     const isClean =
       codexReviewFoundNothing(params.lane, params.codexFallback) &&
       !params.codexFallback?.securityFindingOnHead;
-    const isEscalated = params.laneResult.reportedVerdict === ESCALATE;
     return {
-      verdict: isEscalated ? ESCALATE : "pass",
-      provenance: isEscalated ? "" : decision.provenance,
+      verdict: params.laneResult.reportedVerdict === ESCALATE ? ESCALATE : "pass",
+      provenance: decision.provenance,
       ...(isClean ? {} : { refusalCoveredByCodex: refusal, switchedOff: refusal === undefined }),
     };
   }

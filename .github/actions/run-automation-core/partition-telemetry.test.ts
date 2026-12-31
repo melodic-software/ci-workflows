@@ -4,6 +4,9 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 
+import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN } from "#automation-core/code-hosting";
+
+import { canReleaseReview, passFileRefusal } from "../_review-verdict/pass-file.mjs";
 import { executeCommandAsync } from "./cli.ts";
 import { loadPrVerdictArtifacts } from "./commands/pr-verdict-artifacts.ts";
 
@@ -102,6 +105,24 @@ interface ReviewOptions {
   readonly sameRepo?: boolean;
   readonly sensitive?: boolean;
   readonly switches?: object;
+  readonly findings?: readonly object[];
+  readonly codexFoundNothing?: boolean;
+}
+
+function codexComment(foundNothing: boolean) {
+  const finished = {
+    commit_sha: HEAD,
+    status: "completed",
+    has_any_findings: !foundNothing,
+    has_unresolved_findings: false,
+  };
+  const states = JSON.stringify({ code_review: finished, security_review: finished });
+  return {
+    id: 1,
+    user: { id: CODEX_BOT_USER_ID, login: CODEX_BOT_USER_LOGIN },
+    updated_at: "2026-12-15T00:00:00Z",
+    body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${states} -->`,
+  };
 }
 
 async function review(
@@ -114,6 +135,8 @@ async function review(
     sameRepo = true,
     sensitive = false,
     switches = {},
+    findings = [],
+    codexFoundNothing,
   }: ReviewOptions = {},
 ) {
   const otelDir = await emitAll(stage, legs);
@@ -133,7 +156,7 @@ async function review(
         coverage_mode: "partitioned",
         files_reviewed: ["a.ts"],
         summary: "Reviewed.",
-        findings: [],
+        findings,
       }),
     );
   }
@@ -142,6 +165,10 @@ async function review(
   const { runPrPayloadAction } = await import(
     String(path.join(ROOT, ".github/scripts/stage-pr-payloads.mjs"))
   );
+  const commentsFile = path.join(tmp, "comments.json");
+  if (codexFoundNothing !== undefined) {
+    writeFileSync(commentsFile, JSON.stringify([codexComment(codexFoundNothing)]));
+  }
   const isCode = stage === "code-review";
   const stateFile = path.join(tmp, "review-state.json");
   runPrPayloadAction("pr-reduce-payload", {
@@ -163,7 +190,7 @@ async function review(
     }),
     OUTPUTS_DIR: outputsDir,
     OTEL_DIR: otelDir,
-    COMMENTS_FILE: path.join(tmp, "comments.json"),
+    COMMENTS_FILE: commentsFile,
     [isCode ? "CODE_LEGS" : "SEC_LEGS"]: rows,
     SEC_SENSITIVE: String(sensitive),
     IS_SAME_REPO: String(sameRepo),
@@ -281,6 +308,47 @@ test("the result file names the commit, the refused stage and the parts that sti
   const passed = await review([], { verdicts: { "01": "pass", "02": "pass" } });
   assert.equal(passed.outcome, "pass");
   assert.equal(passed.state.waiting, undefined);
+});
+
+test("an escalation next to a part that Codex covered can be released, or passes as a reviewed change", async () => {
+  const rows = "primary,failure,rate-limit,rate-limit,true;fallback,failure,rate-limit,rate-limit,";
+  const finding = { severity: "warning", path: "a.ts", line: 1, message: "Weak check." };
+  for (const [stage, severity, codexFoundNothing, outcome] of [
+    ["code-review", "warning", true, "hold"],
+    ["security-review", "error", true, "hold"],
+    ["security-review", "warning", true, "pass"],
+    ["security-review", "warning", false, "pass"],
+  ] as const) {
+    const reviewed = await review(limited("01"), {
+      stage,
+      verdicts: { "02": "escalate" },
+      rows,
+      findings: [{ ...finding, severity }],
+      codexFoundNothing,
+    });
+    const label = `${stage} ${severity} ${codexFoundNothing}`;
+    assert.equal(reviewed.outcome, outcome, label);
+    assert.equal(reviewed.state.waiting, undefined, label);
+    const result = reviewed.state[stage.replace("-", "_")];
+    const state = { ...reviewed.state, run_id: 1, code_review: result, security_review: result };
+    assert.deepEqual(
+      result.partitions.map((part: Record<string, string>) => [part.verdict, part.provenance]),
+      [
+        ["pass", "codex-fallback"],
+        ["escalate", "primary"],
+      ],
+      label,
+    );
+    const refusal = passFileRefusal(JSON.stringify(state), {
+      repository: state.repository,
+      run: { id: state.run_id, run_attempt: state.run_attempt },
+      prNumber: state.pr_number,
+      headSha: HEAD,
+      baseRef: state.base_ref,
+    } as Parameters<typeof passFileRefusal>[1]);
+    if (outcome === "pass") assert.equal(refusal, "", label);
+    else assert.ok(canReleaseReview({ ...state, held: { specStatus: "skip" } }), label);
+  }
 });
 
 test("a split review asks Codex when its provider is off", async () => {
