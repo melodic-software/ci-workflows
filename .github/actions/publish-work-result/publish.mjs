@@ -12,12 +12,14 @@ import {
   buildCheckpointComment,
   buildFailureComment,
   buildIssueOutcomeComment,
+  buildLabelLeftComment,
   buildRunUrl,
   CHECKPOINT_COMMENT_MARKER,
   HOLD_WORK_STATUS_OPTION,
   INFRA_ESCALATED_COOLDOWN_MS,
   INFRA_ESCALATION_ATTEMPT_THRESHOLD,
   INFRA_FIRST_COOLDOWN_MS,
+  isBuildLabelLeft,
   NEEDS_SPEC_WORK_STATUS_OPTION,
   normalizeFailureClass,
   normalizeWorkStatus,
@@ -205,6 +207,13 @@ async function applyIssueOutcome({
       issueNumber,
       targetOptionName: HOLD_WORK_STATUS_OPTION,
     });
+    if (isBuildLabelLeft(transition)) {
+      await issueClient.rest.issues.createComment({
+        ...context.repo,
+        issue_number: issueNumber,
+        body: buildLabelLeftComment({ status, transition }),
+      });
+    }
     const body = buildIssueOutcomeComment({
       status,
       slotId: env.SLOT_ID,

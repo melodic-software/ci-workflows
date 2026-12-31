@@ -72,6 +72,16 @@ function describeOutcomeAction(safeStatus, workStatusTransition) {
   return actionLine;
 }
 
+export const isBuildLabelLeft = (transition) => transition?.buildLabel === "failed";
+
+export function buildLabelLeftComment({ status, transition }) {
+  const marker = formatFailureMarker({
+    failureClass: status,
+    attempt: DEFAULT_MAX_FAILURE_ATTEMPTS,
+  });
+  return `${marker}\n${describeBuildLabel(transition)}\n`;
+}
+
 export function buildIssueOutcomeComment({
   status,
   slotId,
@@ -88,17 +98,11 @@ export function buildIssueOutcomeComment({
       : `### Automation Work: Escalated (${safeStatus})`;
   const actionLines = [
     describeOutcomeAction(safeStatus, workStatusTransition),
-    describeBuildLabel(workStatusTransition),
+    isBuildLabelLeft(workStatusTransition) ? "" : describeBuildLabel(workStatusTransition),
   ].filter(Boolean);
-
-  const stopMarker =
-    workStatusTransition?.buildLabel === "failed"
-      ? formatFailureMarker({ failureClass: safeStatus, attempt: DEFAULT_MAX_FAILURE_ATTEMPTS })
-      : "";
 
   const lines = [
     OUTCOME_COMMENT_MARKER,
-    ...(stopMarker ? [stopMarker] : []),
     heading,
     "",
     `- **Status:** \`${safeStatus}\``,
@@ -232,7 +236,7 @@ export function buildFailureComment({
 }
 
 function describeBuildLabel(transition) {
-  if (transition?.buildLabel === "failed") {
+  if (isBuildLabelLeft(transition)) {
     return `Could not remove the label \`${RUN_IMPLEMENT_LABEL}\`. This issue is not built again by itself. To start it, ${MANUAL_START_STEPS}`;
   }
   if (!transition?.buildLabel) return "";

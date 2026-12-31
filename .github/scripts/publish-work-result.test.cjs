@@ -160,9 +160,8 @@ const refuse = (status) => async () => {
 async function publishHeld(status, removeLabel) {
   const posted = [];
   const client = issueClient({ options: ["needs-owner-decision"], posted, removeLabel });
-  await publishResult(client, { status });
-  assert.equal(posted.length, 1);
-  return posted[0];
+  await publishResult(client, { status, escalation_reason: "Two rules disagree" });
+  return posted;
 }
 
 async function queueSkipReason(body) {
@@ -175,15 +174,18 @@ async function queueSkipReason(body) {
 
 for (const status of ["needs-human", "blocked"]) {
   test(`the queue refuses a ${status} issue whose label could not be removed`, async () => {
-    const comment = await publishHeld(status, refuse(502));
-    assert.match(await queueSkipReason(comment), /circuit breaker open/u);
+    const [stop, outcome, ...others] = await publishHeld(status, refuse(502));
+    assert.match(await queueSkipReason(stop), /circuit breaker open/u);
+    assert.match(outcome, /Two rules disagree/u);
+    assert.doesNotMatch(outcome, /automation-work-failure/u);
+    assert.deepEqual(others, []);
   });
 }
 
 test("a comment about a label that stays says how to start the issue", async () => {
-  const comment = await publishHeld("needs-human", refuse(502));
+  const [stop] = await publishHeld("needs-human", refuse(502));
   assert.match(
-    comment,
+    stop,
     /Could not remove the label `run:implement`\. This issue is not built again by itself\. To start it, run the workflow `On Automation Event` by hand with `work-implement`/u,
   );
 });
@@ -193,9 +195,10 @@ for (const [outcome, removeLabel] of [
   ["was not there", refuse(404)],
 ]) {
   test(`no failure marker is written when the label ${outcome}`, async () => {
-    const comment = await publishHeld("needs-human", removeLabel);
-    assert.doesNotMatch(comment, /automation-work-failure/u);
-    assert.match(comment, /not built again until somebody adds the label `run:implement`/u);
+    const comments = await publishHeld("needs-human", removeLabel);
+    assert.equal(comments.length, 1);
+    assert.doesNotMatch(comments[0], /automation-work-failure/u);
+    assert.match(comments[0], /not built again until somebody adds the label `run:implement`/u);
   });
 }
 
