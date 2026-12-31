@@ -24,6 +24,7 @@ const issueClient = ({
   write = async () => ({}),
   comments = [failureComment],
   posted = [],
+  removeLabel = async () => ({}),
 }) => ({
   graphql: async (query) => {
     if (!query.startsWith("query")) return write();
@@ -51,6 +52,7 @@ const issueClient = ({
   rest: {
     issues: {
       listComments() {},
+      removeLabel,
       createComment: async ({ body }) => {
         posted.push(body);
         return { data: {} };
@@ -149,6 +151,45 @@ test("a held work result reports how its work-status escalation ended", async ()
   ]);
   assert.equal(posted.length, 1);
   assert.match(posted[0], /^Could not transition .* due to an API error\.$/mu);
+});
+
+for (const [name, publish] of [
+  [
+    "a result that needs a person",
+    (client) => publishResult(issueClient(client), { status: "needs-human" }),
+  ],
+  ["a repeated failure", (client) => failedWorkAction("infrastructure", client)],
+]) {
+  test(`${name} takes the label back, so that the issue is not built again`, async () => {
+    const refuse = (status) => async () => {
+      throw Object.assign(new Error("refused"), { status });
+    };
+    const removed = [];
+    const remove = async (request) => removed.push(request);
+    for (const [removeLabel, line] of [
+      [remove, /not built again until somebody adds the label `run:implement`/u],
+      [refuse(404), /not built again until somebody adds the label `run:implement`/u],
+      [refuse(500), /Could not remove the label `run:implement`/u],
+    ]) {
+      const posted = [];
+      await publish({ options: ["needs-owner-decision"], posted, removeLabel });
+      assert.equal(posted.length, 1);
+      assert.match(posted[0], line);
+    }
+    assert.deepEqual(removed, [
+      { owner: "acme", repo: "demo", issue_number: 7, name: "run:implement" },
+    ]);
+  });
+}
+
+test("a failure that is tried again keeps the label", async () => {
+  const removed = [];
+  const action = await failedWorkAction("infrastructure", {
+    comments: [],
+    removeLabel: async (request) => removed.push(request),
+  });
+  assert.equal(action, "recorded-failure-cooldown");
+  assert.deepEqual(removed, []);
 });
 
 test("a ready work result reuses the branch's open pull request", async () => {

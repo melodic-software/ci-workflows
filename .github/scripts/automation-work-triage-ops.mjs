@@ -3,6 +3,7 @@ import path from "node:path";
 import process from "node:process";
 
 import { isTrustedAutomationBotComment, upsertIssueComment } from "#automation-core/code-hosting";
+import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import {
@@ -11,12 +12,7 @@ import {
   readIssueText,
   selectReporterContextComments,
 } from "./automation-work-comments.mjs";
-import {
-  RUN_IMPLEMENT_LABEL,
-  readIssueFieldValue,
-  readIssueState,
-  readLabelNames,
-} from "./automation-work-markers.mjs";
+import { readIssueFieldValue, readIssueState, readLabelNames } from "./automation-work-markers.mjs";
 import { applyOrgIssueFields } from "./automation-work-ops.mjs";
 import {
   fetchIssueComments,

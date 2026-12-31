@@ -1,3 +1,4 @@
+export { RUN_IMPLEMENT_LABEL } from "./command-labels.ts";
 export {
   type CommentSelectionOptions,
   findLatestStickyWorkComment,

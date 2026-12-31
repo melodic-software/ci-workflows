@@ -6,7 +6,6 @@ import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
 
 import { parseFailureMarkers } from "./work-failure-markers.mjs";
 
-export const RUN_IMPLEMENT_LABEL = "run:implement";
 const VALID_PRIOS = new Set(["critical", "high", "medium", "low"]);
 export const UNREAD_COMMENTS = { failureClass: "unread-comments", attempt: 0 };
 

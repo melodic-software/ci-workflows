@@ -4,6 +4,7 @@ import process from "node:process";
 
 import { DEFAULT_WORK_STATUS_FIELD } from "#automation-core/capabilities/work-admission";
 import { DEFAULT_AUTOMATION_CONFIG } from "#automation-core/config";
+import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { readIssueHold } from "./automation-issue-hold.mjs";
@@ -21,7 +22,6 @@ import {
 import {
   getCandidateSkipReason,
   parseLatestFailureMarker,
-  RUN_IMPLEMENT_LABEL,
   readIssueField,
   readIssuePriority,
   readIssueSize,

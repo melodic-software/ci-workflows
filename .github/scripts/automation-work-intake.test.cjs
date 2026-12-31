@@ -71,11 +71,13 @@ test("admission reads further comments only for an issue that is marked ready", 
 });
 
 test("the queries ask for the fields that the checks depend on", async () => {
-  const { WORK_READY_ISSUES_QUERY, WORK_EXPLICIT_ISSUE_QUERY } = await import(
-    "./automation-work-queue.mjs"
-  );
+  const { WORK_READY_ISSUES_QUERY, WORK_EXPLICIT_ISSUE_QUERY, WORK_EXPLICIT_ISSUE_FALLBACK_QUERY } =
+    await import("./automation-work-queue.mjs");
   for (const query of [WORK_READY_ISSUES_QUERY, WORK_EXPLICIT_ISSUE_QUERY]) {
     assert.match(query, /comments\(last: 30\) \{[^}]*\btotalCount\b/u);
+  }
+  for (const query of [WORK_EXPLICIT_ISSUE_QUERY, WORK_EXPLICIT_ISSUE_FALLBACK_QUERY]) {
+    assert.match(query, /issue\(number: \$number\) \{ number state /u);
   }
 });
 

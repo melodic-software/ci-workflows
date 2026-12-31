@@ -202,4 +202,14 @@ test("only the run:implement label starts the build of an issue", () => {
   assert.deepEqual(startedBy(labeled("bug")), [false, false, false]);
   const marked = { action: "field_added", issue_field_value: { option: { name: "agent-ready" } } };
   assert.deepEqual(startedBy(marked), [false, false, false]);
+
+  const caller = readWorkflow("on-automation-event.yml");
+  assert.ok(caller.on.issues.types.includes("labeled"));
+  assert.match(jobs["implement-work-item"].with["issue-number"], /github\.event\.issue\.number/u);
+  const options = JSON.parse(jobs["verify-trigger"].with["options-json"]);
+  assert.equal(options["app-label"], "run:implement");
+  assert.deepEqual(
+    Object.keys(options).filter((name) => name.startsWith("app-field")),
+    [],
+  );
 });

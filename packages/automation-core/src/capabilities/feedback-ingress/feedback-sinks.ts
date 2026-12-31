@@ -1,4 +1,5 @@
 import { sanitizeInlineText } from "#shared/presentation/index.ts";
+import { RUN_IMPLEMENT_LABEL } from "#shared/work-tracking/index.ts";
 
 import {
   FEEDBACK_LIMITS,
@@ -21,7 +22,7 @@ const SAFE_FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 const DEFAULT_ISSUE_LABELS = Object.freeze(["feedback", "untrusted-input"] as const);
 const FORBIDDEN_AUTO_LABELS: ReadonlySet<string> = new Set([
   "agent-ready",
-  "run:implement",
+  RUN_IMPLEMENT_LABEL,
   "automerge",
   "approved",
 ]);

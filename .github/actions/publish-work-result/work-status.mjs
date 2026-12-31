@@ -1,3 +1,5 @@
+import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
+
 export const WORK_STATUS_FIELD_NAME = "work status";
 export const HOLD_WORK_STATUS_OPTION = "needs-owner-decision";
 export const NEEDS_SPEC_WORK_STATUS_OPTION = "needs-spec";
@@ -60,6 +62,20 @@ export function buildRunUrl(context) {
   return `${serverUrl}/${owner}/${repo}/actions/runs/${runId}`;
 }
 
+function describeOutcomeAction(safeStatus, workStatusTransition) {
+  let actionLine = `Transitioned \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\`.`;
+  if (safeStatus === "already-fixed") {
+    actionLine = "Closing this issue as completed because the fix is already present.";
+  } else if (workStatusTransition?.reason === "already-needs-owner-decision") {
+    actionLine = `\`Work status\` is already \`${HOLD_WORK_STATUS_OPTION}\`; leaving this issue parked for owner review.`;
+  } else if (workStatusTransition?.reason === "transition-error") {
+    actionLine = `Could not transition \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` due to an API error.`;
+  } else if (workStatusTransition && !workStatusTransition.updated) {
+    actionLine = `Could not transition \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` because the repository field or option is unavailable.`;
+  }
+  return actionLine;
+}
+
 export function buildIssueOutcomeComment({
   status,
   slotId,
@@ -74,16 +90,10 @@ export function buildIssueOutcomeComment({
     safeStatus === "already-fixed"
       ? "### Automation Work: Already Fixed"
       : `### Automation Work: Escalated (${safeStatus})`;
-  let actionLine = `Transitioned \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` so this issue is not re-queued automatically.`;
-  if (safeStatus === "already-fixed") {
-    actionLine = "Closing this issue as completed because the fix is already present.";
-  } else if (workStatusTransition?.reason === "already-needs-owner-decision") {
-    actionLine = `\`Work status\` is already \`${HOLD_WORK_STATUS_OPTION}\`; leaving this issue parked for owner review.`;
-  } else if (workStatusTransition?.reason === "transition-error") {
-    actionLine = `Could not transition \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` due to an API error.`;
-  } else if (workStatusTransition && !workStatusTransition.updated) {
-    actionLine = `Could not transition \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` because the repository field or option is unavailable.`;
-  }
+  const actionLines = [
+    describeOutcomeAction(safeStatus, workStatusTransition),
+    describeBuildLabel(workStatusTransition),
+  ].filter(Boolean);
 
   const lines = [
     OUTCOME_COMMENT_MARKER,
@@ -93,7 +103,7 @@ export function buildIssueOutcomeComment({
     `- **Slot:** \`${slotId || "none"}\``,
   ];
   if (runUrl) lines.push(`- **Run:** ${runUrl}`);
-  lines.push("", actionLine);
+  for (const line of actionLines) lines.push("", line);
 
   const safeSummary = sanitizeCommentText(summary);
   if (safeSummary) lines.push("", "#### Summary", "", safeSummary);
@@ -216,6 +226,8 @@ export function buildFailureComment({
   lines.push("", detailLine);
   if (rejectedReason) lines.push("", `${REJECTED_REASON_PREFIX}${rejectedReason}`);
   if (transitionLine) lines.push("", transitionLine);
+  const buildLabelLine = describeBuildLabel(workStatusTransition);
+  if (buildLabelLine) lines.push("", buildLabelLine);
   return `${lines.join("\n")}\n`;
 }
 
@@ -329,6 +341,36 @@ async function writeWorkStatus({
   };
 }
 
+async function removeBuildLabel({ github, context, core, issueNumber }) {
+  try {
+    await github.rest.issues.removeLabel({
+      ...context.repo,
+      issue_number: issueNumber,
+      name: RUN_IMPLEMENT_LABEL,
+    });
+    return "removed";
+  } catch (error) {
+    if (error?.status === 404) return "absent";
+    core?.warning?.(
+      `Could not remove the label ${RUN_IMPLEMENT_LABEL} from issue #${issueNumber}: ${error?.message || error}`,
+    );
+    return "failed";
+  }
+}
+
+export async function parkIssue(options) {
+  const buildLabel = await removeBuildLabel(options);
+  return { ...(await safeTransitionWorkStatus(options)), buildLabel };
+}
+
+function describeBuildLabel(transition) {
+  if (transition?.buildLabel === "failed") {
+    return `Could not remove the label \`${RUN_IMPLEMENT_LABEL}\`. Remove it by hand, or this issue is built again.`;
+  }
+  if (!transition?.buildLabel) return "";
+  return `This issue is not built again until somebody adds the label \`${RUN_IMPLEMENT_LABEL}\`.`;
+}
+
 export async function safeTransitionWorkStatus({
   github,
   context,
@@ -356,7 +398,7 @@ function describeFailureTransition(targetWorkStatus, workStatusTransition) {
     } else if (workStatusTransition && !workStatusTransition.updated) {
       transitionLine = `Could not transition \`Work status\` to \`${targetWorkStatus}\` because the repository field or option is unavailable.`;
     } else {
-      transitionLine = `Transitioned \`Work status\` to \`${targetWorkStatus}\` so this issue is not re-queued automatically.`;
+      transitionLine = `Transitioned \`Work status\` to \`${targetWorkStatus}\`.`;
     }
   }
 
