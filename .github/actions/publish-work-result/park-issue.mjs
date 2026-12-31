@@ -1,7 +1,7 @@
 import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
 import { setTodoStatus } from "../../scripts/issue-status.mjs";
-import { chooseNeededPerson } from "../../scripts/needed-person.mjs";
+import { assignPerson, chooseNeededPerson } from "../../scripts/needed-person.mjs";
 import { readTrustedList } from "../check-trusted-trigger/trusted-actors.mjs";
 
 export async function removeBuildLabel({ github, context, core, issueNumber }) {
@@ -41,28 +41,12 @@ async function readStarter({ github, context, core, issueNumber }) {
 }
 
 async function assignNeededPerson(options) {
-  const { github, context, core, env, issueNumber } = options;
+  const { core, env } = options;
   const trustedList = readTrustedList(env, (message) => core?.warning?.(message));
   const login = chooseNeededPerson(await readStarter(options), trustedList);
   if (!login) return { outcome: "nobody", login };
-  try {
-    const { data } = await github.rest.issues.addAssignees({
-      ...context.repo,
-      issue_number: issueNumber,
-      assignees: [login],
-    });
-    // Why: GitHub drops an assignee without access and still answers with success.
-    const assigned = data.assignees.some(
-      (assignee) => assignee.login.toLowerCase() === login.toLowerCase(),
-    );
-    if (assigned) return { outcome: "assigned", login };
-    core?.warning?.(`GitHub did not assign ${login} to issue #${issueNumber}.`);
-  } catch (error) {
-    core?.warning?.(
-      `Could not assign ${login} to issue #${issueNumber}: ${error?.message || error}`,
-    );
-  }
-  return { outcome: "failed", login };
+  const assigned = await assignPerson({ ...options, login });
+  return { outcome: assigned ? "assigned" : "failed", login };
 }
 
 export async function parkIssue(options) {

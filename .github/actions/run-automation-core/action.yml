@@ -427,6 +427,9 @@ outputs:
   dedup-reason:
     description: Machine-readable triage deduplication reason.
     value: ${{ steps.run.outputs.dedup-reason }}
+  restore-todo:
+    description: "`true` when the last triage of this unchanged text found it ready to be ordered."
+    value: ${{ steps.run.outputs.restore-todo }}
   deterministic-feature:
     description: "`true` when deterministic preclassification matched Feature."
     value: ${{ steps.run.outputs.deterministic-feature }}
