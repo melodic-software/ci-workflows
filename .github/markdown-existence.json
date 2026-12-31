@@ -7,7 +7,7 @@
       "reason": "The prompt of a capability, which its manifest names."
     },
     {
-      "glob": ".github/actions/prepare-investigation/instructions/**",
+      "glob": ".github/actions/build-investigation-input/instructions/**",
       "reason": "The prompts of an investigation, which its action loads by name."
     },
     {

@@ -25,7 +25,7 @@ const settings = (json: object) =>
   });
 
 function prepare(env: Record<string, string>, config: object = {}) {
-  const directory = mkdtempSync(path.join(tmpdir(), "prepare-investigation-"));
+  const directory = mkdtempSync(path.join(tmpdir(), "build-investigation-input-"));
   try {
     const file = (name: string) => path.join(directory, name);
     writeFileSync(file("output"), "");

@@ -104,7 +104,7 @@ jobs:
 
       - name: Prepare the input
         id: prepare
-        uses: $/.github/actions/prepare-investigation
+        uses: $/.github/actions/build-investigation-input
         with:
           trigger-reason: ${{ steps.switches.outputs.reason }}
           context-file: ${{ runner.temp }}/investigation-context/context.json

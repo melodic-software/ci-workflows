@@ -7,7 +7,7 @@ import { test } from "node:test";
 
 import expressions from "../../scripts/actions-expression.cjs";
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
-import { writeInput } from "../prepare-investigation/prepare.ts";
+import { writeInput } from "../build-investigation-input/prepare.ts";
 
 const { evaluate, evaluateTemplate } = expressions;
 const { parseWorkflow } = workflowYaml;

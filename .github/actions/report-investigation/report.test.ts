@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 
 import expressions from "../../scripts/actions-expression.cjs";
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
-import { type InvestigationInput, writeInput } from "../prepare-investigation/prepare.ts";
+import { type InvestigationInput, writeInput } from "../build-investigation-input/prepare.ts";
 import { postReport } from "./post.mjs";
 import { hideHomeFolders, readOutcome, renderComment, renderEvidence } from "./render.ts";
 

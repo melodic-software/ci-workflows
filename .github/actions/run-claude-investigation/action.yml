@@ -9,7 +9,7 @@ description: >-
 
 inputs:
   input-dir:
-    description: Input folder that prepare-investigation wrote.
+    description: Input folder that build-investigation-input wrote.
     required: true
   output-dir:
     description: Folder for `result.json`, written only when the agent delivered a result.

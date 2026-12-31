@@ -11,17 +11,17 @@ inputs:
     description: Number of the issue.
     required: true
   started:
-    description: Output `start` of prepare-investigation; anything but `true` is a failed run.
+    description: Output `start` of build-investigation-input; anything but `true` is a failed run.
     required: true
   not-started-reason:
-    description: Output `reason` of prepare-investigation.
+    description: Output `reason` of build-investigation-input.
     required: false
     default: ""
   agent-result:
     description: Result of the job of the agent, such as `success`.
     required: true
   input-dir:
-    description: Input folder that prepare-investigation wrote.
+    description: Input folder that build-investigation-input wrote.
     required: true
   result-file:
     description: The `result.json` of the agent; it may be missing.

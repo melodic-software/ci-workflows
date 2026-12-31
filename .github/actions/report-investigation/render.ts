@@ -14,8 +14,8 @@ import {
   writeGithubOutputs,
 } from "#automation-core/runtime";
 
-import type { InvestigationInput } from "../prepare-investigation/prepare.ts";
-import { readRequired } from "../prepare-investigation/required-env.ts";
+import type { InvestigationInput } from "../build-investigation-input/prepare.ts";
+import { readRequired } from "../build-investigation-input/required-env.ts";
 
 const EVIDENCE_IN_COMMENT = 3;
 const NO_RESULT =

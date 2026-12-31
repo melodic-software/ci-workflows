@@ -1,4 +1,4 @@
-name: Prepare Investigation
+name: Build Investigation Input
 description: >-
   Turn the staged context of an issue and the settings of its repository into
   the input folder of one investigation: `input.json` with the open questions,
