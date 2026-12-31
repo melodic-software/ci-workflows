@@ -34,7 +34,7 @@ export {
   parsePromptSections,
   REPLACE_BASE_MARKER,
 } from "./prompt-sections.ts";
-export { sanitizeProseLine } from "./prose-line.ts";
+export { sanitizeProseBlock, sanitizeProseLine } from "./prose-line.ts";
 export {
   escapeHtmlAngles,
   escapeMarkdownTableCell,
@@ -70,6 +70,7 @@ export {
   formatStickyMarker,
   formatStickyMarkerMeta,
   formatUnblockRoundMarker,
+  GITHUB_COMMENT_LIMIT,
   isUnblockStickyComment,
   listStickyMarkers,
   parseStickyCardMeta,
