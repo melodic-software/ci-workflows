@@ -66,9 +66,6 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
     ...(Array.isArray(payload.escalateOn) ? { escalateOn: toStrings(payload.escalateOn) } : {}),
   });
   const skipDecision = shouldSkipSpecVerify({
-    files,
-    ...(Array.isArray(payload.skipPaths) ? { skipPaths: toStrings(payload.skipPaths) } : {}),
-    filesTruncated: Boolean(payload.filesTruncated),
     ...(typeof payload.hasLinkedIssueCriteria === "boolean"
       ? { hasLinkedIssueCriteria: payload.hasLinkedIssueCriteria }
       : {}),

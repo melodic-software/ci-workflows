@@ -494,7 +494,7 @@
       "items": { "type": "string", "pattern": "\\S" }
     },
     "skipPaths": {
-      "description": "Globs of repository paths. `**` crosses folders and `*` does not. On `diff-partitioning`, read from the base branch, `code-review` and `security-review` are not shown the matching files, except files that can change what agents or workflows do, files moved in from a path that does not match, and every file of a Dependabot pull request. The central merge job merges the pull request although nobody read these files, so name only paths that hold data. A link, an executable file, a submodule, and a file moved or copied out still hold it. On `spec-verify`, the stage does not run when every changed file matches. Other stages ignore this list.",
+      "description": "Globs of repository paths. `**` crosses folders and `*` does not. On `diff-partitioning`, read from the base branch, `code-review` and `security-review` are not shown the matching files, except files that can change what agents or workflows do, files moved in from a path that does not match, and every file of a Dependabot pull request. The central merge job merges the pull request although nobody read these files, so name only paths that hold data. A link, an executable file, a submodule, and a file moved or copied out still hold it. Other stages ignore this list.",
       "type": "array",
       "uniqueItems": true,
       "items": { "type": "string", "pattern": "\\S" }
