@@ -235,7 +235,6 @@ const withSandboxedShell = (root: string) => ({
     allowedTools: ["Bash"],
     sandbox: {
       workspaceDir: path.join(root, "repo"),
-      allowNetworkHosts: [],
       readOnlyPaths: [],
       mode: "bwrap" as const,
     },

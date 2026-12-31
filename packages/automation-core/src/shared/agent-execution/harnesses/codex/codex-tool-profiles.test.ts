@@ -4,7 +4,7 @@ import test from "node:test";
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
 import { codexDriver } from "../../index.ts";
-import { HOSTED_ENV, makeCodexInvocation } from "./codex.fixture.ts";
+import { HOSTED_ENV, makeCodexInvocation, readCodexConfig } from "./codex.fixture.ts";
 
 test("codexDriver supports capability-inverted toolProfile for ad-hoc on hosted runners while failing closed on read-only escalation and self-hosted runners", () => {
   const meteredKey = {
@@ -26,8 +26,7 @@ test("codexDriver supports capability-inverted toolProfile for ad-hoc on hosted 
     promptText: "Inspect repository.",
   });
   try {
-    assert.ok(readonlyPrepared.args?.includes("read-only"));
-    assert.equal(readonlyPrepared.args?.includes("workspace-write"), false);
+    assert.match(readCodexConfig(readonlyPrepared), /^extends = ":read-only"$/mu);
   } finally {
     readonlyPrepared.cleanup();
   }
@@ -44,7 +43,7 @@ test("codexDriver supports capability-inverted toolProfile for ad-hoc on hosted 
     promptText: "Apply simplification.",
   });
   try {
-    assert.ok(editPrepared.args?.includes("workspace-write"));
+    assert.match(readCodexConfig(editPrepared), /^extends = ":workspace"$/mu);
   } finally {
     editPrepared.cleanup();
   }

@@ -99,7 +99,6 @@ export async function runLeg(
         allowedTools: ["read"],
         sandbox: {
           workspaceDir: tempRoot,
-          allowNetworkHosts: [],
           readOnlyPaths: [],
           mode: "external",
         },

@@ -1,11 +1,17 @@
 import type { ExecutionMiddleware } from "./types.ts";
 
-/** Research that did not reach the web fails and leaves no report, however well it is written. */
 export const withWebAccessCheck: ExecutionMiddleware = async (ctx, next) => {
   await next();
+  const report = ctx.driver?.inspectWebAccess?.(ctx.transportResponse?.stdout ?? "", ctx.prepared);
+  if (report?.uncheckedMode !== undefined) {
+    const violation = `the agent's network requests were not checked: ${report.uncheckedMode}`;
+    ctx.policyViolations.push(violation);
+    ctx.validatedStructuredOutput = undefined;
+    process.stderr.write(`::error title=Agent web access::${violation}\n`);
+    return;
+  }
   if (ctx.invocation.toolProfile !== "readonly-research") return;
 
-  const report = ctx.driver?.inspectWebAccess?.(ctx.transportResponse?.stdout ?? "");
   const problem = report === undefined ? "its harness cannot show web access" : report.problem;
   if (problem === undefined) {
     process.stderr.write(`::notice title=Research web access::${report?.evidence}\n`);

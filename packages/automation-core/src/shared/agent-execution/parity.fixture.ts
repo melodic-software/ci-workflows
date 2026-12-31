@@ -23,7 +23,6 @@ function makeInvocation(workingDir: string, overrides?: Partial<AgentInvocation>
     allowedTools: ["read", "search"],
     sandbox: {
       workspaceDir: workingDir,
-      allowNetworkHosts: [],
       readOnlyPaths: [],
       mode: "external",
     },

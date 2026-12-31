@@ -199,7 +199,6 @@ test("claudeCodeDriver emits --add-dir for pluginDirs and limits edits to the re
         blockOutsideReads: false,
         sandbox: {
           workspaceDir: process.cwd(),
-          allowNetworkHosts: [],
           readOnlyPaths: [],
           mode: "bwrap",
         },
@@ -252,7 +251,6 @@ test("claudeCodeDriver emits --add-dir for pluginDirs and limits edits to the re
         blockOutsideReads: true,
         sandbox: {
           workspaceDir: process.cwd(),
-          allowNetworkHosts: [],
           readOnlyPaths: [pluginA],
           mode: "external",
         },
@@ -278,7 +276,6 @@ test("claudeCodeDriver emits --add-dir for pluginDirs and limits edits to the re
           blockOutsideReads: false,
           sandbox: {
             workspaceDir: checkoutDir,
-            allowNetworkHosts: [],
             readOnlyPaths: [],
             mode: "bwrap",
           },

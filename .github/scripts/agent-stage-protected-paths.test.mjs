@@ -46,7 +46,7 @@ function startAgent(stage) {
       tools: ["Bash", "Write"],
       allowedTools: ["Bash", "Write"],
       permissionMode: "auto",
-      sandbox: { workspaceDir: repo, allowNetworkHosts: [], readOnlyPaths: [], mode: "bwrap" },
+      sandbox: { workspaceDir: repo, readOnlyPaths: [], mode: "bwrap" },
       credential: {
         provider: "env",
         authMode: "oauth-secret",

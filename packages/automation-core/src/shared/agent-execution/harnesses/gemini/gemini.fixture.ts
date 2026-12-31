@@ -36,7 +36,6 @@ function makeGeminiInvocation(overrides?: Partial<AgentInvocation>): AgentInvoca
     toolProfile: "readonly-inspect",
     sandbox: {
       workspaceDir: process.cwd(),
-      allowNetworkHosts: [],
       readOnlyPaths: [],
       mode: "external",
     },
