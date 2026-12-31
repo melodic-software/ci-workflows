@@ -41,3 +41,41 @@ test("a remote server with a blocked address is refused, and a missing secret to
   const servers = [{ name: "s", transport: "stdio" as const, envSecretRefs: ["TOKEN"] }];
   assert.throws(() => selectMcpServersForStage({ servers, stage: "implement" }), /TOKEN/);
 });
+
+test("a hosted server gets its headers with the secrets filled in", () => {
+  for (const transport of ["http", "sse"] as const) {
+    const servers = [
+      {
+        name: "remote",
+        transport,
+        url: "https://mcp.example.com/",
+        envSecretRefs: ["USER_ID", "TOKEN"],
+        headers: { Authorization: "Bearer ${TOKEN}", "X-Pair": "${USER_ID}:${TOKEN}", "X-A": "$1" },
+      },
+    ];
+    const [entry] = selectMcpServersForStage({
+      servers,
+      stage: "implement",
+      mcpSecrets: { USER_ID: "me", TOKEN: "a$&${USER_ID}" },
+    });
+    assert.deepEqual(entry?.headers, {
+      Authorization: "Bearer a$&${USER_ID}",
+      "X-Pair": "me:a$&${USER_ID}",
+      "X-A": "$1",
+    });
+  }
+});
+
+test("a header that names a missing or undeclared secret fails", () => {
+  const server = { name: "s", transport: "http" as const, url: "https://mcp.example.com/" };
+  for (const [envSecretRefs, mcpSecrets] of [
+    [["TOKEN"], {}],
+    [["TOKEN"], { TOKEN: "" }],
+    [[], { TOKEN: "value" }],
+  ] as const) {
+    const servers = [{ ...server, envSecretRefs, headers: { Authorization: "${TOKEN}" } }];
+    assert.throws(() => selectMcpServersForStage({ servers, stage: "implement", mcpSecrets }), {
+      code: "MCP_SECRET_MISSING",
+    });
+  }
+});

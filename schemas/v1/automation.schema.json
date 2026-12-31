@@ -228,11 +228,20 @@
                   "description": "the name of a secret in capital letters, such as API_TOKEN"
                 }
               },
+              "headers": {
+                "type": "object",
+                "description": "HTTP headers of a hosted (http or sse) server. A value may contain ${NAME} for a name listed in envSecretRefs.",
+                "propertyNames": { "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" },
+                "additionalProperties": { "type": "string", "pattern": "^[^\\r\\n]*$" }
+              },
               "allowedStages": {
                 "type": "array",
                 "uniqueItems": true,
                 "items": { "type": "string", "pattern": "\\S" }
               }
+            },
+            "dependentSchemas": {
+              "headers": { "properties": { "transport": { "enum": ["http", "sse"] } } }
             }
           }
         },
