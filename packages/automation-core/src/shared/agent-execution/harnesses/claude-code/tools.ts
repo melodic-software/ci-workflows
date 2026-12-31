@@ -89,7 +89,7 @@ const researchesWeb = (invocation: AgentInvocation): boolean =>
 
 // WebFetch connects to private addresses unless a rule denies them. Rule syntax:
 // https://code.claude.com/docs/en/permissions#webfetch
-const PRIVATE_FETCH_DENY_RULES: readonly string[] = Object.freeze(
+export const PRIVATE_FETCH_DENY_RULES: readonly string[] = Object.freeze(
   [
     "localhost",
     "*.localhost",

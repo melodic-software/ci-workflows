@@ -301,7 +301,27 @@
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean" },
-        "branchPrefix": { "type": "string", "pattern": "^[a-z0-9][a-z0-9/_-]{0,63}$" }
+        "branchPrefix": { "type": "string", "pattern": "^[a-z0-9][a-z0-9/_-]{0,63}$" },
+        "activities": {
+          "description": "The activities that `investigate.yml` may use; all of them by default. The agent gets no instructions for an activity that is not listed, and without `research` it cannot reach the web. Its limits stand in `execution.stages.investigation` as `maxTurns` and `timeoutMinutes`.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "codebase-exploration",
+              "research",
+              "proof-of-concept",
+              "reproduction",
+              "diagnosis"
+            ]
+          }
+        },
+        "sources": {
+          "description": "What `investigate.yml` may read besides the code and its history. The web is open only in a public repository and only with the activity `research`. Otherwise the web tools are gone and the shell has no network, so it cannot install packages either.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["web"] }
+        }
       }
     },
     "discovery": {
@@ -509,6 +529,7 @@
         "code-tidying",
         "diff-partitioning",
         "exploration",
+        "investigation",
         "merge",
         "merge-risk",
         "merge-risk-classifier",

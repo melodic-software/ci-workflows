@@ -56,6 +56,7 @@ test("each default stage names its level", () => {
     triage: "balanced",
     exploration: "balanced",
     research: "strong",
+    investigation: "strong",
     "work-implementation": "strong",
     "code-review": "frontier",
     "security-review": "frontier",

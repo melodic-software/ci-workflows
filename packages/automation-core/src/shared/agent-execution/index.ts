@@ -71,6 +71,7 @@ export {
   resolveExpectedAnthropicBaseUrl,
   verifyClaudeManagedSettings,
 } from "./harnesses/claude-code/managed-settings.ts";
+export { PRIVATE_FETCH_DENY_RULES } from "./harnesses/claude-code/tools.ts";
 export { codexDriver } from "./harnesses/codex/driver.ts";
 export { geminiDriver } from "./harnesses/gemini/driver.ts";
 export {

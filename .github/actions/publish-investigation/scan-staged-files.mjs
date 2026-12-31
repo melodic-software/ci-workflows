@@ -7,17 +7,13 @@ import { pathToFileURL } from "node:url";
 
 import { findContentRejection } from "../publish-verified-commit/content-scan.mjs";
 
-const ALLOWED_STAGED_FILES = ["explore.md", "research.md"];
-
 export function scanStagedInvestigationFiles({
   stageDir,
   standardsDir,
   findRejection = findContentRejection,
 }) {
   if (!stageDir || !fs.existsSync(stageDir)) return "";
-  const stagedFiles = ALLOWED_STAGED_FILES.filter((name) =>
-    fs.existsSync(path.join(stageDir, name)),
-  );
+  const stagedFiles = fs.readdirSync(stageDir);
   if (stagedFiles.length === 0) return "";
   const tempRepo = fs.mkdtempSync(path.join(os.tmpdir(), "investigation-scan-"));
   try {

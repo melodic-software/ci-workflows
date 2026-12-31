@@ -49,6 +49,13 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageExecutionConfig
     prompt: "packages/automation-core/src/capabilities/research/research.md",
     schema: "packages/automation-core/src/capabilities/research/research.schema.json",
   }),
+  investigation: Object.freeze({
+    enabled: true,
+    profile: Object.freeze({ capabilityTier: "strong" }),
+    effort: "high",
+    maxTurns: 100,
+    timeoutMinutes: 60,
+  }),
   "work-implementation": Object.freeze({
     enabled: true,
     profile: Object.freeze({ capabilityTier: "strong" }),

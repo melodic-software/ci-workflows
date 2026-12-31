@@ -75,6 +75,18 @@ export const ALLOWED_EFFECTS = Object.freeze([
 ] as const);
 export type AllowedEffect = (typeof ALLOWED_EFFECTS)[number];
 
+export const INVESTIGATION_ACTIVITIES = Object.freeze([
+  "codebase-exploration",
+  "research",
+  "proof-of-concept",
+  "reproduction",
+  "diagnosis",
+] as const);
+export type InvestigationActivity = (typeof INVESTIGATION_ACTIVITIES)[number];
+
+export const INVESTIGATION_SOURCES = Object.freeze(["web"] as const);
+export type InvestigationSource = (typeof INVESTIGATION_SOURCES)[number];
+
 export const STOP_REASONS = Object.freeze([
   "completed",
   "max-turns",
