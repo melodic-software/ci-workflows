@@ -9,7 +9,7 @@ Resolve actionable CI failures, findings, and review threads on one open pull re
 - `.automation-context/context.json` and `.automation-context/unblock-context.md` (failing checks, review findings, and unresolved review threads for the exact PR head SHA).
 - `.automation-context/owner-stops.md` (trusted): what the owner reserves.
 - `.automation-context/shared-files.md` (if present): where the files that `shared-files.json` names are, or that they are missing.
-- `playwright` (if on `PATH`): headless Chromium. PNG, JPEG, WebM and MP4 files in `.automation-context/media/` become a run artifact if they total less than 50 MiB, else none does.
+- `playwright` (if on `PATH`): headless Chromium. The run publishes the PNG, JPEG, WebM and MP4 files in `.automation-context/media/` if they total less than 50 MiB, else none. Where evidence belongs: `$STANDARDS_DIR/standards/process/filing-prs-and-issues.md`.
 
 ## Rules
 
