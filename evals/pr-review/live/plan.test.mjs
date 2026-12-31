@@ -265,15 +265,11 @@ test("a release starts a run, and removing another label neither starts nor canc
   const { on, concurrency, jobs } = readEvalWorkflow();
   const pushes = ["opened", "synchronize", "reopened"];
   assert.deepEqual(on.pull_request.types, [...pushes, "ready_for_review", "unlabeled"]);
+  assert.match(concurrency.group, /unlabeled:false.*github\.run_id\) \|\|/u);
+  assert.match(concurrency["cancel-in-progress"], /^\$\{\{ !\(.*unlabeled:false/u);
+  assert.match(jobs["run-pr-review-evals"].if, / && github\.event\.action != 'unlabeled' \}\}$/u);
   assert.match(
-    concurrency.group,
-    /action == 'unlabeled' && github\.event\.label\.name != 'needs-human' && github\.run_id \|\|/u,
+    jobs["select-live-review-evals"].if,
+    /\(github\.event\.action != 'unlabeled' \|\| github\.event\.label\.name == 'needs-human'\)/u,
   );
-  for (const name of ["run-pr-review-evals", "select-live-review-evals"]) {
-    assert.match(
-      jobs[name].if,
-      /\(github\.event\.action != 'unlabeled' \|\| github\.event\.label\.name == 'needs-human'\)/u,
-      name,
-    );
-  }
 });
