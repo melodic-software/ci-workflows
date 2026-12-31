@@ -39,11 +39,11 @@ export const GEMINI_MUTATING_TOOLS: readonly string[] = Object.freeze([
 const GEMINI_READONLY_CORE_TOOLS: readonly string[] = Object.freeze([
   ...GEMINI_TOOL_MAP.read,
   ...GEMINI_TOOL_MAP.search,
+  ...GEMINI_TOOL_MAP.web,
 ]);
 
 const GEMINI_WORKSPACE_EDIT_CORE_TOOLS: readonly string[] = Object.freeze([
-  ...GEMINI_TOOL_MAP.read,
-  ...GEMINI_TOOL_MAP.search,
+  ...GEMINI_READONLY_CORE_TOOLS,
   ...GEMINI_TOOL_MAP.edit,
   ...GEMINI_TOOL_MAP.write,
 ]);
@@ -55,6 +55,7 @@ export function resolveGeminiTools(requestedTools: readonly string[]): readonly 
 export interface GeminiToolPolicy {
   readonly coreTools: readonly string[];
   readonly excludedTools: readonly string[];
+  readonly preapprovedTools: readonly string[];
   readonly includesShell: boolean;
 }
 
@@ -135,7 +136,7 @@ export function resolveGeminiToolPolicy(
   }
 
   const allowExplicit = invocation.toolProfile === undefined && hasExplicitAllowed;
-  excludeUnrequestedTools(GEMINI_WEB_TOOLS, requestedCore, allowExplicit, disallowed);
+  excludeUnrequestedTools(GEMINI_WEB_TOOLS, requestedCore, true, disallowed);
   excludeUnrequestedTools(
     GEMINI_SHELL_TOOLS,
     requestedCore,
@@ -148,6 +149,11 @@ export function resolveGeminiToolPolicy(
   return Object.freeze({
     coreTools: Object.freeze(coreTools),
     excludedTools: Object.freeze([...disallowed]),
+    // Why: without a person to confirm it, plan mode refuses web_fetch. The tool itself refuses private addresses.
+    // https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/policy/policies/plan.toml
+    preapprovedTools: Object.freeze(
+      coreTools.filter((tool) => GEMINI_WEB_TOOLS.includes(toolBaseName(tool))),
+    ),
     includesShell,
   });
 }

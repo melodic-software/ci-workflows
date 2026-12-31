@@ -41,6 +41,7 @@ jobs:
             CI / Test Contracts / Test Shell & Evals
             CI / Test Contracts / Test Composite Actions
             CI / Test Contracts / Test Scripts
+            CI / Test Contracts / Test Agent Isolation
             CI / Test Contracts / Check Callers
             CI / Test Contracts / Install Claude Code
             CI / Test Contracts / Test Lua

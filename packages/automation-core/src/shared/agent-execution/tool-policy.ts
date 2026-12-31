@@ -19,20 +19,20 @@ export interface ToolProfilePermissions {
 export const TOOL_PROFILE_PERMISSIONS: Readonly<Record<ToolProfile, ToolProfilePermissions>> =
   Object.freeze({
     "readonly-inspect": Object.freeze({
-      allow: Object.freeze(["read", "search"] as const),
-      deny: Object.freeze(["edit", "write", "shell", "web"] as const),
+      allow: Object.freeze(["read", "search", "web"] as const),
+      deny: Object.freeze(["edit", "write", "shell"] as const),
     }),
     "readonly-verify": Object.freeze({
-      allow: Object.freeze(["read", "search", "shell"] as const),
-      deny: Object.freeze(["edit", "write", "web"] as const),
+      allow: Object.freeze(["read", "search", "web", "shell"] as const),
+      deny: Object.freeze(["edit", "write"] as const),
     }),
     "readonly-research": Object.freeze({
       allow: Object.freeze(["read", "search", "web"] as const),
       deny: Object.freeze(["edit", "write", "shell"] as const),
     }),
     "workspace-edit": Object.freeze({
-      allow: Object.freeze(["read", "search", "edit", "write", "shell"] as const),
-      deny: Object.freeze(["web"] as const),
+      allow: Object.freeze(["read", "search", "web", "edit", "write", "shell"] as const),
+      deny: Object.freeze([] as const),
     }),
   });
 

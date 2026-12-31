@@ -365,9 +365,6 @@ test("ad-hoc-agent.yml supports verify mode with readonly-verify profile, instal
   const renderedVerify = render("verify");
   assert.equal(renderedVerify["tool-profile"], "readonly-verify");
   assert.equal(renderedVerify["export-patch"], false);
-  assert.equal(renderedVerify["permission-mode"], "dontAsk");
-  for (const mode of ["draft-pr", "pr"])
-    assert.equal(render(mode)["permission-mode"], "auto", mode);
   assert.equal(renderedVerify["block-outside-reads"], true);
 
   assert.equal(

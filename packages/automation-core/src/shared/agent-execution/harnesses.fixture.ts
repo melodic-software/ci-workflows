@@ -13,7 +13,6 @@ function makeInvocation(overrides?: Partial<AgentInvocation>): AgentInvocation {
     allowedTools: ["read", "search"],
     sandbox: {
       workspaceDir: process.cwd(),
-      allowNetworkHosts: ["api.anthropic.com"],
       readOnlyPaths: [],
       mode: "external",
     },
@@ -31,7 +30,6 @@ function makeInvocation(overrides?: Partial<AgentInvocation>): AgentInvocation {
 
 const isolatedSandbox = (mode: "bwrap" | "external") => ({
   workspaceDir: process.cwd(),
-  allowNetworkHosts: [],
   readOnlyPaths: [],
   mode,
 });

@@ -12,6 +12,7 @@ import {
   RUNNER_ROOT_SECRET_ENTRIES,
   runnerRootDenyRead,
 } from "./harnesses/claude-code/runner-root.ts";
+import { WEB_DENY_RULES } from "./harnesses/claude-code/tools.ts";
 import { isolatedSandbox, makeInvocation } from "./harnesses.fixture.ts";
 import {
   createExecutionPipeline,
@@ -164,6 +165,7 @@ test("claude-code driver denies its own settings, manifest and runner root entri
       ];
       assert.deepEqual(settings.sandbox.filesystem.denyRead, expected);
       assert.deepEqual(settings.permissions.deny, [
+        ...WEB_DENY_RULES,
         ...expected.map((file) => `Read(/${file})`),
         `Read(/${path.join(runnerRoot, "_diag")}/**)`,
       ]);

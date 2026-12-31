@@ -48,6 +48,12 @@ if [[ "${INSTALL_BWRAP:-true}" == "true" ]]; then
 fi
 
 [[ ${REMOVE_SUDO:-false} == true ]] || exit 0
+# Why: agents reach the open web. A self-hosted runner may need its own network, for example for DNS.
+if [[ ${RUNNER_HOSTING:-} == github-hosted ]] &&
+  ! sudo bash "${BASH_SOURCE[0]%/*}/block-private-addresses.sh" "$(id -u)"; then
+  echo "::error::cannot block the runner's private network"
+  exit 1
+fi
 sock=/var/run/docker.sock
 if [[ -e $sock ]]; then
   sudo chmod 600 "$sock"

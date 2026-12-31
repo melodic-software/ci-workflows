@@ -124,7 +124,7 @@ async function runStage(
       model: TEST_MODELS.claude,
       maxTurns: 10,
       allowedTools: ["read"],
-      sandbox: { workspaceDir: repo, allowNetworkHosts: [], readOnlyPaths: [], mode: "external" },
+      sandbox: { workspaceDir: repo, readOnlyPaths: [], mode: "external" },
       traceparent: "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01",
       credential: {
         provider: "env",

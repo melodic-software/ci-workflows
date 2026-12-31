@@ -92,7 +92,6 @@ test("both credential legs of research start Claude with web tools and without s
         permissionMode: options["permission-mode"],
         sandbox: {
           workspaceDir: workspace,
-          allowNetworkHosts: [],
           readOnlyPaths: [],
           mode: "external",
         },

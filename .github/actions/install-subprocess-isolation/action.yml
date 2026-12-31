@@ -5,7 +5,9 @@ description: >-
   them only when that install fails (three tries, dpkg repaired between tries,
   every apt-get and dpkg call and backoff inside one budget), lifts the AppArmor user-namespace
   restriction on GitHub-hosted runners, and fails closed without either tool.
-  With remove-sudo, it then makes the docker socket root-only and drops the
+  With remove-sudo, it then blocks private, link-local and cloud host addresses
+  for the runner user on GitHub-hosted runners, makes the docker socket
+  root-only, and drops the
   sudo rules granted to the runner user, its uid or its groups, in
   /etc/sudoers and /etc/sudoers.d. No Actions cache: actions/cache unpacks with
   tar -P while sudo still works, so whoever writes an entry could write any
@@ -25,7 +27,8 @@ inputs:
     default: "true"
   remove-sudo:
     description: >-
-      `true` to remove sudo and docker access after the install. This edits the
+      `true` to remove sudo, docker and, on GitHub-hosted runners, private
+      network access after the install. This edits the
       host's /etc/sudoers and deletes whole sudoers.d files, so shared group
       rules such as %sudo go for every account: use it only on a runner that is
       discarded after the job.

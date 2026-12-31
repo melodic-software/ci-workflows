@@ -46,7 +46,6 @@ async function runWith(response: {
         allowedTools: ["read"],
         sandbox: {
           workspaceDir: tempRoot,
-          allowNetworkHosts: ["api.anthropic.com"],
           readOnlyPaths: [],
           mode: "external",
         },

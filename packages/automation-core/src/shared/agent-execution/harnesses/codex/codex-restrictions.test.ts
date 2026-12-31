@@ -28,21 +28,7 @@ test("codexDriver fails closed on unsupported restrictions, incompatible models,
       {
         sandbox: {
           workspaceDir: process.cwd(),
-          allowNetworkHosts: [],
           readOnlyPaths: ["/tmp"],
-          mode: "external",
-        },
-      },
-      {},
-      "HARNESS_CAPABILITY_UNSUPPORTED",
-    ],
-    [
-      "allowNetworkHosts",
-      {
-        sandbox: {
-          workspaceDir: process.cwd(),
-          allowNetworkHosts: ["api.openai.com"],
-          readOnlyPaths: [],
           mode: "external",
         },
       },

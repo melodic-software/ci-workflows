@@ -4,6 +4,7 @@ import path from "node:path";
 import type { AgentInvocation } from "#shared/kernel/index.ts";
 
 import { TEST_MODELS } from "../../invocation-models.fixture.ts";
+import type { PreparedHarnessInvocation } from "../types.ts";
 
 function findPackageRoot(startDir: string): string {
   let current = startDir;
@@ -35,7 +36,6 @@ function makeCodexInvocation(overrides?: Partial<AgentInvocation>): AgentInvocat
     allowedTools: [],
     sandbox: {
       workspaceDir: process.cwd(),
-      allowNetworkHosts: [],
       readOnlyPaths: [],
       mode: "external",
     },
@@ -55,4 +55,7 @@ function makeCodexInvocation(overrides?: Partial<AgentInvocation>): AgentInvocat
   };
 }
 
-export { HOSTED_ENV, makeCodexInvocation, PACKAGE_ROOT };
+const readCodexConfig = (prepared: PreparedHarnessInvocation): string =>
+  fs.readFileSync(path.join(prepared.env.CODEX_HOME ?? "", "config.toml"), "utf8");
+
+export { HOSTED_ENV, makeCodexInvocation, PACKAGE_ROOT, readCodexConfig };

@@ -121,7 +121,7 @@ function buildCapabilityCloudBindingNotes(capability: AdHocCapability): readonly
     return [
       "## Cloud Execution Binding (`retro-audit`)",
       "",
-      "- Cloud checkouts are shallow (`fetch-depth: 1`), network and PR APIs are disabled, and shell execution is unavailable in `readonly` mode. Mine in-tree code, comments, docs, and any staged `.automation-context/` artifacts, and note unavailable git or PR history rather than failing.",
+      "- Cloud checkouts are shallow (`fetch-depth: 1`), no GitHub login is available, and shell execution is unavailable in `readonly` mode. Mine in-tree code, comments, docs, and any staged `.automation-context/` artifacts, and note unavailable git or PR history rather than failing.",
       "- In `draft-pr` or `pr` mode, leave verified edits strictly inside `$PWD` for single-commit patch export.",
       "",
     ];

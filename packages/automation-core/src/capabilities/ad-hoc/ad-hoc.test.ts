@@ -192,7 +192,6 @@ test("ad-hoc-draft grants write effects in Claude driver while ad-hoc stays stri
     disallowedTools: ["WebFetch", "WebSearch"],
     sandbox: {
       workspaceDir: "/tmp/repo",
-      allowNetworkHosts: [],
       readOnlyPaths: [],
       mode: "external" as const,
     },

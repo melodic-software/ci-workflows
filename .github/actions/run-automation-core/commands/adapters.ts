@@ -132,7 +132,6 @@ function readSandboxPolicy(payload: InvokePayload, workingDir: string): SandboxP
   ];
   return {
     workspaceDir: workingDir,
-    allowNetworkHosts: toStringArray(payload.allowNetworkHosts),
     readOnlyPaths,
     mode: isExternal ? "external" : "bwrap",
   };

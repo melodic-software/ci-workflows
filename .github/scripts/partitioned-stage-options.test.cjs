@@ -10,7 +10,7 @@ const { evaluate } = require("./actions-expression.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const READ_ONLY_TOOLS = "Read\nGrep\nGlob";
-const DENIED_TOOLS = "Bash\nEdit\nWrite\nWebFetch\nWebSearch";
+const LOADED_TOOLS = `${READ_ONLY_TOOLS}\nWebFetch\nWebSearch`;
 
 function readWorkflow(name) {
   return parseWorkflow(fs.readFileSync(path.join(__dirname, "../workflows", name), "utf8"));
@@ -66,7 +66,7 @@ async function resolveMutationLeg(jobName, partition) {
 function pick(resolved) {
   return {
     allowed: resolved["allowed-tools"],
-    denied: resolved["disallowed-tools"],
+    loaded: resolved.tools,
     exportPatch: resolved["export-patch"],
     context: resolved["context-artifact"],
     ref: resolved["checkout-ref"],
@@ -82,7 +82,7 @@ test("both mutation agent stages stay read-only and export no patch on either le
   });
   const generated = {
     allowed: READ_ONLY_TOOLS,
-    denied: DENIED_TOOLS,
+    loaded: LOADED_TOOLS,
     exportPatch: "false",
     context: "plan-context",
     ref: "a".repeat(40),

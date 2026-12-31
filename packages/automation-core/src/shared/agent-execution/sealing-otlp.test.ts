@@ -63,7 +63,6 @@ test("withTranscriptSealing and startLocalOtlpReceiver seal scrubbed artifacts a
       allowedTools: ["read"],
       sandbox: {
         workspaceDir: tempRoot,
-        allowNetworkHosts: [],
         readOnlyPaths: [],
         mode: "external",
       },

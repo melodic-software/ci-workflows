@@ -206,17 +206,8 @@ export function assertRunnerTempReadBlocked(): void {
   );
 }
 
-export function resolveClaudeAllowedDomains(
-  toolProfile: string | undefined,
-  allowNetworkHosts: readonly string[],
-): readonly string[] {
-  const defaultDomains = toolProfile === "readonly-verify" ? [] : ["github.com", "api.github.com"];
-  return [...new Set([...defaultDomains, ...allowNetworkHosts])];
-}
-
 export function buildClaudeSettingsDocument(params: {
   readonly sandboxEnabled: boolean;
-  readonly allowedDomains: readonly string[];
   readonly denyRead: readonly string[];
   readonly writeLimits: ReturnType<typeof writeLimits>;
   readonly secretEnvNames: readonly string[];
@@ -242,7 +233,8 @@ export function buildClaudeSettingsDocument(params: {
             credentials: {
               envVars: params.secretEnvNames.map((name) => ({ name, mode: "deny" })),
             },
-            network: { allowedDomains: params.allowedDomains },
+            // Every host except those that the deny rules name. Measured with Claude Code 2.1.358. The documented WebFetch(domain:*) allow rule would also skip the auto mode check of each fetch: https://code.claude.com/docs/en/permissions#allow-or-deny-every-fetch
+            network: { allowedDomains: ["*"] },
             filesystem: {
               allowWrite: params.writeLimits.allowed,
               denyRead: params.denyRead,
@@ -258,7 +250,7 @@ export function buildClaudeSettingsDocument(params: {
       : {}),
     permissions: {
       defaultMode: params.permissionMode ?? "acceptEdits",
-      deny: [...readDenyRules(params.denyRead), ...readOnlyWriteDeny, ...params.denyRules],
+      deny: [...params.denyRules, ...readDenyRules(params.denyRead), ...readOnlyWriteDeny],
       disableBypassPermissionsMode: "disable",
       // Why: the sandbox limits only the shell, and auto mode may let an edit outside the repository through.
       blockWritesOutsideWorkingDirectories: true,
