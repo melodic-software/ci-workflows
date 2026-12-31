@@ -52,11 +52,19 @@ test("videos and images are collected, other files are not", () => {
     putMedia(checkout, {
       "first/a b.webm": "video",
       "second/a b.webm": "video",
+      ".named-after-a-hidden-path/video.webm": "video",
       "shot.png": "image",
       "notes.txt": "text",
     }),
   );
-  assert.deepEqual(files, ["first/a b.webm", "second/a b.webm", "shot.png"]);
+  assert.deepEqual(files, [
+    ".named-after-a-hidden-path/video.webm",
+    "first/a b.webm",
+    "second/a b.webm",
+    "shot.png",
+  ]);
+  const action = parseWorkflow(fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"));
+  assert.equal(action.runs.steps.at(-1).with["include-hidden-files"], true);
 });
 
 test("a run without media uploads nothing", () => {

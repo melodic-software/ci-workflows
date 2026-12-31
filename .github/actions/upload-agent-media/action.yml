@@ -21,6 +21,7 @@ runs:
       with:
         name: automation-media-${{ env.LANE_LEG_JOB_ID }}-${{ github.run_attempt }}
         path: ${{ steps.collect.outputs.path }}
+        include-hidden-files: true
         retention-days: 7
         if-no-files-found: error
         overwrite: false
