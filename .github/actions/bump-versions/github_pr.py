@@ -84,22 +84,29 @@ def pr_body(
     policy_path: str,
     notes: list[str],
 ) -> str:
-    summary = "\n".join(
-        f"- {r['tool']} {r['current']} -> {r['target']} ([release]({r['releaseUrl']})),"
-        + (
-            f" a {r['class']} release that fixes {', '.join(r['securityBypass'])}, the"
-            " GitHub-reviewed security advisories its pin is affected by, so it skips the"
-            " cooldown"
-            if r.get("securityBypass")
-            else f" a {r['class']} release past its {r['targetCooldown']}-day cooldown"
+    summary = (
+        "\n".join(
+            f"- {r['tool']} {r['current']} -> {r['target']} ([release]({r['releaseUrl']})),"
+            + (
+                f" a {r['class']} release that fixes {', '.join(r['securityBypass'])}, the"
+                " GitHub-reviewed security advisories its pin is affected by, so it skips the"
+                " cooldown"
+                if r.get("securityBypass")
+                else f" a {r['class']} release past its {r['targetCooldown']}-day cooldown"
+            )
+            for r in rows
         )
-        for r in rows
-    ) + manifest_table(rows) or "- No version changed."
-    changes = "\n".join(
-        f"- `{e['path']}`: `{e['old']}` -> `{e['new']}`"
-        for r in rows
-        for e in r["edits"]
-    ) or "- No pin changed."
+        + manifest_table(rows)
+        or "- No version changed."
+    )
+    changes = (
+        "\n".join(
+            f"- `{e['path']}`: `{e['old']}` -> `{e['new']}`"
+            for r in rows
+            for e in r["edits"]
+        )
+        or "- No pin changed."
+    )
     verification = (
         "\n".join(f"- {r['tool']}: {r['verification']}" for r in rows)
         or "- Nothing was checked."

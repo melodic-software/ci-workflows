@@ -25,7 +25,6 @@ after(() => fs.rmSync(temporary, { recursive: true, force: true }));
 
 const NO_TEMPLATE = "{}";
 
-/** The findings of the contract check for one body: empty when it passes. */
 function contractFindings(body) {
   const scratch = fs.mkdtempSync(path.join(temporary, "case-"));
   fs.writeFileSync(path.join(scratch, "title.txt"), "chore: fixture\n");
@@ -150,7 +149,6 @@ const bumpRow = {
 
 const writtenBody = "## Summary\n\nAdds it.\n\n## Fix\n\nAdds it.\n\n## Verification\n\nTests.";
 
-/** Each generator, by the file that holds it: its bodies with an issue, without one and empty. */
 const GENERATORS = {
   "packages/automation-core/src/capabilities/code-simplification/simplify-result.ts": {
     bodies: () =>
@@ -224,7 +222,6 @@ for (const [file, { bodies }] of Object.entries(GENERATORS)) {
   });
 }
 
-/** What source that writes a body, or hands one to GitHub, looks like. */
 const WRITES_A_BODY = new RegExp(
   [
     String.raw`renderPrBriefing\(`,
@@ -249,10 +246,6 @@ const ISSUE_TEXT = "writes issue text, not a pull request body";
 const RUN_ABOVE = "a generator in GENERATORS";
 const CARRIES = "sends or passes on a body that a generator above wrote";
 
-/**
- * Every file with such a line, and how many: a new one, or one more in a known file, fails until
- * its body is run above or it is shown to write none.
- */
 const KNOWN_SITES = {
   ".github/actions/build-sync-pr-body/build-body.sh": [2, RUN_ABOVE],
   ".github/actions/bump-versions/github_pr.py": [3, RUN_ABOVE],

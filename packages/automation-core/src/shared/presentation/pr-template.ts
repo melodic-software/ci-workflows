@@ -6,6 +6,7 @@ import {
   sanitizeInlineText,
   sanitizeMultilineText,
   visibleProse,
+  visibleText,
   ZERO_WIDTH_SPACE,
 } from "./sanitizer.ts";
 import { boundCommentBody, GITHUB_COMMENT_LIMIT } from "./sticky-comment.ts";
@@ -60,7 +61,7 @@ type RequiredHeading = (typeof REQUIRED_PR_SECTIONS)[number]["heading"];
 
 function lacksSections(body: string): (typeof REQUIRED_PR_SECTIONS)[number][] {
   const written = [...parsePrTemplateSections(body)]
-    .filter(([, content]) => content.replaceAll(/<!--[\s\S]*?-->/g, "").trim().length > 0)
+    .filter(([, content]) => visibleText(content).trim().length > 0)
     .map(([heading]) => heading.trim().toLowerCase());
   return REQUIRED_PR_SECTIONS.filter(({ heading, aliases }) =>
     [heading, ...aliases].every((name) => !written.includes(name.toLowerCase())),
