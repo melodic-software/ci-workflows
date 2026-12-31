@@ -13,6 +13,7 @@ import {
 import { HARNESS_SPEC, parseSingleExecutionStage } from "./stage-parsers.ts";
 import type {
   ConfigWarning,
+  HarnessSettings,
   McpServerConfig,
   Rejection,
   ResolvedAutomationConfig,
@@ -25,19 +26,31 @@ import {
   KEBAB_CASE,
   readEnumValue,
   readOptionalEnumValue,
+  readOptionalInteger,
   readOptionalString,
   readRequiredText,
   rejectFound,
+  rejectKeysOutside,
   rejectUnknownKeys,
+  unknownKeyMessage,
 } from "./validators.ts";
 
 const EXECUTION_KEYS: ReadonlySet<string> = new Set([
   "defaultHarness",
   "harnesses",
+  "harnessSettings",
   "mcpServers",
   "stages",
   "stageOverrides",
 ] satisfies (keyof ResolvedAutomationConfig["execution"] | "stageOverrides")[]);
+
+const HARNESSES_WITH_SETTINGS: ReadonlySet<string> = new Set([
+  "claude-code",
+] satisfies (keyof HarnessSettings)[]);
+
+const CLAUDE_CODE_KEYS: ReadonlySet<string> = new Set(["maxSubagents"] satisfies (keyof NonNullable<
+  HarnessSettings["claude-code"]
+>)[]);
 
 const MCP_SERVER_KEYS: ReadonlySet<string> = new Set([
   "name",
@@ -134,6 +147,36 @@ function parseMcpServerList(raw: unknown, rejections: Rejection[]): readonly Mcp
   return result;
 }
 
+const harnessWithoutSettingsMessage = (key: string): string =>
+  HARNESS_SPEC.allowed.some((harness) => harness === key)
+    ? `The harness "${key}" has no settings, because only claude-code can start subagents here. Fix: delete this entry. Not a fix: giving it the settings of claude-code`
+    : unknownKeyMessage("harness", key);
+
+function parseHarnessSettings(raw: unknown, rejections: Rejection[]): HarnessSettings {
+  const path = "execution.harnessSettings";
+  if (raw === undefined || !acceptsObject(raw, path, "harness settings", rejections)) {
+    return DEFAULT_AUTOMATION_CONFIG.execution.harnessSettings;
+  }
+  rejectKeysOutside(raw, HARNESSES_WITH_SETTINGS, path, rejections, harnessWithoutSettingsMessage);
+  const claudeCode = raw["claude-code"];
+  const claudePath = `${path}.claude-code`;
+  if (
+    claudeCode === undefined ||
+    !acceptsObject(claudeCode, claudePath, "claude-code settings", rejections)
+  ) {
+    return {};
+  }
+  rejectUnknownKeys(claudeCode, CLAUDE_CODE_KEYS, claudePath, rejections, "claude-code setting");
+  return {
+    "claude-code": definedOptions({
+      maxSubagents: readOptionalInteger(claudeCode, "maxSubagents", claudePath, rejections, {
+        min: 1,
+        max: 256,
+      }),
+    }),
+  };
+}
+
 function applyStageMap(params: {
   readonly rawMap: unknown;
   readonly path: string;
@@ -194,6 +237,7 @@ export function parseExecutionSeam(
   return {
     defaultHarness,
     harnesses,
+    harnessSettings: parseHarnessSettings(raw.harnessSettings, rejections),
     mcpServers: parseMcpServerList(raw.mcpServers, rejections),
     stages,
   };

@@ -390,8 +390,8 @@ jobs:
           remove-sudo: "true"
       - name: Test that the runner user reaches the internet and no private address
         run: bash .github/actions/install-subprocess-isolation/check-private-addresses.sh 10.1.0.1 100.64.0.1 168.63.129.16 169.254.169.254 172.31.0.1 192.168.0.1
-      - name: Test that Claude Code cannot read its login
-        run: node --test packages/automation-core/test/login-reads.check.ts
+      - name: Test what Claude Code and its subagents can reach
+        run: node --test packages/automation-core/test/*.check.ts
 
   check-callers:
     name: Check Callers

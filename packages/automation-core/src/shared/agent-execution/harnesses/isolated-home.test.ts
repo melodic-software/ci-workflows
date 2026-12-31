@@ -52,7 +52,10 @@ test("a folder that cannot be deleted is one warning, and the files of the run a
 
   const lines = written.mock.calls.map((call) => String(call.arguments[0])).join("");
   written.mock.restore();
-  assert.match(lines, /^::warning [^\n]*EACCES[^\n]*\n$/u);
+  assert.match(
+    lines,
+    /^::warning [^\n]*EACCES[^\n]* 1 files with settings[^\n]*credentials[^\n]*\n$/u,
+  );
   assert.equal(fs.existsSync(settings), false);
   assert.equal(fs.existsSync(kept), true);
   refused.mock.restore();

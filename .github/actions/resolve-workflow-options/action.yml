@@ -220,6 +220,9 @@ outputs:
   harness-problems-json:
     description: Resolved `harness-problems-json` option.
     value: ${{ steps.resolve.outputs.harness-problems-json }}
+  harness-settings:
+    description: Resolved `harness-settings` option.
+    value: ${{ steps.resolve.outputs.harness-settings }}
   has-primary-credential:
     description: Resolved `has-primary-credential` option.
     value: ${{ steps.resolve.outputs.has-primary-credential }}

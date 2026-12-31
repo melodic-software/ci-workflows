@@ -93,7 +93,7 @@ function buildCapabilityCloudBindingNotes(capability: AdHocCapability): readonly
       "",
       "- Edit strictly inside `$PWD`. NEVER create separate git worktrees (`agent-stage-export-patch.sh` diffs `$PWD` only, so edits in separate worktrees are silently lost).",
       "- NEVER run `git push` or create pull requests; leave verified edits in `$PWD` for single-commit patch export.",
-      "- Run single-agent verification in-place (no subagent spawning tool is available in cloud runs).",
+      "- Run single-agent verification in-place, without subagents.",
       "",
     ];
   }
