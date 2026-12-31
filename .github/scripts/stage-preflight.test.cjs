@@ -12,19 +12,18 @@ const ACTION = path.join(__dirname, "../actions/setup-agent-runner");
 const SCRIPT = "stage-preflight.sh";
 const INSTALLER = "pr-require-checks/check-contract/install-gh-preflight.sh";
 
-function setUp(exportPatch) {
+const WORKING_INSTALLER = `mkdir -p "$RUNNER_TEMP/ci-workflows/bin"
+printf '#!/bin/sh\\necho "$GH_PREFLIGHT_PROVIDERS $*"\\n' >"$RUNNER_TEMP/ci-workflows/bin/gh-preflight"
+`;
+
+function runSetup(exportPatch, installerText = WORKING_INSTALLER) {
   const root = makeTemporaryDirectory("agent-preflight-");
   const script = path.join(root, "setup-agent-runner", SCRIPT);
   const installer = path.join(root, INSTALLER);
   fs.mkdirSync(path.dirname(script));
   fs.mkdirSync(path.dirname(installer), { recursive: true });
   fs.copyFileSync(path.join(ACTION, SCRIPT), script);
-  fs.writeFileSync(
-    installer,
-    `mkdir -p "$RUNNER_TEMP/ci-workflows/bin"
-printf '#!/bin/sh\\necho "$GH_PREFLIGHT_PROVIDERS $*"\\n' >"$RUNNER_TEMP/ci-workflows/bin/gh-preflight"
-`,
-  );
+  fs.writeFileSync(installer, installerText);
   fs.writeFileSync(path.join(root, "sudo"), '#!/bin/sh\nexec "$@"\n', { mode: 0o755 });
   const pathFile = path.join(root, "github-path");
   const tools = path.join(root, "tools");
@@ -35,9 +34,15 @@ printf '#!/bin/sh\\necho "$GH_PREFLIGHT_PROVIDERS $*"\\n' >"$RUNNER_TEMP/ci-work
       RUNNER_TEMP: root,
       GITHUB_PATH: pathFile,
       PREFLIGHT_TOOLS_DIR: tools,
+      PREFLIGHT_TIME_LIMIT: "3",
       OPTIONS_JSON: JSON.stringify({ "export-patch": exportPatch }),
     },
   });
+  return { pathFile, setup, tools };
+}
+
+function setUp(exportPatch) {
+  const { pathFile, setup, tools } = runSetup(exportPatch);
   assert.equal(setup.status, 0, setup.stderr);
   return { pathFile, tools };
 }
@@ -55,6 +60,12 @@ test("gh-preflight takes its rules from the standards checkout of the agent", ()
     agent.stdout,
     "/the/standards/components/preflight-providers/manifest.json check --changed\n",
   );
+});
+
+test("a download that hangs is stopped and leaves no command behind", () => {
+  const { pathFile, setup } = runSetup("true", "sleep 20\n");
+  assert.equal(setup.status, 124);
+  assert.equal(fs.existsSync(pathFile), false);
 });
 
 test("a stage that exports no patch gets no command", () => {
