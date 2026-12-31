@@ -3,7 +3,7 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-: "${GITHUB_OUTPUT?}" "${RUNNER_TEMP?}" "${STAGE?}" "${LEG_ID?}" "${RUN_ATTEMPT?}" "${BASE_SHA?}"
+: "${GITHUB_OUTPUT?}" "${RUNNER_TEMP?}" "${STAGE?}" "${LEG_ID?}" "${GITHUB_RUN_ATTEMPT?}" "${BASE_SHA?}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../actions/_shared/workflow-command.sh
 source "$SCRIPT_DIR/../actions/_shared/workflow-command.sh"
@@ -55,7 +55,7 @@ drop_deleted_and_behind_links_from_index() {
     git_isolated update-index -z --force-remove --stdin
 }
 
-patch_name="automation-patch-${STAGE}-${LEG_ID}-${RUN_ATTEMPT}.patch"
+patch_name="automation-patch-${STAGE}-${LEG_ID}-${GITHUB_RUN_ATTEMPT}.patch"
 patch_path="$RUNNER_TEMP/$patch_name"
 git_isolated read-tree "$BASE_SHA"
 excluded_placeholders="$isolated/excluded-placeholders"

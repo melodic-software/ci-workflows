@@ -32,7 +32,7 @@ export function exportPatch({ root, repo, baseSha }, { stage, standardsDir = "" 
       ...RUNNER,
       STAGE: stage,
       LEG_ID: "primary",
-      RUN_ATTEMPT: "1",
+      GITHUB_RUN_ATTEMPT: "1",
       BASE_SHA: baseSha,
       STANDARDS_DIR: standardsDir,
       RUNNER_TEMP: root,

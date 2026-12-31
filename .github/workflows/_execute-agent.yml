@@ -428,7 +428,6 @@ jobs:
         env:
           STAGE: ${{ inputs.stage }}
           LEG_ID: ${{ inputs.leg-id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
           BASE_SHA: ${{ steps.base-sha.outputs.sha }}
           SETUP_OUTPUTS: ${{ steps.clean-setup.outputs.setup-outputs }}
           STANDARDS_DIR: ${{ steps.standards.outputs.path }}
