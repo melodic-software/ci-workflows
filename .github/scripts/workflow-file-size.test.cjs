@@ -33,7 +33,6 @@ const LEGACY_SCRIPT_LINE_LIMITS = Object.freeze({
   ".github/actions/collect-unblock-context/collect.cjs": 756,
   ".github/actions/pr-require-checks/check-queue-holds/check.mjs": 463,
   ".github/actions/publish-sync-pr/publish-pr.cjs": 674,
-  ".github/actions/publish-work-result/publish.mjs": 408,
   ".github/actions/reconcile-ci-budget-failover/policy.ts": 600,
   ".github/actions/reconcile-ci-budget-failover/repository-routing.ts": 483,
   ".github/actions/reconcile-ci-budget-failover/state-machine.ts": 536,

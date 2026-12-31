@@ -17,6 +17,10 @@ inputs:
     description: Positive integer issue number allocated to the run.
     required: false
     default: ""
+  standards-path:
+    description: Checkout of melodic-software/standards, for the list of trusted accounts.
+    required: false
+    default: ""
   options-json:
     description: Optional JSON object carrying `slot-id`, `artifact-name`, `output-dir`, `pushed`, `branch`, `default-branch`, `normalized-body-file`, `summary-payload`, `resolve-outcome`, `resolve-failure-class`, `push-work-result`, and `push-rejected-reason`.
     required: false
@@ -47,6 +51,7 @@ runs:
         ISSUE_TOKEN: ${{ inputs.issue-token }}
         SELECTED_ISSUE: ${{ inputs.selected-issue }}
         OPTIONS_JSON: ${{ inputs.options-json }}
+        STANDARDS_DIR: ${{ inputs.standards-path }}
       with:
         github-token: ${{ inputs.github-token }}
         script: >-
