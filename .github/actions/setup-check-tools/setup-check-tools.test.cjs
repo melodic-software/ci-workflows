@@ -260,7 +260,7 @@ test("a shallow checkout gets the history back to the merge base with the base b
   git(origin, "checkout", "--quiet", "trunk");
   for (const text of ["4", "5", "6"]) commitFiles(origin, { "a.txt": text });
 
-  for (const [BASE_BRANCH, branch, mergeBase] of [
+  for (const [BASE_REF, branch, mergeBase] of [
     ["", "trunk", fork],
     ["not-on-origin", "trunk", fork],
     ["parent/change", "parent/change", parent],
@@ -273,7 +273,7 @@ test("a shallow checkout gets the history back to the merge base with the base b
     const fetched = spawnSync("bash", [path.join(__dirname, "fetch-merge-base.sh")], {
       cwd: checkout,
       encoding: "utf8",
-      env: { ...process.env, BASE_BRANCH },
+      env: { ...process.env, BASE_REF },
     });
     assert.equal(fetched.status, 0, fetched.stderr);
     assert.equal(git(checkout, "merge-base", "HEAD", "origin/HEAD"), mergeBase);
@@ -308,7 +308,7 @@ test("every agent with a shell gets the tools first and the git hooks last", () 
     [undefined, "git-hooks"],
   );
   for (const step of parts) assert.match(step.if, /steps\.opts\.outputs\.has-shell == 'true'/u);
-  assert.match(parts[0].with["base-branch"], /outputs\.base-branch \|\| .*outputs\.base-ref/u);
+  assert.match(parts[0].with["base-ref"], /outputs\.base-branch \|\| .*outputs\.base-ref/u);
   const packages = uses.indexOf("install-agent-packages");
   assert.ok(uses.indexOf("setup-check-tools") < packages);
   assert.equal(uses.lastIndexOf("setup-check-tools"), packages + 1);

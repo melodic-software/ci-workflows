@@ -10,7 +10,7 @@ if [[ -n "${FETCH_TOKEN:-}" ]]; then
   export GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $login"
 fi
 
-branch="${BASE_BRANCH:-}"
+branch="${BASE_REF:-}"
 if [[ -z "$branch" ]] || ! git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
   branch="$(git ls-remote --symref origin HEAD | sed -n 's#^ref: refs/heads/\(.*\)[[:space:]]HEAD$#\1#p')"
 fi

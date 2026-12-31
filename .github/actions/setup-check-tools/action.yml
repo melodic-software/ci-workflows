@@ -15,7 +15,7 @@ inputs:
       before the agent.
     required: false
     default: tools
-  base-branch:
+  base-ref:
     description: Branch that the checks compare with; the default branch when it is empty or not on origin.
     required: false
     default: ""
@@ -47,6 +47,6 @@ runs:
       continue-on-error: true
       shell: bash
       env:
-        BASE_BRANCH: ${{ inputs.base-branch }}
+        BASE_REF: ${{ inputs.base-ref }}
         FETCH_TOKEN: ${{ github.token }}
       run: timeout --kill-after=10 300 bash "$GITHUB_ACTION_PATH/fetch-merge-base.sh"

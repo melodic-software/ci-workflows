@@ -326,8 +326,7 @@ jobs:
       - name: Give the agent the tools of the shared checks
         if: ${{ steps.opts.outputs.has-shell == 'true' }}
         uses: $/.github/actions/setup-check-tools
-        with:
-          { base-branch: "${{ steps.opts.outputs.base-branch || steps.opts.outputs.base-ref }}" }
+        with: { base-ref: "${{ steps.opts.outputs.base-branch || steps.opts.outputs.base-ref }}" }
 
       - name: Install the repository's locked packages
         if: ${{ steps.opts.outputs.export-patch == 'true' || inputs.stage == 'spec-verify' || inputs.install-packages == true }}
