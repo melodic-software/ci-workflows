@@ -7,6 +7,8 @@ here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 tools="${RUNNER_TEMP%/}/check-tools"
 bin="$tools/python/bin"
 missing="$tools/missing-tools"
+library="$STANDARDS_CHECKOUT/components/cloud-environment/setup.sh"
+room_in_one_problem=220
 
 run_clean() {
   local seconds="$1"
@@ -34,29 +36,48 @@ install_tools() {
   printf 'AUTOMATION_CHECK_TOOLS_DIR=%s\n' "$tools" >>"${GITHUB_ENV:?}"
 }
 
+install_system_packages() {
+  mkdir -p "$tools/home" "$tools/tmp"
+  run_clean 180 bash "$here/install-system-packages.sh" "$library" "$tools" ||
+    echo "::warning::The system packages of the shared checks could not be installed."
+}
+
 install_git_hooks() {
+  local hooks
+  hooks="$(git rev-parse --path-format=absolute --git-path hooks)" || return
   : >"$missing"
-  run_clean 90 bash "$here/install-git-hooks.sh" "$STANDARDS_CHECKOUT/components/cloud-environment/setup.sh" "$tools" ||
+  run_clean 90 bash "$here/install-git-hooks.sh" "$library" "$tools" ||
     printf 'git-hooks\tlefthook install stopped before the end\n' >>"$missing"
+  find "$hooks" -mindepth 1 ! -name pre-commit ! -name prepare-commit-msg ! -name commit-msg -delete
 }
 
 report_missing() {
-  local tool reason
+  local subject="$1" tool reason
   while IFS=$'\t' read -r tool reason; do
     echo "::warning::The agent runs without $tool: $reason"
-    jq -nc --arg tool "$tool" --arg reason "$reason" \
-      '{category: "silent-degradation", tool: $tool, silentFailure: true, summary: "The agent ran without \($tool): \($reason)"}' \
-      >>"${RUNNER_TEMP%/}/check-tools-harness-problems.jsonl"
   done <"$missing"
+  jq -Rnc --arg subject "$subject" --argjson room "$room_in_one_problem" '
+    reduce (inputs | split("\t")[0] | split(":")[0] | split("/")[-1]) as $name ([];
+      if length > 0 and (.[-1] + $name | length) < $room then .[-1] += ", " + $name else . + [$name] end)
+    | .[]
+    | {category: "silent-degradation", subject: $subject, silentFailure: true, summary: "The agent ran without: \(.)"}
+  ' <"$missing" >>"${RUNNER_TEMP%/}/check-tools-harness-problems.jsonl"
 }
 
 case "$part" in
-  tools) install_tools ;;
-  git-hooks) install_git_hooks ;;
+  system-packages) install_system_packages ;;
+  tools)
+    subject="check tools"
+    install_tools
+    ;;
+  git-hooks)
+    subject="git-hooks"
+    install_git_hooks
+    ;;
   *) exit 2 ;;
 esac
 if [[ -s "$missing" ]]; then
   cat "$tools"/*.log
-  report_missing
+  report_missing "$subject"
 fi
 echo "Setting up the $part took $SECONDS s."

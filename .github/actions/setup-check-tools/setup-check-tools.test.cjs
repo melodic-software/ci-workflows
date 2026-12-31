@@ -17,13 +17,18 @@ const DIFFERENCES = require("./differences.json");
 
 const CLOUD = "components/cloud-environment";
 const HOST_TOOLS =
-  "awk base64 bash cat chmod cp date dirname env git grep gzip head install jq ln mkdir mktemp mv rm sed sha256sum sort tar timeout tr uname".split(
+  "awk base64 bash cat chmod cp date dirname env find git grep gzip head install jq ln mkdir mktemp mv rm sed sha256sum sort tar timeout tr uname".split(
     " ",
   );
 const RECORD = 'env >>"$(dirname "$0")/../environment"\n';
 const FAIL = `#!/bin/sh\n${RECORD}exit 1\n`;
 const UV_WITH_VENV_ONLY = `#!/bin/sh\n${RECORD}for last; do :; done\n[ "$1" = venv ] && mkdir -p "$last/bin"\n`;
-const LEFTHOOK = `#!/bin/sh\n${RECORD}echo hook >.git/hooks/pre-commit\n`;
+const HOOKS_OF_A_COMMIT = ["commit-msg", "pre-commit", "prepare-commit-msg"];
+const OTHER_HOOKS = ["post-checkout", "post-index-change", "pre-push", "reference-transaction"];
+const LEFTHOOK = `#!/bin/sh\n${RECORD}for hook in ${[...HOOKS_OF_A_COMMIT, ...OTHER_HOOKS].join(" ")}; do
+  echo hook >.git/hooks/$hook
+done
+`;
 
 const read = (...parts) => fs.readFileSync(path.join(...parts), "utf8");
 const bareName = (tool) => tool.split("/").at(-1);
@@ -59,7 +64,12 @@ function makeRunner(commands) {
     const file = path.join(root, "check-tools-harness-problems.jsonl");
     return fs.existsSync(file) ? read(file).trim().split("\n").map(JSON.parse) : [];
   };
-  return { root, tools: path.join(root, "check-tools"), run, problems };
+  const tools = path.join(root, "check-tools");
+  const missing = () => {
+    const lines = read(tools, "missing-tools").trim().split("\n");
+    return lines.map((line) => line.split("\t")[0]).filter(Boolean);
+  };
+  return { root, tools, run, problems, missing };
 }
 
 function runWithoutNetwork() {
@@ -87,8 +97,8 @@ function unexplained(listed, installed) {
 }
 
 test("a run gets every tool of the list in standards, or a written reason says why not", () => {
-  const { problems } = runWithoutNetwork();
-  const installed = new Set(problems().map(({ tool }) => bareName(tool)));
+  const { missing } = runWithoutNetwork();
+  const installed = new Set(missing().map(bareName));
   installed.delete("the packages of standards");
   const listed = listOfStandards();
   assert.ok(listed.size > 20 && installed.size > 20, `${listed.size} ${installed.size}`);
@@ -100,15 +110,46 @@ test("a run gets every tool of the list in standards, or a written reason says w
   }
 });
 
-test("tools that cannot be installed stop nothing, and each is a problem with its name", () => {
-  const { root, tools, result, problems } = runWithoutNetwork();
+test("tools that cannot be installed stop nothing, and the result of the run names each", async () => {
+  const { root, tools, result, problems, missing } = runWithoutNetwork();
   assert.equal(result.status, 0, result.stderr);
-  const named = problems().map(({ tool }) => bareName(tool));
+  const named = missing().map(bareName);
   for (const tool of ["biome", "shellcheck", "gh", "lychee", "gh-actions-lock", "gh-preflight"]) {
     assert.equal(named.filter((name) => name === tool).length, 1, tool);
   }
   assert.ok(named.includes("the packages of standards"));
   assert.ok(problems().every(({ category }) => category === "silent-degradation"));
+  assert.ok(problems().every(({ subject }) => subject === "check tools"));
+
+  const workspace = path.join(root, "workspace");
+  const own = { category: "tool-error", summary: "a problem that the agent recorded" };
+  fs.mkdirSync(path.join(workspace, ".automation-context"), { recursive: true });
+  fs.writeFileSync(
+    path.join(workspace, ".automation-context/harness-problems.jsonl"),
+    JSON.stringify(own),
+  );
+  const { executeCommandAsync } = await import("../run-automation-core/cli.ts");
+  const { RUNNER_TEMP, AUTOMATION_RUN_RESULT_FILE } = process.env;
+  Object.assign(process.env, { RUNNER_TEMP: root, AUTOMATION_RUN_RESULT_FILE: "" });
+  const { outputs } = await executeCommandAsync({
+    command: "report-harness-problems",
+    workspaceDir: workspace,
+    stage: "work-implementation",
+    payload: {},
+  });
+  for (const [name, value] of Object.entries({ RUNNER_TEMP, AUTOMATION_RUN_RESULT_FILE })) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+  const reported = JSON.parse(outputs["result-json"]).harnessProblems;
+  const names = reported.join(", ").split(/, |: /u);
+  assert.ok(named.length > 20 && reported.length <= 4, `${named.length} ${reported.length}`);
+  assert.deepEqual(
+    named.filter((name) => !names.includes(name)),
+    [],
+  );
+  assert.ok(reported.some((problem) => problem.includes(own.summary)));
+  assert.match(outputs["harness-problem-reports"], /"subject":"check tools"/u);
   assert.equal(read(root, "github-path"), `${tools}/python/bin\n`);
   assert.equal(read(root, "github-env"), `AUTOMATION_CHECK_TOOLS_DIR=${tools}\n`);
 });
@@ -116,7 +157,10 @@ test("tools that cannot be installed stop nothing, and each is a problem with it
 test("an installer that never starts is a problem too", () => {
   const { run, problems } = makeRunner({ curl: FAIL, npm: FAIL, uv: FAIL });
   assert.equal(run("install.sh", ["tools"]).status, 0);
-  assert.ok(problems().some(({ tool }) => tool === "the shared check tools"));
+  assert.deepEqual(
+    problems().map(({ summary }) => summary),
+    ["The agent ran without: the shared check tools, the packages of standards"],
+  );
 });
 
 test("the installation sees no variable of the job", () => {
@@ -155,7 +199,7 @@ done
 `;
 
   const install = (sha256) => {
-    const { root, tools, run, problems } = makeRunner({
+    const { root, tools, run, missing } = makeRunner({
       curl,
       npm: FAIL,
       sudo: FAIL,
@@ -167,7 +211,7 @@ done
     fs.writeFileSync(path.join(standards, CLOUD, "setup.sh"), pinned);
     run("install.sh", ["tools"], { env: { STANDARDS_CHECKOUT: standards } });
     return {
-      isMissing: problems().some(({ tool }) => tool === "gh"),
+      isMissing: missing().includes("gh"),
       isInstalled: fs.existsSync(path.join(tools, "python/bin/gh")),
     };
   };
@@ -175,10 +219,10 @@ done
   assert.deepEqual(install("0".repeat(64)), { isMissing: true, isInstalled: false });
 });
 
-test("the git hooks are installed in the checkout, and a failure is a problem", () => {
-  for (const [lefthook, installed, problem] of [
-    [LEFTHOOK, true, undefined],
-    [FAIL, false, "git-hooks"],
+test("only the hooks of a commit stay in the checkout, and a failure is a problem", () => {
+  for (const [lefthook, expected] of [
+    [LEFTHOOK, []],
+    [`${LEFTHOOK}exit 1\n`, ["The agent ran without: git-hooks"]],
   ]) {
     const { root, tools, run, problems } = makeRunner({ lefthook });
     const checkout = path.join(root, "checkout");
@@ -189,15 +233,18 @@ test("the git hooks are installed in the checkout, and a failure is a problem", 
     commitFiles(checkout, { "lefthook.yml": "pre-commit: {}\n" });
     const result = run("install.sh", ["git-hooks"], { cwd: checkout });
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(fs.existsSync(path.join(checkout, ".git/hooks/pre-commit")), installed);
+    assert.deepEqual(fs.readdirSync(path.join(checkout, ".git/hooks")).sort(), HOOKS_OF_A_COMMIT);
     const author = (key) => git(checkout, "config", "--local", `user.${key}`);
     assert.deepEqual([author("name"), author("email")], ["automation", "automation@localhost"]);
-    assert.equal(problems()[0]?.tool.split(":")[0], problem);
+    assert.deepEqual(
+      problems().map(({ summary }) => summary),
+      expected,
+    );
     assert.doesNotMatch(read(root, "environment"), /SECRET_OF_THE_JOB/u);
   }
 });
 
-test("a shallow checkout gets the history back to the merge base with the default branch", () => {
+test("a shallow checkout gets the history back to the merge base with the base branch of the run", () => {
   const root = makeTemporaryDirectory("merge-base-");
   const origin = path.join(root, "origin");
   fs.mkdirSync(origin);
@@ -205,26 +252,50 @@ test("a shallow checkout gets the history back to the merge base with the defaul
   git(origin, "config", "uploadpack.allowAnySHA1InWant", "true");
   commitFiles(origin, { "a.txt": "0" });
   const fork = commitFiles(origin, { "a.txt": "1" });
+  git(origin, "checkout", "--quiet", "-b", "parent/change");
+  const parent = commitFiles(origin, { "parent.txt": "1" });
   git(origin, "checkout", "--quiet", "-b", "change");
   for (const text of ["2", "3"]) commitFiles(origin, { "b.txt": text });
   const head = git(origin, "rev-parse", "HEAD");
   git(origin, "checkout", "--quiet", "trunk");
   for (const text of ["4", "5", "6"]) commitFiles(origin, { "a.txt": text });
 
-  const checkout = path.join(root, "checkout");
-  fs.mkdirSync(checkout);
-  git(checkout, "init", "--quiet");
-  git(checkout, "remote", "add", "origin", pathToFileURL(origin).href);
-  git(checkout, "fetch", "--quiet", "--depth=1", "origin", head);
-  git(checkout, "checkout", "--quiet", "--detach", head);
-  const fetched = spawnSync("bash", [path.join(__dirname, "fetch-merge-base.sh")], {
-    cwd: checkout,
-    encoding: "utf8",
-  });
-  assert.equal(fetched.status, 0, fetched.stderr);
-  assert.equal(git(checkout, "merge-base", "HEAD", "origin/HEAD"), fork);
-  assert.equal(git(checkout, "rev-parse", "--abbrev-ref", "origin/HEAD"), "origin/trunk");
-  assert.equal(git(checkout, "rev-parse", "HEAD"), head);
+  for (const [BASE_BRANCH, branch, mergeBase] of [
+    ["", "trunk", fork],
+    ["not-on-origin", "trunk", fork],
+    ["parent/change", "parent/change", parent],
+  ]) {
+    const checkout = fs.mkdtempSync(path.join(root, "checkout-"));
+    git(checkout, "init", "--quiet");
+    git(checkout, "remote", "add", "origin", pathToFileURL(origin).href);
+    git(checkout, "fetch", "--quiet", "--depth=1", "origin", head);
+    git(checkout, "checkout", "--quiet", "--detach", head);
+    const fetched = spawnSync("bash", [path.join(__dirname, "fetch-merge-base.sh")], {
+      cwd: checkout,
+      encoding: "utf8",
+      env: { ...process.env, BASE_BRANCH },
+    });
+    assert.equal(fetched.status, 0, fetched.stderr);
+    assert.equal(git(checkout, "merge-base", "HEAD", "origin/HEAD"), mergeBase);
+    assert.equal(git(checkout, "rev-parse", "--abbrev-ref", "origin/HEAD"), `origin/${branch}`);
+    assert.equal(git(checkout, "rev-parse", "HEAD"), head);
+  }
+});
+
+test("missing system packages are installed while sudo is there, and only then", () => {
+  const sudo = '#!/bin/sh\nprintf "%s\\n" "$*" >>"$(dirname "$0")/../sudo"\n';
+  const { root, run, problems } = makeRunner({ sudo });
+  assert.equal(run("install.sh", ["system-packages"]).status, 0);
+  assert.match(read(root, "sudo"), /^-n apt-get .* install .* gawk systemd$/mu);
+  assert.deepEqual(problems(), []);
+
+  const present = makeRunner({ sudo, gawk: FAIL, "systemd-analyze": FAIL });
+  assert.equal(present.run("install.sh", ["system-packages"]).status, 0);
+  assert.equal(fs.existsSync(path.join(present.root, "sudo")), false);
+
+  const { steps } = parseWorkflow(read(__dirname, "../setup-agent-runner/action.yml")).runs;
+  const step = steps.find((entry) => entry.with?.part === "system-packages");
+  assert.match(step.if, /has-shell == 'true'/u);
 });
 
 test("every agent with a shell gets the tools first and the git hooks last", () => {
@@ -237,6 +308,7 @@ test("every agent with a shell gets the tools first and the git hooks last", () 
     [undefined, "git-hooks"],
   );
   for (const step of parts) assert.match(step.if, /steps\.opts\.outputs\.has-shell == 'true'/u);
+  assert.match(parts[0].with["base-branch"], /outputs\.base-branch \|\| .*outputs\.base-ref/u);
   const packages = uses.indexOf("install-agent-packages");
   assert.ok(uses.indexOf("setup-check-tools") < packages);
   assert.equal(uses.lastIndexOf("setup-check-tools"), packages + 1);

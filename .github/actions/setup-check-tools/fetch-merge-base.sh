@@ -10,9 +10,12 @@ if [[ -n "${FETCH_TOKEN:-}" ]]; then
   export GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $login"
 fi
 
-branch="$(git ls-remote --symref origin HEAD | sed -n 's#^ref: refs/heads/\(.*\)[[:space:]]HEAD$#\1#p')"
+branch="${BASE_BRANCH:-}"
+if [[ -z "$branch" ]] || ! git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
+  branch="$(git ls-remote --symref origin HEAD | sed -n 's#^ref: refs/heads/\(.*\)[[:space:]]HEAD$#\1#p')"
+fi
 [[ -n "$branch" ]] || {
-  echo "::warning::The default branch is not known, so checks that compare with it cannot run."
+  echo "::warning::The base branch is not known, so checks that compare with it cannot run."
   exit 1
 }
 base="refs/remotes/origin/$branch"

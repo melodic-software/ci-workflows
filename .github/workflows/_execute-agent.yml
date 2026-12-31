@@ -163,8 +163,7 @@ jobs:
         if: ${{ runner.os == 'Linux' }}
         timeout-minutes: 10
         uses: $/.github/actions/install-subprocess-isolation
-        with:
-          remove-sudo: "true"
+        with: { remove-sudo: "true" }
 
       - name: Check out the trusted default-branch commit for setup
         if: ${{ steps.opts.outputs.pre-sandbox-command != '' }}
@@ -327,6 +326,8 @@ jobs:
       - name: Give the agent the tools of the shared checks
         if: ${{ steps.opts.outputs.has-shell == 'true' }}
         uses: $/.github/actions/setup-check-tools
+        with:
+          { base-branch: "${{ steps.opts.outputs.base-branch || steps.opts.outputs.base-ref }}" }
 
       - name: Install the repository's locked packages
         if: ${{ steps.opts.outputs.export-patch == 'true' || inputs.stage == 'spec-verify' || inputs.install-packages == true }}

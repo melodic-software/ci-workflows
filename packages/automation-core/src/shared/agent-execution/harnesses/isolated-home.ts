@@ -14,7 +14,6 @@ import {
 } from "../constants.ts";
 import { writeIsolatedOutputFile } from "../security.ts";
 
-// https://docs.npmjs.com/cli/v11/using-npm/config#yes: npx otherwise installs a missing command without asking when it has no terminal.
 export const MISSING_COMMAND_VARIABLES: Readonly<Record<string, string>> = Object.freeze({
   npm_config_yes: "false",
 });

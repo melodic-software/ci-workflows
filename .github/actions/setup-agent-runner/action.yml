@@ -51,3 +51,17 @@ runs:
         INSTALL_PLAYWRIGHT: ${{ inputs.install-playwright }}
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/stage-runtimes.sh"
+
+    - name: Read whether the agent gets a shell
+      id: options
+      if: ${{ runner.os == 'Linux' }}
+      shell: bash
+      env:
+        OPTIONS_JSON: ${{ inputs.options-json }}
+      run: jq -r '"has-shell=\(.["has-shell"] // false)"' <<<"$OPTIONS_JSON" >>"$GITHUB_OUTPUT"
+
+    - name: Install the system packages of the shared checks
+      if: ${{ steps.options.outputs.has-shell == 'true' }}
+      continue-on-error: true
+      uses: $/.github/actions/setup-check-tools
+      with: { part: system-packages }
