@@ -139,6 +139,7 @@ jobs:
       context-repo-ids: ${{ steps.prepare.outputs.context-repo-ids }}
       context-artifact: ${{ steps.prepare.outputs.artifact-name }}
       closes-issue: ${{ steps.prepare.outputs.closes-issue }}
+      evidence: ${{ steps.config.outputs.evidence }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
       allowed-harnesses: ${{ steps.config.outputs.allowed-harnesses }}
@@ -346,6 +347,7 @@ jobs:
     outputs:
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
       branch: ${{ steps.push.outputs.branch }}
+      head-sha: ${{ steps.push.outputs.head-sha }}
       pr-title: ${{ steps.evaluate.outputs.pr-title }}
       skip-status: ${{ steps.mint.outputs.skip-status }}
     steps:
@@ -470,6 +472,16 @@ jobs:
           WRITE_SUMMARY: "true"
         with:
           operation: ${{ steps.mint.outputs.token != '' && 'publish' || 'evaluate' }}
+          github-token: ${{ steps.mint.outputs.token }}
+      - name: Keep the recording with the pull request
+        if: ${{ !cancelled() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        uses: $/.github/actions/publish-evidence
+        with:
+          pr-number: ${{ steps.publish.outputs.pr-number }}
+          structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
+          commit: ${{ needs.push-ad-hoc-draft.outputs.head-sha }}
+          settings: ${{ needs.resolve-ad-hoc.outputs.evidence }}
           github-token: ${{ steps.mint.outputs.token }}
       - name: Upload canonical ad-hoc report and evidence artifact
         if: ${{ !cancelled() && steps.publish.outputs.report-dir != '' }}

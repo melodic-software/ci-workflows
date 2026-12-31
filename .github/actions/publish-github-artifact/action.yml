@@ -22,6 +22,12 @@ inputs:
     description: Optional head commit SHA to anchor Pull Request Artifacts.
     required: false
     default: ""
+  unassociated:
+    description: >-
+      `true` publishes a Pull Request Artifact that is tied to no commit, so a later push does not
+      hide it. An empty `commit` alone ties it to the head commit. Excludes `commit`.
+    required: false
+    default: "false"
   repository:
     description: Target repository in OWNER/REPO format.
     required: false
@@ -53,5 +59,6 @@ runs:
         ARTIFACT_NAME: ${{ inputs.name }}
         ARTIFACT_BODY_FILE: ${{ inputs.body-file }}
         ARTIFACT_COMMIT: ${{ inputs.commit }}
+        ARTIFACT_UNASSOCIATED: ${{ inputs.unassociated }}
         ARTIFACT_REPOSITORY: ${{ inputs.repository }}
       run: bash "$GITHUB_ACTION_PATH/publish.sh"

@@ -19,6 +19,11 @@ const DISCOVERY_KEYS: ReadonlySet<string> = new Set([
   "crossRepoRead",
 ] satisfies (keyof ResolvedAutomationConfig["discovery"])[]);
 
+const EVIDENCE_KEYS: ReadonlySet<string> = new Set([
+  "retentionDays",
+  "gracePeriodDays",
+] satisfies (keyof ResolvedAutomationConfig["evidence"])[]);
+
 const GARDENING_KEYS: ReadonlySet<string> = new Set([
   "enabled",
   "maxOpenPrs",
@@ -70,6 +75,26 @@ export function parseDiscoveryConfig(
   return {
     crossRepoRead:
       readOptionalBoolean(raw, "crossRepoRead", "discovery", rejections) ?? defaults.crossRepoRead,
+  };
+}
+
+export function parseEvidenceConfig(
+  raw: unknown,
+  rejections: Rejection[],
+): ResolvedAutomationConfig["evidence"] {
+  const defaults = DEFAULT_AUTOMATION_CONFIG.evidence;
+  if (raw === undefined) {
+    return defaults;
+  }
+  if (!acceptsObject(raw, "evidence", "evidence", rejections)) return defaults;
+  rejectUnknownKeys(raw, EVIDENCE_KEYS, "evidence", rejections, "evidence property");
+  return {
+    retentionDays:
+      readOptionalInteger(raw, "retentionDays", "evidence", rejections, { min: 1, max: 400 }) ??
+      defaults.retentionDays,
+    gracePeriodDays:
+      readOptionalInteger(raw, "gracePeriodDays", "evidence", rejections, { min: 0, max: 90 }) ??
+      defaults.gracePeriodDays,
   };
 }
 

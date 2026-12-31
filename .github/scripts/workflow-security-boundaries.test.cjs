@@ -22,6 +22,7 @@ const ALLOWLISTED_RETENTION_EXPRESSIONS = new Map([
     ".github/actions/publish-stage-telemetry/action.yml",
     expr("steps.stage.outputs.retention-days"),
   ],
+  [".github/actions/publish-evidence/action.yml", expr("fromJSON(inputs.settings).retentionDays")],
 ]);
 
 const LLM_SECRET_NAMES = Object.freeze([
@@ -121,7 +122,8 @@ function isValidRetentionDays(label, value, doc) {
     const stageStep = flattenSteps(doc?.runs?.steps).find((step) => step?.id === "stage");
     return isBoundedRetentionInteger(stageStep?.env?.RETENTION_DAYS);
   }
-  return false;
+  // The `evidence.retentionDays` setting, which its schema bounds.
+  return label === ".github/actions/publish-evidence/action.yml";
 }
 
 function delegatesToLlmWorkflow(usesRef) {

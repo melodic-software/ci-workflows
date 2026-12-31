@@ -220,6 +220,9 @@ outputs:
   setup-trusted-ref:
     description: Default-branch commit SHA that supplied `setup.preSandboxCommand` and its script digest, or empty.
     value: ${{ steps.run.outputs.setup-trusted-ref }}
+  evidence:
+    description: Resolved `evidence` settings as JSON.
+    value: ${{ steps.run.outputs.evidence }}
   setup-install-playwright:
     description: "`false` when the stage is off or trusted default-branch `automation.json` switches `setup.installPlaywright` off, else `true`."
     value: ${{ steps.run.outputs.setup-install-playwright }}

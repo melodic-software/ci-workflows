@@ -1,8 +1,9 @@
 name: Upload Agent Media
 description: >-
-  Upload the videos and images that an agent left in
-  `.automation-context/media` as one artifact of the run, when `scan-upload`
-  finds no credential in them. It cannot read text in a picture. Runs after the
+  Hand over the videos and images that an agent left in
+  `.automation-context/media` to a later job of the run, as an artifact kept one
+  day, when `scan-upload` finds no credential in them. `publish-evidence` keeps
+  them with the pull request. It cannot read text in a picture. Runs after the
   outputs of the stage were normalized, which sets `LANE_LEG_JOB_ID`, and before
   the patch export removes the folder. Never fails the job.
 
@@ -31,6 +32,6 @@ runs:
         name: automation-media-${{ env.LANE_LEG_JOB_ID }}-${{ github.run_attempt }}
         path: ${{ steps.collect.outputs.path }}
         include-hidden-files: true
-        retention-days: 7
+        retention-days: 1
         if-no-files-found: error
         overwrite: false

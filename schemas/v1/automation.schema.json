@@ -315,6 +315,25 @@
       }
     },
     "gardening": { "$ref": "./gardening.schema.json" },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How long the videos and images of agents are kept with their pull request.",
+      "properties": {
+        "retentionDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 400,
+          "description": "Days that the files are kept. GitHub can shorten this to the limit of the repository."
+        },
+        "gracePeriodDays": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 90,
+          "description": "Days after the pull request closes until its files are deleted."
+        }
+      }
+    },
     "implementation": {
       "type": "object",
       "additionalProperties": false,
