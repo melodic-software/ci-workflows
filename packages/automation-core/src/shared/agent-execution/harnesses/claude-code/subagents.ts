@@ -10,7 +10,7 @@ import { resolveClaudeLoadedTools } from "./tools.ts";
 
 const SUBAGENT_TOOLS: readonly string[] = Object.freeze(["Agent", "Workflow"]);
 
-// Why: Claude Code can also start a subagent on another machine, outside this sandbox: https://code.claude.com/docs/en/agent-sdk/typescript#agent
+// Subagents on another machine: https://code.claude.com/docs/en/agent-sdk/typescript#agent
 export const SUBAGENT_DENY_RULES: readonly string[] = Object.freeze(["Agent(isolation:remote)"]);
 
 export function dropUnusableLimit(invocation: AgentInvocation): AgentInvocation {
@@ -34,7 +34,7 @@ export function subagentEnv(
   return {
     CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: String(maxSubagents),
     CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS: String(maxSubagents),
-    // Why: when this wait ends, Claude Code stops its subagents and still reports success, so the time limit of the run has to come first: https://code.claude.com/docs/en/env-vars
+    // Time limit for background work: https://code.claude.com/docs/en/env-vars
     CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: String(timeoutMs),
     CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1",
   };
@@ -64,7 +64,6 @@ function createWatch(): (line: string) => SubagentActivity {
         Math.max(known, highestAgentIndex(event.workflow_progress)),
       );
     }
-    // Why: work that went to a cloud session reports this status: https://code.claude.com/docs/en/agent-sdk/typescript#workflow-2
     leftSandbox ||=
       event?.task_type === "remote_agent" ||
       asRecord(event?.tool_use_result)?.status === "remote_launched";
@@ -90,7 +89,7 @@ function toStreamLine(line: string, workflowRun: string): readonly string[] {
   ];
 }
 
-// Why: the stream carries the messages of subagents and forked skills, but not those of workflow agents: https://code.claude.com/docs/en/headless#follow-subagent-messages
+// Messages of subagents: https://code.claude.com/docs/en/headless#follow-subagent-messages
 function readWorkflowTranscripts(homeDir: string, maxBytes: number): SubagentTranscripts {
   const home = fs.realpathSync(homeDir);
   const files = fs
@@ -126,7 +125,7 @@ export const claudeSubagentSupport: SubagentSupport = Object.freeze({
 
 const entryAt = (file: string) => fs.lstatSync(file, { throwIfNoEntry: false });
 
-// Why: a subagent with its own worktree leaves it in the checkout when it changed files there, and the patch would then carry it as a submodule: https://code.claude.com/docs/en/worktrees#isolate-subagents-with-worktrees
+// Worktrees of subagents: https://code.claude.com/docs/en/worktrees#isolate-subagents-with-worktrees
 export function removeNewWorktrees(checkout: string): () => void {
   const configDir = path.join(checkout, ".claude");
   const worktrees = path.join(configDir, "worktrees");

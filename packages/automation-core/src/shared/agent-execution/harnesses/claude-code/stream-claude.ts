@@ -104,7 +104,7 @@ function recordResultProblems(state: MutableParseState, obj: Record<string, unkn
   }
 }
 
-// Why: `usage` leaves out subagents and starts again with each result, while `modelUsage` covers the whole run: https://code.claude.com/docs/en/agent-sdk/typescript#sdkresultmessage
+// Token totals with subagents: https://code.claude.com/docs/en/agent-sdk/typescript#sdkresultmessage
 function resultUsage(obj: Record<string, unknown>): AgentUsage {
   const models = Object.values(asRecord(obj.modelUsage) ?? {}).map(asRecord);
   if (models.length === 0) {

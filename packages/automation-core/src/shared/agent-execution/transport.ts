@@ -157,7 +157,6 @@ function defaultSpawnExecutor(
       }
     });
     child.on("error", (err: Error) => {
-      // Why: Node reports an abort before the process ends, and `close` follows: https://nodejs.org/api/child_process.html#child_processspawncommand-args-options
       if (child.pid !== undefined && options.signal?.aborted) return;
       clearTimeout(timer);
       lineSplitter.flush();

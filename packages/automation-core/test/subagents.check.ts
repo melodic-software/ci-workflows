@@ -98,7 +98,7 @@ async function runAgent(
       maxTurns: 20,
       maxSubagents,
       tools: ["Read", "Bash"],
-      // Why: auto mode would ask a real model about each command, so this measures the limits that hold without its check: https://code.claude.com/docs/en/permission-modes
+      // Auto mode: https://code.claude.com/docs/en/permission-modes
       permissionMode: "acceptEdits",
       allowedTools: ["Read", "Bash", "Workflow"],
       disallowedTools: ["Bash(git push *)"],
