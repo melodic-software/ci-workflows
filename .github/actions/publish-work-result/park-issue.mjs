@@ -51,7 +51,7 @@ async function assignNeededPerson(options) {
       issue_number: issueNumber,
       assignees: [login],
     });
-    // GitHub drops an assignee without access and still answers with success.
+    // Why: GitHub drops an assignee without access and still answers with success.
     const assigned = data.assignees.some(
       (assignee) => assignee.login.toLowerCase() === login.toLowerCase(),
     );
@@ -65,7 +65,6 @@ async function assignNeededPerson(options) {
   return { outcome: "failed", login };
 }
 
-/** A build that is tried again by itself keeps its label and needs no person. */
 export async function parkIssue(options) {
   const { needsPerson } = options;
   const buildLabel = needsPerson ? await removeBuildLabel(options) : undefined;
