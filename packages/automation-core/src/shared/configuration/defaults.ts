@@ -29,7 +29,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   setup: { installPlaywright: false },
   checks: {
     languages: ["typescript"],
-    tools: ["biome", "ast-grep", "osv-scanner"],
+    tools: ["biome", "ast-grep", "osv-scanner", "check-jsonschema", "editorconfig-checker"],
     customChecks: [],
   },
   execution: {

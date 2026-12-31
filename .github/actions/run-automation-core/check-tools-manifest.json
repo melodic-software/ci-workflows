@@ -23,6 +23,8 @@
     "tombi",
     "gdtoolkit",
     "sqruff",
-    "complexipy"
+    "complexipy",
+    "check-jsonschema",
+    "editorconfig-checker"
   ]
 }

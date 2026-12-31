@@ -7,8 +7,6 @@ jsonschema_dir="$(cd -- "$action_dir/../check-jsonschema" && pwd)"
 jsonschema_run="$jsonschema_dir/run.sh"
 jsonschema_action="$jsonschema_dir/action.yml"
 
-version="$(awk '/^  version:/{f=1;next} f && /^  [^ ]/{f=0} f && /^    default:/{gsub(/^    default:[[:space:]]*|\x27|"/, ""); print; exit}' "$jsonschema_action")"
-: "${version:?check-configuration-schemas: unable to read check-jsonschema default version}"
 pyver="$(awk '/^  python-version:/{f=1;next} f && /^  [^ ]/{f=0} f && /^    default:/{gsub(/^    default:[[:space:]]*|\x27|"/, ""); print; exit}' "$jsonschema_action")"
 if [[ -n "$pyver" && -z "${UV_PYTHON:-}" ]]; then
   export UV_PYTHON="$pyver"
@@ -28,7 +26,6 @@ run_one() {
     export NO_CACHE='false'
     export OUTPUT_FORMAT=''
     export DEFAULT_FILETYPE=''
-    export VERSION="$version"
     export OPTIONS_JSON='{}'
     bash "$jsonschema_run" >"$log_file" 2>&1
   )
