@@ -247,12 +247,23 @@ export function resolveReviewStageStatus(outcome) {
   return STAGE_STATUSES.has(outcome) ? outcome : PIPELINE_OUTCOME.FAIL;
 }
 
-export async function tryApplyReviewHold(target) {
+async function tryApplyReviewHold(target) {
   try {
     return { hold: await applyReviewHold(target), holdError: "" };
   } catch (error) {
     return { hold: { sha: target.headSha, labelEventId: "" }, holdError: error.message };
   }
+}
+
+export async function holdForPerson(target, { env, reduced }) {
+  if (!reduced.mergeRiskHold) return NO_REVIEW_HOLD;
+  const findingsNeedRepair = reduced.pipelineOutcome === PIPELINE_OUTCOME.FAIL;
+  if (env.APPROVAL_ENVIRONMENT && findingsNeedRepair) return NO_REVIEW_HOLD;
+  if (env.APPROVAL_ENVIRONMENT && reduced.releaseOffered) {
+    target.core.setOutput("approval-environment", env.APPROVAL_ENVIRONMENT);
+    return { hold: { sha: env.HEAD_SHA, labelEventId: "" }, holdError: "" };
+  }
+  return tryApplyReviewHold({ ...target, headSha: env.HEAD_SHA });
 }
 
 export function reportVerdictStop({ core, prNum, hold, holdError, isStatusRequired, ...verdict }) {

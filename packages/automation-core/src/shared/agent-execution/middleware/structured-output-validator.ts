@@ -98,6 +98,7 @@ export const withStructuredOutputValidator: ExecutionMiddleware = async (ctx, ne
   const stdoutCut = ctx.transportResponse?.outputCut === "stdout";
   const parsed = parseAgentStream(stdout, stdoutCut, { driver: ctx.driver, harness: ctx.harness });
   ctx.parsedStream = parsed;
+  if (ctx.policyViolations.length > 0) return;
 
   if (ctx.jsonSchema === undefined) {
     ctx.validatedStructuredOutput = parsed.structuredOutput;

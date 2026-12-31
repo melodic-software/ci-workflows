@@ -49,7 +49,9 @@ export function buildStageLimits(
   });
   return {
     discloseLimits,
-    limitsNotice: formatLimitsNotice(discloseLimits, input.invocation.maxTurns),
+    limitsNotice: formatLimitsNotice(discloseLimits, input.invocation.maxTurns, {
+      maxSubagents: input.invocation.maxSubagents,
+    }),
   };
 }
 

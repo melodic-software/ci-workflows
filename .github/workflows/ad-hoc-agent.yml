@@ -133,6 +133,7 @@ jobs:
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
       allowed-harnesses: ${{ steps.config.outputs.allowed-harnesses }}
+      harness-settings: ${{ steps.config.outputs.harness-settings }}
       pre-sandbox-command: ${{ steps.config.outputs.setup-pre-sandbox-command }}
       pre-sandbox-script-sha256: ${{ steps.config.outputs.setup-pre-sandbox-script-sha256 }}
       pre-sandbox-trusted-ref: ${{ steps.config.outputs.setup-trusted-ref }}
@@ -339,7 +340,6 @@ jobs:
       branch: ${{ steps.push.outputs.branch }}
       head-sha: ${{ steps.push.outputs.head-sha }}
       pr-title: ${{ steps.evaluate.outputs.pr-title }}
-      skip-status: ${{ steps.mint.outputs.skip-status }}
     steps:
       - name: Check out target revision and download ad-hoc artifacts
         uses: $/.github/actions/download-ad-hoc-artifacts

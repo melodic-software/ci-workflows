@@ -27,6 +27,7 @@ export {
   normalizePrBody,
   parsePrTemplateSections,
   resolvePrTemplateMarkdown,
+  withoutContradictingNoIssueLine,
 } from "./pr-template.ts";
 export {
   composePrompt,

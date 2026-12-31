@@ -10,10 +10,10 @@ import {
 } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import {
   clearStaleHoldLabels,
+  holdForPerson,
   NO_REVIEW_HOLD,
   PIPELINE_OUTCOME,
   reportVerdictStop,
-  tryApplyReviewHold,
 } from "./automation-pr-review-holds.mjs";
 import {
   publishReviewOutputs,
@@ -401,16 +401,6 @@ function writeReviewThreads(threadsFile, threads, overlapFile, openPrs) {
   if (overlapFile && openPrs) {
     fs.writeFileSync(overlapFile, JSON.stringify({ openPullRequests: openPrs }), "utf8");
   }
-}
-
-async function holdForPerson(target, { env, reduced }) {
-  if (!reduced.mergeRiskHold) return NO_REVIEW_HOLD;
-  // Why: only a release that the comment offers may be answered by one approval.
-  if (env.APPROVAL_ENVIRONMENT && reduced.releaseOffered) {
-    target.core.setOutput("approval-environment", env.APPROVAL_ENVIRONMENT);
-    return { hold: { sha: env.HEAD_SHA, labelEventId: "" }, holdError: "" };
-  }
-  return tryApplyReviewHold({ ...target, headSha: env.HEAD_SHA });
 }
 
 export async function publishPrVerdict({ github, context, core, env = process.env }) {

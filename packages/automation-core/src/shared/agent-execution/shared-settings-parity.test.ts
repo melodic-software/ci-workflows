@@ -59,6 +59,11 @@ const LISTED_DIFFERENCES: readonly Difference[] = [
     reason: "a runner can reach private and cloud metadata addresses",
   })),
   {
+    id: "run only: refusal Agent(isolation:remote)",
+    reason:
+      "a subagent on another machine would work outside the sandbox and the limits of the run",
+  },
+  {
     id: "run only: refusal of the run's own files",
     reason: "a run hides its settings and the runner's secrets, and shares standards read-only",
   },

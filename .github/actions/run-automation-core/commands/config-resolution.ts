@@ -228,6 +228,7 @@ export function buildResolvedConfigOutputs(params: {
     provider: params.providerMeta.id,
     harness: params.harness,
     "allowed-harnesses": JSON.stringify(params.config.execution.harnesses),
+    "harness-settings": JSON.stringify(params.config.execution.harnessSettings),
     "provider-credential-env": params.providerMeta.defaultEnvVar,
     model: params.model,
     effort: params.effort,

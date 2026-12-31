@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
+import { SUBAGENT_DENY_RULES } from "./harnesses/claude-code/subagents.ts";
 import { WEB_DENY_RULES } from "./harnesses/claude-code/tools.ts";
 import {
   findRunnerInstallRoot,
@@ -167,6 +168,7 @@ test("claude-code driver denies its own settings, manifest and runner root entri
       assert.deepEqual(settings.sandbox.filesystem.denyRead, expected);
       assert.deepEqual(settings.permissions.deny, [
         ...WEB_DENY_RULES,
+        ...SUBAGENT_DENY_RULES,
         ...expected.map((file) => `Read(/${file})`),
         `Read(/${path.join(runnerRoot, "_diag")}/**)`,
       ]);
