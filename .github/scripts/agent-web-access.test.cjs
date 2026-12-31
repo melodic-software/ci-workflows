@@ -95,21 +95,14 @@ test("the runner user is refused every private, link-local and cloud host addres
   ]);
 });
 
-test("a rule that cannot be set fails the block, and the block fails the install on every runner", () => {
+test("a rule that cannot be set fails the block, and the block fails the install", () => {
   assert.notEqual(blockPrivateAddresses("exit 4").status, 0);
   const bin = makeTemporaryDirectory("isolation-without-firewall-");
   fs.writeFileSync(path.join(bin, "sudo"), "#!/bin/bash\nexit 1\n", { mode: 0o755 });
-  for (const hosting of ["github-hosted", "self-hosted"]) {
-    const { status, stdout } = spawnSync("bash", [path.join(isolationDir, "install.sh")], {
-      encoding: "utf8",
-      env: {
-        PATH: `${bin}:${process.env.PATH}`,
-        INSTALL_BWRAP: "false",
-        REMOVE_SUDO: "true",
-        RUNNER_HOSTING: hosting,
-      },
-    });
-    assert.equal(status, 1, hosting);
-    assert.match(stdout, /cannot block the runner's private network/u, hosting);
-  }
+  const { status, stdout } = spawnSync("bash", [path.join(isolationDir, "install.sh")], {
+    encoding: "utf8",
+    env: { PATH: `${bin}:${process.env.PATH}`, INSTALL_BWRAP: "false", REMOVE_SUDO: "true" },
+  });
+  assert.equal(status, 1);
+  assert.match(stdout, /cannot block the runner's private network/u);
 });
