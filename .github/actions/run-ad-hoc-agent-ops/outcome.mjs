@@ -8,7 +8,7 @@ import { sanitizeProseLine } from "#automation-core/presentation";
 import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
 import workflowCommands from "#scripts/workflow-commands";
 
-const PLANNED_ON_SCHEDULE = /^(?:open-pr-limit-reached|stage-disabled)\b/u;
+const PLANNED_ON_SCHEDULE = /^(?:open-pr-limit-reached|provider-disabled|stage-disabled)\b/u;
 const BUDGET_PAUSED =
   "ci-budget-paused: private CI is outside the primary budget tier. Fix: wait for the primary tier to return. Not a fix: switching to readonly.";
 const STAGE_DISABLED =

@@ -26,6 +26,9 @@ on:
       refusal-reason:
         description: Reason and corrective action when the outcome is `refused`, otherwise empty.
         value: ${{ jobs.report-ad-hoc-outcome.outputs.refusal-reason }}
+      report-artifact:
+        description: Name of the artifact with the `result.json` of a refused run, otherwise empty.
+        value: ${{ jobs.report-ad-hoc-outcome.outputs.report-artifact }}
 
 permissions: {}
 
@@ -35,11 +38,14 @@ jobs:
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
+    env:
+      REPORT_ARTIFACT: ${{ format('automation-ad-hoc-report-{0}-{1}-{2}-{3}', inputs.capability, inputs.mode, github.run_id, github.run_attempt) }}
     permissions:
       contents: read
     outputs:
       outcome: ${{ steps.report.outputs.outcome }}
       refusal-reason: ${{ steps.report.outputs.refusal-reason }}
+      report-artifact: ${{ steps.report.outputs.report-dir != '' && env.REPORT_ARTIFACT || '' }}
     steps:
       - name: Report the outcome and fail when the task did
         id: report
@@ -51,4 +57,4 @@ jobs:
           RESULTS_JSON: ${{ inputs.results-json }}
         with:
           operation: report-outcome
-          report-artifact: ${{ format('automation-ad-hoc-report-{0}-{1}-{2}-{3}', inputs.capability, inputs.mode, github.run_id, github.run_attempt) }}
+          report-artifact: ${{ env.REPORT_ARTIFACT }}

@@ -55,6 +55,23 @@ async function publish({ mode = "draft-pr", report = REPORT, env = {} } = {}) {
   };
 }
 
+test("a change that the scan withheld ends as failed and says so, whatever the agent reported", async () => {
+  for (const status of ["changes-proposed", "clean"]) {
+    const { requests, outputs, result } = await publish({
+      report: { ...REPORT, status },
+      env: {
+        AD_HOC_OPERATION: "evaluate",
+        PATCH_PATH: "",
+        PUSHED: "false",
+        PUSH_RESULT: "withheld",
+      },
+    });
+    assert.equal(requests.length, 0);
+    assert.equal(outputs.outcome, "failed");
+    assert.match(result.publishBlockedReason, /content scan .* was not stored/u);
+  }
+});
+
 test("a change with a failed check becomes a draft, and result.json tells it from a proven one", async () => {
   const { requests, outputs, result } = await publish();
   assert.equal(requests.length, 1);

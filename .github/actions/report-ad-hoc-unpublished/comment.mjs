@@ -50,7 +50,7 @@ function renderComment(result, env) {
   const { reason, nextStep } = unpublishedCause(result);
   const change = result.branch
     ? `[pushed branch](${repositoryUrl}/compare/${env.BASE_BRANCH || "main"}...${result.branch})`
-    : `If the agent made one, it is the patch artifact of the ${run}, until it expires.`;
+    : `If the run stored one, it is the patch artifact of the ${run}, until it expires.`;
   return [
     result.outcome
       ? `The ad-hoc ${run} ${result.prNumber ? `failed after it opened #${result.prNumber}` : "ended without a pull request"}.`

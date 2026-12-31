@@ -83,12 +83,14 @@ for (const file of LANES) {
     }
     const others = resolve({ OPENAI_PROVIDER_DISABLED: "true", GOOGLE_PROVIDER_DISABLED: "true" });
     assert.equal(others.output("stage-enabled"), unset.output("stage-enabled"));
+    assert.equal(others.output("kill-switch"), "");
   });
 
   test(`${file} does not start while its provider is off, and says why`, () => {
     for (const env of [{}, { AUTOMATION_WRITE_SUMMARY: "false" }]) {
       const { output, summary } = resolve({ ANTHROPIC_PROVIDER_DISABLED: "true", ...env });
       assert.equal(output("stage-enabled"), "false");
+      assert.equal(output("kill-switch"), KILL_SWITCH);
       assert.equal(output("investigation-enabled"), "false");
       assert.match(summary, /ANTHROPIC_PROVIDER_DISABLED/u);
     }

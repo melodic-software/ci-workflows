@@ -71,7 +71,7 @@ on:
         value: ${{ jobs.publish-ad-hoc-result.outputs.branch }}
       report-artifact:
         description: Canonical Actions artifact name holding `result.json` and `report.md`.
-        value: ${{ jobs.publish-ad-hoc-result.outputs.report-artifact }}
+        value: ${{ jobs.publish-ad-hoc-result.outputs.report-artifact || jobs.report-outcome.outputs.report-artifact }}
       traceparent:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.publish-ad-hoc-result.outputs.traceparent || jobs.resolve-ad-hoc.outputs.traceparent }}
@@ -116,7 +116,7 @@ jobs:
       pull-requests: read
     outputs:
       should-run: ${{ steps.prepare.outputs.should-run }}
-      skip-reason: ${{ steps.prepare.outcome == 'success' && steps.prepare.outputs.skip-reason || '' }}
+      skip-reason: "${{ steps.prepare.outcome == 'success' && steps.prepare.outputs.skip-reason || steps.config.outputs.kill-switch && format('provider-disabled: the variable {0} is on, so no agent of this provider starts. Fix: turn it off when the provider may run again.', steps.config.outputs.kill-switch) || '' }}"
       can-publish: ${{ steps.prepare.outputs.can-publish || 'false' }}
       capability: ${{ steps.prepare.outputs.capability }}
       mode: ${{ steps.prepare.outputs.mode }}
@@ -451,7 +451,7 @@ jobs:
           EXCLUDE_PATHS_JSON: ${{ needs.resolve-ad-hoc.outputs.exclude-paths }}
           PUSHED: ${{ needs.push-ad-hoc-draft.outputs.pushed || 'false' }}
           VALIDATED_PR_TITLE: ${{ needs.push-ad-hoc-draft.outputs.pr-title }}
-          PUSH_RESULT: ${{ needs.push-ad-hoc-draft.result }}
+          PUSH_RESULT: ${{ needs.run-ad-hoc-agent.outputs.patch-kind == 'rejected' && 'withheld' || needs.push-ad-hoc-draft.result }}
           MINT_SKIP_STATUS: ${{ steps.mint.outputs.skip-status }}
           FINAL_REPORT: "true"
           TARGET_BRANCH: ${{ needs.push-ad-hoc-draft.outputs.branch || needs.resolve-ad-hoc.outputs.target-branch }}

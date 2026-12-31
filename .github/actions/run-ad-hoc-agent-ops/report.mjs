@@ -80,6 +80,7 @@ function parseExcludePathsJson(raw) {
 }
 
 function resolvePushStatus(env, mode) {
+  if (env.PUSH_RESULT === "withheld") return "withheld";
   if (!isAdHocPrMode(mode) || env.FINAL_REPORT !== "true") return "not-applicable";
   if (env.PUSHED === "true") {
     const operation = (env.AD_HOC_OPERATION ?? "evaluate").trim();

@@ -75,6 +75,11 @@ test("every refusal names its cause, and only a planned one of a schedule stays 
   for (const [run, cause, isPlanned] of [
     [{ preparation: refused(LIMIT) }, /^open-pr-limit-reached/u, true],
     [{ preparation: prepared({}) }, /^stage-disabled: .*Fix: /u, true],
+    [
+      { preparation: prepared({ "skip-reason": "provider-disabled: x." }) },
+      /^provider-disabled/u,
+      true,
+    ],
     [{ preparation: refused("broker-not-configured: x.") }, /^broker-not-configured/u, false],
     [
       { trigger: untrusted, preparation: SKIPPED },

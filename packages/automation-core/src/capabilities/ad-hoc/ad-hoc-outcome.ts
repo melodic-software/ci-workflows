@@ -8,7 +8,13 @@ import {
 import { findExcludedPatchPaths, inspectPatchPaths } from "./ad-hoc-patch.ts";
 
 export type AdHocPushStatus =
-  "not-applicable" | "pushed" | "not-pushed" | "failed" | "skipped" | "pr-mint-skipped";
+  | "not-applicable"
+  | "pushed"
+  | "not-pushed"
+  | "failed"
+  | "skipped"
+  | "pr-mint-skipped"
+  | "withheld";
 
 export interface EvaluateAdHocResultInput extends AgentStop {
   readonly capability: AdHocCapability;
@@ -195,6 +201,13 @@ export function resolveOutcomeAndPublish(
   output: AdHocStructuredOutput | null,
   benchmarkGate: BenchmarkGateEvaluation,
 ): AdHocPublication {
+  if (input.pushStatus === "withheld") {
+    return blocked(
+      "failed",
+      "the content scan found a secret or a path of one machine in the change, or could not run, so the change was not stored",
+      "Read the error of the step Export workspace patch in the job of the agent. Then start the run again with instructions that avoid the finding.",
+    );
+  }
   const keepsUnprovenChange = input.mode === "draft-pr" && input.hasNonEmptyPatch;
   const stop = findStop(input, output);
   if (stop && !keepsUnprovenChange) return stop;

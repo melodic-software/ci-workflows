@@ -100,7 +100,7 @@ test("a refused preparation stops the agent and returns a code and separate reas
   assert.equal(evaluate(outcome.value, { jobs }), "clean");
 });
 
-function readScriptOutcome(needs) {
+function readScriptOutputs(needs) {
   const dir = makeTemporaryDirectory("ad-hoc-outcome-");
   const output = path.join(dir, "output");
   spawnSync(
@@ -117,7 +117,7 @@ function readScriptOutcome(needs) {
       },
     },
   );
-  return readAssignments(fs.readFileSync(output, "utf8")).outcome;
+  return readAssignments(fs.readFileSync(output, "utf8"));
 }
 
 test("every run that started ends in a job that is named after its outcome", () => {
@@ -161,8 +161,71 @@ test("every run that started ends in a job that is named after its outcome", () 
       "results-json": evaluate(caller.with["results-json"], { needs }),
     };
     assert.equal(evaluate(job.name, { inputs }), name);
-    assert.equal(readScriptOutcome(needs), name);
+    assert.equal(readScriptOutputs(needs).outcome, name);
     assert.deepEqual(JSON.parse(evaluate(step.env.RESULTS_JSON, { inputs })), needs);
+  }
+});
+
+test("a provider that is switched off is not reported as an agent that automation.json turns off", () => {
+  const { outputs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["resolve-ad-hoc"];
+  const refusalWith = (killSwitch) => {
+    const steps = {
+      config: { outputs: { "stage-enabled": "false", "kill-switch": killSwitch } },
+      prepare: { outcome: "skipped", outputs: {} },
+    };
+    const preparation = { "skip-reason": evaluate(outputs["skip-reason"], { steps }) };
+    return readScriptOutputs({
+      "verify-trigger": { result: "success", outputs: { proceed: "true" } },
+      "resolve-ad-hoc": { result: "success", outputs: preparation },
+      "publish-ad-hoc-result": { result: "skipped", outputs: {} },
+    })["refusal-reason"];
+  };
+  const refusal = refusalWith("ANTHROPIC_PROVIDER_DISABLED");
+  assert.match(refusal, /^provider-disabled: .*ANTHROPIC_PROVIDER_DISABLED.*Fix: /u);
+  assert.doesNotMatch(refusal, /automation\.json/u);
+  assert.match(refusalWith(""), /^stage-disabled: automation\.json/u);
+});
+
+test("the name of the stored report reaches the caller, also after a refusal", () => {
+  const { on } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const reporter = parseWorkflow(fs.readFileSync(OUTCOME_WORKFLOW_PATH, "utf8"));
+  const job = reporter.jobs["report-ad-hoc-outcome"];
+  const contexts = {
+    inputs: { capability: "custom", mode: "draft-pr" },
+    github: { run_id: "42", run_attempt: "1" },
+  };
+  const env = { REPORT_ARTIFACT: evaluate(job.env.REPORT_ARTIFACT, contexts) };
+  assert.equal(evaluate(job.steps[0].with["report-artifact"], { env }), env.REPORT_ARTIFACT);
+  for (const [reportDir, name] of [
+    ["/tmp/ad-hoc-refusal", "automation-ad-hoc-report-custom-draft-pr-42-1"],
+    ["", ""],
+  ]) {
+    const steps = { report: { outputs: { "report-dir": reportDir } } };
+    const jobOutputs = {
+      "report-artifact": evaluate(job.outputs["report-artifact"], { env, steps }),
+    };
+    const outputs = {
+      "report-artifact": evaluate(reporter.on.workflow_call.outputs["report-artifact"].value, {
+        jobs: { "report-ad-hoc-outcome": { outputs: jobOutputs } },
+      }),
+    };
+    const jobs = { "report-outcome": { outputs } };
+    assert.equal(evaluate(on.workflow_call.outputs["report-artifact"].value, { jobs }) ?? "", name);
+  }
+});
+
+test("a change that the scan withheld reaches the report as withheld", () => {
+  const { jobs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const { env } = jobs["publish-ad-hoc-result"].steps.find(({ id }) => id === "publish");
+  for (const [patchKind, result] of [
+    ["rejected", "withheld"],
+    ["none", "skipped"],
+  ]) {
+    const needs = {
+      "run-ad-hoc-agent": { outputs: { "patch-kind": patchKind } },
+      "push-ad-hoc-draft": { result: "skipped" },
+    };
+    assert.equal(evaluate(env.PUSH_RESULT, { needs }), result);
   }
 });
 
