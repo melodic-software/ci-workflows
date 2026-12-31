@@ -97,7 +97,7 @@ test("research that opened a page keeps its report, also after single failed req
 test("research without working web access fails, names the reason and leaves no report", async () => {
   for (const [reason, events] of [
     [/permission mode default/u, [init({ permissionMode: "default" }), ...page("1"), end()]],
-    [/permission mode undefined/u, [...page("1"), end()]],
+    [/without WebFetch and WebSearch/u, [...page("1"), end()]],
     [/without WebFetch/u, [init({ tools: ["Read", "WebSearch"] }), ...search("1"), end()]],
     [/opened no web page/u, [init(), end()]],
     [/opened no web page/u, [init(), ...search("1"), end()]],
@@ -116,8 +116,15 @@ test("research without working web access fails, names the reason and leaves no 
   }
 });
 
-test("a stage without web tools needs no web access", async () => {
-  const run = await runStage("readonly-inspect", [init({ permissionMode: "dontAsk" }), end()]);
-  assert.equal(run.status, "pass", run.problems);
-  assert.equal(run.hasReport, true);
+test("another stage may open no page, but fails when it had web tools outside auto mode", async () => {
+  const noWeb = { permissionMode: "dontAsk", tools: ["Read"] };
+  for (const event of [init(), init(noWeb)]) {
+    const run = await runStage("readonly-inspect", [event, end()]);
+    assert.equal(run.status, "pass", run.problems);
+    assert.equal(run.hasReport, true);
+  }
+  const run = await runStage("readonly-inspect", [init({ permissionMode: "default" }), end()]);
+  assert.equal(run.status, "error");
+  assert.equal(run.hasReport, false);
+  assert.match(run.problems, /not checked: it ran in permission mode default/u);
 });

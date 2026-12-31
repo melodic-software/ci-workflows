@@ -55,6 +55,7 @@ export interface HarnessManagedSettingsCheckInput {
 
 export interface WebAccessReport {
   readonly evidence: string;
+  readonly uncheckedMode: string | undefined;
   readonly problem: string | undefined;
 }
 

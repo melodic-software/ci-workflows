@@ -45,8 +45,16 @@ function readToolBlocks(evidence: WebEvidence, event: Record<string, unknown>): 
   }
 }
 
-function findProblem({ mode, loaded, calls, opened, unchecked }: WebEvidence): string | undefined {
-  if (mode !== "auto") return `it ran in permission mode ${String(mode)} instead of auto`;
+function findUncheckedMode({ mode, loaded }: WebEvidence): string | undefined {
+  return mode === "auto" || !WEB_TOOLS.some((tool) => loaded.includes(tool))
+    ? undefined
+    : `it ran in permission mode ${String(mode)} instead of auto`;
+}
+
+function findProblem(evidence: WebEvidence): string | undefined {
+  const { loaded, calls, opened, unchecked } = evidence;
+  const uncheckedMode = findUncheckedMode(evidence);
+  if (uncheckedMode !== undefined) return uncheckedMode;
   const missing = WEB_TOOLS.filter((tool) => !loaded.includes(tool));
   if (missing.length > 0) return `it started without ${missing.join(" and ")}`;
   if (opened.size === 0) return "it opened no web page";
@@ -75,6 +83,7 @@ export function inspectClaudeWebAccess(stdout: string): WebAccessReport {
   }
   return {
     evidence: `permission mode ${String(evidence.mode)}; tools ${evidence.loaded.join(", ")}; web pages opened: ${evidence.opened.size}`,
+    uncheckedMode: findUncheckedMode(evidence),
     problem: findProblem(evidence),
   };
 }

@@ -57,7 +57,7 @@ test("a research agent loads only read, search and web tools", () => {
   assert.equal(run.settings.permissions.blockReadsOutsideWorkingDirectories, true);
 });
 
-test("an agent opens pages itself, and its fetches and shell never reach the runner's network", () => {
+test("an agent opens pages itself, and the settings deny its fetches local and private hosts", () => {
   const { permissions, sandbox } = prepareClaude({
     ...inSandbox,
     toolProfile: "workspace-edit",
