@@ -39,11 +39,15 @@ function unpublishedCause(env) {
   };
 }
 
+function foundNothingToChange(env) {
+  return env.RUN_OUTCOME === "clean" && !env.BLOCKED_REASON && !env.REFUSAL_REASON;
+}
+
 function renderComment(env) {
   const server = env.GITHUB_SERVER_URL || "https://github.com";
   const repositoryUrl = `${server}/${env.GITHUB_REPOSITORY}`;
   const run = `[run](${repositoryUrl}/actions/runs/${env.GITHUB_RUN_ID})`;
-  if (env.RUN_OUTCOME === "clean" && !env.BLOCKED_REASON && !env.REFUSAL_REASON) {
+  if (foundNothingToChange(env)) {
     return `The ad-hoc ${run} found nothing to change, so it opened no pull request.`;
   }
   const { reason, nextStep } = unpublishedCause(env);
@@ -75,6 +79,9 @@ export async function runComment({ env = process.env, fetchImpl = fetch } = {}) 
   });
   if (!response.ok) {
     throw new Error(`Failed to comment on issue #${issueNumber} (HTTP ${response.status})`);
+  }
+  if (!foundNothingToChange(env)) {
+    throw new Error(`No pull request was opened; the reason is on issue #${issueNumber}`);
   }
 }
 

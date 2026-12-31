@@ -21,10 +21,6 @@ export interface EvaluateAdHocResultInput {
 export type AdHocOutcome =
   "changes-proposed" | "clean" | "findings-reported" | "skipped" | "failed";
 
-/**
- * In a pull request mode, `publishBlockedReason` is empty only when a pull request is to be
- * opened or there is nothing to change.
- */
 interface AdHocPublication {
   readonly outcome: AdHocOutcome;
   readonly shouldPublishPr: boolean;

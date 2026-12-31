@@ -1,7 +1,7 @@
-name: Report Unpublished Ad-Hoc Run
+name: Report Ad Hoc Unpublished
 description: >-
   Comment on the issue that an ad-hoc run was started for when the run ended without a pull
-  request. The run's result comes in as environment variables of the calling step.
+  request, and fail unless there was nothing to change. The run's result comes in as environment variables of the calling step.
 
 inputs:
   github-token:

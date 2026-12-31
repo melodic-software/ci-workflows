@@ -9,7 +9,7 @@ inputs:
     description: Operation to run (`prepare`, `stage-repos`, `evaluate`, or `publish`).
     required: true
   github-token:
-    description: Scoped GitHub token for API reads, pull request publication.
+    description: Scoped GitHub token for API reads or pull request publication.
     required: false
     default: ""
   hold:
