@@ -160,19 +160,34 @@ test("each publishing workflow passes the settings, the recording and the commit
     assert.equal(job.outputs.evidence, expr("steps.config.outputs.evidence"));
   }
   const calls = [
-    callOf(Object.values(adHoc).flatMap((job) => job.steps ?? [])),
+    callOf(parse(".github/actions/run-ad-hoc-agent-ops/action.yml").runs.steps),
     callOf(parse(".github/actions/publish-work-item/action.yml").runs.steps),
     callOf(parse(".github/actions/publish-unblock-result/action.yml").runs.steps),
   ];
   assert.deepEqual(
     calls.map((call) => call.with.settings),
     [
-      expr("needs.resolve-ad-hoc.outputs.evidence"),
+      expr("inputs.evidence"),
       expr("steps.opts.outputs.evidence"),
       expr("steps.opts.outputs.evidence"),
     ],
   );
+  assert.deepEqual(
+    calls.map((call) => call.if),
+    [
+      expr("!cancelled() && inputs.operation == 'publish'"),
+      expr("!cancelled() && steps.opts.outputs.pushed == 'true'"),
+      expr(
+        "!cancelled() && (steps.opts.outputs.patch-name == '' || steps.opts.outputs.pushed == 'true')",
+      ),
+    ],
+  );
+  const publish = adHoc["publish-ad-hoc-result"].steps.find(({ id }) => id === "publish").with;
+  assert.equal(publish.evidence, expr("needs.resolve-ad-hoc.outputs.evidence"));
+  assert.equal(publish.commit, expr("needs.push-ad-hoc-draft.outputs.head-sha"));
+  assert.match(publish["structured-output-artifact"], /run-ad-hoc-agent\.outputs/u);
   for (const call of calls) {
+    assert.equal(call["continue-on-error"], true);
     for (const input of Object.keys(parse(".github/actions/publish-evidence/action.yml").inputs)) {
       assert.match(call.with[input], /outputs|inputs/u, input);
     }

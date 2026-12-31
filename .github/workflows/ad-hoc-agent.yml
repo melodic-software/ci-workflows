@@ -473,25 +473,11 @@ jobs:
         with:
           operation: ${{ steps.mint.outputs.token != '' && 'publish' || 'evaluate' }}
           github-token: ${{ steps.mint.outputs.token }}
-      - name: Keep the recording with the pull request
-        if: ${{ !cancelled() && steps.mint.outputs.token != '' }}
-        continue-on-error: true
-        uses: $/.github/actions/publish-evidence
-        with:
-          pr-number: ${{ steps.publish.outputs.pr-number }}
+          report-artifact: ${{ format('automation-ad-hoc-report-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt) }}
           structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
           commit: ${{ needs.push-ad-hoc-draft.outputs.head-sha }}
-          settings: ${{ needs.resolve-ad-hoc.outputs.evidence }}
-          github-token: ${{ steps.mint.outputs.token }}
-      - name: Upload canonical ad-hoc report and evidence artifact
-        if: ${{ !cancelled() && steps.publish.outputs.report-dir != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ format('automation-ad-hoc-report-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt) }}
-          path: ${{ steps.publish.outputs.report-dir }}
-          retention-days: 7
-          if-no-files-found: error
-          overwrite: false
+          evidence: ${{ needs.resolve-ad-hoc.outputs.evidence }}
+
       - name: Publish ad-hoc trace telemetry
         id: emit-telemetry
         if: ${{ always() && !cancelled() }}

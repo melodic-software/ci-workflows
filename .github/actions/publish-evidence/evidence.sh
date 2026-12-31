@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Artifact names of the evidence of pull request <n>. GitHub finds an artifact only by its exact name,
-# so these are all of them:
-#   pr-<n>-evidence                        a ZIP of several files
-#   pr-<n>-evidence.{webm,mp4,png,jpg}     one file, uploaded unzipped (its file name is its name)
+# Why: GitHub finds an artifact only by its exact name, so the set of names is closed:
+# pr-<n>-evidence for a ZIP of several files, and with .webm, .mp4, .png or .jpg for a single file.
 
 stage() {
   : "${PR_NUMBER?}" "${HANDOVER_DIR:?}" "${SETTINGS:?}" "${GITHUB_OUTPUT:?}"
