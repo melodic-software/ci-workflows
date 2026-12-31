@@ -59,7 +59,7 @@ function renderComment(result, env) {
     : `If the agent made one, it is the patch artifact of the ${run}, until it expires.`;
   return [
     result.outcome || env.REFUSAL_REASON
-      ? `The ad-hoc ${run} ended without a pull request.`
+      ? `The ad-hoc ${run} ${result.prNumber ? `failed after it opened #${result.prNumber}` : "ended without a pull request"}.`
       : `The result of the ad-hoc ${run} is missing.`,
     "",
     `- **Reason:** ${sanitizeProseLine(reason)}`,
@@ -71,7 +71,7 @@ function renderComment(result, env) {
 export async function runComment({ env = process.env, fetchImpl = fetch } = {}) {
   const issueNumber = startingIssueNumber(env);
   const result = readResult(env);
-  if (issueNumber === undefined || result.shouldPublishPr || result.prNumber) return;
+  if (issueNumber === undefined || result.shouldPublishPr) return;
   const apiUrl = (env.GITHUB_API_URL || "https://api.github.com").replace(/\/$/u, "");
   const url = `${apiUrl}/repos/${env.GITHUB_REPOSITORY}/issues/${issueNumber}/comments`;
   const response = await fetchImpl(url, {
@@ -87,7 +87,9 @@ export async function runComment({ env = process.env, fetchImpl = fetch } = {}) 
     throw new Error(`Failed to comment on issue #${issueNumber} (HTTP ${response.status})`);
   }
   if (!foundNothingToChange(result)) {
-    throw new Error(`No pull request was opened; the reason is on issue #${issueNumber}`);
+    throw new Error(
+      `The run did not finish a pull request; the reason is on issue #${issueNumber}`,
+    );
   }
 }
 

@@ -125,3 +125,4 @@ jobs:
           REFUSAL_REASON: ${{ needs.run-ad-hoc-agent.outputs.refusal-reason }}
         with:
           github-token: ${{ github.token }}
+          report-artifact: ${{ needs.run-ad-hoc-agent.outputs.report-artifact }}

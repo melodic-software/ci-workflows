@@ -111,8 +111,13 @@ test("only a run for an issue of this repository without a pull request is repor
   const nothing = { posted: [], isGreen: true };
   assert.deepEqual(await report({ CLOSES_ISSUE: "", ISSUE_ARTIFACT_REF: "o/other#9" }), nothing);
   assert.deepEqual(await report(await storeResult()), nothing);
+});
+
+test("a run that failed after it opened a pull request names both", async () => {
   const labelError = Object.assign(new Error("no label"), { pr: { number: 3 } });
-  assert.deepEqual(await report(await storeResult({ publishError: labelError })), nothing);
+  const { posted, isGreen } = await report(await storeResult({ publishError: labelError }));
+  assert.equal(isGreen, false);
+  assert.match(posted[0].body, /failed after it opened #3\.[\s\S]*no label/u);
 });
 
 test("a run with nothing to change stays green and says so", async () => {
@@ -130,7 +135,7 @@ test("the caller reports every run that should have opened a pull request", () =
   assert.deepEqual([runs("draft-pr", "success"), runs("pr", "failure")], [true, true]);
   assert.deepEqual([runs("draft-pr", "skipped"), runs("verify", "success")], [false, false]);
   const { outputs } = workflow("ad-hoc-agent.yml").on.workflow_call;
-  for (const [, name] of JSON.stringify(job.steps[0].env).matchAll(
+  for (const [, name] of JSON.stringify(job.steps[0]).matchAll(
     /run-ad-hoc-agent\.outputs\.([a-z-]+)/gu,
   )) {
     assert.ok(outputs[name], name);
