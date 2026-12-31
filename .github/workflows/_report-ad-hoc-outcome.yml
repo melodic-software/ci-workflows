@@ -1,0 +1,54 @@
+name: _Report Ad Hoc Outcome
+
+on:
+  workflow_call:
+    inputs:
+      capability:
+        description: Requested capability of the run.
+        type: string
+        required: true
+      mode:
+        description: Requested execution mode of the run.
+        type: string
+        required: true
+      outcome:
+        description: Outcome that names the job. The README explains the values.
+        type: string
+        required: true
+      results-json:
+        description: The `needs` context of the caller as JSON, with `verify-trigger`, `resolve-ad-hoc` and `publish-ad-hoc-result`.
+        type: string
+        required: true
+    outputs:
+      outcome:
+        description: Outcome of the run. The README explains the values.
+        value: ${{ jobs.report-ad-hoc-outcome.outputs.outcome }}
+      refusal-reason:
+        description: Reason and corrective action when the outcome is `refused`, otherwise empty.
+        value: ${{ jobs.report-ad-hoc-outcome.outputs.refusal-reason }}
+
+permissions: {}
+
+jobs:
+  report-ad-hoc-outcome:
+    name: ${{ inputs.outcome }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      outcome: ${{ steps.report.outputs.outcome }}
+      refusal-reason: ${{ steps.report.outputs.refusal-reason }}
+    steps:
+      - name: Report the outcome and fail when the task did
+        id: report
+        uses: $/.github/actions/run-ad-hoc-agent-ops
+        env:
+          CAPABILITY: ${{ inputs.capability }}
+          MODE: ${{ inputs.mode }}
+          EVENT_NAME: ${{ github.event_name }}
+          RESULTS_JSON: ${{ inputs.results-json }}
+        with:
+          operation: report-outcome
+          report-artifact: ${{ format('automation-ad-hoc-report-{0}-{1}-{2}-{3}', inputs.capability, inputs.mode, github.run_id, github.run_attempt) }}

@@ -11,6 +11,7 @@ const { tiers } = require("../actions/reconcile-ci-budget-failover/runner-tiers.
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
 const WORKFLOW_PATH = path.join(REPO_ROOT, ".github", "workflows", "ad-hoc-agent.yml");
+const OUTCOME_WORKFLOW_PATH = path.join(REPO_ROOT, ".github/workflows/_report-ad-hoc-outcome.yml");
 const LANES_ENABLED = { AUTOMATION_LANES_ENABLED: "true", AUTOMATION_LANES_REPO_ENABLED: "true" };
 
 test("the first runner tier, unblock policy and ad-hoc budget literal agree", async () => {
@@ -36,13 +37,15 @@ test("only a set, non-primary tier pauses private runs before the first runner",
       const allowed = !isPrivate || !tier || tier === tiers[0].id;
       assert.equal(evaluate(trigger.if, contexts), allowed, `private=${isPrivate} tier=${tier}`);
       if (!allowed) {
-        const jobs = { "verify-trigger": { result: "skipped" } };
-        const { outputs } = wf.on.workflow_call;
-        assert.equal(evaluate(outputs.outcome.value, { ...contexts, jobs }), "refused");
-        assert.match(
-          evaluate(outputs["refusal-reason"].value, { ...contexts, jobs }),
-          /ci-budget-paused.*Fix: .*Not a fix:/u,
-        );
+        const needs = { "verify-trigger": { result: "skipped" } };
+        for (const [event, runs] of [
+          ["workflow_dispatch", true],
+          ["schedule", false],
+        ]) {
+          const github = { ...contexts.github, event_name: event };
+          const reports = evaluate(wf.jobs["report-outcome"].if, { ...contexts, github, needs });
+          assert.equal(reports, runs, event);
+        }
       }
     }
   }
@@ -57,8 +60,10 @@ test("disabled automation switches still skip without reporting a budget pause",
       vars: { ...LANES_ENABLED, [name]: "false" },
     };
     assert.equal(evaluate(wf.jobs["verify-trigger"].if, contexts), false);
+    contexts.github.event_name = "workflow_dispatch";
+    contexts.needs = contexts.jobs;
+    assert.equal(evaluate(wf.jobs["report-outcome"].if, contexts), false);
     assert.equal(evaluate(wf.on.workflow_call.outputs.outcome.value, contexts), "skipped");
-    assert.equal(evaluate(wf.on.workflow_call.outputs["refusal-reason"].value, contexts), "");
   }
 });
 
@@ -85,13 +90,79 @@ test("a refused preparation stops the agent and returns a code and separate reas
     assert.equal(evaluate(wf.jobs[job].if, { needs }), false);
   }
   const { outcome, "refusal-reason": refusal } = wf.on.workflow_call.outputs;
-  assert.equal(evaluate(outcome.value, { jobs: needs }), "refused");
-  assert.equal(evaluate(refusal.value, { jobs: needs }), reason);
+  const jobs = { "report-outcome": { outputs: { outcome: "refused", "refusal-reason": reason } } };
+  assert.equal(evaluate(outcome.value, { jobs }), "refused");
+  assert.equal(evaluate(refusal.value, { jobs }), reason);
   assert.equal(evaluate(outcome.value, { jobs: {} }), "skipped");
-  assert.equal(evaluate(refusal.value, { jobs: {} }), "");
-  const jobs = { "publish-ad-hoc-result": { outputs: { outcome: "clean" } } };
+  jobs["publish-ad-hoc-result"] = { outputs: { outcome: "clean" } };
   assert.equal(evaluate(outcome.value, { jobs }), "clean");
-  assert.equal(evaluate(refusal.value, { jobs }), "");
+});
+
+test("every run that started ends in a job that is named after its outcome", () => {
+  const caller = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["report-outcome"];
+  assert.equal(caller.uses, "$/.github/workflows/_report-ad-hoc-outcome.yml");
+  assert.deepEqual(caller.needs, ["verify-trigger", "resolve-ad-hoc", "publish-ad-hoc-result"]);
+  const { jobs } = parseWorkflow(fs.readFileSync(OUTCOME_WORKFLOW_PATH, "utf8"));
+  const job = jobs["report-ad-hoc-outcome"];
+  const [step] = job.steps;
+  assert.equal(step.with.operation, "report-outcome");
+  const done = { result: "success", outputs: {} };
+  const skipped = { result: "skipped", outputs: {} };
+  const broken = { result: "failure", outputs: {} };
+  const draft = { result: "success", outputs: { outcome: "changes-unverified" } };
+  for (const [trigger, preparation, published, name] of [
+    [done, done, draft, "changes-unverified"],
+    [done, done, skipped, "refused"],
+    [done, skipped, skipped, "refused"],
+    [done, broken, skipped, "failed"],
+    [broken, skipped, skipped, "failed"],
+  ]) {
+    const needs = {
+      "verify-trigger": trigger,
+      "resolve-ad-hoc": preparation,
+      "publish-ad-hoc-result": published,
+    };
+    for (const event of ["workflow_dispatch", "schedule"]) {
+      const contexts = { vars: LANES_ENABLED, github: { event_name: event }, needs };
+      assert.equal(evaluate(caller.if, contexts), true);
+    }
+    const inputs = {
+      outcome: evaluate(caller.with.outcome, { needs }),
+      "results-json": evaluate(caller.with["results-json"], { needs }),
+    };
+    assert.equal(evaluate(job.name, { inputs }), name);
+    assert.deepEqual(JSON.parse(evaluate(step.env.RESULTS_JSON, { inputs })), needs);
+  }
+});
+
+test("a change of an agent that stopped early reaches the push of a draft, and only there", () => {
+  const { jobs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const stopped = {
+    result: "failure",
+    outputs: { outcome: "failure", "failure-class": "max-turns", "patch-artifact": "a.patch" },
+  };
+  const template = jobs["run-ad-hoc-agent"].with["options-json"];
+  for (const [mode, exportsUnfinished] of [
+    ["draft-pr", true],
+    ["pr", false],
+    ["verify", false],
+    ["readonly", false],
+  ]) {
+    const needs = {
+      "resolve-ad-hoc": { outputs: { mode, "can-publish": "true", "max-turns": "45" } },
+      "run-ad-hoc-agent": stopped,
+    };
+    const options = JSON.parse(evaluate(template, { needs, github: { sha: "a".repeat(40) } }));
+    assert.equal(options["export-checkpoint"], exportsUnfinished, mode);
+    if (!exportsUnfinished) continue;
+    assert.equal(evaluate(jobs["push-ad-hoc-draft"].if, { needs }), true);
+    const gate = jobs["push-ad-hoc-draft"].steps.find(({ id }) => id === "evaluate");
+    const publish = jobs["publish-ad-hoc-result"].steps.find(({ id }) => id === "publish");
+    for (const { env } of [gate, publish]) {
+      assert.equal(evaluate(env.AGENT_FAILURE_CLASS, { needs }), "max-turns");
+    }
+    assert.equal(evaluate(publish.env.AGENT_MAX_TURNS, { needs }), "45");
+  }
 });
 
 test("validation errors cannot pass raw caller text into a refusal", () => {
