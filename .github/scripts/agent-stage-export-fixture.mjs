@@ -4,10 +4,7 @@ import path from "node:path";
 
 import temporaryDirectories from "#scripts/temporary-directories.cjs";
 
-const RUNNER = {
-  RUNNER_OS: "Linux",
-  RUNNER_ARCH: process.arch === "arm64" ? "ARM64" : "X64",
-};
+const RUNNER = { RUNNER_OS: "Linux", RUNNER_ARCH: process.arch === "arm64" ? "ARM64" : "X64" };
 const actionFile = (name) => path.join(import.meta.dirname, "../actions", name);
 
 export function downloadStandards() {

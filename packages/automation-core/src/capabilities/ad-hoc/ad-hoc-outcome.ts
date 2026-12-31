@@ -67,13 +67,7 @@ function blocked(
   publishBlockedReason: string,
   publishNextStep: string,
 ): AdHocPublication {
-  return {
-    outcome,
-    shouldPublishPr: false,
-    publishBlockedReason,
-    publishNextStep,
-    gaps: NO_GAPS,
-  };
+  return { outcome, shouldPublishPr: false, publishBlockedReason, publishNextStep, gaps: NO_GAPS };
 }
 
 function unpublished(outcome: AdHocOutcome): AdHocPublication {

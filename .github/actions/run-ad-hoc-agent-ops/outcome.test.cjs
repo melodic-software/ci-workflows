@@ -53,9 +53,7 @@ const LIMIT = "open-pr-limit-reached (1/1) for custom. Fix: merge one.";
 const refused = (reason) => prepared({ "should-run": "false", "skip-reason": reason });
 
 test("a refused run ends red and gives its reason in the summary and in a result file", () => {
-  const { isGreen, annotation, summary, outputs } = reportOutcome({
-    preparation: refused(LIMIT),
-  });
+  const { isGreen, annotation, summary, outputs } = reportOutcome({ preparation: refused(LIMIT) });
   assert.equal(isGreen, false);
   assert.equal(annotation, `::error title=Ad-hoc run%3A refused::${LIMIT}`);
   assert.match(summary, /^## Ad-hoc run: refused\n\nopen-pr-limit-reached \(1\/1\)/u);
