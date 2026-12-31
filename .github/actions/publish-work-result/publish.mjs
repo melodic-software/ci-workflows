@@ -5,7 +5,7 @@ import process from "node:process";
 import { harnessProblemTexts } from "#automation-core/telemetry";
 
 import { mergeHarnessProblems } from "../../scripts/automation-harness-problems.mjs";
-import { parkIssue } from "./park-issue.mjs";
+import { parkIssue, removeBuildLabel } from "./park-issue.mjs";
 import { resolvePublishEnv } from "./publish-env.mjs";
 import { publishReadyWork } from "./ready-work.mjs";
 import {
@@ -193,13 +193,11 @@ async function applyIssueOutcome({
       state: "closed",
       state_reason: "completed",
     });
+    await removeBuildLabel({ github: issueClient, context, core, issueNumber });
     issueAction = "closed-already-fixed";
-  } else if (
-    status !== "ready" &&
-    status !== "already-fixed" &&
-    status !== "skipped" &&
-    issueNumber !== null
-  ) {
+  } else if (status === "ready" && issueNumber !== null) {
+    await removeBuildLabel({ github: issueClient, context, core, issueNumber });
+  } else if (status !== "skipped" && issueNumber !== null) {
     const transition = await parkIssue({
       github: issueClient,
       context,

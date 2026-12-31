@@ -62,6 +62,20 @@ export function shareStandards(
   return { readOnlyPaths: [standardsDir], env: { STANDARDS_DIR: standardsDir } };
 }
 
+const PACKAGE_DIRS: readonly string[] = Object.freeze(["agent-dotnet", "agent-go", "agent-python"]);
+
+export function sharePackages(
+  invocation: AgentInvocation,
+  sandboxEnabled: boolean,
+  runnerTemp: string = process.env.RUNNER_TEMP ?? "",
+): { readonly readOnlyPaths: readonly string[] } {
+  const confined = invocation.blockOutsideReads && sandboxEnabled && loadsShell(invocation);
+  if (!confined || !path.isAbsolute(runnerTemp)) {
+    return { readOnlyPaths: [] };
+  }
+  return { readOnlyPaths: PACKAGE_DIRS.map((name) => path.join(runnerTemp, name)) };
+}
+
 export function hiddenNames(credential: AgentCredential): readonly string[] {
   return [
     ...new Set(
