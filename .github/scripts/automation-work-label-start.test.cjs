@@ -114,6 +114,24 @@ test("a labeled issue waits at the limit and takes the next free slot", async ()
   assert.equal((await allocate(free)).selected, "7");
 });
 
+test("without an issue number the queue takes the issue that waited, not the closed one", async () => {
+  const closed = labeled({ number: 8, state: "CLOSED" });
+  const waited = labeled({
+    body: "Blocked by #8",
+    blockedBy: { nodes: [{ number: 8, state: "CLOSED" }] },
+  });
+  const run = await queue(waited, {}, { others: [closed] });
+  assert.deepEqual(numbersOf(run), [7]);
+  assert.equal((await allocate(run)).selected, "7");
+});
+
+test("without an issue number nothing is selected when nothing waits", async () => {
+  const closed = labeled({ number: 8, state: "CLOSED" });
+  const run = await queue(labeled({ labels: [] }), {}, { others: [closed] });
+  assert.deepEqual(numbersOf(run), []);
+  assert.equal((await allocate(run)).selected, "");
+});
+
 test("a manual start with an issue number works without the label", async () => {
   const run = await queue(labeled({ labels: [] }), {
     EXPLICIT_ISSUE: "7",

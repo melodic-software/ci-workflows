@@ -149,6 +149,7 @@ jobs:
       contains(inputs.allowlist, ' work-implement ')
       && (github.event.inputs.automation == 'work-implement'
       || (github.event.action == 'labeled' && github.event.label.name == 'run:implement')
+      || github.event.action == 'closed'
       || (github.event.workflow_run.name == 'PR Require Checks' && github.event.workflow_run.head_branch == 'main'))
     cache-mode: none
     permissions:

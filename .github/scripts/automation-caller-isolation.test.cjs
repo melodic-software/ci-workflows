@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { evaluate } = require("./actions-expression.cjs");
+const { evaluate, evaluateTemplate } = require("./actions-expression.cjs");
 const { REPO_ROOT } = require("./github-module-graph.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -206,12 +206,55 @@ test("only the run:implement label starts the build of an issue", () => {
   const caller = readWorkflow("on-automation-event.yml");
   assert.ok(caller.on.issues.types.includes("labeled"));
   assert.match(jobs["implement-work-item"].with["issue-number"], /github\.event\.issue\.number/u);
-  const options = JSON.parse(jobs["verify-trigger"].with["options-json"]);
+  const options = JSON.parse(
+    evaluate(jobs["verify-trigger"].with["options-json"], {
+      github: { event_name: "issues", event: labeled("run:implement") },
+    }),
+  );
   assert.equal(options["app-label"], "run:implement");
   assert.deepEqual(
     Object.keys(options).filter((name) => name.startsWith("app-field")),
     [],
   );
+});
+
+test("a closed issue starts the queue without an issue number, and no other automation", () => {
+  const { jobs } = readWorkflow("_automation-work-implement.yml");
+  const inputs = { allowlist: ` ${automations.map(({ file }) => file.slice(12, -4)).join(" ")} ` };
+  const event = { action: "closed", issue: { number: 7 }, inputs: {} };
+  const contexts = {
+    inputs,
+    github: { event_name: "issues", event },
+    needs: {
+      "verify-trigger": { outputs: { proceed: "true" } },
+      "run-issue-triage": { outputs: {} },
+    },
+    vars: {},
+  };
+  const started = Object.keys(router.jobs).filter((id) => evaluate(router.jobs[id].if, contexts));
+  assert.deepEqual(started, ["run-work-implement"]);
+  const build = jobs["implement-work-item"];
+  assert.equal(evaluate(jobs["verify-trigger"].if, contexts), true);
+  assert.equal(evaluate(build.if, contexts), true);
+  assert.equal(evaluate(build.with["issue-number"], contexts), "");
+  assert.equal(evaluateTemplate(build.concurrency.group, contexts), "on-work-implement-allocate");
+
+  const refused = { ...contexts, needs: { "verify-trigger": { outputs: { proceed: "false" } } } };
+  assert.equal(evaluate(build.if, refused), false);
+});
+
+test("the App that merges may wake the queue by closing an issue, and may not give the order", () => {
+  const { jobs } = readWorkflow("_automation-work-implement.yml");
+  const allowedBots = (action, login) => {
+    const event = { action, sender: { login, id: 42 } };
+    const options = evaluate(jobs["verify-trigger"].with["options-json"], {
+      github: { event_name: "issues", event },
+    });
+    return JSON.parse(options)["bot-sender-ids"];
+  };
+  assert.equal(allowedBots("closed", "melodic-standards-sync[bot]"), "42");
+  assert.equal(allowedBots("labeled", "melodic-standards-sync[bot]"), "");
+  assert.equal(allowedBots("closed", "another-app[bot]"), "");
 });
 
 test("the repair of a pull request knows a start by hand from an automatic one", () => {
