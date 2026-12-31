@@ -22,7 +22,6 @@ run_clean() {
 
 install_tools() {
   local packages installed preflight="$tools/share/gh/extensions/gh-preflight/gh-preflight"
-  mkdir -p "$tools/home" "$tools/tmp"
   cd "$tools" || return
   run_clean 240 npm ci --prefix "$STANDARDS_CHECKOUT" --ignore-scripts --no-audit --no-fund >npm.log 2>&1 &
   packages=$!
@@ -40,24 +39,43 @@ install_tools() {
 }
 
 install_system_packages() {
-  mkdir -p "$tools/home" "$tools/tmp"
   run_clean 180 bash "$here/install-system-packages.sh" "$library" "$tools" ||
     echo "::warning::The system packages of the shared checks could not be installed."
 }
 
+fetch_history() {
+  timeout --kill-after=10 300 bash "$here/fetch-merge-base.sh" ||
+    printf 'the history back to the base branch\tgit could not fetch it, so checks of changed files have a wrong base or none\n' >>"$missing"
+}
+
+name_author() {
+  git config --local "user.$1" >/dev/null || git config --local "user.$1" "$2"
+}
+
 install_git_hooks() {
-  local repository
+  local repository writable writable_paths=()
+  name_author name automation
+  name_author email automation@localhost
   repository="$(git rev-parse --path-format=absolute --git-common-dir)" || return
-  : >"$missing"
-  run_clean 90 bash "$here/install-git-hooks.sh" "$library" "$tools" ||
-    printf 'git-hooks\tlefthook install stopped before the end\n' >>"$missing"
+  mkdir -p "$repository/hooks" "$repository/info"
+  : >"$tools/git-hooks.log"
+  for writable in "$repository/hooks" "$repository/info" "$tools/git-hooks.log" "$missing"; do
+    writable_paths+=(--bind "$writable" "$writable")
+  done
+
+  # shellcheck source=../install-agent-packages/isolation.sh
+  source "$here/../install-agent-packages/isolation.sh"
+  isolate 90 "${writable_paths[@]}"
+  "${isolated[@]}" env GIT_ALLOW_PROTOCOL=https GIT_TERMINAL_PROMPT=0 \
+    bash "$here/install-git-hooks.sh" "$library" "$tools" ||
+    printf 'git-hooks\tthe sandbox of lefthook install did not start, or stopped before the end\n' >>"$missing"
   find "$repository/hooks" -mindepth 1 ! -name pre-commit ! -name prepare-commit-msg ! -name commit-msg -delete
 }
 
 print_logs() {
   local log
-  for log in "$tools"/*.log; do
-    [[ ! -s "$log" ]] || print_without_commands "$log"
+  for log; do
+    [[ ! -s "$tools/$log" ]] || print_without_commands "$tools/$log"
   done
 }
 
@@ -74,20 +92,29 @@ report_missing() {
   ' <"$missing" >>"${RUNNER_TEMP%/}/check-tools-harness-problems.jsonl"
 }
 
+logs=()
+mkdir -p "$tools/home" "$tools/tmp"
+: >"$missing"
 case "$part" in
   system-packages) install_system_packages ;;
   tools)
     subject="check tools"
+    logs=(npm.log install.log setup.log)
     install_tools
+    ;;
+  history)
+    subject="merge base"
+    fetch_history
     ;;
   git-hooks)
     subject="git-hooks"
+    logs=(git-hooks.log)
     install_git_hooks
     ;;
   *) exit 2 ;;
 esac
 if [[ -s "$missing" ]]; then
-  print_logs
+  print_logs "${logs[@]}"
   report_missing "$subject"
 fi
 echo "Setting up the $part took $SECONDS s."

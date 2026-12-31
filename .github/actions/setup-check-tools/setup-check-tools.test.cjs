@@ -13,11 +13,13 @@ const { STANDARDS_ROOT } = require("#scripts/standards-checkout-fixture.cjs");
 const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs");
 const { parseWorkflow } = require("#scripts/workflow-yaml.cjs");
 
+const { withBwrap } = require("../install-agent-packages/checkout-fixture.cjs");
+
 const DIFFERENCES = require("./differences.json");
 
 const CLOUD = "components/cloud-environment";
 const HOST_TOOLS =
-  "awk base64 bash cat chmod cp date dirname env find git grep gzip head install jq ln mkdir mktemp mv od rm sed sha256sum sort tail tar timeout tr uname".split(
+  "awk base64 bash bwrap cat chmod cp date dirname env find git grep gzip head install jq ln mkdir mktemp mv od rm sed sha256sum sort tail tar timeout tr uname".split(
     " ",
   );
 const RECORD = 'env >>"$(dirname "$0")/../environment"\n';
@@ -25,10 +27,11 @@ const FAIL = `#!/bin/sh\n${RECORD}exit 1\n`;
 const UV_WITH_VENV_ONLY = `#!/bin/sh\n${RECORD}for last; do :; done\n[ "$1" = venv ] && mkdir -p "$last/bin"\n`;
 const HOOKS_OF_A_COMMIT = ["commit-msg", "pre-commit", "prepare-commit-msg"];
 const OTHER_HOOKS = ["post-checkout", "post-index-change", "pre-push", "reference-transaction"];
-const LEFTHOOK = `#!/bin/sh\n${RECORD}for hook in ${[...HOOKS_OF_A_COMMIT, ...OTHER_HOOKS].join(" ")}; do
+const INSTALL_HOOKS = `for hook in ${[...HOOKS_OF_A_COMMIT, ...OTHER_HOOKS].join(" ")}; do
   echo hook >.git/hooks/$hook
 done
 `;
+const REFUSED_HOOKS = ["The agent ran without: git-hooks"];
 
 const read = (...parts) => fs.readFileSync(path.join(...parts), "utf8");
 const bareName = (tool) => tool.split("/").at(-1);
@@ -70,6 +73,34 @@ function makeRunner(commands) {
     return lines.map((line) => line.split("\t")[0]).filter(Boolean);
   };
   return { root, tools, run, problems, missing };
+}
+
+function installHooks({ install = INSTALL_HOOKS, settings = "{}", hasBwrap = true }) {
+  const lefthook = `#!/bin/sh\n[ "$1" = dump ] && exec cat lefthook.yml\n${install}`;
+  const runner = makeRunner({ lefthook });
+  const checkout = path.join(runner.root, "checkout");
+  if (!hasBwrap) fs.rmSync(path.join(runner.root, "bin/bwrap"), { force: true });
+  fs.mkdirSync(checkout);
+  fs.mkdirSync(runner.tools);
+  git(checkout, "init", "--quiet");
+  commitFiles(checkout, { "lefthook.yml": settings });
+  fs.writeFileSync(
+    path.join(runner.root, ".gitconfig"),
+    `[core]\n\thooksPath = ${runner.root}/other\n`,
+  );
+  const result = runner.run("install.sh", ["git-hooks"], {
+    cwd: checkout,
+    env: { HOME: runner.root },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const hooks = path.join(checkout, ".git/hooks");
+  return {
+    ...runner,
+    checkout,
+    stdout: result.stdout,
+    hooks: fs.existsSync(hooks) ? fs.readdirSync(hooks).sort() : [],
+    summaries: runner.problems().map(({ summary }) => summary),
+  };
 }
 
 function runWithoutNetwork() {
@@ -175,16 +206,11 @@ test("an installer that is stopped halfway is a problem, whatever it had reporte
   }
 });
 
-test("text that a pull request controls cannot give the runner a command", () => {
+test("text that a pull request controls cannot give the runner a command", withBwrap, () => {
   const spoof = ["##[add-mask]true", "::add-mask::true"];
-  const lefthook = `#!/bin/sh\nprintf '%s\\n' ${spoof.map((line) => `'${line}'`).join(" ")}\nexit 1\n`;
-  const { root, tools, run } = makeRunner({ lefthook });
-  const checkout = path.join(root, "checkout");
-  fs.mkdirSync(tools);
-  fs.mkdirSync(checkout);
-  git(checkout, "init", "--quiet");
-  commitFiles(checkout, { "lefthook.yml": "pre-commit: {}\n" });
-  const { stdout } = run("install.sh", ["git-hooks"], { cwd: checkout, env: { HOME: root } });
+  const { stdout } = installHooks({
+    install: `printf '%s\\n' ${spoof.map((line) => `'${line}'`).join(" ")}\nexit 1\n`,
+  });
   const [, , quoted] = /^::stop-commands::([0-9a-f]{32})\n([\s\S]*?)\n::\1::$/mu.exec(stdout);
   for (const line of spoof) {
     assert.ok(quoted.includes(line));
@@ -248,31 +274,78 @@ done
   assert.deepEqual(install("0".repeat(64)), { isMissing: true, isInstalled: false });
 });
 
-test("only the hooks of a commit stay in the checkout, and a failure is a problem", () => {
-  for (const [lefthook, expected] of [
-    [LEFTHOOK, []],
-    [`${LEFTHOOK}exit 1\n`, ["The agent ran without: git-hooks"]],
-  ]) {
-    const { root, tools, run, problems } = makeRunner({ lefthook });
-    const checkout = path.join(root, "checkout");
-    fs.mkdirSync(tools);
-    fs.mkdirSync(checkout);
-    git(checkout, "init", "--quiet");
-    fs.mkdirSync(path.join(checkout, ".git/hooks"), { recursive: true });
-    commitFiles(checkout, { "lefthook.yml": "pre-commit: {}\n" });
-    fs.writeFileSync(path.join(root, ".gitconfig"), `[core]\n\thooksPath = ${root}/other\n`);
-    const result = run("install.sh", ["git-hooks"], { cwd: checkout, env: { HOME: root } });
-    assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(fs.readdirSync(path.join(checkout, ".git/hooks")).sort(), HOOKS_OF_A_COMMIT);
-    const author = (key) => git(checkout, "config", "--local", `user.${key}`);
-    assert.deepEqual([author("name"), author("email")], ["automation", "automation@localhost"]);
-    assert.deepEqual(
-      problems().map(({ summary }) => summary),
-      expected,
-    );
-    assert.doesNotMatch(read(root, "environment"), /SECRET_OF_THE_JOB/u);
-  }
+test(
+  "only the hooks of a commit stay in the checkout, and a failure is a problem",
+  withBwrap,
+  () => {
+    for (const [install, expected] of [
+      [INSTALL_HOOKS, []],
+      [`${INSTALL_HOOKS}exit 1\n`, REFUSED_HOOKS],
+    ]) {
+      const { checkout, hooks, summaries } = installHooks({ install });
+      assert.deepEqual(hooks, HOOKS_OF_A_COMMIT);
+      const author = (key) => git(checkout, "config", "--local", `user.${key}`);
+      assert.deepEqual([author("name"), author("email")], ["automation", "automation@localhost"]);
+      assert.deepEqual(summaries, expected);
+    }
+  },
+);
+
+test(
+  "lefthook can write only the hooks and their remotes, and sees no variable of the job",
+  withBwrap,
+  () => {
+    const targets = ["new-file", ".git/config", ".git/commondir", "../check-tools/python/bin/git"];
+    const { checkout, hooks, summaries } = installHooks({
+      install: `env >.git/info/environment
+mkdir -p ../check-tools/python/bin
+for target in ${targets.join(" ")}; do echo '# written' >>"$target"; done
+${INSTALL_HOOKS}`,
+    });
+    const isWritten = (target) => {
+      const file = path.join(checkout, target);
+      return fs.existsSync(file) && read(file).includes("# written");
+    };
+    assert.deepEqual(targets.filter(isWritten), []);
+    assert.deepEqual([hooks, summaries], [HOOKS_OF_A_COMMIT, []]);
+    const environment = read(checkout, ".git/info/environment");
+    assert.match(environment, /^GIT_ALLOW_PROTOCOL=https$/mu);
+    assert.doesNotMatch(environment, /SECRET_OF_THE_JOB/u);
+  },
+);
+
+test("without bwrap lefthook does not run, and the missing hooks are one problem", () => {
+  const { hooks, summaries } = installHooks({ hasBwrap: false });
+  assert.deepEqual([hooks, summaries], [[], REFUSED_HOOKS]);
 });
+
+test(
+  "lefthook gets no remote that git could read as an option or fetch without https",
+  withBwrap,
+  () => {
+    const git_url = "https://github.com/example/hooks";
+    const withRemotes = (...remotes) => JSON.stringify({ remotes });
+    for (const settings of [
+      "{}",
+      withRemotes({ git_url }),
+      withRemotes({ git_url, ref: "main" }),
+    ]) {
+      const { hooks, summaries } = installHooks({ settings });
+      assert.deepEqual([hooks, summaries], [HOOKS_OF_A_COMMIT, []], settings);
+    }
+    for (const settings of [
+      withRemotes({ git_url: "--upload-pack=touch written" }),
+      withRemotes({ git_url }, { git_url: "git@github.com:example/hooks" }),
+      withRemotes({ git_url, ref: "--upload-pack=touch written" }),
+      withRemotes({ ref: "main" }),
+      "not a configuration",
+      "",
+    ]) {
+      const { hooks, summaries } = installHooks({ settings });
+      assert.deepEqual([hooks, summaries], [[], REFUSED_HOOKS], settings);
+    }
+  },
+);
 
 test("a shallow checkout gets the history back to the merge base with the base branch of the run", () => {
   const root = makeTemporaryDirectory("merge-base-");
@@ -310,6 +383,33 @@ test("a shallow checkout gets the history back to the merge base with the base b
     assert.equal(git(checkout, "rev-parse", "--abbrev-ref", "origin/HEAD"), `origin/${branch}`);
     assert.equal(git(checkout, "rev-parse", "HEAD"), head);
   }
+});
+
+test("a history that cannot be fetched is a problem that the agent is told", () => {
+  const { root, run, problems } = makeRunner({});
+  const origin = path.join(root, "origin");
+  fs.mkdirSync(origin);
+  git(origin, "init", "--quiet");
+  commitFiles(origin, { "a.txt": "1" });
+  const checkout = path.join(root, "checkout");
+  git(root, "clone", "--quiet", origin, checkout);
+  const fetchHistory = () =>
+    assert.equal(run("install.sh", ["history"], { cwd: checkout }).status, 0);
+
+  fetchHistory();
+  assert.deepEqual(problems(), []);
+  fs.rmSync(origin, { recursive: true });
+  fetchHistory();
+  assert.deepEqual(problems(), [
+    {
+      category: "silent-degradation",
+      subject: "merge base",
+      silentFailure: true,
+      summary: "The agent ran without: the history back to the base branch",
+    },
+  ]);
+  const { steps } = parseWorkflow(read(__dirname, "action.yml")).runs;
+  assert.match(steps.at(-1).run, /install\.sh" history$/u);
 });
 
 test("missing system packages are installed while sudo is there, and only then", () => {
