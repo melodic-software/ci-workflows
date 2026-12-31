@@ -117,7 +117,7 @@ test("the first failure after the label was added again is attempt 1", async () 
 });
 
 for (const status of ["needs-human", "blocked"]) {
-  test(`a ${status} stop marker does not count as an earlier attempt`, async () => {
+  test(`a start by hand that fails after a ${status} stop still needs a person`, async () => {
     const stopped = await publish({
       result: { status },
       removeLabel: async () => {
@@ -125,6 +125,6 @@ for (const status of ["needs-human", "blocked"]) {
       },
     });
     const failed = await publish({ comments: [recorded(stopped.posted[0], 2)], hour: 3 });
-    assert.match(failed.posted[0], /class=infrastructure attempt=1 /u);
+    assert.match(failed.posted[0], /this issue waits for a person/u);
   });
 }

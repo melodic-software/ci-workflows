@@ -28,9 +28,6 @@ import {
 
 export * from "./work-status.mjs";
 
-// Why: a rate limit is no attempt, and a stop marker only makes the queue refuse the issue.
-const UNCOUNTED_CLASSES = new Set(["rate-limit", "needs-human", "blocked"]);
-
 async function recordWorkFailure({
   issueClient,
   context,
@@ -59,8 +56,8 @@ async function recordWorkFailure({
       .filter((c) => isTrustedAutomationBotComment(c))
       .map((c) => c.body || ""),
   );
-  const attemptMarkers = priorMarkers.filter((m) => !UNCOUNTED_CLASSES.has(m.failureClass));
-  const priorAttempts = attemptMarkers.reduce(
+  const nonRateLimitMarkers = priorMarkers.filter((m) => m.failureClass !== "rate-limit");
+  const priorAttempts = nonRateLimitMarkers.reduce(
     (max, m, idx) => Math.max(max, m.attempt || 0, idx + 1),
     0,
   );
