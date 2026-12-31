@@ -41,6 +41,7 @@ export {
   TIER2_MAX_BYTES,
   TIER2_MAX_FILES,
 } from "./diff-partition.ts";
+export { type EditedRename, splitEditedRenames } from "./diff-renames.ts";
 export {
   buildStatSampledText,
   type ClassifiedDiffFile,
