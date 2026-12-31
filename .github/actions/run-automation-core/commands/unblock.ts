@@ -10,6 +10,7 @@ import {
   formatUnblockRoundMarker,
   hasHumanHoldLabel,
   isReviewOnHold,
+  isStartedByHand,
   type MergeableState,
   normalizeFailingChecks,
   type PrSnapshotIR,
@@ -169,7 +170,8 @@ function findSkip(unblock: UnblockCase): { status: string; reason: string } | un
     };
   }
   const { found, sha } = rounds.lastMarker;
-  if (found && sha && sha.toLowerCase() === attemptKey.toLowerCase()) {
+  const isRepeat = found && sha?.toLowerCase() === attemptKey.toLowerCase();
+  if (isRepeat && !isStartedByHand(unblock.trigger.triggerEvent)) {
     return {
       status: "already-attempted-head",
       reason:
