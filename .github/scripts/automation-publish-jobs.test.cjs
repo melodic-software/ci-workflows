@@ -26,8 +26,7 @@ const SPLITS = [
     pushIf:
       "(needs.unblock-pr.outputs.has-structured-success == 'true' || (needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.has-structured-patch == 'true'))",
     pushOutputs: {
-      "rejected-reason":
-        "steps.push.outputs.rejected-reason || needs.verify-unblock.outputs.rejected-reason",
+      "rejected-reason": "steps.push.outputs.rejected-reason",
       "head-sha": "steps.push.outputs.head-sha",
     },
     expectedHead: "needs.resolve-unblock.outputs.head-sha",
