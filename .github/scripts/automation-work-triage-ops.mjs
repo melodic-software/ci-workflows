@@ -210,7 +210,10 @@ export function planWorkTriage({ core, env = process.env }) {
   const runAgent =
     runApply && env.DETERMINISTIC_FEATURE !== "true" && env.SCOPE_EXCLUDED !== "true";
   const restoreTodo =
-    env.ENABLED === "true" && env.RESTORE_TODO === "true" && env.EVENT_ACTION === "reopened";
+    env.ENABLED === "true" &&
+    env.RESTORE_TODO === "true" &&
+    env.EVENT_ACTION === "reopened" &&
+    env.HELD !== "true";
   if (held) core.notice(`Issue #${env.ISSUE_NUMBER} has a hold label; not triaged.`);
   core.setOutput("run-apply", String(runApply || restoreTodo));
   core.setOutput("restore-todo", String(restoreTodo));
@@ -338,7 +341,12 @@ async function applyTriageData({ github, context, core, env, data }) {
 export async function applyWorkTriage({ github, context, core, env = process.env }) {
   if (env.RESTORE_TODO === "true") {
     const issueNumber = Number(env.ISSUE_NUMBER);
-    await restoreTodoStatus({ github, context, core, issueNumber });
+    const status = await restoreTodoStatus({ github, context, core, issueNumber });
+    if (status === "unset") {
+      throw new Error(
+        `The status of issue #${issueNumber} could not be set back to Todo. The warning above names the cause. Fix: run this job again.`,
+      );
+    }
   }
   const data = loadTriageData(env);
   const result = data

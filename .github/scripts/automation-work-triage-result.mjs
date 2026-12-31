@@ -11,10 +11,14 @@ const ORDER_BY_LABEL = `add the label ${RUN_IMPLEMENT_LABEL}`;
 
 export function decideTriageResult({ data, env, investigation, conwipAdmitted }) {
   if (env.SCOPE_EXCLUDED === "true" || investigation.isAllowed) return NOTHING;
+  if (env.HELD === "true") {
+    return {
+      kind: "label",
+      note: "A hold label is on this issue. Nothing starts until it is removed.",
+    };
+  }
   if (!hasTrustedOrgAuthor(env)) {
-    return needsPerson(
-      `decide whether this issue from an author who is not trusted goes ahead. To order it, ${ORDER_BY_LABEL}.`,
-    );
+    return needsPerson(`decide whether this issue goes ahead. To order it, ${ORDER_BY_LABEL}.`);
   }
   if (env.TRIAGE_ADMITTED !== "true") {
     const missing = env.TRIAGE_ADMISSION_REASON || "acceptance criteria or the steps of the bug";

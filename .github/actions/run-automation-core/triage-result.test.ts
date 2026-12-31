@@ -31,9 +31,16 @@ interface Options {
   env?: Record<string, string>;
   status?: string;
   state?: string;
+  savedStatus?: string;
 }
 
-async function apply({ data = {}, env = {}, status = "Backlog", state = "open" }: Options) {
+async function apply({
+  data = {},
+  env = {},
+  status = "Backlog",
+  state = "open",
+  savedStatus = "Todo",
+}: Options) {
   const dir = mkdtempSync(path.join(root, "case-"));
   writeFileSync(path.join(dir, "triage.json"), JSON.stringify({ ...READY, ...data }));
   const patches: Record<string, unknown>[] = [];
@@ -43,7 +50,9 @@ async function apply({ data = {}, env = {}, status = "Backlog", state = "open" }
     paginate: async () => [{ name: "needs-research" }, { name: "run:implement" }],
     request: async (route: string, params: Record<string, unknown>) => {
       if (route.startsWith("PATCH")) patches.push(params);
-      return { data: { state, status: { name: route.startsWith("PATCH") ? "Todo" : status } } };
+      return {
+        data: { state, status: { name: route.startsWith("PATCH") ? savedStatus : status } },
+      };
     },
     rest: {
       issues: {
@@ -158,6 +167,15 @@ for (const [name, options] of [
   });
 }
 
+test("a held issue that a person sends to triage gets nobody, and the comment names the hold", async () => {
+  const { patches, assigned, reasons } = await apply({
+    env: { HELD: "true", TRIAGE_ADMITTED: "false", TRIAGE_ADMISSION_REASON: "A hold label" },
+  });
+  assert.deepEqual([statuses(patches), assigned], [[], []]);
+  assert.match(reasons, /Nothing starts until it is removed/u);
+  assert.doesNotMatch(reasons, /add to the issue/u);
+});
+
 for (const status of ["Draft", "Todo", "In progress", "In review"]) {
   test(`a ready issue in ${status} keeps its status`, async () => {
     assert.deepEqual(statuses((await apply({ status })).patches), []);
@@ -220,7 +238,13 @@ test("a reopened, unchanged issue that was ready gets Todo again without an agen
     "restore-todo": "true",
   });
   assert.equal(plan({ ...reopened, EVENT_ACTION: "labeled" })["run-apply"], "false");
+  assert.equal(plan({ ...reopened, HELD: "true" })["run-apply"], "false");
 
   const env = { ALREADY_TRIAGED: "true", RESTORE_TODO: "true" };
   assert.deepEqual(statuses((await apply({ env })).patches), ["Todo"]);
+});
+
+test("a status that GitHub does not save fails the restoring job, so that it can run again", async () => {
+  const env = { ALREADY_TRIAGED: "true", RESTORE_TODO: "true" };
+  await assert.rejects(apply({ env, savedStatus: "Backlog" }), /Fix: run this job again/u);
 });
