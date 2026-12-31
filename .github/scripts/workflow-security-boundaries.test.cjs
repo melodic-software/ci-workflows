@@ -22,7 +22,7 @@ const ALLOWLISTED_RETENTION_EXPRESSIONS = new Map([
     ".github/actions/publish-stage-telemetry/action.yml",
     expr("steps.stage.outputs.retention-days"),
   ],
-  [".github/actions/publish-evidence/action.yml", expr("fromJSON(inputs.settings).retentionDays")],
+  [".github/actions/publish-evidence/action.yml", expr("steps.stage.outputs.retention-days")],
 ]);
 
 const LLM_SECRET_NAMES = Object.freeze([

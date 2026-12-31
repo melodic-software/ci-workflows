@@ -11,6 +11,7 @@ const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs")
 
 const SCRIPT = path.join(__dirname, "evidence.sh");
 const { steps } = parseWorkflow(fs.readFileSync(path.join(__dirname, "action.yml"), "utf8")).runs;
+const expr = (body) => `\${{ ${body} }}`;
 const step = (id) => steps.find((candidate) => candidate.id === id);
 
 function stage(files, prNumber = "42") {
@@ -30,6 +31,7 @@ function stage(files, prNumber = "42") {
       GITHUB_OUTPUT: output,
       PR_NUMBER: prNumber,
       HANDOVER_DIR: handover,
+      SETTINGS: '{"retentionDays":60,"gracePeriodDays":7}',
     },
   });
   assert.equal(run.status, 0, run.stderr);
@@ -47,6 +49,7 @@ test("one file is uploaded unzipped under a name from the pull request number", 
     const outputs = stage([file]);
     assert.equal(outputs.name, name);
     assert.equal(outputs.archive, "false");
+    assert.equal(outputs["retention-days"], "60");
     assert.equal(path.basename(outputs.path), name);
     assert.ok(fs.existsSync(outputs.path));
   }
@@ -61,20 +64,27 @@ test("several files go into one ZIP", () => {
 test("no recording means no upload and no document", () => {
   assert.deepEqual(stage([]), {});
   assert.deepEqual(stage(["shot.png"], ""), {});
-  assert.equal(step("scan").if, "${{ steps.stage.outputs.path != '' }}");
-  assert.equal(step("upload").if, "${{ steps.scan.outputs.clean == 'true' }}");
-  assert.equal(step("document").if, "${{ steps.upload.outcome == 'success' }}");
-  assert.equal(step("publish").if, "${{ steps.document.outcome == 'success' }}");
+  assert.equal(step("scan").if, expr("steps.stage.outputs.path != ''"));
+  assert.equal(step("upload").if, expr("steps.scan.outputs.clean == 'true'"));
+  assert.equal(step("document").if, expr("steps.upload.outcome == 'success'"));
+  assert.equal(step("publish").if, expr("steps.document.outcome == 'success'"));
 });
 
 test("a repeated job overwrites the upload, and a failing step only warns", () => {
   assert.equal(step("upload").with.overwrite, true);
-  assert.equal(step("upload").with["retention-days"], "${{ fromJSON(inputs.settings).retentionDays }}");
+  assert.equal(step("upload").with["retention-days"], expr("steps.stage.outputs.retention-days"));
   for (const id of ["handover", "download", "stage", "scan", "upload", "document", "publish"]) {
     assert.equal(step(id)["continue-on-error"], true, id);
-    assert.ok(steps.at(-1).if.includes(`steps.${id}.outcome`), id);
   }
-  assert.match(steps.at(-1).run, /::warning::/u);
+  const warn = (outcome) =>
+    spawnSync("bash", ["-e", "-c", steps.at(-1).run], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, STEPS: JSON.stringify({ upload: { outcome, outputs: {} } }) },
+    });
+  assert.match(warn("failure").stdout, /::warning::/u);
+  for (const outcome of ["success", "skipped"]) {
+    assert.deepEqual([warn(outcome).status, warn(outcome).stdout], [0, ""], outcome);
+  }
 });
 
 test("the hand-over name matches the one that upload-agent-media gives", () => {
@@ -86,11 +96,17 @@ test("the hand-over name matches the one that upload-agent-media gives", () => {
       SOURCE: "automation-structured-output-ad-hoc-draft-p0-primary-2.json",
     },
   });
-  assert.equal(fs.readFileSync(output, "utf8"), "name=automation-media-ad-hoc-draft-p0-primary-2\n");
+  assert.equal(
+    fs.readFileSync(output, "utf8"),
+    "name=automation-media-ad-hoc-draft-p0-primary-2\n",
+  );
   const handover = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../upload-agent-media/action.yml"), "utf8"),
   ).runs.steps.at(-1).with;
-  assert.equal(handover.name, "automation-media-${{ env.LANE_LEG_JOB_ID }}-${{ github.run_attempt }}");
+  assert.equal(
+    handover.name,
+    `automation-media-${expr("env.LANE_LEG_JOB_ID")}-${expr("github.run_attempt")}`,
+  );
   assert.equal(handover["retention-days"], 1);
 });
 
@@ -105,7 +121,6 @@ function document(ghScript, env = {}) {
       ARTIFACT_ID: "7",
       ARTIFACT_URL: "https://example.test/artifacts/7",
       COMMIT: "abc123",
-      GRACE_PERIOD_DAYS: "3",
       RETENTION_DAYS: "90",
       REPOSITORY: "o/r",
       BODY_FILE: body,
@@ -116,13 +131,11 @@ function document(ghScript, env = {}) {
   return { body: fs.readFileSync(body, "utf8"), stderr: run.stderr };
 }
 
-test("the document shows the link, the commit, the expiry date from the API and the grace period", () => {
+test("the document shows the link, the commit, and the expiry date from the API", () => {
   const { body } = document("echo 2027-01-30T10:00:00Z");
   assert.match(body, /\(https:\/\/example\.test\/artifacts\/7\)/u);
   assert.match(body, /Commit shown: abc123/u);
   assert.match(body, /Expires: 2027-01-30\n/u);
-  assert.match(body, /deleted 3 days after this pull request closes/u);
-  assert.match(document("echo x", { GRACE_PERIOD_DAYS: "1" }).body, /deleted 1 day after/u);
 });
 
 test("an expiry date that cannot be read gives a warning and is not guessed", () => {

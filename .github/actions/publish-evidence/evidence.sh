@@ -7,7 +7,7 @@ set -euo pipefail
 #   pr-<n>-evidence.{webm,mp4,png,jpg}     one file, uploaded unzipped (its file name is its name)
 
 stage() {
-  : "${PR_NUMBER?}" "${HANDOVER_DIR:?}" "${GITHUB_OUTPUT:?}"
+  : "${PR_NUMBER?}" "${HANDOVER_DIR:?}" "${SETTINGS:?}" "${GITHUB_OUTPUT:?}"
   [[ $PR_NUMBER =~ ^[1-9][0-9]*$ && -d $HANDOVER_DIR ]] || return 0
   local -a files
   mapfile -d '' -t files < <(find -P "$HANDOVER_DIR" -type f -print0)
@@ -21,13 +21,16 @@ stage() {
     name="$name.$extension"
     archive=false
   fi
-  printf 'name=%s\npath=%s\narchive=%s\n' "$name" "$path" "$archive" >>"$GITHUB_OUTPUT"
+  local retention_days
+  retention_days="$(jq -er '.retentionDays' <<<"$SETTINGS")"
+  printf 'name=%s\npath=%s\narchive=%s\nretention-days=%s\n' \
+    "$name" "$path" "$archive" "$retention_days" >>"$GITHUB_OUTPUT"
 }
 
 document() {
-  : "${ARTIFACT_ID:?}" "${ARTIFACT_URL:?}" "${COMMIT:?}" "${GRACE_PERIOD_DAYS:?}" \
+  : "${ARTIFACT_ID:?}" "${ARTIFACT_URL:?}" "${COMMIT:?}" \
     "${RETENTION_DAYS:?}" "${REPOSITORY:?}" "${BODY_FILE:?}"
-  local expires days="days"
+  local expires
   # Why: GitHub can shorten the requested retention, so only the API knows the date.
   if expires="$(gh api "repos/$REPOSITORY/actions/artifacts/$ARTIFACT_ID" --jq .expires_at)" &&
     [[ $expires =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]]; then
@@ -36,7 +39,6 @@ document() {
     echo "::warning::The expiry date of the recording could not be read with this token." >&2
     expires="unknown (requested: $RETENTION_DAYS days after the upload)"
   fi
-  [[ $GRACE_PERIOD_DAYS != 1 ]] || days="day"
   cat >"$BODY_FILE" <<BODY
 ## Evidence
 
@@ -44,7 +46,6 @@ document() {
 
 - Commit shown: $COMMIT
 - Expires: $expires
-- The files are deleted $GRACE_PERIOD_DAYS $days after this pull request closes.
 BODY
 }
 

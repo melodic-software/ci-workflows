@@ -55,6 +55,7 @@ runs:
       env:
         PR_NUMBER: ${{ inputs.pr-number }}
         HANDOVER_DIR: ${{ runner.temp }}/evidence-handover
+        SETTINGS: ${{ inputs.settings }}
       run: bash "$GITHUB_ACTION_PATH/evidence.sh" stage
 
     - name: Scan for credentials
@@ -75,7 +76,7 @@ runs:
         path: ${{ steps.stage.outputs.path }}
         archive: ${{ steps.stage.outputs.archive }}
         include-hidden-files: true
-        retention-days: ${{ fromJSON(inputs.settings).retentionDays }}
+        retention-days: ${{ steps.stage.outputs.retention-days }}
         if-no-files-found: error
         overwrite: true
 
@@ -89,8 +90,7 @@ runs:
         ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
         ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
         COMMIT: ${{ inputs.commit }}
-        RETENTION_DAYS: ${{ fromJSON(inputs.settings).retentionDays }}
-        GRACE_PERIOD_DAYS: ${{ fromJSON(inputs.settings).gracePeriodDays }}
+        RETENTION_DAYS: ${{ steps.stage.outputs.retention-days }}
         REPOSITORY: ${{ github.repository }}
         BODY_FILE: ${{ runner.temp }}/evidence.md
       run: bash "$GITHUB_ACTION_PATH/evidence.sh" document
@@ -109,6 +109,11 @@ runs:
         github-token: ${{ inputs.github-token }}
 
     - name: Warn about a failure
-      if: ${{ contains(format('{0},{1},{2},{3},{4},{5},{6}', steps.handover.outcome, steps.download.outcome, steps.stage.outcome, steps.scan.outcome, steps.upload.outcome, steps.document.outcome, steps.publish.outcome), 'failure') }}
+      if: ${{ !cancelled() }}
       shell: bash
-      run: echo "::warning::The agent's recording could not be kept with the pull request."
+      env:
+        STEPS: ${{ toJSON(steps) }}
+      run: |
+        if jq -e 'any(.[]; .outcome == "failure")' <<<"$STEPS" >/dev/null; then
+          echo "::warning::The agent's recording could not be kept with the pull request."
+        fi
