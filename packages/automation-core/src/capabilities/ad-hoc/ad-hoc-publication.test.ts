@@ -72,6 +72,12 @@ const DRAFTS: readonly [string, Partial<EvaluateAdHocResultInput>, string, strin
     "## Not proven\n\n- Checks not run: `npm test`, because the report",
   ],
   [
+    "a passed check that names no command",
+    { rawOutput: { ...REPORT, checks: [{ command: " ", result: "passed", detail: "" }] } },
+    "changes-unverified",
+    "## Not proven\n\n- Checks not run: `unnamed check`, because the report",
+  ],
+  [
     "a speedup that is not proven",
     { capability: "perf-hill-climb" },
     "changes-unverified",

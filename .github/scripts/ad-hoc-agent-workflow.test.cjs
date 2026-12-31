@@ -260,12 +260,26 @@ test("a change of an agent that stopped early reaches the push of a draft, and o
   }
 });
 
-test("a stopped agent of a draft keeps its fallback although its job ends green", async () => {
-  const { selectPendingPartitionsPlan } = await import("./partitioned-leg-ops.mjs");
-  const caller = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["run-ad-hoc-agent"];
-  const stage = parseWorkflow(
+const readStage = () =>
+  parseWorkflow(
     fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/_partitioned-agent-stage.yml"), "utf8"),
-  ).jobs["select-fallback-partitions"];
+  );
+
+function readStageInputs(mode) {
+  const caller = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["run-ad-hoc-agent"];
+  const prepared = { mode, provider: "claude", "use-metered-api-keys": "false" };
+  const needs = { "resolve-ad-hoc": { outputs: prepared } };
+  return Object.fromEntries(
+    ["stage-flags", "retry-outcome"].map((name) => [
+      name,
+      evaluateTemplate(caller.with[name], { needs }),
+    ]),
+  );
+}
+
+test("a stopped agent of a draft keeps its fallback although its job ends green, and a successful one starts no job to select it", async () => {
+  const { selectPendingPartitionsPlan } = await import("./partitioned-leg-ops.mjs");
+  const stage = readStage().jobs["select-fallback-partitions"];
   const { env } = stage.steps.find(({ id }) => id === "plan");
   for (const [mode, result, outcome, failureClass, hasFallback] of [
     ["draft-pr", "success", "failure", "shell-failed", true],
@@ -274,16 +288,12 @@ test("a stopped agent of a draft keeps its fallback although its job ends green"
     ["draft-pr", "failure", "", "", true],
     ["pr", "failure", "", "", true],
   ]) {
-    const prepared = { mode, provider: "claude", "use-metered-api-keys": "false" };
-    const inputs = {
-      "stage-flags": evaluateTemplate(caller.with["stage-flags"], {
-        needs: { "resolve-ad-hoc": { outputs: prepared } },
-      }),
-    };
+    const inputs = readStageInputs(mode);
     const needs = {
       "run-primary": { result, outputs: { outcome, "failure-class": failureClass } },
     };
     const isPlanned = evaluate(stage.if, { inputs, needs });
+    assert.equal(isPlanned, outcome !== "success", `${mode} ${failureClass}`);
     const { run } = selectPendingPartitionsPlan({
       stage: "ad-hoc-draft",
       stageFlags: inputs["stage-flags"],
@@ -296,40 +306,80 @@ test("a stopped agent of a draft keeps its fallback although its job ends green"
   }
 });
 
-test("a draft takes its report only from the agent that supplied the patch", () => {
-  const caller = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["run-ad-hoc-agent"];
-  const { outputs } = parseWorkflow(
-    fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/_partitioned-agent-stage.yml"), "utf8"),
-  ).on.workflow_call;
-  const agent = (outcome, patch, report) => ({
-    outputs: { outcome, "patch-artifact": patch, "structured-output-artifact": report },
+const agent = (outcome, patch, report, failureClass = "", patchKind = "none") => ({
+  outcome,
+  "patch-artifact": patch,
+  "patch-kind": patch ? { success: "final", failure: "checkpoint" }[outcome] : patchKind,
+  "structured-output-artifact": report,
+  "failure-class": failureClass,
+});
+const STOPPED = agent("failure", "primary.patch", "primary.json", "shell-failed");
+const SILENT = agent("failure", "primary.patch", "", "shell-failed");
+const DENIED = agent("failure", "primary.patch", "primary.json", "policy-denied");
+const WITHHELD = agent("failure", "", "primary.json", "shell-failed", "rejected");
+
+function readUnitOutputs(mode, primary, fallback) {
+  const { outputs } = readStage().on.workflow_call;
+  const jobs = { "run-primary": { outputs: primary }, "run-fallback": { outputs: fallback } };
+  const contexts = { inputs: readStageInputs(mode), jobs };
+  return Object.fromEntries(
+    Object.keys(primary).map((name) => [name, evaluate(outputs[name].value, contexts)]),
+  );
+}
+
+for (const [name, primary, fallback, isFallbackUsed] of [
+  ["a finished fallback", STOPPED, agent("success", "fallback.patch", "f.json"), true],
+  ["a finished fallback without a report", STOPPED, agent("success", "fallback.patch", ""), true],
+  ["a finished fallback without a change", STOPPED, agent("success", "", "f.json"), true],
+  [
+    "a fallback that broke a rule and has a patch",
+    STOPPED,
+    agent("failure", "fallback.patch", "", "policy-denied"),
+    true,
+  ],
+  [
+    "a fallback that broke a rule and has no patch",
+    STOPPED,
+    agent("failure", "", "", "policy-denied", ""),
+    false,
+  ],
+  [
+    "a fallback with an invalid report and no patch",
+    STOPPED,
+    agent("failure", "", "", "schema-invalid"),
+    false,
+  ],
+  [
+    "a silent primary and a fallback without a patch",
+    SILENT,
+    agent("failure", "", "f.json", "timeout"),
+    false,
+  ],
+  [
+    "a primary that broke a rule and a fallback without a patch",
+    DENIED,
+    agent("failure", "", "f.json", "timeout"),
+    false,
+  ],
+  [
+    "a withheld change of the primary and a fallback without a patch",
+    WITHHELD,
+    agent("failure", "", "", "policy-denied", ""),
+    true,
+  ],
+  ["no fallback", STOPPED, {}, false],
+  ["no fallback and a withheld change", WITHHELD, {}, false],
+]) {
+  test(`a draft takes its report only from the agent that supplied the patch: ${name}`, () => {
+    const actual = readUnitOutputs("draft-pr", primary, fallback);
+    assert.deepEqual(actual, isFallbackUsed ? fallback : primary);
   });
-  const stopped = agent("failure", "primary.patch", "primary.json");
-  const silent = agent("failure", "primary.patch", "");
-  const skipped = { outputs: {} };
-  for (const [mode, primary, fallback, patch, report] of [
-    ["draft-pr", stopped, agent("success", "fallback.patch", ""), "fallback.patch", ""],
-    ["draft-pr", stopped, agent("failure", "fallback.patch", ""), "fallback.patch", ""],
-    ["draft-pr", stopped, agent("success", "fallback.patch", "f.json"), "fallback.patch", "f.json"],
-    ["draft-pr", stopped, agent("failure", "", "f.json"), "primary.patch", "primary.json"],
-    ["draft-pr", silent, agent("failure", "", "f.json"), "primary.patch", ""],
-    ["draft-pr", stopped, agent("success", "", "f.json"), "", "f.json"],
-    ["draft-pr", stopped, skipped, "primary.patch", "primary.json"],
-    ["pr", stopped, agent("success", "fallback.patch", ""), "fallback.patch", "primary.json"],
-  ]) {
-    const prepared = { mode, provider: "claude", "use-metered-api-keys": "false" };
-    const contexts = {
-      inputs: {
-        "stage-flags": evaluateTemplate(caller.with["stage-flags"], {
-          needs: { "resolve-ad-hoc": { outputs: prepared } },
-        }),
-      },
-      jobs: { "run-primary": primary, "run-fallback": fallback },
-    };
-    const label = JSON.stringify({ mode, primary, fallback });
-    assert.equal(evaluate(outputs["patch-artifact"].value, contexts), patch, label);
-    assert.equal(evaluate(outputs["structured-output-artifact"].value, contexts), report, label);
-  }
+}
+
+test("outside of a draft, a fallback without a report keeps the report of the primary", () => {
+  const actual = readUnitOutputs("pr", STOPPED, agent("success", "fallback.patch", ""));
+  assert.equal(actual["patch-artifact"], "fallback.patch");
+  assert.equal(actual["structured-output-artifact"], "primary.json");
 });
 
 test("validation errors cannot pass raw caller text into a refusal", () => {
