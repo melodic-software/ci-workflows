@@ -31,6 +31,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   execution: {
     defaultHarness: "claude-code",
     harnesses: ["claude-code"],
+    harnessSettings: {},
     mcpServers: [],
     stages: DEFAULT_STAGE_ROUTING,
   },

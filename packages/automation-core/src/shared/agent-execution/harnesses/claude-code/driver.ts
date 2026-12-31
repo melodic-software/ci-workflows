@@ -41,7 +41,7 @@ import {
   resolveSandboxReadOnlyPaths,
   underReadBlockedRoot,
 } from "./runner-root.ts";
-import { readSharedRefusals } from "./shared-refusals.ts";
+import { collectDenyRules } from "./shared-refusals.ts";
 import {
   createStartupFiles,
   envScrub,
@@ -51,6 +51,13 @@ import {
   writeLimits,
 } from "./shell-isolation.ts";
 import { handleClaudeEvent, parseClaudeLiveLogLine } from "./stream-claude.ts";
+import {
+  addSubagentTools,
+  claudeSubagentSupport,
+  dropUnusableLimit,
+  removeNewWorktrees,
+  subagentEnv,
+} from "./subagents.ts";
 import {
   applyClaudeToolProfile,
   assertPowerfulToolsNamed,
@@ -62,7 +69,6 @@ import {
   resolveClaudeAllowRules,
   resolveClaudeLoadedTools,
   resolveClaudeTools,
-  WEB_DENY_RULES,
 } from "./tools.ts";
 import { inspectClaudeWebAccess } from "./web-access.ts";
 
@@ -132,7 +138,7 @@ function pushOptionalClaudeFlags(
   if (schemaJsonText !== undefined) {
     args.push("--json-schema", schemaJsonText);
   }
-  const tools = resolveClaudeLoadedTools(invocation);
+  const tools = addSubagentTools(resolveClaudeLoadedTools(invocation), invocation.maxSubagents);
   const disallowed = resolveClaudeTools(invocation.disallowedTools ?? []);
   args.push("--tools", tools.join(","));
   if (invocation.blockOutsideReads && loadsShell(invocation)) {
@@ -174,6 +180,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
   ]),
   failureClassificationPolicy: CLAUDE_CODE_FAILURE_POLICY,
   mutatingTools: CLAUDE_MUTATING_TOOLS,
+  subagents: claudeSubagentSupport,
   resolveTools: resolveClaudeTools,
   parseStream(stdout: string, stdoutCut = false) {
     return parseJsonLinesStream(stdout, stdoutCut, {
@@ -193,7 +200,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
   },
 
   prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation {
-    const invocation = applyClaudeToolProfile(input.invocation);
+    const invocation = dropUnusableLimit(applyClaudeToolProfile(input.invocation));
     const effectiveInput: PrepareHarnessInput =
       invocation === input.invocation ? input : { ...input, invocation };
     const allowedEffects = input.allowedEffects ?? ["read-only"];
@@ -206,9 +213,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       assertRunnerTempReadBlocked();
     }
 
-    const denyRules = [
-      ...new Set([...WEB_DENY_RULES, ...readSharedRefusals(invocation.standardsDir)]),
-    ];
+    const denyRules = collectDenyRules(invocation.standardsDir);
 
     const onActions = process.env.GITHUB_ACTIONS === "true";
     const runnerRoot = resolveRunnerRoot("claude-code", input.runnerInstallRoot);
@@ -331,7 +336,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         extraAllowedTools,
       );
 
-      const { discloseLimits, limitsNotice } = buildStageLimits(input, stage);
+      const { discloseLimits, limitsNotice } = buildStageLimits(effectiveInput, stage);
       const deadlineMs = discloseLimits.deadlineAt
         ? Date.parse(discloseLimits.deadlineAt)
         : Number.NaN;
@@ -347,6 +352,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
             : {}),
           ...standards.env,
           ...envScrub(invocation, sandboxEnabled),
+          ...subagentEnv(invocation.maxSubagents, input.timeoutMs),
           // Why: an artifact is a page that the agent publishes itself.
           CLAUDE_CODE_DISABLE_ARTIFACT: "1",
           CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",
@@ -368,7 +374,17 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         shellReachesAllHosts,
         discloseLimits,
         ...(harnessProblemsSinkPath === undefined ? {} : { harnessProblemsSinkPath }),
-        prepareCheckout: () => prepareProtectedPaths(invocation, sandboxEnabled, realWorkingDir),
+        prepareCheckout: () => {
+          const removeWorktrees = removeNewWorktrees(realWorkingDir);
+          const restore = prepareProtectedPaths(invocation, sandboxEnabled, realWorkingDir);
+          return () => {
+            try {
+              removeWorktrees();
+            } finally {
+              restore();
+            }
+          };
+        },
         cleanup: () => layout.cleanup(),
       });
     } catch (error) {

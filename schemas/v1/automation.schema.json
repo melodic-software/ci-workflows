@@ -171,6 +171,24 @@
           "uniqueItems": true,
           "items": { "$ref": "#/$defs/harnessId" }
         },
+        "harnessSettings": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "claude-code": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "maxSubagents": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 256,
+                  "description": "Lets agents start subagents and workflows, and sets how many one run may start; the agents of a workflow count too. A run that asks for more is stopped. Without it, runs load no workflow tool and nothing limits the subagents of the stages that name the Agent tool."
+                }
+              }
+            }
+          }
+        },
         "mcpServers": {
           "type": "array",
           "items": {

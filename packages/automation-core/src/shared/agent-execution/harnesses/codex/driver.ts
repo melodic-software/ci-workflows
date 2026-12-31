@@ -116,6 +116,7 @@ function collectUnsupportedRestrictions(input: PrepareHarnessInput): readonly st
   const { invocation } = input;
   const checks: readonly (readonly [boolean, string])[] = [
     [Boolean(invocation.blockOutsideReads), "blockOutsideReads"],
+    [invocation.maxSubagents !== undefined, "maxSubagents"],
     [Boolean(invocation.tools?.length), "tools"],
     [invocation.allowedTools.length > 0, "allowedTools"],
     [Boolean(invocation.disallowedTools?.length), "disallowedTools"],

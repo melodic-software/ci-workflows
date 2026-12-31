@@ -3,6 +3,9 @@ import path from "node:path";
 
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
+import { SUBAGENT_DENY_RULES } from "./subagents.ts";
+import { WEB_DENY_RULES } from "./tools.ts";
+
 export const SHARED_SETTINGS_FILE = "components/global-agent-settings/rendered/claude-code.json";
 
 function parseDenyRules(file: string): readonly string[] | undefined {
@@ -21,7 +24,7 @@ function parseDenyRules(file: string): readonly string[] | undefined {
   }
 }
 
-export function readSharedRefusals(standardsDir: string | undefined): readonly string[] {
+function readSharedRefusals(standardsDir: string | undefined): readonly string[] {
   if (standardsDir === undefined) return [];
   const file = path.join(standardsDir, SHARED_SETTINGS_FILE);
   const rules = parseDenyRules(file);
@@ -32,4 +35,10 @@ export function readSharedRefusals(standardsDir: string | undefined): readonly s
     );
   }
   return rules;
+}
+
+export function collectDenyRules(standardsDir: string | undefined): readonly string[] {
+  return [
+    ...new Set([...WEB_DENY_RULES, ...SUBAGENT_DENY_RULES, ...readSharedRefusals(standardsDir)]),
+  ];
 }

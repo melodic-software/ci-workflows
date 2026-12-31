@@ -254,7 +254,6 @@ function readInvokeTimingAndSandbox(e: NodeJS.ProcessEnv): Record<string, unknow
     liveLog: e.AUTOMATION_INVOKE_LIVE_LOG === "true",
     writeLogFile: e.AUTOMATION_INVOKE_WRITE_LOG_FILE === "true",
     writeTranscriptJson: e.AUTOMATION_INVOKE_WRITE_TRANSCRIPT_JSON === "true",
-    otelReceiver: e.AUTOMATION_INVOKE_OTEL_RECEIVER === "true",
     fallbackReady:
       fallbackRaw === "next-credential" || fallbackRaw === "true" || fallbackRaw === "handoff-only",
   };
@@ -277,6 +276,7 @@ export function readInvokePayload(ctx: CommandExecutionContext): Record<string, 
   return {
     providerId: envString(e, "AUTOMATION_INVOKE_PROVIDER_ID", "claude"),
     harness: envString(e, "AUTOMATION_INVOKE_HARNESS"),
+    harnessSettings: envString(e, "AUTOMATION_INVOKE_HARNESS_SETTINGS"),
     credentialKind: envString(e, "AUTOMATION_INVOKE_CREDENTIAL_KIND"),
     credentialEnvVar: envString(e, "AUTOMATION_INVOKE_CREDENTIAL_ENV"),
     promptPath: envString(e, "AUTOMATION_INVOKE_PROMPT_PATH"),
