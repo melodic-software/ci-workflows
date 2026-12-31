@@ -707,6 +707,44 @@ test("install-check-tools.sh installs pinned @biomejs/biome into RUNNER_TEMP and
   assert.equal(fs.existsSync(npmArgsLog), false);
 });
 
+const JSONSCHEMA_LOCK = path.join(REPO_ROOT, ".github/actions/check-jsonschema/requirements.txt");
+
+test("install-check-tools.sh installs check-jsonschema only from wheels whose hashes are committed", () => {
+  const recordCall = 'printf "%s\\n" "$*" >>"$CALLS"';
+  const pinned = `--only-binary=:all: --require-hashes --requirement ${JSONSCHEMA_LOCK}`;
+  for (const [installer, script] of [
+    ["uv", `#!/bin/sh\n${recordCall}\n`],
+    [
+      "python3",
+      `#!/bin/sh\n${recordCall}\nfor venv; do :; done\n[ "$3" != venv ] || { mkdir -p "$venv/bin" && cp "$0" "$venv/bin/python"; }\n`,
+    ],
+  ]) {
+    const root = makeTemporaryDirectory("automation-tools-locked-");
+    linkHostTools(root, ["bash", "awk", "cp", "dirname", "grep", "install", "ln", "mkdir"]);
+    fs.writeFileSync(path.join(root, installer), script, { mode: 0o755 });
+    const calls = path.join(root, "calls");
+    const githubPath = path.join(root, "github-path");
+    const run = runInstaller(
+      {
+        PATH: root,
+        CALLS: calls,
+        RUNNER_TEMP: root,
+        GITHUB_PATH: githubPath,
+        AUTOMATION_CHECK_TOOLS: "check-jsonschema",
+      },
+      path.join(root, "bash"),
+    );
+    assert.equal(run.stderr, "", installer);
+    assert.ok(fs.readFileSync(calls, "utf8").trim().split("\n").at(-1).endsWith(pinned), installer);
+    const tools = path.join(root, "ci-workflows");
+    assert.equal(fs.readFileSync(githubPath, "utf8"), `${tools}/bin\n`);
+    assert.equal(
+      fs.readlinkSync(path.join(tools, "bin", "check-jsonschema")),
+      `${tools}/venv-check-jsonschema/bin/check-jsonschema`,
+    );
+  }
+});
+
 const binaryOf = (tool) => (tool === "gdtoolkit" ? "gdlint" : tool);
 
 test("install-check-tools.sh keeps a host tool at its floor and replaces one below it", () => {
@@ -731,7 +769,7 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
     sqruff: [TOOL_PINS.sqruff.version, (version) => `sqruff ${version}`],
     complexipy: [TOOL_PINS.complexipy.version, (version) => `complexipy ${version}`],
     "check-jsonschema": [
-      actionPin("check-jsonschema"),
+      /^check-jsonschema==(\S+)/mu.exec(fs.readFileSync(JSONSCHEMA_LOCK, "utf8"))[1],
       (version) => `check-jsonschema, version ${version}`,
     ],
     "editorconfig-checker": [actionPin("editorconfig-checker"), (version) => `v${version}`],

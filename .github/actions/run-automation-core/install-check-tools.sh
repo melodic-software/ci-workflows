@@ -153,7 +153,8 @@ tool_satisfies_floor() {
       ;;
     ty | yamllint | tombi | complexipy | gdtoolkit | sqruff | check-jsonschema | editorconfig-checker)
       case "$tool" in
-        check-jsonschema | editorconfig-checker) want="$(read_action_default "$actions_root/$tool/action.yml" version)" ;;
+        editorconfig-checker) want="$(read_action_default "$actions_root/$tool/action.yml" version)" ;;
+        check-jsonschema) want="$(read_locked_version "$tool")" ;;
         sqruff) want="$(read_pinned_assignment "$actions_root/check-static-analysis/install-sqruff.sh" "^version=")" ;;
         *) want="$(pinned_uv_version "$tool")" ;;
       esac
@@ -259,6 +260,28 @@ install_uv_tool() {
     fi
   fi
   return 1
+}
+
+read_locked_version() {
+  local tool="$1"
+  awk -F '==| ' -v tool="$tool" '$1 == tool { print $2; exit }' "$actions_root/$tool/requirements.txt"
+}
+
+install_locked_python_tool() {
+  local tool="$1"
+  local venv="$runtime_root/venv-$tool"
+  local pinned=(--only-binary=:all: --require-hashes --requirement "$actions_root/$tool/requirements.txt")
+  install -d -m 0755 -- "$bin_dir"
+  cd "$runtime_root"
+  if command -v uv >/dev/null 2>&1; then
+    uv venv --quiet --clear --no-config --no-project --python '>=3.11' "$venv"
+    uv pip install --quiet --no-config --python "$venv/bin/python" "${pinned[@]}"
+  else
+    python3 -I -m venv --clear "$venv"
+    "$venv/bin/python" -I -m pip install --quiet --disable-pip-version-check "${pinned[@]}"
+  fi
+  ln -sfn -- "$venv/bin/$tool" "$bin_dir/$tool"
+  append_github_path "$bin_dir"
 }
 
 pinned_uv_version() {
@@ -379,7 +402,8 @@ for tool in $cleaned; do
     golangci-lint) ensure_optional_tool golangci-lint install_golangci_tool ;;
     hadolint) ensure_optional_tool hadolint install_hadolint_tool ;;
     osv-scanner) ensure_optional_tool osv-scanner install_osv_tool ;;
-    ruff | check-jsonschema) ensure_optional_tool "$tool" install_uv_tool "$tool" "$tool" "$(read_action_default "$actions_root/$tool/action.yml" version)" ;;
+    ruff) ensure_optional_tool ruff install_uv_tool ruff ruff "$(read_action_default "$actions_root/ruff/action.yml" version)" ;;
+    check-jsonschema) ensure_optional_tool "$tool" install_locked_python_tool "$tool" ;;
     pytest) ensure_optional_tool pytest install_uv_tool "pytest" "pytest" "$pytest_version" ;;
     ty | yamllint | tombi | complexipy) ensure_optional_tool "$tool" install_uv_tool "$tool" "$tool" "$(pinned_uv_version "$tool")" ;;
     gdtoolkit) ensure_optional_tool gdtoolkit install_uv_tool gdlint gdtoolkit "$(pinned_uv_version gdtoolkit)" ;;

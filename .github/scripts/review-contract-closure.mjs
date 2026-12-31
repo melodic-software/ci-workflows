@@ -33,17 +33,18 @@ const COMPUTED_LOADS = new Map([
     PACKAGES_OF_THE_LOCK_FILE,
   ],
 ]);
+const CHECK_TOOLS_MANIFEST = `${CORE_ACTION}/check-tools-manifest.json`;
+const listFilesOfCheckTools = (name) => (rootDir) =>
+  JSON.parse(fs.readFileSync(path.join(rootDir, CHECK_TOOLS_MANIFEST), "utf8"))
+    .tools.map((tool) => `.github/actions/${tool}/${name}`)
+    .filter((file) => isFile(path.join(rootDir, file)));
 const STATIC_ANALYSIS_TOOLS = ".github/actions/check-static-analysis/tools";
 const COMPUTED_SHELL_PATHS = new Map([
   [
     `${CORE_ACTION}/install-check-tools.sh`,
     new Map([
-      [
-        "/$tool/action.yml",
-        ["shfmt", "typos", "shellcheck", "actionlint", "zizmor", "gitleaks"].map(
-          (tool) => `.github/actions/${tool}/action.yml`,
-        ),
-      ],
+      ["/$tool/action.yml", listFilesOfCheckTools("action.yml")],
+      ["/$tool/requirements.txt", listFilesOfCheckTools("requirements.txt")],
       ["/$action_name/action.yml", [".github/actions/pyright/action.yml"]],
       [
         "/check-static-analysis/tools/$file",
@@ -185,7 +186,7 @@ function resolveKnownShellPath(rootDir, fromRel, { suffix, directories }) {
   if (suffix.includes("$")) {
     const targets = COMPUTED_SHELL_PATHS.get(fromRel)?.get(suffix);
     if (targets === undefined) throw unresolved(fromRel, suffix);
-    return targets;
+    return typeof targets === "function" ? targets(rootDir) : targets;
   }
   const located = directories
     .map((directory) => path.posix.join(directory, suffix))
