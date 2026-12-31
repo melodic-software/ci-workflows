@@ -99,10 +99,6 @@ tool_satisfies_floor() {
       want="$(read_action_default "$actions_root/shfmt/action.yml" version)"
       have="$( (cd "$probe_dir" && shfmt --version) 2>/dev/null | awk 'NR == 1 { print $1 }' || true)"
       ;;
-    ruff)
-      want="$(read_action_default "$actions_root/ruff/action.yml" version)"
-      have="$( (cd "$probe_dir" && ruff --version) 2>/dev/null | awk 'NR == 1 { print $2 }' || true)"
-      ;;
     markdownlint-cli2)
       want="$(bash "$actions_root/markdownlint/version.sh" || true)"
       have="$( (cd "$probe_dir" && markdownlint-cli2 --help) 2>/dev/null | awk 'NR == 1 { for (i = 1; i <= NF; i++) if ($i ~ /^v?[0-9]+\.[0-9]+/) { print $i; exit } }' || true)"
@@ -151,10 +147,10 @@ tool_satisfies_floor() {
       want="$(read_action_default "$actions_root/gitleaks/action.yml" version)"
       have="$( (cd "$probe_dir" && gitleaks version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
-    ty | yamllint | tombi | complexipy | gdtoolkit | sqruff | check-jsonschema | editorconfig-checker)
+    ruff | ty | yamllint | tombi | complexipy | gdtoolkit | sqruff | check-jsonschema | editorconfig-checker)
       case "$tool" in
-        editorconfig-checker) want="$(read_action_default "$actions_root/$tool/action.yml" version)" ;;
-        check-jsonschema) want="$(read_locked_version "$tool")" ;;
+        ruff | editorconfig-checker) want="$(read_action_default "$actions_root/$tool/action.yml" version)" ;;
+        check-jsonschema) want="$(awk -F '==| ' '$1 == "check-jsonschema" { print $2 }' "$actions_root/check-jsonschema/requirements.txt")" ;;
         sqruff) want="$(read_pinned_assignment "$actions_root/check-static-analysis/install-sqruff.sh" "^version=")" ;;
         *) want="$(pinned_uv_version "$tool")" ;;
       esac
@@ -260,28 +256,6 @@ install_uv_tool() {
     fi
   fi
   return 1
-}
-
-read_locked_version() {
-  local tool="$1"
-  awk -F '==| ' -v tool="$tool" '$1 == tool { print $2; exit }' "$actions_root/$tool/requirements.txt"
-}
-
-install_locked_python_tool() {
-  local tool="$1"
-  local venv="$runtime_root/venv-$tool"
-  local pinned=(--only-binary=:all: --require-hashes --requirement "$actions_root/$tool/requirements.txt")
-  install -d -m 0755 -- "$bin_dir"
-  cd "$runtime_root"
-  if command -v uv >/dev/null 2>&1; then
-    uv venv --quiet --clear --no-config --no-project --python '>=3.11' "$venv"
-    uv pip install --quiet --no-config --python "$venv/bin/python" "${pinned[@]}"
-  else
-    python3 -I -m venv --clear "$venv"
-    "$venv/bin/python" -I -m pip install --quiet --disable-pip-version-check "${pinned[@]}"
-  fi
-  ln -sfn -- "$venv/bin/$tool" "$bin_dir/$tool"
-  append_github_path "$bin_dir"
 }
 
 pinned_uv_version() {
@@ -403,7 +377,7 @@ for tool in $cleaned; do
     hadolint) ensure_optional_tool hadolint install_hadolint_tool ;;
     osv-scanner) ensure_optional_tool osv-scanner install_osv_tool ;;
     ruff) ensure_optional_tool ruff install_uv_tool ruff ruff "$(read_action_default "$actions_root/ruff/action.yml" version)" ;;
-    check-jsonschema) ensure_optional_tool "$tool" install_locked_python_tool "$tool" ;;
+    check-jsonschema) ensure_optional_tool check-jsonschema bash "$actions_root/check-jsonschema/install.sh" ;;
     pytest) ensure_optional_tool pytest install_uv_tool "pytest" "pytest" "$pytest_version" ;;
     ty | yamllint | tombi | complexipy) ensure_optional_tool "$tool" install_uv_tool "$tool" "$tool" "$(pinned_uv_version "$tool")" ;;
     gdtoolkit) ensure_optional_tool gdtoolkit install_uv_tool gdlint gdtoolkit "$(pinned_uv_version gdtoolkit)" ;;

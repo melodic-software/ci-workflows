@@ -44,7 +44,6 @@ const COMPUTED_SHELL_PATHS = new Map([
     `${CORE_ACTION}/install-check-tools.sh`,
     new Map([
       ["/$tool/action.yml", listFilesOfCheckTools("action.yml")],
-      ["/$tool/requirements.txt", listFilesOfCheckTools("requirements.txt")],
       ["/$action_name/action.yml", [".github/actions/pyright/action.yml"]],
       [
         "/check-static-analysis/tools/$file",
