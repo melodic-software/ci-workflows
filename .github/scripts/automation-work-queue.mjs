@@ -28,6 +28,7 @@ import {
   readLabelNames,
   UNREAD_COMMENTS,
 } from "./automation-work-markers.mjs";
+import { reportSkippedOrder } from "./automation-work-stopped-orders.mjs";
 
 export { getCandidateSkipReason, parseLatestFailureMarker };
 
@@ -513,7 +514,7 @@ export async function fetchReadyOpenIssueNodes(github, repo) {
   return issues;
 }
 
-export async function isIssueHeld({
+async function readHoldCode({
   github,
   repo,
   core,
@@ -521,7 +522,7 @@ export async function isIssueHeld({
   trustedList,
   statusField = DEFAULT_WORK_STATUS_FIELD,
 }) {
-  const { reason } = await withBoundedRetry(() =>
+  const { reason, current } = await withBoundedRetry(() =>
     readIssueHold({
       github,
       repo,
@@ -533,10 +534,18 @@ export async function isIssueHeld({
       statusField,
     }),
   ).catch((error) => ({ reason: `its changes could not be read (${error.message})` }));
-  if (reason) {
-    core?.warning?.(`Work item #${item.number} is held for a person: ${reason}.`);
+  if (!reason) return "";
+  core?.warning?.(`Work item #${item.number} is held for a person: ${reason}.`);
+  return current ? "held-for-person" : "changes-unread";
+}
+
+export const isIssueHeld = async (options) => (await readHoldCode(options)) !== "";
+
+async function skipOrder({ github, context, core, stoppedOrders }, issueNumber, code) {
+  if (await reportSkippedOrder({ github, context, core, issueNumber, code })) {
+    stoppedOrders.push(`#${issueNumber} (${code})`);
   }
-  return reason !== "";
+  return [];
 }
 
 export async function loadExplicitIssue({ github, repo, number }) {
@@ -546,8 +555,8 @@ export async function loadExplicitIssue({ github, repo, number }) {
   return data;
 }
 
-async function resolveExplicitDependencies({ github, repo, body, labels, blockedBy }) {
-  const { blockedByIds } = collectIssueDependencies(body, labels, blockedBy, null);
+async function resolveExplicitDependencies({ github, repo, body, blockedBy }) {
+  const { blockedByIds } = collectIssueDependencies(body, blockedBy, null);
   const openNumbers = await resolveExplicitOpenIssueNumbers({
     github,
     repo,
@@ -555,7 +564,7 @@ async function resolveExplicitDependencies({ github, repo, body, labels, blocked
     gqlBlockedByNodes: blockedBy,
   });
   return {
-    deps: collectIssueDependencies(body, labels, blockedBy, openNumbers),
+    deps: collectIssueDependencies(body, blockedBy, openNumbers),
     openIds: toWorkItemIds(openNumbers),
   };
 }
@@ -566,7 +575,6 @@ export async function readExplicitItem({ github, repo, issue, node, statusField 
     github,
     repo,
     body: issue.body,
-    labels,
     blockedBy: node?.blockedBy?.nodes || [],
   });
   const item = {
@@ -594,9 +602,9 @@ async function pickIfEligible({ item, issue, name, openIds, ...intake }) {
   );
   if (!eligibility.eligible) {
     core?.info?.(`Skipping ${name} #${item.number}: ${eligibility.reason}.`);
-    return [];
+    return skipOrder(intake, item.number, eligibility.reasonCode);
   }
-  const isHeld = await isIssueHeld({
+  const holdCode = await readHoldCode({
     github,
     repo,
     core,
@@ -604,7 +612,7 @@ async function pickIfEligible({ item, issue, name, openIds, ...intake }) {
     trustedList,
     statusField: policyConfig.statusField,
   });
-  if (isHeld) return [];
+  if (holdCode) return skipOrder(intake, item.number, holdCode);
   const { latestFailure } = item;
   return [{ ...toCandidate(item), ready: true, ...(latestFailure ? { latestFailure } : {}) }];
 }
@@ -630,7 +638,6 @@ async function pickExplicitIssue({ number, ...intake }) {
       github,
       repo,
       body: node.body,
-      labels: queued.labels,
       blockedBy: node.blockedBy?.nodes || [],
     });
     const state = readIssueState(node);
@@ -728,13 +735,15 @@ export async function fetchCandidateQueue({
   const trustedList = readTrustedList(env, (message) => core.warning(message));
   const openPullRequests = await listAllOpenPullRequests(github, repo, trustedList);
   const activeWork = await listActiveWork({ github, context, core });
-  const intake = { github, repo, core, trustedList, policyConfig, nowMs };
+  const stoppedOrders = [];
+  const intake = { github, context, repo, core, trustedList, policyConfig, nowMs, stoppedOrders };
   const number = Number(explicitIssue);
   const pick = isManualDispatch(env) ? pickManualIssue : pickExplicitIssue;
   const candidates =
     explicitIssue === ""
       ? await pickReadyIssues({ ...intake, openPullRequests })
       : await pick({ ...intake, number });
+  core?.setOutput?.("stopped-orders", stoppedOrders.join(", "));
   const { enabled, lowWater, highWater, bypassTags } = policyConfig.workAdmission;
   writePayload(env, {
     candidates,

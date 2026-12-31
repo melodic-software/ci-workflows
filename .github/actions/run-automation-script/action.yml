@@ -474,6 +474,9 @@ outputs:
   promoted-ids:
     description: JSON array of work item identifiers promoted from ready to agent-ready.
     value: ${{ steps.js.outputs.promoted-ids }}
+  stopped-orders:
+    description: Ordered issues that cannot start until somebody changes something, each with its reason code, or empty.
+    value: ${{ steps.js.outputs.stopped-orders }}
   promoted-count:
     description: Count of work items promoted from ready to agent-ready.
     value: ${{ steps.js.outputs.promoted-count }}

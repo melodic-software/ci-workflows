@@ -119,6 +119,24 @@ export function buildIssueOutcomeComment({
   return `${lines.join("\n")}\n`;
 }
 
+const formatStoppedOrderMarker = (code) => `<!-- automation-work-stopped reason=${code} -->`;
+
+export const isOrderReportedStopped = (botComments, code) =>
+  botComments.some((body) => body.includes(formatStoppedOrderMarker(code)));
+
+export function buildStoppedOrderComment({ code, why, nextStep, runUrl }) {
+  const lines = [
+    formatStoppedOrderMarker(code),
+    `### Automation Work: Not Started (${code})`,
+    "",
+    `- **Reason:** ${why}`,
+    `- **Next Step:** ${nextStep}`,
+  ];
+  if (runUrl) lines.push(`- **Run:** ${runUrl}`);
+  lines.push("", `To order the build of this issue again, ${REMOVE_AND_ADD}`);
+  return `${lines.join("\n")}\n`;
+}
+
 export function buildCheckpointComment({
   branch,
   patchArtifact,
