@@ -14,6 +14,11 @@ import {
 } from "../constants.ts";
 import { writeIsolatedOutputFile } from "../security.ts";
 
+// https://docs.npmjs.com/cli/v11/using-npm/config#yes: npx otherwise installs a missing command without asking when it has no terminal.
+export const MISSING_COMMAND_VARIABLES: Readonly<Record<string, string>> = Object.freeze({
+  npm_config_yes: "false",
+});
+
 export interface IsolatedHomeLayout {
   readonly rootDir: string;
   readonly homeDir: string;
@@ -149,6 +154,7 @@ export function buildIsolatedDriverEnv(params: {
   env.XDG_CONFIG_HOME = params.layout.xdgConfigHome;
   env.XDG_DATA_HOME = params.layout.xdgDataHome;
   env.TRACEPARENT = params.invocation.traceparent;
+  Object.assign(env, MISSING_COMMAND_VARIABLES);
 
   applyCredentialToEnv(env, params.invocation.credential);
   Object.assign(env, params.driverVars);

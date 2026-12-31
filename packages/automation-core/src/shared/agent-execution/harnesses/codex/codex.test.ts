@@ -186,7 +186,10 @@ test("codexDriver names the runner and the standards checkout for the shell and 
     }
   };
   const before = readConfig().trimEnd();
-  assert.match(before, /\[shell_environment_policy\.set\]\nGITHUB_ACTIONS = "true"$/u);
+  assert.match(
+    before,
+    /\[shell_environment_policy\.set\]\nnpm_config_yes = "false"\nGITHUB_ACTIONS = "true"$/u,
+  );
   assert.equal(
     readConfig("/runner/standards").trimEnd(),
     `${before}\nSTANDARDS_DIR = "/runner/standards"`,
