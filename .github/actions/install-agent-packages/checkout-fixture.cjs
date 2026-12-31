@@ -7,11 +7,12 @@ const path = require("node:path");
 
 const { stopInsideItself } = require("#scripts/program-wrappers.cjs");
 const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs");
+const { needsAbility } = require("#scripts/test-abilities.cjs");
 
 const SINK = ".automation-context/harness-problems.jsonl";
 
 const bwrapWorks = spawnSync("bwrap", ["--ro-bind", "/", "/", "true"]).status === 0;
-const withBwrap = { skip: !bwrapWorks && !process.env.CI && "bwrap cannot run here" };
+const withBwrap = needsAbility("run bwrap", bwrapWorks);
 
 const findCommand = (name) =>
   execFileSync("bash", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim();

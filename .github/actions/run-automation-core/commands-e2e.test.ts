@@ -319,7 +319,7 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
         },
       });
 
-    const res = await invokeIn(process.cwd(), "code-review", {
+    const res = await invokeIn(tmp, "code-review", {
       runProcess: async (_cmd, args, opts) => {
         capturedArgs = args;
         capturedHome = opts.env.HOME ?? "";

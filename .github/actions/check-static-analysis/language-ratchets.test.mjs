@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { changeFixtureRepo, writePinnedTool, writeStandards } from "./git-fixture.mjs";
+import { changeFixtureRepo, withTool, writePinnedTool, writeStandards } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const FINDS_DOUBLE_SPACES_UNLESS_CONFIGURED = `#!${process.execPath}
@@ -177,7 +177,7 @@ for (const { tool, extension, code, good, bad, badEdited, worse, fix } of LANGUA
   const base = { [old]: bad };
 
   for (const mode of ["enforcing", "auto"]) {
-    test(`${tool} ${mode} mode blocks a new file with a ${code} finding`, (t) => {
+    test(`${tool} ${mode} mode blocks a new file with a ${code} finding`, withTool(tool), (t) => {
       const { check } = change(t, { base, edit: { [added]: bad } });
       const { ok, blockingFindings } = check({ tool, mode });
       assert.equal(ok, false);
@@ -187,33 +187,41 @@ for (const { tool, extension, code, good, bad, badEdited, worse, fix } of LANGUA
       }
     });
 
-    test(`${tool} ${mode} mode passes an old ${code} finding in a file that the change edits`, (t) => {
-      const { check } = change(t, { base, edit: { [old]: badEdited, [added]: good } });
-      const result = check({ tool, mode });
-      assert.deepEqual(locate(result.blockingFindings), []);
-      assert.equal(result.ok, true);
-    });
+    test(
+      `${tool} ${mode} mode passes an old ${code} finding in a file that the change edits`,
+      withTool(tool),
+      (t) => {
+        const { check } = change(t, { base, edit: { [old]: badEdited, [added]: good } });
+        const result = check({ tool, mode });
+        assert.deepEqual(locate(result.blockingFindings), []);
+        assert.equal(result.ok, true);
+      },
+    );
   }
 
-  for (const [how, scenario] of [
-    ["leaves alone", { edit: { "README.md": "y\n" } }],
-    ["renames", { rename: [[old, `moved.${extension}`]] }],
+  for (const [how, scenario, options] of [
+    ["leaves alone", { edit: { "README.md": "y\n" } }, {}],
+    ["renames", { rename: [[old, `moved.${extension}`]] }, withTool(tool)],
   ]) {
-    test(`${tool} passes an old ${code} finding in a file that the change ${how}`, (t) => {
+    test(`${tool} passes an old ${code} finding in a file that the change ${how}`, options, (t) => {
       const { check } = change(t, { base, ...scenario });
       assert.equal(check({ tool }).ok, true);
     });
   }
 
-  test(`${tool} lists an old ${code} finding and passes on a run without a base branch`, (t) => {
-    const { check } = change(t, { base });
-    const { ok, advisoryFindings } = check({ tool, baseRef: "" });
-    assert.equal(ok, true);
-    assert.deepEqual(locate(advisoryFindings), [[old, code]]);
-  });
+  test(
+    `${tool} lists an old ${code} finding and passes on a run without a base branch`,
+    withTool(tool),
+    (t) => {
+      const { check } = change(t, { base });
+      const { ok, advisoryFindings } = check({ tool, baseRef: "" });
+      assert.equal(ok, true);
+      assert.deepEqual(locate(advisoryFindings), [[old, code]]);
+    },
+  );
 
   if (worse !== undefined) {
-    test(`${tool} blocks a file that gains another ${code} finding`, (t) => {
+    test(`${tool} blocks a file that gains another ${code} finding`, withTool(tool), (t) => {
       const { check } = change(t, { base, edit: { [old]: worse } });
       const { remedy } = check({ tool });
       assert.ok(remedy.includes(`  ${old} [${code}]: 1 before, 2 now`), remedy.join("\n"));
@@ -251,20 +259,28 @@ test("complexipy leaves no cache in the repository", (t) => {
   assert.equal(fs.existsSync(path.join(dir, ".complexipy_cache")), false);
 });
 
-test("tombi still blocks an old lint finding in a file that the change edits", (t) => {
-  const { check } = change(t, { base: { "a.toml": "a =\n" }, edit: { "a.toml": "a =\n\n" } });
-  assert.deepEqual(locate(check({ tool: "tombi" }).blockingFindings), [
-    ["a.toml", "syntax/expected-value"],
-  ]);
-});
+test(
+  "tombi still blocks an old lint finding in a file that the change edits",
+  withTool("tombi"),
+  (t) => {
+    const { check } = change(t, { base: { "a.toml": "a =\n" }, edit: { "a.toml": "a =\n\n" } });
+    assert.deepEqual(locate(check({ tool: "tombi" }).blockingFindings), [
+      ["a.toml", "syntax/expected-value"],
+    ]);
+  },
+);
 
-test("tombi does not ask to format a configuration that leaves itself out, as in the commit hook", (t) => {
-  const { check } = change(t, {
-    base: { "tombi.toml": '[files]\nexclude = ["tombi.toml"]\n' },
-    edit: { "tombi.toml": '[files]\nexclude=["tombi.toml"]\n' },
-  });
-  assert.equal(check({ tool: "tombi" }).ok, true);
-});
+test(
+  "tombi does not ask to format a configuration that leaves itself out, as in the commit hook",
+  withTool("tombi"),
+  (t) => {
+    const { check } = change(t, {
+      base: { "tombi.toml": '[files]\nexclude = ["tombi.toml"]\n' },
+      edit: { "tombi.toml": '[files]\nexclude=["tombi.toml"]\n' },
+    });
+    assert.equal(check({ tool: "tombi" }).ok, true);
+  },
+);
 
 test("sqruff blocks a finding that the change hides with a .sqruff file", (t) => {
   const { check } = change(t, { edit: { ".sqruff": "[sqruff]\n", "new.sql": "SELECT  1;\n" } });

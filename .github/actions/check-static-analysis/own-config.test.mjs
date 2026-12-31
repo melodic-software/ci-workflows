@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { makeBiomeStandards } from "./biome-fixture.mjs";
-import { changeFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { changeFixtureRepo, withTool, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const UNFORMATTED = "x=1\n";
@@ -255,7 +255,7 @@ const HIDES_OWN_FINDING = [
 
 for (const { tool, how, found, ...files } of HIDES_OWN_FINDING) {
   for (const mode of ["auto", "enforcing"]) {
-    test(`${tool} ${mode} mode blocks a finding in a change that ${how}`, (t) => {
+    test(`${tool} ${mode} mode blocks a finding in a change that ${how}`, withTool(tool), (t) => {
       const repository = change(t, files);
       const contentOf = () =>
         execFileSync("git", ["status", "--porcelain"], { cwd: repository.dir, encoding: "utf8" });
@@ -447,7 +447,7 @@ const LEGITIMATE = [
 
 for (const { tool, how, ...files } of LEGITIMATE) {
   for (const mode of ["auto", "enforcing"]) {
-    test(`${tool} ${mode} mode passes a change that ${how}`, (t) => {
+    test(`${tool} ${mode} mode passes a change that ${how}`, withTool(tool), (t) => {
       const result = check(change(t, files), { tool, mode });
       assert.deepEqual(result.blockingFindings, []);
       assert.equal(result.ok, true);
@@ -643,7 +643,7 @@ const OPTION_LIKE_NAMES = [
 ];
 
 for (const { tool, name, bad } of OPTION_LIKE_NAMES) {
-  test(`${tool} reads a file named like an option as a file`, (t) => {
+  test(`${tool} reads a file named like an option as a file`, withTool(tool), (t) => {
     const other = `bad${path.extname(name)}`;
     const repository = change(t, { edit: { [name]: bad, [other]: bad } });
     const standardsDir = makeBiomeStandards();

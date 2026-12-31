@@ -606,9 +606,15 @@ test("runStaticAnalysisBatch absorbs automation.json staticAnalysis config and d
   });
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-batch-std-"));
   writeStandards(standardsDir, { ".yamllint.yaml": "rules: {}\n" });
+  const bin = makeTemporaryDirectory("sa-batch-bin-");
+  for (const tool of ["ty", "tombi"]) {
+    writePinnedTool(bin, tool, "#!/usr/bin/env bash\nexit 0\n");
+  }
+  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
   try {
     const batch = runStaticAnalysisBatch({
       tools: ["ty", "hadolint", "yamllint", "tombi"],
+      env,
       rootDir: dir,
       standardsDir,
       configPath: "automation.json",
@@ -663,7 +669,7 @@ test("runStaticAnalysisBatch absorbs automation.json staticAnalysis config and d
     execFileSync(process.execPath, [RUN_SCRIPT], {
       cwd: dir,
       env: {
-        ...process.env,
+        ...env,
         STATIC_ANALYSIS_TOOL: "ty",
         ROOT_DIR: dir,
         CONFIG_PATH: "automation.json",
