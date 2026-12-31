@@ -19,6 +19,8 @@ test("every form of a reference breaks the closing word in front of it, and no o
     "Fixes:\n\n#12",
     "[Fixes](https://example.com) #12",
     "[Fixes][1] #12",
+    '[Fixes](a "title") #12',
+    "[Fixes](a(b)) #12",
     "Fixes ![](https://example.com/a.png) #12",
     String.raw`Fixes acme\/demo\#12`,
     "Fixes acme/**demo**#12",
@@ -26,6 +28,18 @@ test("every form of a reference breaks the closing word in front of it, and no o
     const block = sanitizeProseBlock(`A closed form. ${claim}`);
     assert.match(block, /^A closed form\. /u);
     assert.doesNotMatch(block, /fixes/iu, claim);
+  }
+});
+
+test("a tag stays only inside text that GitHub shows as code", () => {
+  for (const [text, expected] of [
+    [String.raw`\`<details>\``, String.raw`\`&lt;details>\``],
+    ["a stray ` here\n\n<details>\n\nmore `", "a stray ` here\n\n&lt;details>\n\nmore `"],
+    ["``x`` <details> `y`", "``x`` &lt;details> `y`"],
+    ["<https://a.b/`>`a`<details>`b`", "&lt;https://a.b/`>`a`<details>`b`"],
+    ["`Map<string>` and ``a ` <b>``", "`Map<string>` and ``a ` <b>``"],
+  ] as const) {
+    assert.equal(sanitizeProseBlock(text), expected);
   }
 });
 

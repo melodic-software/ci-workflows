@@ -1,9 +1,10 @@
-import { sanitizeInlineText } from "./sanitizer.ts";
+import { findMarkdownRanges } from "./markdown-ranges.ts";
+import { OBJECT_REPLACEMENT_CHARACTER, sanitizeInlineText } from "./sanitizer.ts";
 
 const MARKUP = String.raw`*_~\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}`;
 const MARKUP_IN_WORD = `(?:[${MARKUP}]|<[^<>]*>)*`;
-const BEFORE_REFERENCE = String.raw`(?:[${MARKUP}\s:!>"'(\]\\\x60]|<[^<>]*>|\]\([^()\s]*\)|\]\[[^\[\]]*\])*`;
-const REFERENCE = String.raw`(?:[#<[]|gh\\?-|(?:https?:)?//|www\\?\.|[\w.*~\\-]{1,100}/[\w./*~\\-]{0,200}?(?:#|/(?:issues|pull)/))`;
+const BEFORE_REFERENCE = String.raw`(?:[${MARKUP}\s:!>"'(\]\\\x60]|<[^<>]*>)*`;
+const REFERENCE = String.raw`(?:\]\(|[#<[]|gh\\?-|(?:https?:)?//|www\\?\.|[\w.*~\\-]{1,100}/[\w./*~\\-]{0,200}?(?:#|/(?:issues|pull)/))`;
 const spelled = (word: string): string => [...word].join(MARKUP_IN_WORD);
 const CLOSING_KEYWORD = new RegExp(
   `(?<![a-z0-9])(?:${["closed", "closes", "close", "fixed", "fixes", "fix", "resolved", "resolves", "resolve"].map(spelled).join("|")})(?![a-z0-9]|[-/._=]+[a-z0-9])(?=${BEFORE_REFERENCE}${REFERENCE})`,
@@ -17,7 +18,7 @@ const LINE_BREAK = /\r\n?|\n/u;
 const BLOCK_START =
   /^(?<indent>[ \t]*)(?:(?<heading>#{1,6})(?:[ \t]+|$)|(?<item>[-*+]|\d{1,3}[.)])[ \t]+)?/u;
 const BLOCK_RULE = /^[ \t]*(?:`{3,}[^`]*|~{3,}.*|=+|(?:[-*_][ \t]*){2,})$/u;
-const TAG_OPEN = /<(?!https?:\/\/[^\s<>]*>)(?=[a-z/!?])/giu;
+const TAG_OPEN = /<(?!https?:\/\/[^\s<>`]*>)(?=[a-z/!?])/giu;
 const UNCLEAR_CODE = /``|\\`|</u;
 const opensInAddress = (beforeCode: string): boolean =>
   /\/\/|www\./iu.test(beforeCode.split(/[ \t\n\v\f\r]/u).at(-1) ?? "");
@@ -61,10 +62,17 @@ function sanitizeBlockLine(line: string): string {
 }
 
 function escapeTags(text: string): string {
-  return text
-    .split(CODE_SPAN)
-    .map((part, index) => (index % 2 === 1 ? part : part.replaceAll(TAG_OPEN, "&lt;")))
-    .join("");
+  const spans = findMarkdownRanges(text.replaceAll(TAG_OPEN, OBJECT_REPLACEMENT_CHARACTER))
+    .filter(({ kind }) => kind === "span")
+    .map(({ start, end }) => ({ start, end, code: text.slice(start, end) }))
+    .filter(({ code }) => !code.includes("\n"));
+  let escaped = "";
+  let copied = 0;
+  for (const { start, end, code } of spans) {
+    escaped += text.slice(copied, start).replaceAll(TAG_OPEN, "&lt;") + code;
+    copied = end;
+  }
+  return escaped + text.slice(copied).replaceAll(TAG_OPEN, "&lt;");
 }
 
 export function sanitizeProseBlock(text: string): string {
