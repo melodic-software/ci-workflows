@@ -26,10 +26,10 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     tokenBrokerRunner: "ubuntu-slim",
     harnessRunners: {},
   },
-  setup: { installPlaywright: false },
+  setup: { installPlaywright: true },
   checks: {
     languages: ["typescript"],
-    tools: ["biome", "ast-grep", "osv-scanner"],
+    tools: ["biome", "ast-grep", "osv-scanner", "check-jsonschema", "editorconfig-checker"],
     customChecks: [],
   },
   execution: {
@@ -70,7 +70,12 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     everyMerges: 5,
     intervalHours: 24,
   },
-  telemetry: { otel: true, stepSummary: true, sink: "jsonl-artifact" },
+  telemetry: {
+    otel: true,
+    stepSummary: true,
+    sink: "jsonl-artifact",
+    harnessProblemIssues: { enabled: false, threshold: 2, windowDays: 7 },
+  },
   dependabot: {
     autoTierEnabled: true,
     reviewOnlyDependencies: [],

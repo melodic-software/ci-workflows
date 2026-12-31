@@ -211,27 +211,38 @@ test("run-automation-core exposes resolve-policy-cascade, plan-semantic-classifi
   assert.equal(policyRes.outputs["break-glass-eligible"], "false");
   assert.equal(fs.existsSync(path.join(contextDir, "policy-context.md")), true);
 
-  const evalRes = await executeCommandAsync({
-    command: "evaluate-semantic-classifier",
-    workspaceDir: tmpDir,
-    payload: {
-      mode: "enforcing",
-      headSha,
-      policySelfEdit: true,
-      rawOutput: {
-        head_sha: headSha,
-        humanReviewRequired: false,
-        axis: "none",
-        confidence: 0.9,
-        scopeDeltaChanged: false,
-        breakGlassApproved: true,
-        rationale: "Claims benign",
-        evidencePaths: ["docs/review/policy.md"],
+  const judge = async (verdict) => {
+    const { outputs } = await executeCommandAsync({
+      command: "evaluate-semantic-classifier",
+      workspaceDir: tmpDir,
+      payload: {
+        mode: "enforcing",
+        headSha,
+        policySelfEdit: true,
+        rawOutput: {
+          head_sha: headSha,
+          confidence: 0.9,
+          scopeDeltaChanged: false,
+          breakGlassApproved: true,
+          evidencePaths: ["docs/review/policy.md"],
+          ...verdict,
+        },
       },
-    },
-  });
-  assert.equal(evalRes.outputs["semantic-classifier-status"], "hold");
-  assert.equal(evalRes.outputs["human-review-required"], "true");
+    });
+    return [outputs["semantic-classifier-status"], outputs["human-review-required"]];
+  };
+  assert.deepEqual(
+    await judge({
+      humanReviewRequired: true,
+      axis: "security-critical",
+      rationale: "Drops the rule that a token broker change waits for the owner",
+    }),
+    ["hold", "true"],
+  );
+  assert.deepEqual(
+    await judge({ humanReviewRequired: false, axis: "none", rationale: "Only a link changes" }),
+    ["pass", "false"],
+  );
 });
 
 test("resolve-config merges nested stages.merge-risk.semanticClassifier, resolve-workflow-options exposes semantic-classifier-json, and owner-threat-model stages classifier-context.json", async () => {

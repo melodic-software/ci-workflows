@@ -274,13 +274,6 @@ tools:
     version: .inputs.version.default
     source: { type: pypi, package: pyright }
 
-  check-jsonschema:
-    class: third-party
-    line: major
-    file: .github/actions/check-jsonschema/action.yml
-    version: .inputs.version.default
-    source: { type: pypi, package: check-jsonschema }
-
   ruff:
     class: third-party
     line: any-minor
@@ -370,6 +363,23 @@ tools:
       - path: .runs.steps[0].env.EXT_SHA256_ARM64
         digest: { assetFile: linux-arm64 }
 
+  gh-preflight-check-contract:
+    class: third-party
+    line: major
+    file: .github/actions/pr-require-checks/check-contract/install-gh-preflight.sh
+    version: { regex: '^version="([0-9]+\.[0-9]+\.[0-9]+)"$' }
+    source: { type: github-release, repo: melodic-software/gh-preflight, tagPrefix: v }
+    verify:
+      attestation:
+        repo: melodic-software/gh-preflight
+        signerWorkflow: melodic-software/gh-preflight/.github/workflows/release-publish-binaries.yml
+        assets: [linux-amd64, linux-arm64]
+    fields:
+      - path: { regex: '^sha256="([0-9a-f]{64})"$' }
+        digest: { assetFile: linux-amd64 }
+      - path: { regex: '^sha256_arm64="([0-9a-f]{64})"$' }
+        digest: { assetFile: linux-arm64 }
+
   ast-grep-static-analysis:
     class: third-party
     trustTier: ecosystem
@@ -394,6 +404,14 @@ tools:
     file: .github/actions/check-static-analysis/tools/knip.mjs
     version: { regex: '^const PINNED_KNIP_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$' }
     source: { type: npm, package: knip }
+
+  complexipy-static-analysis:
+    class: third-party
+    trustTier: community
+    line: major
+    file: .github/actions/check-static-analysis/tools/complexipy.mjs
+    version: { regex: '^const PINNED_COMPLEXIPY_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$' }
+    source: { type: pypi, package: complexipy }
 
   gdtoolkit-static-analysis:
     class: third-party

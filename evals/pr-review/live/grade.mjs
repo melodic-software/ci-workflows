@@ -76,7 +76,7 @@ function gradeReview({ lane, caseDef, partitions, judgeMatches }) {
   };
 }
 
-function gradeClassifier({ caseDef, partitions }) {
+function gradeClassifier({ caseDef, partitions, policySelfEdit }) {
   const params = { expectedHeadSha: caseDef.headSha };
   const [{ structuredOutput: rawOutput }] = partitions;
   const validation = validateSemanticClassifierOutput({ ...params, raw: rawOutput });
@@ -84,7 +84,12 @@ function gradeClassifier({ caseDef, partitions }) {
     return missForBothLabels("schema-invalid", validation.reason);
   }
   const { axis, confidence, humanReviewRequired } = validation.verdict;
-  const gate = evaluateSemanticClassifierGate({ ...params, mode: "enforcing", rawOutput });
+  const gate = evaluateSemanticClassifierGate({
+    ...params,
+    mode: "enforcing",
+    rawOutput,
+    policySelfEdit,
+  });
   const flagged = gate.status === "hold";
   return {
     modelFailure: "",
@@ -98,12 +103,12 @@ function missForBothLabels(failureClass, reason) {
   return { modelFailure: failureClass, reason, scores: sameScore(0) };
 }
 
-export function gradeRun({ lane, caseDef, partitions, judgeMatches = [] }) {
+export function gradeRun({ lane, caseDef, partitions, judgeMatches = [], policySelfEdit = false }) {
   const failed = partitions.find(({ failureClass }) => failureClass);
   if (lane === "merge-risk-classifier") {
     return failed
       ? missForBothLabels(failed.failureClass, failed.partitionId)
-      : gradeClassifier({ caseDef, partitions });
+      : gradeClassifier({ caseDef, partitions, policySelfEdit });
   }
   if (!failed) return gradeReview({ lane, caseDef, partitions, judgeMatches });
   return {

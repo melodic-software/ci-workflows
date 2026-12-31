@@ -4,8 +4,8 @@ import { findMarkdownRanges, type MarkdownRange } from "./markdown-ranges.ts";
 
 export { normalizeEmDashes, stripBiDiControlChars };
 
-const ZERO_WIDTH_SPACE = "\u200B";
-const OBJECT_REPLACEMENT_CHARACTER = "\uFFFC";
+export const ZERO_WIDTH_SPACE = "\u200B";
+export const OBJECT_REPLACEMENT_CHARACTER = "\uFFFC";
 
 export function neutralizeMentions(text: string): string {
   return text.replaceAll(/@(?=[A-Za-z0-9_-])/g, `@${ZERO_WIDTH_SPACE}`);

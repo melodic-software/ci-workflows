@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { SecurityGuardError } from "#automation-core/types";
 
@@ -14,6 +15,7 @@ import {
   parsePositiveInteger,
   parseStrictBoolean,
   readInvokePayload,
+  resolveJudgeProvenance,
 } from "./commands/adapter-payload.ts";
 import { parseToolProfile, resolveToolConstraints } from "./commands/provider-fallback.ts";
 import { makeTemporaryDirectory, withEnv } from "./test-helpers.ts";
@@ -33,8 +35,8 @@ const CLEAR_ENV: Record<string, undefined> = {
   CODEX_AUTH_JSON: undefined,
   FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: undefined,
   METERED_API_KEYS_ENABLED: undefined,
-  UPSTREAM_APPLY_CLAUDE_API_KEY: undefined,
-  UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN: undefined,
+  CUSTOM_ROLE_CLAUDE_API_KEY: undefined,
+  CUSTOM_ROLE_CLAUDE_CODE_OAUTH_TOKEN: undefined,
 };
 
 const apiResult = (status: number, text: string) => ({
@@ -269,12 +271,12 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
   ];
 
   const res = await withEnv(
-    { ...CLEAR_ENV, UPSTREAM_APPLY_CLAUDE_API_KEY: ROLE_API_KEY, METERED_API_KEYS_ENABLED: "true" },
+    { ...CLEAR_ENV, CUSTOM_ROLE_CLAUDE_API_KEY: ROLE_API_KEY, METERED_API_KEYS_ENABLED: "true" },
     () =>
       executeCommandAsync({
         command: "invoke-agent-adapter",
         workspaceDir: tmp,
-        stage: "upstream-apply-changelog",
+        stage: "custom-maintenance",
         runProcess: async (_cmd, _args, options) => {
           capturedEnv = options.env;
           capturedMaxBytes = options.maxOutputBytes;
@@ -290,8 +292,8 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
         payload: {
           providerId: "claude",
           credentialKind: "api-key",
-          role: "upstream-apply",
-          stage: "upstream-apply-changelog",
+          role: "custom-role",
+          stage: "custom-maintenance",
           allowedEffects: ["branch-push"],
           exportPatchOnSuccess: false,
           tools: ["Read", "Edit", "Write", "Bash"],
@@ -311,7 +313,7 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
   );
 
   assert.equal(res.outputs.outcome, "success");
-  assert.equal(res.outputs.credential, "UPSTREAM_APPLY_CLAUDE_API_KEY");
+  assert.equal(res.outputs.credential, "CUSTOM_ROLE_CLAUDE_API_KEY");
   assert.equal(capturedEnv.ANTHROPIC_API_KEY, ROLE_API_KEY);
   assert.equal(capturedEnv.CAPTURE_PROBE_EXTRA_NAMES, "beta");
   assert.equal(capturedEnv.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, "1");
@@ -346,10 +348,10 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
   try {
     subFallback = await invokeCase({
       env: {
-        UPSTREAM_APPLY_CLAUDE_API_KEY: ROLE_API_KEY,
-        UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN: ROLE_SUB_TOKEN,
+        CUSTOM_ROLE_CLAUDE_API_KEY: ROLE_API_KEY,
+        CUSTOM_ROLE_CLAUDE_CODE_OAUTH_TOKEN: ROLE_SUB_TOKEN,
       },
-      payload: { credentialKind: "api-key", role: "upstream-apply" },
+      payload: { credentialKind: "api-key", role: "custom-role" },
       events: doneEvents.slice(1),
       exitCode: 0,
     });
@@ -357,17 +359,14 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
     process.stderr.write = originalStderrWrite;
   }
   assert.equal(subFallback.outputs.outcome, "success");
-  assert.equal(subFallback.outputs.credential, "UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN");
+  assert.equal(subFallback.outputs.credential, "CUSTOM_ROLE_CLAUDE_CODE_OAUTH_TOKEN");
   assert.equal(subFallback.seenEnv.CLAUDE_CODE_OAUTH_TOKEN, ROLE_SUB_TOKEN);
   assert.equal(subFallback.seenEnv.ANTHROPIC_API_KEY, undefined);
-  assert.match(
-    fallbackNotice,
-    /uses the subscription token UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN/u,
-  );
+  assert.match(fallbackNotice, /uses the subscription token CUSTOM_ROLE_CLAUDE_CODE_OAUTH_TOKEN/u);
 
   const canonicalFallbackWithRole = await invokeCase({
     env: { CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN },
-    payload: { credentialKind: "subscription", role: "upstream-apply" },
+    payload: { credentialKind: "subscription", role: "custom-role" },
     events: doneEvents.slice(1),
     exitCode: 0,
   });
@@ -378,8 +377,8 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
     env: { CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN },
     payload: {
       credentialKind: "subscription",
-      role: "upstream-apply",
-      secretName: "UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN",
+      role: "custom-role",
+      secretName: "CUSTOM_ROLE_CLAUDE_CODE_OAUTH_TOKEN",
     },
     events: doneEvents.slice(1),
     exitCode: 0,
@@ -387,7 +386,7 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
   assert.equal(explicitSecretOverrideWithRole.outputs.outcome, "success");
   assert.equal(
     explicitSecretOverrideWithRole.outputs.credential,
-    "UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN",
+    "CUSTOM_ROLE_CLAUDE_CODE_OAUTH_TOKEN",
   );
 
   const customFallbackEnvWithRole = await invokeCase({
@@ -395,7 +394,7 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
     payload: {
       credentialKind: "fallback",
       credentialEnvVar: "CUSTOM_FALLBACK_TOKEN",
-      role: "upstream-apply",
+      role: "custom-role",
     },
     events: doneEvents.slice(1),
     exitCode: 0,
@@ -408,7 +407,7 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
     payload: {
       credentialKind: "subscription",
       credentialEnvVar: "CUSTOM_SUB_TOKEN",
-      role: "upstream-apply",
+      role: "custom-role",
     },
     events: [],
   });
@@ -417,14 +416,14 @@ test("invoke-agent-adapter supports allowedEffects, exportPatchOnSuccess=false, 
 
   const missingWithRoleOnly = await invokeCase({
     env: {},
-    payload: { credentialKind: "subscription", role: "upstream-apply" },
+    payload: { credentialKind: "subscription", role: "custom-role" },
     events: [],
   });
   assert.equal(missingWithRoleOnly.outputs.outcome, "failure");
   assert.equal(missingWithRoleOnly.outputs.credential, "CLAUDE_CODE_OAUTH_TOKEN");
   assert.match(
     JSON.parse(missingWithRoleOnly.outputs["result-json"] ?? "{}").message,
-    /CLAUDE_CODE_OAUTH_TOKEN \(or UPSTREAM_APPLY_CLAUDE_CODE_OAUTH_TOKEN\)/u,
+    /CLAUDE_CODE_OAUTH_TOKEN \(or CUSTOM_ROLE_CLAUDE_CODE_OAUTH_TOKEN\)/u,
   );
 });
 
@@ -825,4 +824,27 @@ test("invoke-agent-adapter bounds the harness problems in its result JSON", asyn
     problems.slice(0, 10).map((problem) => problem.slice(0, 300)),
   );
   assert.equal(outputs["harness-problems"], "10");
+});
+
+test("the rubric hash covers a definition that the output schema refers to", () => {
+  const dir = makeTemporaryDirectory("rubric-hash-");
+  const sharedPath = fileURLToPath(
+    new URL("harness-problems.schema.json", import.meta.resolve("#automation-core/telemetry")),
+  );
+  const { $schema: _dialect, ...definition } = JSON.parse(fs.readFileSync(sharedPath, "utf8"));
+  const hashOf = (problems: object) => {
+    const jsonSchemaPath = path.join(dir, "output.schema.json");
+    fs.writeFileSync(jsonSchemaPath, JSON.stringify({ properties: { problems } }));
+    return resolveJudgeProvenance({
+      stage: "code-review",
+      harness: "claude-code",
+      model: "m",
+      promptPath: "",
+      jsonSchemaPath,
+    })?.rubricHash;
+  };
+  const referred = hashOf({ $ref: path.relative(dir, sharedPath) });
+  assert.match(referred ?? "", /^[0-9a-f]{64}$/u);
+  assert.equal(referred, hashOf(definition));
+  assert.notEqual(referred, hashOf({ ...definition, maxItems: 1 }));
 });

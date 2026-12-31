@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -168,6 +169,70 @@ test("publish-investigation action wires failure env vars, runs emit on failure,
     assert.match(optsJson, new RegExp(`"${failureKey}"`, "u"), `${file} missing ${failureKey}`);
     assert.match(optsJson, new RegExp(`"${runKey}"`, "u"), `${file} missing ${runKey}`);
   }
+});
+
+test("exploration and research of one issue give their artifacts different names in one run", async () => {
+  const { stageInvestigationContext } = await loadEsm("automation-investigation-ops.mjs");
+  const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
+  const issue = {
+    number: 42,
+    title: "Task",
+    body: "Body",
+    body_text: "Body",
+    labels: [],
+    user: { type: "User", login: "member" },
+    author_association: "MEMBER",
+  };
+  const comments = { pageInfo: { hasPreviousPage: false }, nodes: [] };
+  const contextNames = [];
+  for (const mode of ["explore", "research"]) {
+    await stageInvestigationContext({
+      github: {
+        graphql: async () => ({ repository: { issue: { comments } } }),
+        rest: { issues: { get: async () => ({ data: issue }) } },
+      },
+      context: PUBLIC_REPOSITORY,
+      core: {
+        setOutput: (name, value) => name === "artifact-name" && contextNames.push(value),
+        warning() {},
+        info() {},
+      },
+      env: {
+        STANDARDS_DIR,
+        ISSUE_NUMBER: "42",
+        INVESTIGATION_MODE: mode,
+        RUN_ATTEMPT: "1",
+        CONTEXT_DIR: makeTemporaryDirectory(`inv-names-${mode}-`),
+      },
+      execFileSyncFn: () => "[]",
+    });
+  }
+  assert.deepEqual(contextNames, [
+    "automation-investigation-context-explore-42-1",
+    "automation-investigation-context-research-42-1",
+  ]);
+
+  const action = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "../actions/publish-investigation/action.yml"), "utf8"),
+  );
+  const telemetry = action.runs.steps.find(({ id }) => id === "emit-telemetry");
+  const telemetryName = (label) =>
+    JSON.parse(
+      evaluate(telemetry.with["options-json"], {
+        inputs: { "issue-number": "42", traceparent: "" },
+        github: { run_id: "7", run_attempt: "1" },
+        steps: {
+          opts: { outputs: { "command-label": label } },
+          ...Object.fromEntries(
+            ["stage", "scan", "publish_explore", "publish_research", "emit"].map((id) => [
+              id,
+              { outcome: "success", outputs: {} },
+            ]),
+          ),
+        },
+      }),
+    )["artifact-name"];
+  assert.notEqual(telemetryName("needs-exploration"), telemetryName("needs-research"));
 });
 
 test("stageInvestigationContext stages trusted explore.md in research mode via downloadIssueArtifacts and honors GH_ARTIFACTS_DISABLED", async () => {

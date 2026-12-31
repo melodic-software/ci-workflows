@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { extractClosingIssueNumbers } from "#automation-core";
+
 import { executeCommandAsync } from "./cli.ts";
 
 async function run(
@@ -158,4 +160,80 @@ test("normalize-pr-body adds a verification note under the heading exactly as wr
     verificationNote: note,
   });
   assert.equal(body, `## Summary\n- a\n\n## Verification\n\n- ${note}\n- old`);
+});
+
+test("normalize-pr-body keeps a long description whole and links its issue", async () => {
+  const lines = Array.from({ length: 45 }, (_, index) => `- item ${index}`).join("\n");
+  const { "pr-body": body } = await run("normalize-pr-body", { body: lines, issueNumber: 7 });
+  assert.equal(body, `Closes #7\n\n${lines}`);
+});
+
+test("normalize-pr-body cuts a description at GitHub's limit, marks the cut and keeps the link", async () => {
+  const { "pr-body": body = "" } = await run("normalize-pr-body", {
+    body: "x".repeat(65_536),
+    issueNumber: 7,
+  });
+  assert.equal(body.length, 65_536);
+  assert.ok(body.endsWith("x\n\n(cut)"));
+  assert.deepEqual(extractClosingIssueNumbers(body), ["#7"]);
+});
+
+test("normalize-pr-body links the issue when a code block in the description is never closed", async () => {
+  const { "pr-body": body = "" } = await run("normalize-pr-body", {
+    body: "## Summary\n\n```sh\nnpm test",
+    issueNumber: 7,
+  });
+  assert.deepEqual(extractClosingIssueNumbers(body), ["#7"]);
+});
+
+test("normalize-pr-body does not let the summary close an issue when the description is empty", async () => {
+  const { "pr-body": body = "" } = await run("normalize-pr-body", {
+    body: "",
+    summary: "Fixes #12",
+    issueNumber: 7,
+  });
+  assert.deepEqual(body.match(/(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#\d+/giu), [
+    "Closes #7",
+  ]);
+});
+
+test("normalize-pr-body puts a closing line first when the cut removes the written one", async () => {
+  const { "pr-body": body = "" } = await run("normalize-pr-body", {
+    body: `${"x\n".repeat(33_000)}Closes #7`,
+    issueNumber: 7,
+  });
+  assert.equal(body.length, 65_536);
+  assert.ok(body.startsWith("Closes #7\n\nx"));
+});
+
+test("normalize-pr-body keeps a body composed from the summary whole up to GitHub's limit", async () => {
+  const fixLines = Array.from({ length: 45 }, (_, index) => `item ${index}`);
+  const compose = async (summary: string) =>
+    (await run("normalize-pr-body", { summary, fixLines, issueNumber: 7 }))["pr-body"] ?? "";
+  const whole = await compose("Sum");
+  for (const line of fixLines) assert.ok(whole.includes(`- ${line}\n`), line);
+  const cut = await compose("x".repeat(65_536));
+  assert.equal(cut.length, 65_536);
+  assert.ok(cut.endsWith("x\n\n(cut)"));
+  assert.deepEqual(extractClosingIssueNumbers(cut), ["#7"]);
+});
+
+test("normalize-pr-body shows hidden comments and pings nobody", async () => {
+  const { "pr-body": body = "" } = await run("normalize-pr-body", {
+    body: "<!-- hidden --> Thanks @maintainer",
+  });
+  assert.match(body, /hidden.*maintainer/u);
+  assert.doesNotMatch(body, /<!--|@maintainer/u);
+});
+
+test("normalize-pr-body never leaves a shortened issue number at the cut", async () => {
+  for (const reference of ["#123456", "https://github.com/acme/demo/issues/123456"]) {
+    const { "pr-body": body = "" } = await run("normalize-pr-body", {
+      body: `${"x".repeat(65_526 - reference.length)}\nCloses ${reference}`,
+      issueNumber: 123_456,
+      verificationNote: "tested",
+    });
+    assert.ok(body.startsWith("Closes #123456\n\nx"));
+    assert.doesNotMatch(body.slice(1), /Closes \S*\d/u);
+  }
 });

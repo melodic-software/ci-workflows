@@ -43,6 +43,9 @@ jobs:
 
   review-pull-request:
     name: Review Pull Request
+    strategy:
+      matrix:
+        group: [""]
     needs: [resolve-review-trigger]
     concurrency:
       group: ${{ github.workflow }}-${{ needs.resolve-review-trigger.outputs.pr-number || github.event.pull_request.number || github.run_id }}
@@ -64,17 +67,3 @@ jobs:
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.REVIEWS_CLAUDE_CODE_OAUTH_TOKEN }}
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
-
-  pr-automerge-version-bump:
-    name: PR Automerge Version Bump
-    needs: [resolve-review-trigger, review-pull-request]
-    if: ${{ !cancelled() && needs.review-pull-request.outputs.pipeline-outcome == 'pass' && github.event.pull_request.user.login == 'melodic-release[bot]' && startsWith(github.event.pull_request.head.ref, 'version-bump/') }}
-    permissions:
-      contents: write
-      issues: read
-      pull-requests: write
-    cache-mode: none
-    uses: $/.github/workflows/pr-automerge-version-bump.yml
-    with:
-      pr-number: ${{ needs.resolve-review-trigger.outputs.pr-number }}
-      app-slug: melodic-release

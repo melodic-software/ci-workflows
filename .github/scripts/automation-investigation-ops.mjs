@@ -39,6 +39,13 @@ export function truncateCommentBody(raw) {
   return `${text.slice(0, cut)}${TRUNCATION_SUFFIX}`;
 }
 
+function readInvestigationKind(env) {
+  const mode = String(env.INVESTIGATION_MODE || "")
+    .trim()
+    .toLowerCase();
+  return mode === "research" ? "research" : "explore";
+}
+
 export async function stageInvestigationContext({
   github,
   context,
@@ -57,21 +64,19 @@ export async function stageInvestigationContext({
   const corePkg = await import("#automation-core");
   const rawComments = await fetchIssueComments(github, context.repo, issueNumber);
   const trustedList = readTrustedList(env, (message) => core.warning(message));
-  const isResearch =
-    String(env.INVESTIGATION_MODE || "")
-      .trim()
-      .toLowerCase() === "research";
-  const web = isResearch
-    ? await selectWebContext({
-        github,
-        repo: context.repo,
-        visibility: context.payload?.repository?.visibility,
-        issue: { ...issue, number: issueNumber },
-        comments: rawComments,
-        corePkg,
-        trustedList,
-      })
-    : null;
+  const kind = readInvestigationKind(env);
+  const web =
+    kind === "research"
+      ? await selectWebContext({
+          github,
+          repo: context.repo,
+          visibility: context.payload?.repository?.visibility,
+          issue: { ...issue, number: issueNumber },
+          comments: rawComments,
+          corePkg,
+          trustedList,
+        })
+      : null;
   if (web) core.setOutput("trusted-issue-context", String(web.allowed));
   if (web && !web.allowed) return;
   const selectedRawComments = (
@@ -124,7 +129,7 @@ export async function stageInvestigationContext({
   );
   core.setOutput(
     "artifact-name",
-    `automation-investigation-context-${issueNumber}-${env.RUN_ATTEMPT}`,
+    `automation-investigation-context-${kind}-${issueNumber}-${env.RUN_ATTEMPT}`,
   );
 }
 

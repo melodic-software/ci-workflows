@@ -136,6 +136,7 @@ const RUN_CHECKS_READERS: FieldReaders<RunChecksConfig> = {
   shfmt: parseCheckSwitch,
   psscriptanalyzer: parseCheckSwitch,
   dotnetFormat: parseCheckSwitch,
+  goTest: parseCheckSwitch,
   ...TOOL_READERS,
   biomeIncludePlugins: readBoolean,
   maxFileLinesMode: readLineCapMode,

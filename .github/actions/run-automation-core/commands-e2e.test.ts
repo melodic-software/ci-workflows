@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -651,7 +651,7 @@ test("PR risk, D3 spec-verify short-circuit, D6 overlap, verdict comments, reduc
             committerId: WEB_FLOW_USER_ID,
             verified: true,
             verificationReason: "valid",
-            message: "- dependency-name: vitest",
+            message: "---\nupdated-dependencies:\n- dependency-name: vitest\n...",
           },
         ],
         dependencyType: "direct:development",
@@ -730,6 +730,42 @@ test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --p
       }),
       ["plugins/alpha", "plugins/beta"],
     );
+  });
+});
+
+test("invoke-agent-adapter hands AUTOMATION_INVOKE_STANDARDS_DIR to the shell of an ad-hoc run, which blocks outside reads", async () => {
+  const tmp = makeTemporaryDirectory("invoke-standards-dir-");
+  const standardsDir = path.join(realpathSync(tmp), "standards");
+  mkdirSync(standardsDir);
+  const promptPath = path.join(tmp, "prompt.md");
+  writeFileSync(promptPath, "Run the checks.", "utf8");
+  const env = {
+    CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-standards-test-token-123",
+    AUTOMATION_INVOKE_PROVIDER_ID: "claude",
+    AUTOMATION_INVOKE_PROMPT_PATH: promptPath,
+    AUTOMATION_INVOKE_STAGE: "ad-hoc-draft",
+    AUTOMATION_INVOKE_TOOL_PROFILE: "workspace-edit",
+    AUTOMATION_INVOKE_STANDARDS_DIR: standardsDir,
+    GITHUB_ACTIONS: undefined,
+    RUNNER_TEMP: undefined,
+  };
+  await withEnv(env, async () => {
+    const res = await executeCommandAsync({
+      command: "invoke-agent-adapter",
+      workspaceDir: tmp,
+      stage: "ad-hoc-draft",
+      runProcess: async (_cmd, args, options) => {
+        const { sandbox, permissions } = JSON.parse(
+          readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8"),
+        );
+        assert.equal(options.env.STANDARDS_DIR, standardsDir);
+        assert.equal(permissions.blockReadsOutsideWorkingDirectories, true);
+        assert.deepEqual(sandbox.filesystem.allowRead, [standardsDir]);
+        assert.ok(sandbox.filesystem.denyWrite.includes(standardsDir));
+        return finished({ num_turns: 1, result: "Done" });
+      },
+    });
+    assert.equal(res.outputs.outcome, "success");
   });
 });
 

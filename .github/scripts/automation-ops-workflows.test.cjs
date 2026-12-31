@@ -78,13 +78,13 @@ function readyIssue(number, labels = []) {
     number,
     author: { __typename: "User", login: "member" },
     authorAssociation: "MEMBER",
-    labels: { nodes: labels },
+    labels: { nodes: [{ name: "run:implement" }, ...labels] },
     issueFieldValues: { nodes: [{ name: "agent-ready", field: { name: "Work status" } }] },
     comments: { nodes: [] },
   };
 }
 
-test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-ready and manual work cleanly", async () => {
+test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled and manual work cleanly", async () => {
   const { fetchCandidateQueue } = await loadEsm("automation-work-queue.mjs");
   const { executeCommandAsync } = await import(
     pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts")).href
@@ -347,6 +347,26 @@ test("triage-work-item.yml should-invoke-investigation triggers on all as well a
   assert.equal(run("true", ""), false);
 });
 
+test("issue triage starts each investigation that a label asks for, and both for two labels", () => {
+  const { jobs } = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "../workflows/_automation-issue-triage.yml"), "utf8"),
+  );
+  const startedFor = (command, invoke = "true") =>
+    ["explore", "research"].filter((id) =>
+      evaluate(jobs[id].if, {
+        needs: {
+          "triage-work-item": {
+            outputs: { "should-invoke-investigation": invoke, "investigation-command": command },
+          },
+        },
+      }),
+    );
+  assert.deepEqual(startedFor("needs-exploration"), ["explore"]);
+  assert.deepEqual(startedFor("needs-research"), ["research"]);
+  assert.deepEqual(startedFor("all"), ["explore", "research"]);
+  assert.deepEqual(startedFor("all", "false"), []);
+});
+
 test("implement-work-item.yml skips cleanly on kill-switch and forwards workAdmission and WORK_STATUS_FIELD config", () => {
   const wf = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/implement-work-item.yml"), "utf8"),
@@ -555,6 +575,11 @@ test("ad-hoc-agent.yml supports pr mode, hold option via env, and FALLBACK_AGENT
   );
   assert.equal(publishStep.env.HOLD, `\${{ needs.resolve-ad-hoc.outputs.hold }}`);
   assert.equal(publishStep.env.ISSUE_ARTIFACT_REF, `\${{ inputs.issue-artifact-ref }}`);
+  assert.equal(
+    wf.jobs["resolve-ad-hoc"].outputs["closes-issue"],
+    `\${{ steps.prepare.outputs.closes-issue }}`,
+  );
+  assert.equal(publishStep.env.CLOSES_ISSUE, `\${{ needs.resolve-ad-hoc.outputs.closes-issue }}`);
 });
 
 test("unblock-pull-request.yml enforces non-public budget-tier guard and passes an explicit round limit on", () => {
@@ -757,7 +782,7 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
   }
 });
 
-test("admit-work-items.yml keeps issues: read, promotes admitted items, and on-work-implement.yml short-circuits non-push workflow_run events", () => {
+test("admit-work-items.yml keeps issues: read and promotes admitted items", () => {
   const admit = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/admit-work-items.yml"), "utf8"),
   );
@@ -782,71 +807,4 @@ test("admit-work-items.yml keeps issues: read, promotes admitted items, and on-w
   assert.equal(runsPromote({ token: "" }), false);
   assert.equal(runsPromote({ skip: "skipped-kill-switch" }), false);
   assert.equal(runsPromote({ enabled: "false" }), false);
-
-  const onWork = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows/on-work-implement.yml"), "utf8"),
-  );
-  const expr = `\${{ ${onWork.jobs["verify-trigger"].if} }}`;
-  const runs = ({ eventName, runEvent = "", headBranch = "", conclusion = "" }) =>
-    evaluate(expr, {
-      vars: { AUTOMATION_LANES_ENABLED: "true", AUTOMATION_LANES_REPO_ENABLED: "true" },
-      github: {
-        event_name: eventName,
-        event: {
-          repository: { default_branch: "main" },
-          workflow_run: { event: runEvent, head_branch: headBranch, conclusion },
-        },
-      },
-    });
-  assert.equal(runs({ eventName: "issues" }), true);
-  assert.equal(runs({ eventName: "workflow_dispatch" }), true);
-  const prRequire = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows/pr-require-checks.yml"), "utf8"),
-  );
-  const prRequireEvents = Object.keys(prRequire.on || {});
-  assert.ok(prRequireEvents.includes("schedule"));
-  assert.ok(prRequireEvents.includes("workflow_dispatch"));
-  for (const allowedEvent of ["push", "schedule", "workflow_dispatch"]) {
-    assert.equal(
-      runs({
-        eventName: "workflow_run",
-        runEvent: allowedEvent,
-        headBranch: "main",
-        conclusion: "success",
-      }),
-      true,
-      `should allow ${allowedEvent}`,
-    );
-  }
-  for (const deniedEvent of ["pull_request", "merge_group"]) {
-    assert.ok(prRequireEvents.includes(deniedEvent));
-    assert.equal(
-      runs({
-        eventName: "workflow_run",
-        runEvent: deniedEvent,
-        headBranch: "main",
-        conclusion: "success",
-      }),
-      false,
-      `should deny ${deniedEvent}`,
-    );
-  }
-  assert.equal(
-    runs({
-      eventName: "workflow_run",
-      runEvent: "push",
-      headBranch: "feat/x",
-      conclusion: "success",
-    }),
-    false,
-  );
-  assert.equal(
-    runs({
-      eventName: "workflow_run",
-      runEvent: "push",
-      headBranch: "main",
-      conclusion: "failure",
-    }),
-    false,
-  );
 });

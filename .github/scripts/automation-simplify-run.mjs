@@ -1,6 +1,5 @@
 import process from "node:process";
 
-import { isRefusedByPublisher } from "#automation-core/code-hosting";
 import { compareCodeUnits } from "#automation-core/types";
 
 import {
@@ -89,13 +88,7 @@ async function prepareBatchSimplifyContext({
   privateBrokerless,
   now,
 }) {
-  const checkpoint = await readLatestSimplifyCheckpoint({
-    github,
-    context,
-    core,
-    baseBranch,
-    now,
-  });
+  const checkpoint = await readLatestSimplifyCheckpoint({ github, context, core, baseBranch, now });
   const pending = await collectPendingBatchCommits({
     github,
     repo: context.repo,
@@ -143,19 +136,6 @@ async function prepareBatchSimplifyContext({
   };
 }
 
-/** Drop the files the publisher refuses, without widening a request that named only those. */
-function selectPublishableFiles({ requestedTargets, targets, changedFiles }) {
-  const publishable =
-    requestedTargets.length > 0 && targets.length === 0
-      ? []
-      : changedFiles.filter((file) => !isRefusedByPublisher(file));
-  return {
-    changedFiles: publishable.length === 0 ? targets : publishable,
-    restrictedOmitted:
-      requestedTargets.length + changedFiles.length - targets.length - publishable.length,
-  };
-}
-
 /** Collect lifecycle-agnostic simplification targets and change window. */
 export async function prepareSimplifyContext({
   github,
@@ -168,14 +148,9 @@ export async function prepareSimplifyContext({
   const prNumber = /^[1-9][0-9]*$/u.test(prRaw) ? Number(prRaw) : 0;
   const baseBranch = String(env.BASE_BRANCH || "main").trim() || "main";
   const explicitHeadSha = String(env.HEAD_SHA || "").trim();
-  const requestedTargets = splitTargets(env.TARGETS);
-  const targets = requestedTargets.filter((target) => !isRefusedByPublisher(target));
+  const targets = splitTargets(env.TARGETS);
   const scope = String(env.SCOPE || "").trim();
-  const privateBrokerless = await isPrivateRepoWithoutReadToken({
-    github,
-    context,
-    env,
-  });
+  const privateBrokerless = await isPrivateRepoWithoutReadToken({ github, context, env });
   if (prNumber > 0 && privateBrokerless) {
     throw new Error(
       "Private repositories require broker-url and broker-audience to read pull requests because simplify-code workflow permissions omit pull-requests: read.",
@@ -183,12 +158,7 @@ export async function prepareSimplifyContext({
   }
   const state =
     prNumber > 0
-      ? await preparePrSimplifyContext({
-          github,
-          repo: context.repo,
-          prNumber,
-          explicitHeadSha,
-        })
+      ? await preparePrSimplifyContext({ github, repo: context.repo, prNumber, explicitHeadSha })
       : await prepareBatchSimplifyContext({
           github,
           context,
@@ -198,14 +168,7 @@ export async function prepareSimplifyContext({
           privateBrokerless,
           now,
         });
-  const { changedFiles, restrictedOmitted } = selectPublishableFiles({
-    requestedTargets,
-    targets,
-    changedFiles: state.changedFiles,
-  });
-  core?.info?.(
-    `Left out ${restrictedOmitted} target or changed file(s) the publisher refuses to change.`,
-  );
+  const changedFiles = state.changedFiles.length === 0 ? targets : state.changedFiles;
   const artifactName = `automation-simplify-context-${env.RUN_ID}-${env.RUN_ATTEMPT}`;
   writeJson(env.CONTEXT_FILE, {
     kind: "code-simplification",
@@ -217,7 +180,6 @@ export async function prepareSimplifyContext({
     commits: state.commits,
     changed_files: changedFiles,
     changed_files_truncated: state.changedFilesTruncated,
-    restricted_files_omitted: restrictedOmitted,
   });
   writeJson(env.PLAN_PAYLOAD_FILE, {
     mode: "plan",

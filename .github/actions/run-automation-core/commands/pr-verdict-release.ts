@@ -86,7 +86,7 @@ export function publishReviewState(
   state: ReviewStatePayload | undefined,
   prior: ReviewStatePayload | null | undefined,
   plan: StagedIncrementalPlan | null,
-) {
+): { releaseOffered: boolean } {
   const outFile = readTrimmedString(payload.reviewStateOutFile);
   const { pipelineOutcome, specStatus, specProvenance, specBlocking } = reduced;
   const { semanticClassifierOutcome, judgeProvenance } = reduced;
@@ -120,7 +120,12 @@ export function publishReviewState(
       proof.review = review;
     }
   }
-  renderVerdictCommentIfRequested(payload, reduced, String(payload.headSha ?? ""), proof);
+  const releaseOffered = renderVerdictCommentIfRequested(
+    payload,
+    reduced,
+    String(payload.headSha ?? ""),
+    proof,
+  );
   if (state && outFile) {
     const comment = readTrimmedString(payload.commentOutFile);
     if (proof.review && comment) {
@@ -128,4 +133,5 @@ export function publishReviewState(
     }
     writeTextFile(outFile, JSON.stringify(state));
   }
+  return { releaseOffered };
 }

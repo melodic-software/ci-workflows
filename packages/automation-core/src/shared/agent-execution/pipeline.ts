@@ -15,7 +15,7 @@ import {
   SecurityGuardError,
   type WorkItemRef,
 } from "#shared/kernel/index.ts";
-import { renderPublisherPaths } from "#shared/presentation/publisher-paths.ts";
+import { readOutputSchema } from "#shared/runtime/index.ts";
 
 import { DEFAULT_COMMAND_TIMEOUT_MS } from "./constants.ts";
 import { DEFAULT_HARNESS_REGISTRY, type HarnessRegistry } from "./harnesses/registry.ts";
@@ -129,7 +129,7 @@ function loadJsonSchema(
   if (schemaPath === undefined || schemaPath.trim() === "" || !fs.existsSync(schemaPath)) {
     return undefined;
   }
-  return JSON.parse(fs.readFileSync(schemaPath, "utf8")) as Readonly<Record<string, unknown>>;
+  return readOutputSchema(schemaPath);
 }
 
 function loadPromptText(input: RunAgentPipelineInput): string {
@@ -284,19 +284,16 @@ function buildPipelineReport(
 function createTerminalExecutor(
   input: RunAgentPipelineInput,
   transport: ExecutionTransport,
+  prepared: PreparedHarnessInvocation,
 ): (execCtx: ExecutionContext) => Promise<void> {
   const shouldLock = input.lockFileCommands ?? Boolean(input.verifyIsolation);
-  return async (execCtx) => {
+  const execute = async (execCtx: ExecutionContext) => {
     if (!shouldLock) {
       execCtx.transportResponse = await transport.execute(execCtx.transportRequest);
       return;
     }
     execCtx.transportResponse = await withFileCommandLock(
-      {
-        baseEnv: input.baseEnv,
-        cliDir: input.cliDir,
-        extraDirs: input.isolationLockDirs,
-      },
+      { baseEnv: input.baseEnv, cliDir: input.cliDir, extraDirs: input.isolationLockDirs },
       async (lockedTargets) => {
         if (lockedTargets.length === 0) {
           return transport.execute(execCtx.transportRequest);
@@ -311,6 +308,14 @@ function createTerminalExecutor(
       },
     );
   };
+  return async (execCtx) => {
+    const restoreCheckout = prepared.prepareCheckout?.();
+    try {
+      await execute(execCtx);
+    } finally {
+      restoreCheckout?.();
+    }
+  };
 }
 
 export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
@@ -321,7 +326,7 @@ export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
       const { driver, provider } = resolvePipelineDriverAndProvider(input, defaults);
       assertAllowedEffectsMatched(input.invocation, input.allowedEffects ?? ["read-only"], driver);
       const promptText = prependStandingInstructions(
-        renderPublisherPaths(loadPromptText(input)),
+        loadPromptText(input),
         input.standingInstructionsPath,
       );
       const jsonSchema = loadJsonSchema(input);
@@ -372,7 +377,7 @@ export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
       });
       const chain = composeMiddlewares(
         input.middlewares ?? defaults?.middlewares ?? DEFAULT_EXECUTION_MIDDLEWARES,
-        createTerminalExecutor(input, transport),
+        createTerminalExecutor(input, transport, prepared),
       );
 
       try {

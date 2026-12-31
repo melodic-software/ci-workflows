@@ -293,6 +293,22 @@ def _update_or_recreate_branch(
     return True
 
 
+def _is_up_to_date(
+    bump: dict[str, Any],
+    prs: list[dict[str, Any]],
+    tip: dict[str, Any],
+    pub: PublishContext,
+) -> bool:
+    if not prs or prs[0]["mergeable"] == "CONFLICTING":
+        return False
+    marker = github_pr.TARGETS_MARKER.search(prs[0].get("body") or "")
+    if not marker or marker.group(1) != bump["targets"]:
+        return False
+    ci_failed_fn = pub.hooks.ci_status_failed or ci_status_failed
+    is_behind = bool(tip.get("parent")) and tip["parent"] != pub.base
+    return not (is_behind and ci_failed_fn(pub.repo, tip["sha"]))
+
+
 def publish_bump(
     bump: dict[str, Any], rows: list[dict[str, Any]], pub: PublishContext
 ) -> None:
@@ -301,33 +317,15 @@ def publish_bump(
     tip_fn = hooks.branch_tip or branch_tip
     commit_fn = hooks.signed_commit or signed_commit
     arm_fn = hooks.arm_auto_merge or github_pr.arm_auto_merge
-    ci_failed_fn = hooks.ci_status_failed or ci_status_failed
 
     branch = bump["branch"]
     title = github_pr.pr_title(bump, rows)
     bump["tagCooldown"] = github_pr.tag_cooldown(rows)
     prs = own_fn(branch, pub.repo, pub.app_slug)
     tip = tip_fn(pub.repo, branch, f"{pub.app_slug}[bot]")
-    marker = github_pr.TARGETS_MARKER.search(prs[0].get("body") or "") if prs else None
-    stale_failed = bool(
-        tip
-        and tip.get("parent")
-        and tip["parent"] != pub.base
-        and ci_failed_fn(pub.repo, tip["sha"])
-    )
-    if (
-        prs
-        and tip
-        and marker
-        and marker.group(1) == bump["targets"]
-        and prs[0]["mergeable"] != "CONFLICTING"
-        and not stale_failed
-    ):
+    if tip and _is_up_to_date(bump, prs, tip, pub):
         bump["outcome"], bump["pr"] = "already-open", prs[0]["number"]
-        try:
-            github_pr.sync_failed_tools(prs[0], bump.get("failedTools", []), pub.repo)
-        finally:
-            arm_fn(bump, rows, pub.repo, tip)
+        arm_fn(bump, rows, pub.repo, tip)
         if prs[0]["mergeable"] == "UNKNOWN":
             unknown = f"mergeable still UNKNOWN after {github_pr.MERGEABLE_TRIES} reads"
             bump["detail"] = "; ".join(filter(None, (bump.get("detail"), unknown)))

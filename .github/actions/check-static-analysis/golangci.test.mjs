@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
-import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
+import { initFixtureRepo, writeFiles, writePinnedTool, writeStandards } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { resolveGolangciConfig } from "./tools/golangci.mjs";
 
@@ -125,7 +125,7 @@ before(() => {
   fs.writeFileSync(path.join(fakeBin, "go"), FAKE_GO_TOOLS, { mode: 0o755 });
   writePinnedTool(fakeBin, "golangci", FAKE_GO_TOOLS);
   standards = fs.mkdtempSync(path.join(os.tmpdir(), "sa-go-std-"));
-  writeFiles(standards, { [PRESET]: "version: '2'\n" });
+  writeStandards(standards, { [PRESET]: "version: '2'\n" });
 });
 
 after(() => {
@@ -270,16 +270,36 @@ test("golangci blocks an old function that grew while it moved to another file",
   );
 });
 
-test("golangci fails on a gocyclo finding whose value it cannot read", () => {
-  assert.throws(
-    () =>
-      golangciAfter(
-        { ...GO_MOD, "main.go": "package main\n" },
-        { "main.go": "package main\n// finding gocyclo Step is too complex\nfunc Step() {}\n" },
-      ),
-    /cannot read the function and its complexity.*Fix: .*Not a fix: /u,
+test("golangci compares the cognitive complexity of a function with the base branch", () => {
+  const withComplexity = (complexity) =>
+    withFunctions(
+      `// finding gocognit cognitive complexity ${String(complexity)} of func \`(*Tree).Walk\` is high (> 15)`,
+    );
+  const changeFrom30To = (complexity) =>
+    golangciAfter(
+      { ...GO_MOD, "main.go": withComplexity(30) },
+      { "main.go": withComplexity(complexity) },
+    );
+  assert.equal(changeFrom30To(29).ok, true);
+  assert.ok(
+    changeFrom30To(31).remedy.includes(
+      "  main.go:3 [gocognit]: (*Tree).Walk was 30 before, (*Tree).Walk is 31 now",
+    ),
   );
 });
+
+for (const linter of ["gocyclo", "gocognit"]) {
+  test(`golangci fails on a ${linter} finding whose value it cannot read`, () => {
+    assert.throws(
+      () =>
+        golangciAfter(
+          { ...GO_MOD, "main.go": "package main\n" },
+          { "main.go": `package main\n// finding ${linter} Step is too complex\nfunc Step() {}\n` },
+        ),
+      /cannot read the function and its complexity.*Fix: .*Not a fix: /u,
+    );
+  });
+}
 
 test("golangci blocks the fourth identical finding in a file", () => {
   const withErrors = (count) => `package main\n${`${UNCHECKED_ERROR}\n`.repeat(count)}`;

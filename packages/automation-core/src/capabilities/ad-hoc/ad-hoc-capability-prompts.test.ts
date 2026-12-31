@@ -149,12 +149,7 @@ test("verifyUpstreamPromptSnapshots enforces repository/catalog parity and fails
 
   const withExtra = [
     ...snapshots,
-    {
-      fileName: "unexpected.md",
-      content: "# Extra\n",
-      sha256: makeTestDigest("f"),
-      bytes: 8,
-    },
+    { fileName: "unexpected.md", content: "# Extra\n", sha256: makeTestDigest("f"), bytes: 8 },
   ];
   assert.equal(
     verifyUpstreamPromptSnapshots(lock, withExtra, {
@@ -289,9 +284,7 @@ test("renderCapabilityInstructions binds per-capability modes, cloud execution r
   );
   assert.match(docAblation, /`OUTPUT_MODE`: `read-only`/u);
   assert.match(docAblation, /`HARNESS_OVERLAY`: `none`/u);
-  assert.match(docAblation, /`\.lefthook\.yml`/u);
   assert.match(docAblation, /`ad-hoc\.md` rules .* ALWAYS supersede/u);
-  assert.match(docAblation, /protected path, such as an agent instruction file, .* report/u);
   assert.match(docAblation, /Steps 1 and 2/u);
   assert.match(docAblation, /Step 3 blinded multi-replicate ablation/u);
   assert.match(docAblation, /# Ablate Agent Text/u);

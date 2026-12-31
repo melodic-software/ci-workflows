@@ -62,7 +62,7 @@
     },
     "setup": {
       "$ref": "./setup.schema.json",
-      "description": "Runner bootstrap for the stages `ad-hoc`, `ad-hoc-draft` and `work-implementation` only; every other stage ignores it. Files that `preSandboxCommand` writes in the repository must be gitignored."
+      "description": "Runner bootstrap settings; `setup.schema.json` says which stages use them. Files that `preSandboxCommand` writes in the repository must be gitignored."
     },
     "checks": {
       "type": "object",
@@ -115,7 +115,10 @@
               "yamllint",
               "tombi",
               "gdtoolkit",
-              "sqruff"
+              "sqruff",
+              "complexipy",
+              "check-jsonschema",
+              "editorconfig-checker"
             ]
           }
         },
@@ -131,6 +134,7 @@
                 "osv-scanner": { "$ref": "#/$defs/repositoryScopedToolConfig" },
                 "biome": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "ruff": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "complexipy": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "golangci": { "$ref": "#/$defs/repositoryScopedToolConfig" },
                 "knip": { "$ref": "#/$defs/repositoryScopedToolConfig" },
                 "ast-grep": { "$ref": "#/$defs/staticAnalysisToolConfig" },
@@ -150,7 +154,7 @@
         },
         "runChecks": { "$ref": "#/$defs/runChecksConfig" },
         "codeql": { "$ref": "#/$defs/codeqlConfig" },
-        "prContract": { "$ref": "#/$defs/prContractConfig" },
+        "prContract": { "$ref": "./pr-contract.schema.json" },
         "affectedTestCommand": { "type": "string", "pattern": "\\S" },
         "prePrCommand": {
           "type": "string",
@@ -341,18 +345,7 @@
         "intervalHours": { "type": "integer", "minimum": 1, "maximum": 720 }
       }
     },
-    "telemetry": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "otel": { "type": "boolean" },
-        "stepSummary": { "type": "boolean" },
-        "sink": {
-          "enum": ["step-summary", "jsonl-artifact", "otlp-http"],
-          "default": "jsonl-artifact"
-        }
-      }
-    },
+    "telemetry": { "$ref": "./telemetry.schema.json" },
     "dependabot": {
       "type": "object",
       "additionalProperties": false,
@@ -897,6 +890,8 @@
         "biomeIncludePlugins": { "type": "boolean" },
         "ruff": { "type": "boolean" },
         "ruffMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "complexipy": { "type": "boolean" },
+        "complexipyMode": { "enum": ["auto", "enforcing", "advisory"] },
         "golangci": { "type": "boolean" },
         "golangciMode": { "enum": ["auto", "enforcing", "advisory"] },
         "knip": { "type": "boolean" },
@@ -923,7 +918,11 @@
         "pyright": { "$ref": "#/$defs/checkSwitch" },
         "shfmt": { "$ref": "#/$defs/checkSwitch" },
         "psscriptanalyzer": { "$ref": "#/$defs/checkSwitch" },
-        "dotnetFormat": { "$ref": "#/$defs/checkSwitch" }
+        "dotnetFormat": { "$ref": "#/$defs/checkSwitch" },
+        "goTest": {
+          "$ref": "#/$defs/checkSwitch",
+          "description": "Tests of the changed Go packages that `gh preflight` runs at a push, as the check `go-test` in `melodic-software/standards`. `run-checks` runs no Go tests, so CI does not read this setting."
+        }
       }
     },
     "codeqlConfig": {
@@ -945,49 +944,6 @@
         "maxAgeDays": {
           "type": "number",
           "exclusiveMinimum": 0
-        }
-      }
-    },
-    "prContractConfig": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "draft": { "enum": ["allow", "refuse"] },
-        "exemptAuthors": {
-          "type": "array",
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "enforceHoldLabel": { "type": "boolean" },
-        "allowForks": { "type": "boolean" },
-        "holdLabel": {
-          "type": "string",
-          "pattern": "\\S",
-          "description": "The label that blocks a merge while a pull request carries it. The default is `needs-human`."
-        },
-        "titleMode": {
-          "enum": ["enforce", "off"],
-          "description": "`off` leaves the pull request title unchecked. The default is `enforce`."
-        },
-        "types": {
-          "description": "Allowed Conventional Commits title types. Without it, uses `pr_title_pattern` or `subject_pattern` in `docs/conventions/source-control.yaml` (`Conventional Commits` selects the org convention), then `melodic-software/standards`.",
-          "type": "array",
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "requireScope": { "type": "boolean" },
-        "doNotMergeLabel": {
-          "type": "string",
-          "pattern": "\\S",
-          "description": "Blocking label that fails the contract while present on a pull request."
-        },
-        "linkageMode": {
-          "enum": ["advisory", "enforce", "off"],
-          "description": "How the check treats a body without the required sections or issue reference: `advisory` (the default) comments, `enforce` also fails, `off` does not read the body."
-        },
-        "issueRefPattern": { "type": "string", "pattern": "\\S" },
-        "rateLimitWaitSeconds": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 3600
         }
       }
     }

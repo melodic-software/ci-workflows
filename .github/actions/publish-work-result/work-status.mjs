@@ -1,3 +1,5 @@
+import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
+
 export const WORK_STATUS_FIELD_NAME = "work status";
 export const HOLD_WORK_STATUS_OPTION = "needs-owner-decision";
 export const NEEDS_SPEC_WORK_STATUS_OPTION = "needs-spec";
@@ -10,6 +12,8 @@ export const INFRA_FIRST_COOLDOWN_MS = 30 * 60 * 1000;
 export const INFRA_ESCALATED_COOLDOWN_MS = 2 * 60 * 60 * 1000;
 export const INFRA_ESCALATION_ATTEMPT_THRESHOLD = 2;
 
+const MANUAL_START_LINE = `After repeated failures, the label \`${RUN_IMPLEMENT_LABEL}\` does not start this issue again. To try once more, run the workflow \`On Automation Event\` by hand with \`work-implement\` and the number of this issue.`;
+
 const ALLOWED_WORK_STATUSES = new Set([
   "ready",
   "already-fixed",
@@ -17,15 +21,6 @@ const ALLOWED_WORK_STATUSES = new Set([
   "blocked",
   "skipped",
 ]);
-
-const ISSUE_WORK_STATUS_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { id issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { id name } } } } } } issueFields(first: 50) { nodes { ... on IssueFieldSingleSelect { id fullDatabaseId name options { id name } } } } } }";
-
-const UPDATE_ISSUE_FIELD_MUTATION =
-  "mutation($issueId: ID!, $fieldId: ID!, $optionId: ID!) { updateIssueFieldValue(input: { issueId: $issueId, issueField: { fieldId: $fieldId, singleSelectOptionId: $optionId } }) { issueFieldValue { ... on IssueFieldSingleSelectValue { name } } } }";
-
-const CREATE_ISSUE_FIELD_MUTATION =
-  "mutation($issueId: ID!, $fieldId: ID!, $optionId: ID!) { createIssueFieldValue(input: { issueId: $issueId, issueField: { fieldId: $fieldId, singleSelectOptionId: $optionId } }) { issueFieldValue { ... on IssueFieldSingleSelectValue { name } } } }";
 
 export function normalizeWorkStatus(raw) {
   const value = String(raw || "").trim();
@@ -60,6 +55,20 @@ export function buildRunUrl(context) {
   return `${serverUrl}/${owner}/${repo}/actions/runs/${runId}`;
 }
 
+function describeOutcomeAction(safeStatus, workStatusTransition) {
+  let actionLine = `Transitioned \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\`.`;
+  if (safeStatus === "already-fixed") {
+    actionLine = "Closing this issue as completed because the fix is already present.";
+  } else if (workStatusTransition?.reason === "already-needs-owner-decision") {
+    actionLine = `\`Work status\` is already \`${HOLD_WORK_STATUS_OPTION}\`; leaving this issue parked for owner review.`;
+  } else if (workStatusTransition?.reason === "transition-error") {
+    actionLine = `Could not transition \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` due to an API error.`;
+  } else if (workStatusTransition && !workStatusTransition.updated) {
+    actionLine = `Could not transition \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` because the repository field or option is unavailable.`;
+  }
+  return actionLine;
+}
+
 export function buildIssueOutcomeComment({
   status,
   slotId,
@@ -74,16 +83,10 @@ export function buildIssueOutcomeComment({
     safeStatus === "already-fixed"
       ? "### Automation Work: Already Fixed"
       : `### Automation Work: Escalated (${safeStatus})`;
-  let actionLine = `Transitioned \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` so this issue is not re-queued automatically.`;
-  if (safeStatus === "already-fixed") {
-    actionLine = "Closing this issue as completed because the fix is already present.";
-  } else if (workStatusTransition?.reason === "already-needs-owner-decision") {
-    actionLine = `\`Work status\` is already \`${HOLD_WORK_STATUS_OPTION}\`; leaving this issue parked for owner review.`;
-  } else if (workStatusTransition?.reason === "transition-error") {
-    actionLine = `Could not transition \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` due to an API error.`;
-  } else if (workStatusTransition && !workStatusTransition.updated) {
-    actionLine = `Could not transition \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` because the repository field or option is unavailable.`;
-  }
+  const actionLines = [
+    describeOutcomeAction(safeStatus, workStatusTransition),
+    describeBuildLabel(workStatusTransition),
+  ].filter(Boolean);
 
   const lines = [
     OUTCOME_COMMENT_MARKER,
@@ -93,7 +96,7 @@ export function buildIssueOutcomeComment({
     `- **Slot:** \`${slotId || "none"}\``,
   ];
   if (runUrl) lines.push(`- **Run:** ${runUrl}`);
-  lines.push("", actionLine);
+  for (const line of actionLines) lines.push("", line);
 
   const safeSummary = sanitizeCommentText(summary);
   if (safeSummary) lines.push("", "#### Summary", "", safeSummary);
@@ -156,7 +159,7 @@ export function buildCheckpointComment({
       "",
       "#### Resume Locally",
       "",
-      "Inspect the downloaded patch and exclude any restricted paths before applying:",
+      "Read the downloaded patch before you apply it:",
       "",
       "```bash",
       `gh run download ${safeRunId} -n ${safeFile}`,
@@ -215,145 +218,16 @@ export function buildFailureComment({
   if (runUrl) lines.push(`- **Run:** ${runUrl}`);
   lines.push("", detailLine);
   if (rejectedReason) lines.push("", `${REJECTED_REASON_PREFIX}${rejectedReason}`);
-  if (transitionLine) lines.push("", transitionLine);
+  if (transitionLine) lines.push("", transitionLine, "", MANUAL_START_LINE);
   return `${lines.join("\n")}\n`;
 }
 
-function findByLowerName(items, selector, target) {
-  return (items || []).find(
-    (item) =>
-      String(selector(item) || "")
-        .trim()
-        .toLowerCase() === target,
-  );
-}
-
-export async function transitionWorkStatus({
-  github,
-  context,
-  core,
-  issueNumber,
-  targetOptionName = HOLD_WORK_STATUS_OPTION,
-}) {
-  const normalizedTarget = String(targetOptionName || "")
-    .trim()
-    .toLowerCase();
-  const data = await github.graphql(ISSUE_WORK_STATUS_QUERY, {
-    owner: context.repo.owner,
-    repo: context.repo.repo,
-    number: issueNumber,
-  });
-  const issueNode = data?.repository?.issue || null;
-  const existingWorkStatusNode = findByLowerName(
-    issueNode?.issueFieldValues?.nodes,
-    (node) => node?.field?.name,
-    WORK_STATUS_FIELD_NAME,
-  );
-  const currentValue = String(existingWorkStatusNode?.name || "")
-    .trim()
-    .toLowerCase();
-  if (currentValue === normalizedTarget) {
-    return {
-      updated: false,
-      reason: `already-${normalizedTarget}`,
-      value: normalizedTarget,
-    };
+function describeBuildLabel(transition) {
+  if (transition?.buildLabel === "failed") {
+    return `Could not remove the label \`${RUN_IMPLEMENT_LABEL}\`. Remove it by hand, or this issue is built again.`;
   }
-  const workStatusField = findByLowerName(
-    data?.repository?.issueFields?.nodes,
-    (f) => f?.name,
-    WORK_STATUS_FIELD_NAME,
-  );
-  const targetOption = findByLowerName(workStatusField?.options, (o) => o?.name, normalizedTarget);
-  if (!workStatusField || !targetOption) {
-    core?.warning?.(
-      `Could not transition issue #${issueNumber} Work status to ${normalizedTarget}: repository issue field or option not found.`,
-    );
-    return { updated: false, reason: "field-or-option-missing", value: "" };
-  }
-  return writeWorkStatus({
-    github,
-    context,
-    core,
-    issueNumber,
-    issueNode,
-    workStatusField,
-    targetOption,
-    existingWorkStatusNode,
-  });
-}
-
-async function writeWorkStatus({
-  github,
-  context,
-  core,
-  issueNumber,
-  issueNode,
-  workStatusField,
-  targetOption,
-  existingWorkStatusNode,
-}) {
-  const numericFieldId = Number(workStatusField.fullDatabaseId);
-  const canRest =
-    Number.isSafeInteger(numericFieldId) &&
-    numericFieldId > 0 &&
-    typeof github.request === "function";
-  const issueId = issueNode?.id;
-  const canGraphql = Boolean(issueId && workStatusField.id && targetOption.id);
-  if (canRest) {
-    try {
-      await github.request("POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values", {
-        owner: context.repo.owner,
-        repo: context.repo.repo,
-        issue_number: issueNumber,
-        headers: { "X-GitHub-Api-Version": FIELD_API_VERSION },
-        issue_field_values: [{ field_id: numericFieldId, value: targetOption.name }],
-      });
-      return { updated: true, mechanism: "rest", value: targetOption.name };
-    } catch (restError) {
-      if (!canGraphql) throw restError;
-      core?.warning?.(
-        `REST issue-field-values write failed for issue #${issueNumber} (${restError?.message || restError}); falling back to GraphQL mutation.`,
-      );
-    }
-  }
-  if (!canGraphql) {
-    throw new Error(
-      `Cannot update Work status on issue #${issueNumber}: missing GraphQL IDs and REST field_id.`,
-    );
-  }
-  await github.graphql(
-    existingWorkStatusNode ? UPDATE_ISSUE_FIELD_MUTATION : CREATE_ISSUE_FIELD_MUTATION,
-    { issueId, fieldId: workStatusField.id, optionId: targetOption.id },
-  );
-  return {
-    updated: true,
-    mechanism: existingWorkStatusNode ? "graphql-update" : "graphql-create",
-    value: targetOption.name,
-  };
-}
-
-export async function safeTransitionWorkStatus({
-  github,
-  context,
-  core,
-  issueNumber,
-  targetOptionName,
-}) {
-  try {
-    return await transitionWorkStatus({
-      github,
-      context,
-      core,
-      issueNumber,
-      targetOptionName,
-    });
-  } catch (error) {
-    core?.warning?.(
-      `Could not transition issue #${issueNumber} Work status to ${targetOptionName}: ${error?.message || error}`,
-    );
-    return { updated: false, reason: "transition-error", value: "" };
-  }
+  if (!transition?.buildLabel) return "";
+  return `This issue is not built again until somebody adds the label \`${RUN_IMPLEMENT_LABEL}\`.`;
 }
 
 function describeFailureTransition(targetWorkStatus, workStatusTransition) {
@@ -366,7 +240,7 @@ function describeFailureTransition(targetWorkStatus, workStatusTransition) {
     } else if (workStatusTransition && !workStatusTransition.updated) {
       transitionLine = `Could not transition \`Work status\` to \`${targetWorkStatus}\` because the repository field or option is unavailable.`;
     } else {
-      transitionLine = `Transitioned \`Work status\` to \`${targetWorkStatus}\` so this issue is not re-queued automatically.`;
+      transitionLine = `Transitioned \`Work status\` to \`${targetWorkStatus}\`.`;
     }
   }
 

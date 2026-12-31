@@ -221,7 +221,7 @@ outputs:
     description: Default-branch commit SHA that supplied `setup.preSandboxCommand` and its script digest, or empty.
     value: ${{ steps.run.outputs.setup-trusted-ref }}
   setup-install-playwright:
-    description: "`true` when trusted default-branch `automation.json` enables `setup.installPlaywright`."
+    description: "`false` when the stage is off or trusted default-branch `automation.json` switches `setup.installPlaywright` off, else `true`."
     value: ${{ steps.run.outputs.setup-install-playwright }}
   active-author-cooldown-minutes:
     description: Configured `activeAuthorCooldownMinutes` for the resolved stage, or empty when using the default.
@@ -556,6 +556,9 @@ outputs:
   harness-problems-json:
     description: JSON array of bounded, redacted harness problems (max 5 entries, 200 chars each) for OTel telemetry.
     value: ${{ steps.run.outputs.harness-problems-json }}
+  harness-problem-reports:
+    description: JSON array of the redacted harness problems whose affected subject has a fingerprint, or empty.
+    value: ${{ steps.run.outputs.harness-problem-reports }}
   telemetry-available:
     description: "`true` when optional `telemetry-summary.v1.json` was loaded."
     value: ${{ steps.run.outputs.telemetry-available }}
@@ -670,6 +673,9 @@ outputs:
   code-stage-config:
     description: Batch-prefixed `stage-config` output for step id `code`.
     value: ${{ steps.run.outputs.code-stage-config }}
+  code-harness-problem-issues:
+    description: Batch-prefixed `harness-problem-issues` output for step id `code`.
+    value: ${{ steps.run.outputs.code-harness-problem-issues }}
   sec-stage-enabled:
     description: Batch-prefixed `stage-enabled` output for step id `sec`.
     value: ${{ steps.run.outputs.sec-stage-enabled }}

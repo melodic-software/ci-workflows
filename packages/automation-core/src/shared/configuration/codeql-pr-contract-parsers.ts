@@ -110,7 +110,6 @@ const PR_CONTRACT_READERS: FieldReaders<PrContractChecksConfig> = {
   requireScope: readBoolean,
   doNotMergeLabel: readText,
   linkageMode: readOneOf(["advisory", "enforce", "off"]),
-  issueRefPattern: readText,
   rateLimitWaitSeconds: readInteger({ min: 0, max: 3600 }),
 };
 

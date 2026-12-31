@@ -80,6 +80,7 @@ jobs:
       timeout-minutes: ${{ steps.config.outputs.timeout-minutes }}
       model-level: ${{ steps.config.outputs.model-level }}
       prompt-file: ${{ steps.config.outputs.prompt }}
+      check-tools: ${{ steps.config.outputs.check-tools }}
       pr-number: ${{ inputs.pr-number }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
@@ -204,7 +205,7 @@ jobs:
       stage: code-simplification
       role: ${{ needs.select-simplify-targets.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.select-simplify-targets.outputs.use-metered-api-keys }};partitions=1;provider=${{ needs.select-simplify-targets.outputs.provider }}
-      options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/code-simplification/simplify.schema.json","export-patch":true,"permission-mode":"acceptEdits","tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{1}}}', toJSON(needs.select-simplify-targets.outputs), toJSON(needs.select-simplify-targets.outputs.head-sha || github.sha)) }}
+      options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/code-simplification/simplify.schema.json","export-patch":true,"permission-mode":"auto","tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{1}}}', toJSON(needs.select-simplify-targets.outputs), toJSON(needs.select-simplify-targets.outputs.head-sha || github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -269,7 +270,7 @@ jobs:
           branch: ${{ needs.select-simplify-targets.outputs.target-branch }}
           commit-headline: "chore(simplify): simplify scoped code changes"
           token: ${{ steps.mint.outputs.token }}
-          options-json: ${{ format('{{"base-sha":{0},"expected-head-oid":{1},"create-branch":{2},"reset-to-base":{2},"patch-file":{3},"enforce-restricted-paths":"true"}}', toJSON(needs.select-simplify-targets.outputs.head-sha), toJSON(needs.select-simplify-targets.outputs.pr-number != '' && needs.select-simplify-targets.outputs.head-sha || ''), toJSON(needs.select-simplify-targets.outputs.pr-number == ''), toJSON(format('{0}/simplify-patch/{1}', runner.temp, needs.simplify-code.outputs.patch-artifact))) }}
+          options-json: ${{ format('{{"base-sha":{0},"expected-head-oid":{1},"create-branch":{2},"reset-to-base":{2},"patch-file":{3}}}', toJSON(needs.select-simplify-targets.outputs.head-sha), toJSON(needs.select-simplify-targets.outputs.pr-number != '' && needs.select-simplify-targets.outputs.head-sha || ''), toJSON(needs.select-simplify-targets.outputs.pr-number == ''), toJSON(format('{0}/simplify-patch/{1}', runner.temp, needs.simplify-code.outputs.patch-artifact))) }}
 
       - name: Stop when the patch was rejected
         if: ${{ steps.push.outputs.rejected-reason != '' }}

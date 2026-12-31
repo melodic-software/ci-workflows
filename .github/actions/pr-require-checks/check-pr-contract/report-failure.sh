@@ -4,7 +4,7 @@ set -euo pipefail
 location="${PULL_REQUEST_URL:-a pull request in this merge group}"
 
 if [[ "${ON_UNREADABLE:-}" == warn && "${CONTRACT_UNREADABLE:-}" == true && "${DRAFT_OUTCOME:-}" != failure ]]; then
-  echo "::warning::check-pr-contract: ${location}: not checked again, because GitHub did not return the pull request, its merge queue or the settings. The earlier check of the same pull request still counts."
+  echo "::warning::check-pr-contract: ${location}: not checked again, because the pull request, its merge queue or the settings could not be read, or its body could not be checked; the log above says which. The earlier check of the same pull request still counts."
   exit 0
 fi
 

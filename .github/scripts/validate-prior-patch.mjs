@@ -11,10 +11,7 @@ if (!rawDiff) {
 }
 
 const entries = parseGitRawCachedDiff(rawDiff);
-const result = validateStagedEntries(entries, {
-  enforceRestrictedPaths: true,
-  disallowDependencyManifests: true,
-});
+const result = validateStagedEntries(entries);
 
 if (!result.ok) {
   process.stderr.write(`${result.reason}\n`);

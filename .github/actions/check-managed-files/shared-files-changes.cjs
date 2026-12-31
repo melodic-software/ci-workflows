@@ -18,15 +18,19 @@ function parseList(text) {
     return;
   }
   if (!Array.isArray(list?.homes)) return;
-  const sources = [list.tool, ...list.homes];
-  if (sources.some((entry) => !entry || typeof entry !== "object" || Array.isArray(entry))) return;
+  const sources = [
+    ...(Object.hasOwn(list, "tool") ? [["tool", list.tool]] : []),
+    ...list.homes.map((home, index) => [`homes[${index}]`, home]),
+  ];
+  if (sources.some(([, entry]) => !entry || typeof entry !== "object" || Array.isArray(entry)))
+    return;
   const withoutCommit = ({ commit: _, ...source }) => source;
   const identity = {
     ...list,
-    tool: withoutCommit(list.tool),
+    ...(list.tool && { tool: withoutCommit(list.tool) }),
     homes: list.homes.map(withoutCommit),
   };
-  return { identity, sources };
+  return { identity, sources, tool: list.tool };
 }
 
 function sharedFilesProblem(baseText, headText, modifiedStarter) {
@@ -37,16 +41,15 @@ function sharedFilesProblem(baseText, headText, modifiedStarter) {
   if (!isDeepStrictEqual(base.identity, head.identity)) {
     return "sync may change only the commit of the tool or an existing home";
   }
-  for (const [index, { repository, commit }] of head.sources.entries()) {
-    const name = index === 0 ? "tool" : `homes[${index - 1}]`;
+  for (const [index, [name, { repository, commit }]] of head.sources.entries()) {
     if (typeof commit !== "string" || !COMMIT.test(commit)) {
       return `${name}.commit must be ${COMMIT_LENGTH} hexadecimal digits`;
     }
-    if (commit !== base.sources[index].commit && !ALLOWED.has(repository)) {
+    if (commit !== base.sources[index][1].commit && !ALLOWED.has(repository)) {
       return `${name}.commit changed outside the sync repository allowlist`;
     }
   }
-  if (modifiedStarter && base.sources[0].commit === head.sources[0].commit) {
+  if (modifiedStarter && base.tool?.commit === head.tool?.commit) {
     return `${modifiedStarter} changed without a change to tool.commit`;
   }
   return null;

@@ -114,6 +114,13 @@ def make_publish_fake_run_raw(
     return fake_run_raw
 
 
+def listed_prs_reply(args: list[str]) -> str:
+    if args[args.index("--head") + 1] != "version-bump/old":
+        return "[]"
+    bot = {"is_bot": True, "login": "app/melodic-ai"}
+    return json.dumps([{"number": 8, "isCrossRepository": False, "author": bot}])
+
+
 def make_publish_fake_run(
     out: Path, commit_sha: str, fresh_stamp: str, real_run: Any
 ) -> Any:
@@ -131,15 +138,6 @@ def make_publish_fake_run(
             }
         ),
     }
-    bot_pr_json = json.dumps(
-        [
-            {
-                "number": 8,
-                "isCrossRepository": False,
-                "author": {"is_bot": True, "login": "app/melodic-ai"},
-            }
-        ]
-    )
 
     def fake_run(args: list[str], **kwargs: Any) -> str:
         if args[0] != "gh":
@@ -152,8 +150,7 @@ def make_publish_fake_run(
         if args[:2] == ["gh", "api"] and "/compare/main..." in args[2]:
             return "0\n"
         if args[:3] == ["gh", "pr", "list"]:
-            head = args[args.index("--head") + 1]
-            return bot_pr_json if head == "version-bump/old" else "[]"
+            return listed_prs_reply(args)
         if args[:3] == ["gh", "api", "repos/o/r/git/trees"]:
             return local_tree_reply(real_run, out)
         if "--paginate" in args:

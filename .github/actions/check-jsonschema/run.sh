@@ -23,7 +23,6 @@ SCHEMAFILE="${SCHEMAFILE:-}"
 NO_CACHE="${NO_CACHE:-false}"
 OUTPUT_FORMAT="${OUTPUT_FORMAT:-}"
 DEFAULT_FILETYPE="${DEFAULT_FILETYPE:-}"
-: "${VERSION:?}"
 
 if [[ -z "${FILES// /}" ]]; then
   echo '::error::files is required.'
@@ -62,4 +61,4 @@ if [[ ${#targets[@]} -eq 0 ]]; then
   exit 1
 fi
 
-uvx "check-jsonschema@${VERSION}" "${args[@]}" "${targets[@]}"
+uvx --no-build --with-requirements "$_action_dir/requirements.txt" check-jsonschema "${args[@]}" "${targets[@]}"

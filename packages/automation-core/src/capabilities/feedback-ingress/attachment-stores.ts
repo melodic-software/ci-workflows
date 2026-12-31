@@ -20,7 +20,7 @@ const PREFIX_RE = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/u;
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
+export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
   const digest = await globalThis.crypto.subtle.digest("SHA-256", copy);

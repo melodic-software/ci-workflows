@@ -47,6 +47,7 @@ test("verifyUnblockPatch passes valid prePrCommand, returns patch sha256, and st
       prePushCommand: `node -e 'const fs=require("node:fs");fs.writeFileSync(${JSON.stringify(envDump)},JSON.stringify(process.env));'`,
       baseEnv: {
         PATH: process.env.PATH,
+        GITHUB_ACTIONS: "true",
         GH_TOKEN: "ghs_secret",
         GITHUB_ENV: "/tmp/evil_env",
         GITHUB_PATH: "/tmp/evil_path",
@@ -65,6 +66,7 @@ test("verifyUnblockPatch passes valid prePrCommand, returns patch sha256, and st
 
     const captured = JSON.parse(fs.readFileSync(envDump, "utf8"));
     assert.equal(captured.AI_AGENT, "ci");
+    assert.equal(captured.GITHUB_ACTIONS, "true");
     assert.equal(captured.GIT_NO_REPLACE_OBJECTS, "1");
     for (const forbidden of [
       "GH_TOKEN",
@@ -124,9 +126,7 @@ test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
   fs.writeFileSync(
     path.join(guardrailsDir, "pre-commit-content.sh"),
     "#!/usr/bin/env bash\nexit 0\n",
-    {
-      mode: 0o755,
-    },
+    { mode: 0o755 },
   );
   fs.writeFileSync(path.join(fakeBin, "gitleaks"), "#!/usr/bin/env bash\nexit 0\n", {
     mode: 0o755,
@@ -139,7 +139,6 @@ test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
       cwd: repoDir,
       patchFile: patchPath,
       expectedPatchSha256: "0".repeat(64),
-      enforceRestrictedPaths: true,
       standardsDir: fakeStandards,
     });
     assert.equal(mismatched.ready, false);
@@ -149,7 +148,6 @@ test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
       cwd: repoDir,
       patchFile: patchPath,
       expectedPatchSha256: "not-a-sha",
-      enforceRestrictedPaths: true,
       standardsDir: fakeStandards,
     });
     assert.equal(invalid.ready, false);
@@ -160,7 +158,6 @@ test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
       patchFile: patchPath,
       expectedPatchSha256: "",
       requireExpectedPatchSha256: true,
-      enforceRestrictedPaths: true,
       standardsDir: fakeStandards,
     });
     assert.equal(missingRequired.ready, false);
@@ -171,7 +168,6 @@ test("prepareStagedChanges enforces expectedPatchSha256 digest binding", () => {
       patchFile: patchPath,
       expectedPatchSha256: actualSha,
       requireExpectedPatchSha256: true,
-      enforceRestrictedPaths: true,
       standardsDir: fakeStandards,
     });
     assert.equal(matched.ready, true);

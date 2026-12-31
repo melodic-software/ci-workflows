@@ -3,6 +3,7 @@ import path from "node:path";
 import process from "node:process";
 
 import { isTrustedAutomationBotComment, upsertIssueComment } from "#automation-core/code-hosting";
+import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import {
@@ -33,7 +34,7 @@ import { stageOwnerStops } from "./stage-owner-stops.mjs";
 const ISSUE_WORK_STATUS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } } } }";
 
-const FORBIDDEN_EXACT = new Set(["agent-ready", "provenance: untrusted"]);
+const FORBIDDEN_EXACT = new Set(["agent-ready", "provenance: untrusted", RUN_IMPLEMENT_LABEL]);
 const FORBIDDEN_PREFIXES = ["work-class:", "status:", "post-merge:"];
 
 export function isForbiddenLabel(label) {

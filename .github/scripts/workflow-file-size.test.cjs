@@ -27,7 +27,7 @@ const LEGACY_SCRIPT_LINE_LIMITS = Object.freeze({
   ".github/actions/_review-verdict/verdict-schema.mjs": 456,
   ".github/actions/_review-verdict/verify-verdict.mjs": 905,
   ".github/actions/automerge-dependabot/fleet.cjs": 565,
-  ".github/actions/automerge-dependabot/gate.cjs": 731,
+  ".github/actions/automerge-dependabot/gate.cjs": 530,
   ".github/actions/check-graphql-operations/check.cjs": 679,
   ".github/actions/check-trusted-trigger/check-trusted-trigger.mjs": 467,
   ".github/actions/collect-unblock-context/collect.cjs": 756,

@@ -166,20 +166,6 @@ test("soft-fail resolves from options-json with false default and is declared in
   );
 });
 
-test("unblock-pull-request.yml and implement-work-item.yml export check-tools from config resolution", () => {
-  for (const [workflowFile, jobKey] of [
-    ["unblock-pull-request.yml", "resolve-unblock"],
-    ["implement-work-item.yml", "select-work-slot"],
-  ] as const) {
-    const text = readWorkflow(workflowFile);
-    assert.match(
-      text,
-      /check-tools:\s*\$\{\{\s*steps\.config\.outputs\.check-tools\s*\}\}/u,
-      `${workflowFile} (${jobKey}) must export check-tools from config step`,
-    );
-  }
-});
-
 test("spec-verify receives repo-declared checks.tools via spec-check-tools without leaking check-tools to other review jobs", () => {
   const resolveContext = readWorkflow("_resolve-pr-context.yml");
   assert.match(
@@ -254,6 +240,30 @@ test("strict-keys rejects unknown options-json keys", () => {
         strictKeysJson: JSON.stringify(["model"]),
       }),
     /unsupported key\(s\): bogus/u,
+  );
+});
+
+for (const group of ["ctx", "defaults"]) {
+  test(`strict-keys refuses a supported key inside ${group}`, () => {
+    assert.throws(
+      () =>
+        resolveWorkflowOptions({
+          optionsJson: JSON.stringify({ [group]: { "closes-issue": "7" } }),
+          strictKeysJson: JSON.stringify(["closes-issue"]),
+        }),
+      new RegExp(`unsupported key\\(s\\): ${group}\\.`, "u"),
+    );
+  });
+}
+
+test("strict-keys names a key in the wrong spelling and lists the supported keys", () => {
+  assert.throws(
+    () =>
+      resolveWorkflowOptions({
+        optionsJson: JSON.stringify({ closes_issue: "7" }),
+        strictKeysJson: JSON.stringify(["model", "closes-issue"]),
+      }),
+    /unsupported key\(s\): closes_issue\. Supported keys: closes-issue, model/u,
   );
 });
 

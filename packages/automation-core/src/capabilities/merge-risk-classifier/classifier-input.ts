@@ -6,6 +6,8 @@ import type {
 } from "#shared/kernel/index.ts";
 import { stripBiDiControlChars } from "#shared/presentation/index.ts";
 
+import { resolveModeForChange } from "./classifier-verdict.ts";
+
 export interface ShouldRunSemanticClassifierInput {
   readonly config?: Partial<SemanticClassifierConfig> | undefined;
   readonly deterministicAssessment: MergeRiskAssessment;
@@ -74,8 +76,9 @@ const DEFAULT_MAX_FILES_LISTED = 120;
 export function shouldRunSemanticClassifier(
   input: ShouldRunSemanticClassifierInput,
 ): SemanticClassifierRunDecision {
-  const mode = resolveSemanticClassifierMode(input.config?.mode);
-  const enabled = input.config?.enabled ?? mode !== "off";
+  const configured = resolveSemanticClassifierMode(input.config?.mode);
+  const mode = resolveModeForChange(configured, input.policySelfEdit);
+  const enabled = input.policySelfEdit || (input.config?.enabled ?? mode !== "off");
   if (!enabled || mode === "off") {
     return Object.freeze({
       run: false,

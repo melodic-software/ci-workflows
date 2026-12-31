@@ -157,8 +157,8 @@ function fixture(t, options = {}) {
     BASE_REF: baseRef,
     GITHUB_HEAD_REF: headRef,
     STAGE: all,
-    CODE_INCREMENTAL_CONFIG: disabled,
-    SEC_INCREMENTAL_CONFIG: disabled,
+    CODE_INCREMENTAL_CONFIG: options.incremental ?? disabled,
+    SEC_INCREMENTAL_CONFIG: options.incremental ?? disabled,
     CODE_EN: "true",
     SEC_EN: "true",
     SPEC_EN: "true",
@@ -390,6 +390,7 @@ test("a shortened finding binds the comment and points to the whole review", asy
   assert.equal((await reduce(replay)).pipelineOutcome, pass);
 });
 
+const riskHold = { status: hold, reason: "merge risk: this makes a merge rule looser" };
 for (const [how, labelEvents, expected] of [
   ["the owner removes the label", [added, removed], pass],
   ["the owner removes the label twice", [added, removed, added, removed], pass],
@@ -400,19 +401,72 @@ for (const [how, labelEvents, expected] of [
   ["the owner removed it before the hold", [labelEvent("unlabeled", "2026-12-25T09:00:00Z")], hold],
   ["another label is removed", [added, { ...removed, label: { name: "needs-session" } }], hold],
 ]) {
-  test(`an escalation leads to ${expected} when ${how}`, async (t) => {
-    const { resolve, write, reduce, reviewStateOutFile } = fixture(t, { labelEvents });
+  for (const [cause, security, risk] of [
+    ["an escalation", escalate, {}],
+    ["a merge-risk hold", pass, { semanticClassifierOutcome: riskHold }],
+  ]) {
+    test(`${cause} leads to ${expected} when ${how}`, async (t) => {
+      const { resolve, write, reduce, reviewStateOutFile } = fixture(t, { labelEvents });
+      write("code", pass);
+      write("security", security);
+      const { body } = await reduce(risk);
+      const { plan, replay } = await resolve(body, json(reviewStateOutFile));
+      const isReleased = expected === pass;
+      assert.equal(Boolean(plan.heldReview), isReleased);
+      const again = { ownerRelease: replay.ownerRelease, ...risk };
+      const next = await reduce(isReleased ? replay : again);
+      assert.equal(next.ownerReleased, isReleased);
+      assert.equal(next.pipelineOutcome, expected);
+    });
+  }
+}
+
+for (const [what, security, change, isCarried] of [
+  ["carries both reviews forward after a merge-risk hold", pass, {}, true],
+  ["reviews again after an escalation", escalate, {}, false],
+  ["reviews again under another review policy", pass, { policy_digest: holdPolicy }, false],
+  ["reviews again from another merge base", pass, { merge_base: holdTip }, false],
+]) {
+  test(`a rerun with the label still set ${what}`, async (t) => {
+    const incremental = JSON.stringify({
+      enabled: true,
+      partitionCache: true,
+      carryForwardSecurityOnNonSensitiveDelta: true,
+    });
+    const { resolve, write, reduce, reviewStateOutFile } = fixture(t, {
+      labelEvents: [added],
+      incremental,
+    });
+    const { plan: first } = await resolve();
     write("code", pass);
-    write("security", escalate);
-    const { body } = await reduce();
-    const { plan, replay } = await resolve(body, json(reviewStateOutFile));
-    const isReleased = expected === pass;
-    assert.equal(Boolean(plan.heldReview), isReleased);
-    const next = await reduce(isReleased ? replay : { ownerRelease: replay.ownerRelease });
-    assert.equal(next.ownerReleased, isReleased);
-    assert.equal(next.pipelineOutcome, expected);
+    write("security", security);
+    const { policyDigest } = first;
+    const { body } = await reduce({
+      policyDigest,
+      incrementalPlan: first,
+      semanticClassifierOutcome: riskHold,
+    });
+    const state = json(reviewStateOutFile);
+    assert.ok(state.held);
+    const { plan } = await resolve(body, { ...state, ...change });
+    assert.ok(!plan.heldReview);
+    assert.deepEqual(plan.cachedCodePartitionIds, isCarried ? [partition.partitionId] : []);
+    assert.equal(Boolean(plan.securityCarriedForward), isCarried);
   });
 }
+
+test("a changed review rule is held when the merge-risk check gave no answer", async (t) => {
+  const { write, reduce } = fixture(t);
+  write("code", pass);
+  write("security", pass);
+  const outcomeOf = async (semanticClassifier, more) =>
+    (await reduce({ semanticClassifier, ...more })).pipelineOutcome;
+  for (const mode of ["off", "advisory", "enforcing"]) {
+    assert.equal(await outcomeOf({ run: false, mode, policySelfEdit: true }), hold);
+    assert.equal(await outcomeOf({ run: true, mode, policySelfEdit: true }), hold);
+    assert.equal(await outcomeOf({ run: false, mode, policySelfEdit: false }), pass);
+  }
+});
 
 test("an accepted release is still known in the next review but does not clear a new escalation", async (t) => {
   const { resolve, write, reduce, reviewStateOutFile } = fixture(t);
@@ -476,7 +530,10 @@ test("removing the label from a hold that offers no release only starts a new re
 
 const skip = "skip";
 const cached = formatCarriedForwardProvenance(baseSha);
-for (const [code, security, skipped = false] of [
+for (const [code, security, skipped = false, semanticClassifierOutcome = undefined] of [
+  [pass, pass, false, riskHold],
+  [cached, pass, false, riskHold],
+  [pass, skip, false, riskHold],
   [pass, escalate],
   [pass, escalate, true],
   [escalate, pass],
@@ -484,12 +541,14 @@ for (const [code, security, skipped = false] of [
   [escalate, skip],
   [cached, escalate],
 ]) {
-  test(`dotfiles#2789 releases code=${code} security=${security} skipPaths=${skipped}`, async (t) => {
+  const risk = semanticClassifierOutcome?.status ?? "none";
+  test(`a release reuses code=${code} security=${security} skipPaths=${skipped} risk=${risk}`, async (t) => {
     const { tmp, env, write, resolve, reduce, reviewStateOutFile } = fixture(t);
     if (code !== cached) write("code", code);
     if (security !== skip) write("security", security);
     const partitionSummary = { ...summary, unseen_files: skipped ? [{ ...unseen, skipped }] : [] };
     const held = await reduce({
+      semanticClassifierOutcome,
       partitionSummary,
       runCodeReview: code !== cached,
       runSecurityReview: security !== skip,

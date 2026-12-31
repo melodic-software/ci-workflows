@@ -76,14 +76,17 @@ export function selectMcpServersForStage(
 
 function buildJsonMcpServerMap(
   entries: readonly ResolvedMcpServerEntry[],
+  hiddenEnvNames: readonly string[],
 ): Record<string, Record<string, unknown>> {
+  const blanks = Object.fromEntries(hiddenEnvNames.map((name) => [name, ""]));
   const map: Record<string, Record<string, unknown>> = {};
   for (const entry of entries) {
     if (entry.transport === "stdio") {
+      const env = { ...blanks, ...entry.env };
       map[entry.name] = {
         command: entry.command,
         args: [...(entry.args ?? [])],
-        ...(Object.keys(entry.env).length > 0 ? { env: entry.env } : {}),
+        ...(Object.keys(env).length > 0 ? { env } : {}),
       };
       continue;
     }
@@ -95,12 +98,13 @@ function buildJsonMcpServerMap(
 export function writeMcpConfigForHarness(
   layout: IsolatedHomeLayout,
   entries: readonly ResolvedMcpServerEntry[],
+  hiddenEnvNames: readonly string[] = [],
 ): string | undefined {
   if (entries.length === 0) {
     return undefined;
   }
   return layout.writeFile(
     "home/.claude-mcp.json",
-    JSON.stringify({ mcpServers: buildJsonMcpServerMap(entries) }, null, 2),
+    JSON.stringify({ mcpServers: buildJsonMcpServerMap(entries, hiddenEnvNames) }, null, 2),
   );
 }

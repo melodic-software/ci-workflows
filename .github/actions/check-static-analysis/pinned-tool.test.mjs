@@ -5,7 +5,13 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { writeBiomeStandards } from "./biome-fixture.mjs";
-import { initFixtureRepo, runProbe, writeFiles, writePinnedTool } from "./git-fixture.mjs";
+import {
+  initFixtureRepo,
+  runProbe,
+  writeFiles,
+  writePinnedTool,
+  writeStandards,
+} from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { HADOLINT } from "./tools/hadolint.mjs";
 import { resolvePinnedTool, resolveUvTool } from "./tools/pinned-tool.mjs";
@@ -182,7 +188,7 @@ for (const [tool, { binary }] of Object.entries(TOOL_PINS)) {
 test("hadolint with another version on PATH fails and says which version to install", (t) => {
   const { dir, gitEnv } = initFixtureRepo({ Dockerfile: "FROM scratch\n" });
   const bin = makeBin(t);
-  writeFiles(bin, { ".hadolint.yaml": "" });
+  writeStandards(bin, { ".hadolint.yaml": "" });
   const env = { ...gitEnv, PATH: `${bin}:${gitEnv.PATH ?? ""}` };
   const check = () =>
     runStaticAnalysisCheck({

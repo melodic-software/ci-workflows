@@ -42,7 +42,7 @@ import {
 
 export { compareKnipConfig } from "./knip-config-changes.mjs";
 
-const PINNED_KNIP_VERSION = "6.57.0";
+const PINNED_KNIP_VERSION = "6.58.0";
 export const KNIP = { binary: "knip", npmPackage: "knip", version: PINNED_KNIP_VERSION };
 
 const isLinkedFolder = (rootDir, folder) =>

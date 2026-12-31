@@ -1,5 +1,7 @@
 "use strict";
 
+const { watch } = require("../report-api-budget/api-budget.cjs");
+
 const MAX_TITLE = 256;
 const MARKER_PREFIX = "<!-- report-failure-issue:";
 const FAILURE_WORDING = {
@@ -156,12 +158,8 @@ async function run({ github, context, core, env = process.env, wording = FAILURE
   return result;
 }
 
-async function runWithBudget({ github, context, core, actionPath }) {
-  const path = require("node:path");
-  require(path.join(actionPath, "..", "report-api-budget", "api-budget.cjs")).watch(
-    github,
-    "github-token",
-  );
+async function runWithBudget({ github, context, core }) {
+  watch(github, "github-token");
   return await run({ github, context, core });
 }
 

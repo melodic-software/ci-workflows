@@ -8,6 +8,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 
 import { compareCodeUnits, isPlainObject } from "#shared/kernel/index.ts";
 import { findRepoRoot } from "#shared/runtime/automation-schema.fixture.ts";
+import { readOutputSchema } from "#shared/runtime/index.ts";
 
 const DRAFT_2020_12 = "https://json-schema.org/draft/2020-12/schema";
 const DRAFT_07 = "http://json-schema.org/draft-07/schema#";
@@ -228,7 +229,11 @@ test("every repository *.schema.json passes declared meta-schema validation, $re
       `${relativePath}: all $ref targets must resolve`,
     );
     assert.doesNotThrow(
-      () => metaValidateAndCompileSchema(schema, { schemaPath, strictRequired }),
+      () =>
+        metaValidateAndCompileSchema(
+          schema.$schema === DRAFT_07 ? readOutputSchema(schemaPath) : schema,
+          { schemaPath, strictRequired },
+        ),
       `${relativePath}: must pass declared meta-schema validation and strict compilation`,
     );
   }

@@ -94,6 +94,32 @@ test("an unknown or inherited operation id is refused by name", async () => {
   });
 });
 
+test("the dispatcher allows every shell script that a workflow or an action names", () => {
+  const stubs = makeTemporaryDirectory("dispatch-stubs-");
+  for (const name of ["bash", "node"]) {
+    fs.writeFileSync(path.join(stubs, name), "#!/bin/sh\n", { mode: 0o755 });
+  }
+  const scripts = fs
+    .globSync(["workflows/*.yml", "actions/**/action.yml"], { cwd: GITHUB_DIR })
+    .map((file) => readYaml(path.join(GITHUB_DIR, file)))
+    .flatMap(({ jobs, runs }) => [runs, ...Object.values(jobs ?? {})])
+    .flatMap((owner) => flattenSteps(owner?.steps ?? []))
+    .filter(
+      ({ uses, with: input }) =>
+        uses?.includes("/run-automation-script") && input.runner === "bash",
+    )
+    .map((step) => step.with.script)
+    .filter((script) => !script.includes("${{"));
+  assert.ok(scripts.includes("agent-stage-export-patch.sh"));
+  const refused = [...new Set(scripts)].filter(
+    (script) =>
+      spawnSync("/bin/bash", [path.join(ACTION_DIR, "dispatch-bash.sh")], {
+        env: { PATH: `${stubs}:/usr/bin:/bin`, AUTOMATION_SCRIPT: script },
+      }).status !== 0,
+  );
+  assert.deepEqual(refused, []);
+});
+
 test("a payload script runs on the pinned Node when an older one comes first on PATH", () => {
   const steps = readYaml(path.join(ACTION_DIR, "action.yml")).runs.steps;
   const outputs = runShellSteps(

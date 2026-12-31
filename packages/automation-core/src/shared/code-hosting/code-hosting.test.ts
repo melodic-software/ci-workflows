@@ -19,7 +19,6 @@ import {
   parseGitHubPrSnapshot,
   parseGitRawCachedDiff,
   REGULAR_MODE,
-  RESTRICTED_EXACT_PATHS,
   type StagedDiffEntry,
   SYMLINK_MODE,
   toChangeRef,
@@ -79,10 +78,7 @@ test("PR reader normalizes PrSnapshotIR and reads canonical verdict markers", ()
     unresolvedThreads: [],
   });
   assert.equal(queuedSnapshot.isInMergeQueue, true);
-  assert.deepEqual(queuedSnapshot.autoMergeRequest, {
-    enabled: true,
-    mergeMethod: "REBASE",
-  });
+  assert.deepEqual(queuedSnapshot.autoMergeRequest, { enabled: true, mergeMethod: "REBASE" });
 
   const changeRef = toChangeRef({
     owner: "example-org",
@@ -159,8 +155,7 @@ test("parseGitHubPrSnapshot fails closed when check status is COMPLETED with nul
   );
 });
 
-test("verified-commit helpers parse raw diffs, enforce restricted automation.json paths, and build GraphQL inputs", () => {
-  assert.equal(RESTRICTED_EXACT_PATHS.has("automation.json"), true);
+test("verified-commit helpers parse raw diffs, refuse paths outside the repository, and build GraphQL inputs", () => {
   assert.match(CREATE_COMMIT_ON_BRANCH_MUTATION, /createCommitOnBranch\(input: \$input\)/);
 
   const rawDiff = [
@@ -189,22 +184,12 @@ test("verified-commit helpers parse raw diffs, enforce restricted automation.jso
     false,
   );
 
-  for (const restricted of [
-    "automation.json",
-    ".github/workflows/ci.yml",
-    "docs/AGENTS.md",
-    "packages/app/.claude/skills/x/SKILL.md",
-    "../escape.txt",
-  ]) {
-    const blocked = validateStagedEntries([stagedEntry(restricted)]);
-    assert.equal(blocked.ok, false, `Expected ${restricted} to be blocked`);
-    assert.match(blocked.reason, /restricted/);
-  }
+  const outside = validateStagedEntries([stagedEntry("../escape.txt")]);
+  assert.equal(outside.ok, false);
+  assert.match(outside.reason, /outside the repository/);
 
-  const relaxed = validateStagedEntries([stagedEntry("automation.json")], {
-    enforceRestrictedPaths: false,
-  });
-  assert.equal(relaxed.ok, true);
+  const settings = [".github/workflows/ci.yml", ".claude/settings.json", "docs/AGENTS.md"];
+  assert.equal(validateStagedEntries(settings.map((file) => stagedEntry(file))).ok, true);
 
   const vars = buildCreateCommitOnBranchVariables({
     repositoryNameWithOwner: "melodic-software/ci-workflows",

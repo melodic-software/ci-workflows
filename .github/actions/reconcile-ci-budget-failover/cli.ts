@@ -128,10 +128,7 @@ export async function runFailoverCli(
   const decision = withUnresolvedRepositoryAlert(
     withWorkflowsSwitch(
       policy,
-      {
-        activeTierId: runnerState.currentTierId,
-        workflowsDisabled: runnerState.workflowsDisabled,
-      },
+      { activeTierId: runnerState.currentTierId, workflowsDisabled: runnerState.workflowsDisabled },
       transition,
     ),
     billing,

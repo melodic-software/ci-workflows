@@ -100,7 +100,7 @@ export function resolveOpenSubIssuesCount(item: {
   return 0;
 }
 
-function hasAnyLabel(labels: readonly string[], wanted: readonly string[]): boolean {
+export function hasAnyLabel(labels: readonly string[], wanted: readonly string[]): boolean {
   if (wanted.length === 0) return false;
   const wantedSet = new Set(wanted.map((w) => w.trim().toLowerCase()));
   return labels.some((label) => wantedSet.has(label.trim().toLowerCase()));

@@ -68,7 +68,7 @@ inputs:
       the `Revert "..."` title GitHub writes always passes), `require-scope`
       (`true`/`false`; it applies to a list of types, not to another pattern),
       `do-not-merge-label` (default `do-not-merge`), `hold-label` (default
-      `needs-human`), `linkage-mode` (`advisory`, `enforce` or `off`), `issue-ref-pattern` (POSIX ERE),
+      `needs-human`), `linkage-mode` (`advisory`, `enforce` or `off`),
       and `rate-limit-wait-seconds` (`0`-`3600`, default `60`). Also accepts
       `exempt-authors`, `enforce-hold-label`, `allow-forks`, `repository`, and
       `pr-number`. Without `types`, the title rule is
@@ -111,7 +111,8 @@ outputs:
   unreadable:
     description: >-
       `true` when the check failed because the pull request or its merge queue
-      could not be read; otherwise empty.
+      could not be read, or because `gh-preflight` could not check the body
+      under `linkage-mode: enforce`; otherwise empty.
     value: ${{ steps.contract.outputs.unreadable }}
 
 runs:

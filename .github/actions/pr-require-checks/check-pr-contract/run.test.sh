@@ -83,7 +83,7 @@ assert_failure_text "rejects invalid on-unreadable value" \
   "::error::check-pr-contract: on-unreadable must be fail or warn, got 'invalid'. $option_fix" \
   run_resolve env OPTIONS_JSON='{"on-unreadable":"invalid"}'
 assert_failure_text "rejects unknown option key" \
-  "::error::check-pr-contract: this step's options-json contains unsupported key(s): bogus. Fix: use only draft, exempt-authors, enforce-hold-label, allow-forks, hold-label, title-mode, types, require-scope, do-not-merge-label, linkage-mode, issue-ref-pattern, rate-limit-wait-seconds, on-unreadable. Not a fix: removing this check." \
+  "::error::check-pr-contract: this step's options-json contains unsupported key(s): bogus. Fix: use only draft, exempt-authors, enforce-hold-label, allow-forks, hold-label, title-mode, types, require-scope, do-not-merge-label, linkage-mode, rate-limit-wait-seconds, on-unreadable. Not a fix: removing this check." \
   run_resolve env OPTIONS_JSON='{"bogus":true}'
 assert_failure_text "rejects options-json that is not an object" \
   "::error::check-pr-contract: this step's options-json must be a JSON object. Fix: pass a JSON object in the calling workflow, such as {\"linkage-mode\":\"enforce\"}. Not a fix: removing this check." \
@@ -135,9 +135,9 @@ assert_failure_text "an unreadable hold label says to re-run" \
 ::error::check-pr-contract: $pull_request_url: $hold_text" \
   report_after_contract EVENT_NAME=merge_group MERGE_GROUP_HEAD_REF=unreadable
 assert_failure_text "an invalid contract setting says where to correct it" \
-  "::error::check-contract: issue-ref-pattern must not be anchored with ^ or \$: ^ABC-[0-9]+
+  "::error::check-contract: linkage-mode must be 'advisory', 'enforce' or 'off', got: sometimes
 ::error::check-pr-contract: $pull_request_url: $contract_text" \
-  report_after_contract EVENT_NAME=pull_request ISSUE_REF_PATTERN='^ABC-[0-9]+'
+  report_after_contract EVENT_NAME=pull_request LINKAGE_MODE=sometimes
 assert_failure_text "a contract that did not run points at the earlier error" \
   "::error::check-pr-contract: $pull_request_url: the pull request was not checked, because an earlier step failed. Fix: correct what the error above names. Not a fix: removing this check." \
   env CONTRACT_OUTCOME=skipped HOLD_RESULT= PULL_REQUEST_URL="$pull_request_url" bash "$REPORT"
@@ -213,7 +213,6 @@ case "${STUB_GH_MODE:-}" in
       "requireScope": true,
       "doNotMergeLabel": "wip-hold",
       "linkageMode": "off",
-      "issueRefPattern": "#[0-9]+",
       "rateLimitWaitSeconds": 120
     }
   }
@@ -300,7 +299,7 @@ assert_option "loads draft from base-branch automation.json" draft refuse
 assert_option "loads exempt-authors from base-branch automation.json" exempt-authors "dependabot[bot],melodic-standards-sync[bot]"
 assert_option "loads enforce-hold-label from base-branch automation.json" enforce-hold-label true
 assert_option "loads allow-forks from base-branch automation.json" allow-forks true
-expected_contract_json='{"hold-label":"hold-me","title-mode":"off","types":"feat,fix,chore","require-scope":true,"do-not-merge-label":"wip-hold","linkage-mode":"off","issue-ref-pattern":"#[0-9]+","rate-limit-wait-seconds":120}'
+expected_contract_json='{"hold-label":"hold-me","title-mode":"off","types":"feat,fix,chore","require-scope":true,"do-not-merge-label":"wip-hold","linkage-mode":"off","rate-limit-wait-seconds":120}'
 assert_option "translates all checks.prContract keys into contract-options-json" contract-options-json "${expected_contract_json}"
 
 out="$(run_remote_resolve full-root env DRAFT=allow ENFORCE_HOLD_LABEL=false ALLOW_FORKS=false EXEMPT_AUTHORS='custom[bot]' OPTIONS_JSON='{"linkage-mode":"advisory","hold-label":"override-hold"}')"
@@ -351,10 +350,10 @@ assert_option "SKIP_REMOTE_CONFIG skips remote fetch" draft allow
 assert_eq "SKIP_REMOTE_CONFIG makes zero gh calls" "" "$(cat "$gh_log")"
 
 assert_failure_text "an unsupported prContract key names the base-branch file to correct" \
-  "::error::check-pr-contract: invalid automation.json at melodic-software/example@main: checks.prContract contains unsupported key(s): bogusKey; supported keys: draft, exemptAuthors, enforceHoldLabel, allowForks, holdLabel, titleMode, types, requireScope, doNotMergeLabel, linkageMode, issueRefPattern, rateLimitWaitSeconds. Fix: open a pull request that corrects automation.json. This check reads the copy on main, so it stays red on that pull request too, and an organization owner has to merge it. Not a fix: removing this check." \
+  "::error::check-pr-contract: invalid automation.json at melodic-software/example@main: checks.prContract contains unsupported key(s): bogusKey; supported keys: draft, exemptAuthors, enforceHoldLabel, allowForks, holdLabel, titleMode, types, requireScope, doNotMergeLabel, linkageMode, rateLimitWaitSeconds. Fix: open a pull request that corrects automation.json. This check reads the copy on main, so it stays red on that pull request too, and an organization owner has to merge it. Not a fix: removing this check." \
   run_remote_resolve unknown-key
 assert_failure_text "the removed prTemplatePath key says why it is gone" \
-  "::error::check-pr-contract: invalid automation.json at melodic-software/example@main: checks.prContract contains unsupported key(s): prTemplatePath; supported keys: draft, exemptAuthors, enforceHoldLabel, allowForks, holdLabel, titleMode, types, requireScope, doNotMergeLabel, linkageMode, issueRefPattern, rateLimitWaitSeconds. prTemplatePath was removed, because the check reads the template that GitHub shows for a new pull request. Fix: open a pull request that corrects automation.json. This check reads the copy on main, so it stays red on that pull request too, and an organization owner has to merge it. Not a fix: removing this check." \
+  "::error::check-pr-contract: invalid automation.json at melodic-software/example@main: checks.prContract contains unsupported key(s): prTemplatePath; supported keys: draft, exemptAuthors, enforceHoldLabel, allowForks, holdLabel, titleMode, types, requireScope, doNotMergeLabel, linkageMode, rateLimitWaitSeconds. prTemplatePath was removed, because the check reads the template that GitHub shows for a new pull request. Fix: open a pull request that corrects automation.json. This check reads the copy on main, so it stays red on that pull request too, and an organization owner has to merge it. Not a fix: removing this check." \
   run_remote_resolve removed-key
 assert_failure_text "an unreadable automation.json says to re-run first" \
   "::error::check-pr-contract: failed to read automation.json from melodic-software/example@main (HTTP 500): boom. Fix: re-run this job. If it fails again with HTTP 401 or 403, give its token contents: read; with HTTP 5xx, wait until https://www.githubstatus.com reports no incident. Not a fix: removing this check." \

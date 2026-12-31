@@ -217,19 +217,24 @@ def list_releases(
     return out
 
 
+def _oldest_commit(path: str, ctx: RunContext) -> dict[str, Any]:
+    oldest: dict[str, Any] | None = None
+    for page in itertools.count(1):
+        query = f"path={quote(path)}&sha=master&per_page=100&page={page}"
+        commits = winget_rest(f"repos/{WINGET_REPO}/commits?{query}", ctx)
+        oldest = commits[-1] if commits else oldest
+        if len(commits) < 100:
+            break
+    if oldest is None:
+        raise BumpError(f"no winget-pkgs commit touches {path}")
+    return oldest
+
+
 def date_release(_source: dict[str, Any], rel: Release, ctx: RunContext) -> Release:
     state = _state(ctx)
     path = _meta(rel).path
     if path not in state.dates:
-        oldest: dict[str, Any] | None = None
-        for page in itertools.count(1):
-            query = f"path={quote(path)}&sha=master&per_page=100&page={page}"
-            commits = winget_rest(f"repos/{WINGET_REPO}/commits?{query}", ctx)
-            oldest = commits[-1] if commits else oldest
-            if len(commits) < 100:
-                break
-        if oldest is None:
-            raise BumpError(f"no winget-pkgs commit touches {path}")
+        oldest = _oldest_commit(path, ctx)
         commit = oldest["commit"]
         signed = commit["committer"].get("email") == GITHUB_COMMITTER and (
             commit.get("verification") or {}

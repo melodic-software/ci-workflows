@@ -23,10 +23,6 @@
     "verification_passed": { "type": "boolean" },
     "summary": { "type": "string", "minLength": 1, "maxLength": 800 },
     "advisory_clones_addressed": { "type": "integer", "minimum": 0 },
-    "harness_problems": {
-      "type": "array",
-      "maxItems": 10,
-      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
-    }
+    "harness_problems": { "$ref": "../../shared/telemetry/harness-problems.schema.json" }
   }
 }

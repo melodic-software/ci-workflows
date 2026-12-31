@@ -1,5 +1,6 @@
 import { AST_GREP, checkAstGrep } from "./ast-grep.mjs";
 import { BIOME, checkBiome } from "./biome.mjs";
+import { COMPLEXIPY, checkComplexipy } from "./complexipy.mjs";
 import { checkGdscript, GDLINT } from "./gdscript.mjs";
 import { checkGltf } from "./gltf.mjs";
 import { checkGolangci, GOLANGCI_LINT } from "./golangci.mjs";
@@ -17,6 +18,7 @@ export const TOOL_ADAPTERS = {
   "osv-scanner": { check: checkOsvScanner, pin: OSV_SCANNER },
   biome: { check: checkBiome, pin: BIOME },
   ruff: { check: checkRuff, pin: RUFF },
+  complexipy: { check: checkComplexipy, pin: COMPLEXIPY },
   golangci: { check: checkGolangci, pin: GOLANGCI_LINT },
   knip: { check: checkKnip, pin: KNIP },
   "ast-grep": { check: checkAstGrep, pin: AST_GREP },

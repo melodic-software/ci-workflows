@@ -2,32 +2,10 @@
 
 LINKAGE_MARKER='<!-- check-contract:linkage -->'
 
-section_missing_hint() {
-  local section="$1" aliases="$2" alias_separator='" / "## '
-  if [[ -n "$aliases" ]]; then
-    printf 'Acceptable aliases: "## %s". %s\n' "${aliases//,/$alias_separator}" "$(section_guidance "$section")"
-  else
-    section_guidance "$section"
-  fi
-}
-
 evaluate_pr_linkage() {
   local pr_author="$1" scratch_dir="$2" response_file="$3"
   linkage_result=pass
   linkage_errors=()
-
-  local ref_hint='#N'
-  local pattern_note=''
-  local keyword_kind=native
-  local issue_kind='GitHub issue'
-  local negation_reason="GitHub's linkage parser ignores the surrounding words, so this still registers a closing reference and still auto-closes the issue when this PR merges."
-  if [[ "${ISSUE_REF_PATTERN:-}" != "${DEFAULT_ISSUE_REF_PATTERN:-}" ]]; then
-    ref_hint='<ref>'
-    pattern_note=" Here <ref> must match this repository's issue-ref-pattern \`${ISSUE_REF_PATTERN:-}\`."
-    keyword_kind=recognized
-    issue_kind='tracked issue'
-    negation_reason='Keyword-based closing parsers ignore the surrounding words, so this still reads as a closing reference.'
-  fi
 
   local is_exempt_author=false candidate
   if [[ -n "${EXEMPT_AUTHORS//[[:space:]]/}" && -n "$pr_author" ]]; then
@@ -54,38 +32,18 @@ evaluate_pr_linkage() {
     return 0
   fi
 
-  # shellcheck disable=SC2310 # outside-limit: each template read in resolve_required_sections returns its own failure under inherit_errexit.
-  if ! REQUIRED_SECTIONS="$(resolve_required_sections "$response_file")"; then
-    echo '::error::check-contract: cannot read the required sections from the pull request template.'
-    exit 1
+  # shellcheck disable=SC2310 # outside-limit: body_findings returns its own failure at each step.
+  if ! body_findings "$scratch_dir" "$response_file" >"${scratch_dir}/findings.txt"; then
+    linkage_result=skipped
+    linkage_unchecked=true
+    if [[ "${LINKAGE_MODE:-advisory}" == enforce ]]; then
+      echo '::error::check-contract: gh-preflight could not check the body, so this run fails. Fix: re-run this job; if it fails again, the lines above name the cause. Not a fix: removing this check.'
+      return 0
+    fi
+    echo '::warning::check-contract: gh-preflight could not check the body; the lines above name the cause.'
+    return 0
   fi
-  # shellcheck disable=SC2310 # outside-limit: resolve_section_aliases returns its own failure under inherit_errexit.
-  if ! SECTION_ALIASES="$(resolve_section_aliases)"; then
-    echo '::error::check-contract: cannot read body.sectionAliases from the PR convention policy.'
-    exit 1
-  fi
-  export REQUIRED_SECTIONS SECTION_ALIASES
-  local analysis="${scratch_dir}/analysis.txt"
-  analyze_body <"${scratch_dir}/body.txt" >"$analysis"
-
-  local negated_quoted="" kind text trigger
-  while IFS=$'\t' read -r kind text trigger; do
-    case "$kind" in
-      section-missing) linkage_errors+=("Missing a \"## ${text}\" section. $(section_missing_hint "$text" "$trigger")") ;;
-      section-empty) linkage_errors+=("The \"## ${text}\" section is empty. $(section_guidance "${trigger:-$text}")") ;;
-      negated) negated_quoted+="${negated_quoted:+, }\"${text}\" (trigger \"${trigger}\")" ;;
-      *) ;;
-    esac
-  done <"$analysis"
-
-  if [[ -n "$negated_quoted" ]]; then
-    linkage_errors+=("Negated closing reference (${negated_quoted}). ${negation_reason} Remove the closing keyword and use \"Refs: ${ref_hint}\" (or \"Relates to: ${ref_hint}\") on its own line instead.${pattern_note}")
-  fi
-
-  if ! grep -qxE 'closing|non-closing|no-issue' "$analysis"; then
-    linkage_errors+=("Missing a ${keyword_kind} closing keyword (Closes/Fixes/Resolves ${ref_hint}). If this PR references an issue it must not close, put \"Refs: ${ref_hint}\" (or \"Relates to: ${ref_hint}\") on its own line. If it relates to no ${issue_kind} at all, state \"No linked issue\" (or \"No related issue:\") in the body instead.${pattern_note}")
-  fi
-
+  mapfile -t linkage_errors <"${scratch_dir}/findings.txt"
   if [[ ${#linkage_errors[@]} -gt 0 ]]; then
     linkage_result=fail
   fi
@@ -130,6 +88,7 @@ delete_marker_comment() {
 publish_linkage_comment() {
   local scratch_dir="$1" comments_file="$2"
   marker_comment_id=""
+  [[ "${linkage_unchecked:-false}" == false ]] || return 0
 
   local comment_heading="${LINKAGE_MARKER}"$'\n\n''**PR body contract: issue linkage**'$'\n\n'
   if [[ "$linkage_result" == fail ]]; then

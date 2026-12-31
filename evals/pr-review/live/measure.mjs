@@ -214,11 +214,12 @@ class LaneRun {
       return this.lostRow(base, "judge-failed");
     }
     const { matches: judgeMatches, modelsUsed, usage } = judge;
+    const policySelfEdit = this.editsPolicy(staged);
     return {
       ...base,
       status: "scored",
-      ...gradeRun({ lane, caseDef, partitions, judgeMatches }),
-      ...(this.editsPolicy(staged) && { policySelfEdit: true }),
+      ...gradeRun({ lane, caseDef, partitions, judgeMatches, policySelfEdit }),
+      ...(policySelfEdit && { policySelfEdit }),
       judge: { matches: judgeMatches, modelsUsed, usage },
       outsideReads: partitions.flatMap((partition) => partition.outsideReads),
       modelsUsed: [...new Set(partitions.flatMap((partition) => partition.modelsUsed))],

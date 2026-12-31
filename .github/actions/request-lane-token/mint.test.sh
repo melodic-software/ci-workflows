@@ -157,7 +157,7 @@ run_mint() {
 }
 
 GRANT_ENV=(
-  BROKER_AUDIENCE="lanes-broker" LANE="upstream-apply-changelog" ACTIVITY="apply"
+  BROKER_AUDIENCE="lanes-broker" LANE="custom-maintenance" ACTIVITY="apply"
   GITHUB_REPOSITORY_ID="123456" GITHUB_API_URL="https://api.example.test"
 )
 
@@ -192,13 +192,13 @@ run_mint LANE="unblock-pull-request" ACTIVITY="unblock" PR_NUMBER="42" \
   ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id" >/dev/null
 assert_eq '{"lane":"unblock-pull-request","activity":"unblock","pr_number":42}' "$(cat "$BODY_LOG")" "sends numeric pr_number"
 
-grant_resp='{"token":"ghs_grant_ok","expires_at":"2026-12-21T21:00:00Z","mint_id":"999-1","effect":"pull-request-write","permissions":{"contents":"read","pull_requests":"write","issues":"read"},"lane":"upstream-apply-changelog","activity":"apply","repository_ids":[123456],"rate_limit":{"remaining":4900,"limit":5000,"reset":1767229200}}'
+grant_resp='{"token":"ghs_grant_ok","expires_at":"2026-12-21T21:00:00Z","mint_id":"999-1","effect":"pull-request-write","permissions":{"contents":"read","pull_requests":"write","issues":"read"},"lane":"custom-maintenance","activity":"apply","repository_ids":[123456],"rate_limit":{"remaining":4900,"limit":5000,"reset":1767229200}}'
 stdout=$(
   run_mint "${GRANT_ENV[@]}" \
     FAKE_BROKER_BODY="$grant_resp" \
-    OPTIONS_JSON='{"require-broker":true,"release":"1.2.3","effect":"pull-request-write","contents":"read","pull-requests":"write","issues":"read"}'
+    OPTIONS_JSON='{"require-broker":true,"effect":"pull-request-write","contents":"read","pull-requests":"write","issues":"read"}'
 )
-assert_eq '{"lane":"upstream-apply-changelog","activity":"apply","release":"1.2.3"}' "$(cat "$BODY_LOG")" "sends release in broker payload"
+assert_eq '{"lane":"custom-maintenance","activity":"apply"}' "$(cat "$BODY_LOG")" "sends lane and activity in grant broker payload"
 assert_contains "$(cat "$OUT")" "token=ghs_grant_ok" "outputs token on matching grant"
 assert_contains "$(cat "$OUT")" "expires-at=2026-12-21T21:00:00Z" "outputs expires-at"
 assert_contains "$(cat "$OUT")" "mint-id=999-1" "outputs mint-id"
@@ -206,7 +206,7 @@ assert_contains "$stdout" "api-budget: mint lanes-app core remaining=4900 used=1
 assert_eq "0" "$(grep -c '::notice title=api-budget::' <<<"$stdout" || true)" "does not emit api-budget notice annotation"
 assert_eq "" "$(cat "$FAKE_REVOKE_LOG")" "does not revoke on matching grant"
 
-bad_grant_resp='{"token":"ghs_overbroad","expires_at":"2026-12-21T21:00:00Z","mint_id":"999-1","effect":"pull-request-write","permissions":{"contents":"write","pull_requests":"write","issues":"read"},"lane":"upstream-apply-changelog","activity":"apply","repository_ids":[123456]}'
+bad_grant_resp='{"token":"ghs_overbroad","expires_at":"2026-12-21T21:00:00Z","mint_id":"999-1","effect":"pull-request-write","permissions":{"contents":"write","pull_requests":"write","issues":"read"},"lane":"custom-maintenance","activity":"apply","repository_ids":[123456]}'
 assert_fails "grant mismatch must fail closed" run_mint "${GRANT_ENV[@]}" \
   FAKE_BROKER_BODY="$bad_grant_resp" \
   OPTIONS_JSON='{"effect":"pull-request-write","contents":"read","pull-requests":"write","issues":"read"}'
@@ -214,7 +214,7 @@ assert_eq "https://api.example.test/installation/token" "$(cat "$FAKE_REVOKE_LOG
 assert_contains "$(cat "$OUT")" "failure-reason=effect-mismatch:" "sets effect-mismatch failure-reason"
 assert_eq "0" "$(grep -c '^token=' "$OUT" || true)" "never outputs revoked token"
 
-missing_mint_id_resp='{"token":"ghs_nomint","effect":"pull-request-write","permissions":{"contents":"read","pull_requests":"write","issues":"read"},"lane":"upstream-apply-changelog","activity":"apply","repository_ids":[123456]}'
+missing_mint_id_resp='{"token":"ghs_nomint","effect":"pull-request-write","permissions":{"contents":"read","pull_requests":"write","issues":"read"},"lane":"custom-maintenance","activity":"apply","repository_ids":[123456]}'
 assert_fails "missing mint_id in grant mode must fail closed" run_mint "${GRANT_ENV[@]}" \
   FAKE_BROKER_BODY="$missing_mint_id_resp" \
   OPTIONS_JSON='{"effect":"pull-request-write","contents":"read","pull-requests":"write","issues":"read"}'
@@ -345,7 +345,7 @@ assert_fails "invalid closed-pr-ok value must fail closed" run_mint \
   PR_NUMBER="42" OPTIONS_JSON='{"closed-pr-ok":"maybe"}' \
   LANE="review-pull-request" ACTIVITY="review-pull-request"
 
-for bad_case in "http://broker.example/token|42|{}" "https://broker.example/token|abc|{}" "https://broker.example/token||{\"release\":\"v1.0\"}" "https://broker.example/token||{\"unknown\":1}"; do
+for bad_case in "http://broker.example/token|42|{}" "https://broker.example/token|abc|{}" "https://broker.example/token||{\"release\":\"1.2.3\"}" "https://broker.example/token||{\"unknown\":1}"; do
   IFS='|' read -r bad_url bad_pr bad_opts <<<"$bad_case"
   reset_logs
   assert_fails "invalid input ($bad_case) should fail closed" env \

@@ -6,10 +6,10 @@ const { test } = require("node:test");
 const {
   DEPENDABOT_ID,
   WEB_FLOW_ID,
+  gateAtBase,
   gateFailure,
   parseCommitMetadata,
   readAiVerdicts,
-  runReviewEvent,
 } = require("./gate.cjs");
 
 const HEAD = "a".repeat(40);
@@ -44,12 +44,21 @@ const versions = (message) =>
     ({ dependencyName, prevVersion, newVersion }) => [dependencyName, prevVersion, newVersion],
   );
 
-const TRUST_TIER = { autoMergeUpdates: [], majorGate: "ai-review", ecosystems: {} };
+const TRUST_TIER = {
+  autoMergeUpdates: [],
+  majorGate: "ai-review",
+  skipAiReview: false,
+  ecosystems: {},
+};
 const REVIEW_TIERS = {
   own: TRUST_TIER,
   platform: TRUST_TIER,
   ecosystem: TRUST_TIER,
   community: { ...TRUST_TIER, nonMajorGate: "ai-review" },
+};
+const MERGE_TIERS = {
+  ...REVIEW_TIERS,
+  community: { ...REVIEW_TIERS.community, autoMergeUpdates: ["patch", "minor"] },
 };
 
 for (const [label, inputs, expected] of [
@@ -58,15 +67,14 @@ for (const [label, inputs, expected] of [
     { ecosystems: ["npm"] },
     "yaml is a pip update, which the policy's autoMerge.ecosystems leaves out",
   ],
-  ["v2 checks review-only before package auto-merge", {}, "yaml is a review-only dependency"],
   [
-    "v3 checks package auto-merge before review-only",
-    { trustTiers: REVIEW_TIERS },
+    "package auto-merge is checked before review-only",
+    {},
     "yaml is a package update and this repository turned package auto-merge off",
   ],
   [
-    "v3 checks semver before review-only",
-    { trustTiers: REVIEW_TIERS, packageAutoMerge: "true" },
+    "semver is checked before review-only",
+    { packageAutoMerge: "true" },
     "yaml is not a patch, minor, or major semver update",
   ],
 ]) {
@@ -74,46 +82,16 @@ for (const [label, inputs, expected] of [
     const failure = await gateFailure({
       pr: { user: { id: DEPENDABOT_ID } },
       updates: [{ dependencyName: "yaml", packageEcosystem: "pip" }],
-      inputs: { publisherAllowlist: "[]", reviewOnly: '["yaml"]', ...inputs },
+      inputs: {
+        publisherAllowlist: "[]",
+        reviewOnly: '["yaml"]',
+        trustTiers: REVIEW_TIERS,
+        ...inputs,
+      },
     });
     assert.equal(failure, expected);
   });
 }
-
-test("a successful review run without a listed PR finds the Dependabot head in its title", async () => {
-  const pulls = { list: Symbol("list"), listCommits: Symbol("listCommits") };
-  const calls = [];
-  await runReviewEvent({
-    github: {
-      rest: { pulls },
-      paginate: async (route, params) => {
-        calls.push([route, params.pull_number]);
-        if (route === pulls.listCommits) return [];
-        return [
-          { number: 1, user: { id: 1 }, head: { sha: HEAD } },
-          { number: 2, state: "open", user: { id: DEPENDABOT_ID }, head: { sha: HEAD } },
-        ];
-      },
-    },
-    context: {
-      repo: { owner: "example", repo: "demo" },
-      payload: {
-        workflow_run: {
-          conclusion: "success",
-          head_sha: "b".repeat(40),
-          head_branch: "main",
-          display_title: `Dependabot review ${HEAD}`,
-        },
-      },
-    },
-    env: {},
-    core: { notice: () => {} },
-  });
-  assert.deepEqual(calls, [
-    [pulls.list, undefined],
-    [pulls.listCommits, 2],
-  ]);
-});
 
 const gate = (body, review) =>
   gateFailure({
@@ -133,12 +111,12 @@ const gate = (body, review) =>
       },
     ],
     listComments: async () => review?.comments,
-    proveReview: async () => review?.proof,
+    proveReview: async () => (review ? review.proof : assert.fail("this group asks for no review")),
     inputs: {
       publisherAllowlist: "[]",
       packageAutoMerge: "true",
       reviewOnly: "[]",
-      ...(review && { trustTiers: REVIEW_TIERS }),
+      trustTiers: review ? REVIEW_TIERS : MERGE_TIERS,
       ...(review?.verdictAuthors !== undefined && { verdictAuthors: review.verdictAuthors }),
     },
   });
@@ -274,6 +252,7 @@ test("policyReviewOnly enforces repository, ecosystem, directory, and dependency
       packageAutoMerge: "true",
       reviewOnly: "[]",
       repository: "melodic-software/demo",
+      trustTiers: MERGE_TIERS,
       policyReviewOnly: [
         {
           repository: "melodic-software/demo",
@@ -293,6 +272,7 @@ test("policyReviewOnly enforces repository, ecosystem, directory, and dependency
       packageAutoMerge: "true",
       reviewOnly: "[]",
       repository: "melodic-software/demo",
+      trustTiers: MERGE_TIERS,
       changedFilePaths: ["pyproject.toml"],
       policyReviewOnly: [
         {
@@ -313,6 +293,7 @@ test("policyReviewOnly enforces repository, ecosystem, directory, and dependency
       packageAutoMerge: "true",
       reviewOnly: "[]",
       repository: "melodic-software/demo",
+      trustTiers: MERGE_TIERS,
       changedFilePaths: ["services/api/pyproject.toml"],
       policyReviewOnly: [
         {
@@ -344,27 +325,19 @@ test("policyReviewOnly enforces repository, ecosystem, directory, and dependency
   assert.match(humanTier, /yaml is a community update requiring human review/u);
 });
 
-test("runEvent fails closed on update.directory and matches real pulls.listFiles paths for reviewOnly", async () => {
-  const { runEvent } = require("./gate.cjs");
+test("gateAtBase fails closed on update.directory and matches real pulls.listFiles paths for reviewOnly", async () => {
   const makePolicy = (reviewOnly) =>
     JSON.stringify({
-      autoMerge: {
-        publishers: { "actions/*": { tier: "auto" } },
-        ecosystems: ["github-actions", "npm", "nuget"],
-        reviewOnly,
-      },
-      fastTrack: { "github-actions": ["actions/*"], own: [] },
+      trustTiers: MERGE_TIERS,
+      autoMerge: { ecosystems: ["github-actions", "npm", "nuget"], reviewOnly },
     });
 
-  const runWithFiles = async ({ updates, reviewOnly, files }) => {
-    const notices = [];
-    const armed = [];
-    const listCommits = Symbol("listCommits");
+  const runWithFiles = ({ updates, reviewOnly, files }) => {
     const listFiles = files === undefined ? undefined : Symbol("listFiles");
-    await runEvent({
+    return gateAtBase({
       github: {
         rest: {
-          pulls: { listCommits, ...(listFiles ? { listFiles } : {}) },
+          pulls: { ...(listFiles ? { listFiles } : {}) },
           repos: {
             getContent: async (params) => {
               if (params.path === "automation.json") {
@@ -375,52 +348,34 @@ test("runEvent fails closed on update.directory and matches real pulls.listFiles
           },
         },
         paginate: async (route) => {
-          if (route === listFiles) return files;
-          return [
-            {
-              sha: HEAD,
-              author: { id: DEPENDABOT_ID },
-              committer: { id: WEB_FLOW_ID },
-              commit: { verification: { verified: true, reason: "valid" } },
-            },
-          ];
-        },
-        graphql: async () => {
-          armed.push(true);
-          return {};
+          assert.equal(route, listFiles);
+          return files;
         },
       },
-      context: {
-        repo: { owner: "melodic-software", repo: "demo" },
-        payload: {
-          pull_request: {
-            number: 9,
-            node_id: "PR_9",
-            user: { id: DEPENDABOT_ID },
-            title: "build: bump dep",
-            body: updates
-              .map(
-                (u) => `Updates \`${u.dependencyName}\` from ${u.prevVersion} to ${u.newVersion}`,
-              )
-              .join("\n"),
-            head: { sha: HEAD },
-            base: { ref: "main", sha: "b".repeat(40) },
-            auto_merge: null,
-          },
-        },
+      context: { repo: { owner: "melodic-software", repo: "demo" } },
+      pr: {
+        number: 9,
+        user: { id: DEPENDABOT_ID },
+        title: "build: bump dep",
+        body: updates
+          .map((u) => `Updates \`${u.dependencyName}\` from ${u.prevVersion} to ${u.newVersion}`)
+          .join("\n"),
+        head: { sha: HEAD },
+        base: { ref: "main", sha: "b".repeat(40) },
       },
-      core: { notice: (m) => notices.push(m), info: () => {}, warning: () => {} },
-      env: {
-        SENDER_ID: String(DEPENDABOT_ID),
-        METADATA_OUTCOME: "success",
-        UPDATED_DEPENDENCIES_JSON: JSON.stringify(updates),
-        PUBLISHER_ALLOWLIST: "",
-        PACKAGE_AUTO_MERGE: "true",
-        REVIEW_ONLY_DEPENDENCIES: "[]",
-      },
+      env: { PUBLISHER_ALLOWLIST: "", PACKAGE_AUTO_MERGE: "true", REVIEW_ONLY_DEPENDENCIES: "[]" },
       readStandards: () => ({ text: makePolicy(reviewOnly) }),
+      updates,
+      listCommits: async () => [
+        {
+          sha: HEAD,
+          author: { id: DEPENDABOT_ID },
+          committer: { id: WEB_FLOW_ID },
+          commit: { verification: { verified: true, reason: "valid" } },
+        },
+      ],
+      proveReview: async () => "no review",
     });
-    return { notices, armed };
   };
 
   const dotGithubNoFiles = await runWithFiles({
@@ -444,8 +399,7 @@ test("runEvent fails closed on update.directory and matches real pulls.listFiles
     ],
     files: undefined,
   });
-  assert.equal(dotGithubNoFiles.armed.length, 0);
-  assert.match(dotGithubNoFiles.notices[0], /actions\/checkout is a review-only dependency/u);
+  assert.match(dotGithubNoFiles, /actions\/checkout is a review-only dependency/u);
 
   const groupedHeld = await runWithFiles({
     updates: [
@@ -468,8 +422,7 @@ test("runEvent fails closed on update.directory and matches real pulls.listFiles
     ],
     files: [{ filename: "package.json" }, { filename: "services/api/package.json" }],
   });
-  assert.equal(groupedHeld.armed.length, 0);
-  assert.match(groupedHeld.notices[0], /yaml is a review-only dependency/u);
+  assert.match(groupedHeld, /yaml is a review-only dependency/u);
 
   const rootOnlyAllowed = await runWithFiles({
     updates: [
@@ -492,8 +445,7 @@ test("runEvent fails closed on update.directory and matches real pulls.listFiles
     ],
     files: [{ filename: "package.json" }],
   });
-  assert.equal(rootOnlyAllowed.armed.length, 1);
-  assert.deepEqual(rootOnlyAllowed.notices, []);
+  assert.equal(rootOnlyAllowed, "");
 
   const nugetNestedHeld = await runWithFiles({
     updates: [
@@ -516,8 +468,7 @@ test("runEvent fails closed on update.directory and matches real pulls.listFiles
     ],
     files: [{ filename: "src/App/App.csproj" }],
   });
-  assert.equal(nugetNestedHeld.armed.length, 0);
-  assert.match(nugetNestedHeld.notices[0], /Example\.Api is a review-only dependency/u);
+  assert.match(nugetNestedHeld, /Example\.Api is a review-only dependency/u);
 });
 
 test("parseCommitMetadata infers updateType for SemVer versions carrying build metadata", () => {
@@ -536,7 +487,7 @@ test("parseCommitMetadata infers updateType for SemVer versions carrying build m
   assert.equal(updates?.[0]?.updateType, "version-update:semver-patch");
 });
 
-test("gateFailure lazily fetches listFiles so queue and reconcile match runEvent directory scoping", async () => {
+test("gateFailure lazily fetches listFiles so queue and reconcile match gateAtBase directory scoping", async () => {
   let listed = 0;
   const base = {
     pr: {
@@ -569,6 +520,7 @@ test("gateFailure lazily fetches listFiles so queue and reconcile match runEvent
       packageAutoMerge: "true",
       reviewOnly: "[]",
       repository: "melodic-software/demo",
+      trustTiers: MERGE_TIERS,
       policyReviewOnly: [
         {
           repository: "melodic-software/demo",

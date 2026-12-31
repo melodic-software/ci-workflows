@@ -3,13 +3,15 @@ import type { AgentInvocation } from "#shared/kernel/index.ts";
 import { assertBwrapRoBindAvailable } from "./index.ts";
 import { TEST_MODELS } from "./invocation-models.fixture.ts";
 
-let bwrapWorks = false;
-try {
-  assertBwrapRoBindAvailable();
-  bwrapWorks = true;
-} catch {
-  bwrapWorks = false;
+function canUseBwrap(): boolean {
+  try {
+    assertBwrapRoBindAvailable();
+    return true;
+  } catch {
+    return false;
+  }
 }
+const bwrapWorks = canUseBwrap();
 
 function makeInvocation(workingDir: string, overrides?: Partial<AgentInvocation>): AgentInvocation {
   return {

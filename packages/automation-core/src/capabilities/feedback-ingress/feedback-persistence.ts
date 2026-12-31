@@ -23,6 +23,8 @@ export interface PersistSubmissionContext {
   readonly resolveSink: FeedbackSinkResolver;
   readonly onEvent?: FeedbackAuditLogger | undefined;
   readonly record: SanitizedFeedbackRecord;
+  /** The sender chose the id, so the sink may already hold this record. */
+  readonly mayBeRepeated: boolean;
   readonly attachments: readonly ValidatedFeedbackAttachment[];
   readonly attachmentBaseUrl: string | null;
   readonly cors: Readonly<Record<string, string>>;
@@ -82,16 +84,15 @@ export async function checkRateLimitSafe(
 }
 
 async function rollbackAttachments(
-  store: AttachmentStore | undefined,
+  { attachmentStore: store, record, mayBeRepeated, onEvent }: PersistSubmissionContext,
   stored: readonly StoredFeedbackAttachment[],
-  submissionId: string,
-  onEvent: FeedbackAuditLogger | undefined,
 ): Promise<void> {
-  if (!store || stored.length === 0) return;
+  // Invariant: an entry keeps its pictures, and an earlier try with this id may have stored the entry.
+  if (!store || stored.length === 0 || mayBeRepeated) return;
   if (typeof store.delete !== "function") {
     emitAuditSafe(onEvent, {
       kind: "attachment_orphaned",
-      submissionId,
+      submissionId: record.id,
       reason: stored.map((item) => item.key).join(","),
     });
     return;
@@ -107,22 +108,18 @@ async function rollbackAttachments(
   if (failedKeys.length > 0) {
     emitAuditSafe(onEvent, {
       kind: "attachment_orphaned",
-      submissionId,
+      submissionId: record.id,
       reason: failedKeys.join(","),
     });
   }
 }
 
-async function persistDraftAttachments(
-  store: AttachmentStore | undefined,
-  record: SanitizedFeedbackRecord,
-  attachments: readonly ValidatedFeedbackAttachment[],
-  onEvent: FeedbackAuditLogger | undefined,
-): Promise<{
+async function persistDraftAttachments(ctx: PersistSubmissionContext): Promise<{
   readonly ok: boolean;
   readonly stored: readonly StoredFeedbackAttachment[];
   readonly error: string;
 }> {
+  const { attachmentStore: store, record, attachments } = ctx;
   if (attachments.length === 0) return { ok: true, stored: [], error: "" };
   if (!store) {
     return { ok: false, stored: [], error: "Attachments are not enabled on this ingress" };
@@ -146,22 +143,49 @@ async function persistDraftAttachments(
     }
     return { ok: true, stored, error: "" };
   } catch (error) {
-    await rollbackAttachments(store, stored, record.id, onEvent);
+    await rollbackAttachments(ctx, stored);
     throw error;
   }
+}
+
+function sinkFailure(ctx: PersistSubmissionContext, error: unknown): Response {
+  emitAuditSafe(ctx.onEvent, {
+    kind: "sink_error",
+    submissionId: ctx.record.id,
+    reason: error instanceof Error ? error.message : String(error),
+  });
+  return jsonResponse(502, { ok: false, error: "Feedback sink persistence failed" }, ctx.cors);
+}
+
+function submittedAnswer(ctx: PersistSubmissionContext, sink: string): Response {
+  return jsonResponse(
+    201,
+    {
+      ok: true,
+      id: ctx.record.id,
+      repository: ctx.record.repository,
+      sink,
+      attachmentsCount: ctx.attachments.length,
+      redactionCount: ctx.record.redactionCount,
+    },
+    ctx.cors,
+  );
 }
 
 export async function persistSubmissionWithRollback(
   ctx: PersistSubmissionContext,
 ): Promise<Response> {
+  if (ctx.mayBeRepeated) {
+    try {
+      const first = await ctx.resolveSink(ctx.record.repository).find(ctx.record);
+      if (first) return submittedAnswer(ctx, first.sink);
+    } catch (error) {
+      return sinkFailure(ctx, error);
+    }
+  }
   let storedAttachments: readonly StoredFeedbackAttachment[] = [];
   try {
-    const attResult = await persistDraftAttachments(
-      ctx.attachmentStore,
-      ctx.record,
-      ctx.attachments,
-      ctx.onEvent,
-    );
+    const attResult = await persistDraftAttachments(ctx);
     if (!attResult.ok) {
       return jsonResponse(400, { ok: false, error: attResult.error }, ctx.cors);
     }
@@ -181,29 +205,13 @@ export async function persistSubmissionWithRollback(
     const sinkResult = await ctx.resolveSink(finalRecord.repository).persist(finalRecord);
     sinkName = sinkResult.sink;
   } catch (error) {
-    await rollbackAttachments(ctx.attachmentStore, storedAttachments, finalRecord.id, ctx.onEvent);
-    emitAuditSafe(ctx.onEvent, {
-      kind: "sink_error",
-      submissionId: finalRecord.id,
-      reason: error instanceof Error ? error.message : String(error),
-    });
-    return jsonResponse(502, { ok: false, error: "Feedback sink persistence failed" }, ctx.cors);
+    await rollbackAttachments(ctx, storedAttachments);
+    return sinkFailure(ctx, error);
   }
   emitAuditSafe(ctx.onEvent, {
     kind: "submitted",
     submissionId: finalRecord.id,
     authMethod: finalRecord.authMethod,
   });
-  return jsonResponse(
-    201,
-    {
-      ok: true,
-      id: finalRecord.id,
-      repository: finalRecord.repository,
-      sink: sinkName,
-      attachmentsCount: storedAttachments.length,
-      redactionCount: finalRecord.redactionCount,
-    },
-    ctx.cors,
-  );
+  return submittedAnswer(ctx, sinkName);
 }

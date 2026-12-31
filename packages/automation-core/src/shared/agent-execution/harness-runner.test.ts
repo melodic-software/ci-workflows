@@ -209,6 +209,46 @@ test("claude-code driver puts the harness root under RUNNER_TEMP in Actions and 
   }
 });
 
+test("claude-code lets an agent with blocked reads read the installed packages and nothing else in RUNNER_TEMP", () => {
+  const runnerTemp = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), "runner-temp-")));
+  const packages = ["agent-dotnet", "agent-go", "agent-python"].map((name) =>
+    path.join(runnerTemp, name),
+  );
+  for (const dir of [...packages, path.join(runnerTemp, "other")]) fs.mkdirSync(dir);
+  const workingDir = fs.mkdtempSync(path.join(os.tmpdir(), "package-reader-"));
+  try {
+    withRunnerEnv({ RUNNER_TEMP: runnerTemp }, () => {
+      const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
+        invocation: makeInvocation({
+          blockOutsideReads: true,
+          tools: ["read", "shell"],
+          allowedTools: ["read", "shell"],
+          sandbox: isolatedSandbox("bwrap"),
+          workingDir,
+        }),
+        promptText: "Run the tests.",
+      });
+      try {
+        const args = prepared.args ?? [];
+        const { sandbox, permissions } = JSON.parse(
+          fs.readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8"),
+        );
+        assert.equal(permissions.blockReadsOutsideWorkingDirectories, true);
+        assert.deepEqual(sandbox.filesystem.allowRead, packages);
+        assert.deepEqual(
+          args.filter((_, at) => args[at - 1] === "--add-dir"),
+          packages,
+        );
+      } finally {
+        prepared.cleanup();
+      }
+    });
+  } finally {
+    fs.rmSync(runnerTemp, { recursive: true, force: true });
+    fs.rmSync(workingDir, { recursive: true, force: true });
+  }
+});
+
 test("the claude-code driver discloses maxTurns, timeoutMs, UTC timestamps, and stage-calibrated pacing", () => {
   const prepare = (stage: string, maxTurns: number) =>
     HARNESS_DRIVERS["claude-code"].prepareInvocation({

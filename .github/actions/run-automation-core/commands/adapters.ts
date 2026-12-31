@@ -163,6 +163,7 @@ function readInvocation(
       (parseStrictBoolean(payload.strictIsolation, "strictIsolation") ?? false) ||
       (parseStrictBoolean(payload.verifyIsolation, "verifyIsolation") ?? false),
     sandbox: readSandboxPolicy(payload, resolved.workingDir),
+    standardsDir: nonEmptyString(payload.standardsDir),
     traceparent: nonEmptyString(payload.traceparent) ?? `00-${"0".repeat(32)}-${"1".repeat(16)}-01`,
   };
 }

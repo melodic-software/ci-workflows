@@ -295,7 +295,7 @@ jobs:
       stage: work-implementation
       role: ${{ needs.select-work-slot.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.select-work-slot.outputs.use-metered-api-keys || 'false' }};partitions=1;provider=${{ needs.select-work-slot.outputs.provider || 'claude' }}
-      options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/work-implementation/implement.schema.json","export-patch":true,"export-checkpoint":true,"permission-mode":"acceptEdits","tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{1}}}', toJSON(needs.select-work-slot.outputs), toJSON(needs.select-work-slot.outputs.wip-branch-sha || github.sha)) }}
+      options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/work-implementation/implement.schema.json","export-patch":true,"export-checkpoint":true,"permission-mode":"auto","tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{1}}}', toJSON(needs.select-work-slot.outputs), toJSON(needs.select-work-slot.outputs.wip-branch-sha || github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -346,7 +346,7 @@ jobs:
           branch: automation/issue-${{ needs.select-work-slot.outputs.selected-issue }}
           commit-headline: "${{ needs.implement-issue.outputs.patch-kind == 'checkpoint' && format('wip(automation): checkpoint issue #{0}', needs.select-work-slot.outputs.selected-issue) || format('feat(automation): resolve issue #{0}', needs.select-work-slot.outputs.selected-issue) }}"
           token: ${{ steps.mint.outputs.token || github.token }}
-          options-json: ${{ format('{{"base-sha":{0},"create-branch":{1},"expected-head-oid":{2},"reset-to-base":{3},"patch-file":{4},"enforce-restricted-paths":"true"}}', toJSON(needs.select-work-slot.outputs.wip-branch-sha || github.sha), toJSON(needs.select-work-slot.outputs.wip-branch-sha != '' && 'false' || 'true'), toJSON(needs.select-work-slot.outputs.wip-branch-sha), toJSON(needs.select-work-slot.outputs.wip-branch-sha != '' && 'false' || 'true'), toJSON(format('{0}/work-patch/{1}', runner.temp, needs.implement-issue.outputs.patch-artifact))) }}
+          options-json: ${{ format('{{"base-sha":{0},"create-branch":{1},"expected-head-oid":{2},"reset-to-base":{3},"patch-file":{4}}}', toJSON(needs.select-work-slot.outputs.wip-branch-sha || github.sha), toJSON(needs.select-work-slot.outputs.wip-branch-sha != '' && 'false' || 'true'), toJSON(needs.select-work-slot.outputs.wip-branch-sha), toJSON(needs.select-work-slot.outputs.wip-branch-sha != '' && 'false' || 'true'), toJSON(format('{0}/work-patch/{1}', runner.temp, needs.implement-issue.outputs.patch-artifact))) }}
 
       - name: Stop when the patch was rejected
         if: ${{ steps.push.outputs.rejected-reason != '' }}

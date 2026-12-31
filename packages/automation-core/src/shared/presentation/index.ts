@@ -19,6 +19,7 @@ export {
   renderPrBriefing,
 } from "./pr-briefing.ts";
 export {
+  boundPrBody,
   containsNegatedClosingKeyword,
   extractClosedIssueIds,
   extractClosingIssueNumbers,
@@ -33,6 +34,7 @@ export {
   parsePromptSections,
   REPLACE_BASE_MARKER,
 } from "./prompt-sections.ts";
+export { sanitizeProseLine } from "./prose-line.ts";
 export {
   escapeHtmlAngles,
   escapeMarkdownTableCell,

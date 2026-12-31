@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { asWorkItemId } from "#shared/kernel/index.ts";
+import { normalizePrBody } from "#shared/presentation/index.ts";
 
+import schema from "./implement.schema.json" with { type: "json" };
 import { allocateWipSlots, claimNextSlotId, classifyOpenPullRequestsForWip } from "./index.ts";
 
 test("claimNextSlotId obeys CQS without mutating input ReadonlySet", () => {
@@ -186,4 +188,10 @@ test("allocateWipSlots skips size-large, parent-has-open-sub-issues, and blocked
     );
     assert.equal(manualResult.skipped["901"], undefined, `manual ${tc.name}`);
   }
+});
+
+test("the schema accepts a pull request text exactly as long as the one that is published whole", () => {
+  const longest = "x".repeat(schema.properties.pr_body.maxLength);
+  assert.equal(normalizePrBody(longest), longest);
+  assert.notEqual(normalizePrBody(`${longest}x`), `${longest}x`);
 });

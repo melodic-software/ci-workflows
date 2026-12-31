@@ -1,4 +1,4 @@
-import { normalizePrBody, sanitizeInlineText } from "#shared/presentation/index.ts";
+import { boundPrBody, sanitizeInlineText, sanitizeProseLine } from "#shared/presentation/index.ts";
 
 import type { AdHocCapability, AdHocMode } from "./ad-hoc-context.ts";
 
@@ -61,16 +61,20 @@ export interface RenderAdHocPrBodyInput {
   readonly benchmarkGate?: BenchmarkGateEvaluation | undefined;
   readonly relatedIssueNumber?: number | undefined;
   readonly relatedIssueRef?: string | undefined;
+  /** The one issue that the merge closes. Only the run's starter names it, never the agent. */
+  readonly closesIssueNumber?: number | undefined;
 }
 
 const CLOSING_KEYWORD_RE =
   /\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*(?:https?:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:issues|pull)\/(\d+)|(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?(?:#|gh-)(\d+))\b/giu;
 
 function safeProse(text: string): string {
-  return sanitizeInlineText(text).replace(
-    CLOSING_KEYWORD_RE,
-    (_m, verb: string, urlNum: string | undefined, refNum: string | undefined) =>
-      `${verb} (ref ${urlNum ?? refNum ?? ""})`,
+  return sanitizeProseLine(
+    sanitizeInlineText(text).replace(
+      CLOSING_KEYWORD_RE,
+      (_m, verb: string, urlNum: string | undefined, refNum: string | undefined) =>
+        `${verb} (ref ${urlNum ?? refNum ?? ""})`,
+    ),
   );
 }
 
@@ -221,14 +225,17 @@ function buildAdHocPrRelatedLines(params: RenderAdHocPrBodyInput): string[] {
     typeof params.relatedIssueNumber === "number" &&
     Number.isInteger(params.relatedIssueNumber) &&
     params.relatedIssueNumber > 0;
-  const relatedLine =
-    explicitRef === ""
-      ? hasIssue
-        ? `Refs: #${params.relatedIssueNumber}`
-        : `No related issue: ad-hoc dispatch (${params.capability})`
-      : `Refs: ${explicitRef}`;
+  const source = explicitRef || (hasIssue ? `#${params.relatedIssueNumber}` : "");
+  const closed = params.closesIssueNumber === undefined ? "" : `#${params.closesIssueNumber}`;
+  const issueLines = [
+    ...(closed ? [`Closes ${closed}`] : []),
+    ...(source && source !== closed ? [`Refs: ${source}`] : []),
+  ];
+  if (issueLines.length === 0) {
+    issueLines.push(`No related issue: ad-hoc dispatch (${params.capability})`);
+  }
   return [
-    relatedLine,
+    ...issueLines,
     ...(params.runId ? [`- Ad-hoc run: \`${safeCodeSpan(params.runId)}\``] : []),
     ...(params.mode === "pr" && params.hold
       ? ["- Hold: `needs-human` applied for operator review."]
@@ -253,5 +260,5 @@ export function renderAdHocPrBody(params: RenderAdHocPrBodyInput): string {
     "## Related",
     ...buildAdHocPrRelatedLines(params),
   ].join("\n");
-  return normalizePrBody(raw);
+  return boundPrBody(raw);
 }

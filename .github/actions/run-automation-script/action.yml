@@ -267,6 +267,9 @@ outputs:
   auto-resolved-threads:
     description: Count of bot review threads auto-resolved during verdict publication.
     value: ${{ steps.js.outputs.auto-resolved-threads }}
+  approval-environment:
+    description: Environment in which a held pull request waits for approval, or empty when the `needs-human` label holds it.
+    value: ${{ steps.js.outputs.approval-environment }}
   pipeline-outcome:
     description: Aggregated PR pipeline outcome (`pass`, `hold`, or `fail`).
     value: ${{ steps.js.outputs.pipeline-outcome }}

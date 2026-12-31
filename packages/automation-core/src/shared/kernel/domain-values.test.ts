@@ -9,6 +9,9 @@ import {
   findRepoRoot,
 } from "#shared/runtime/automation-schema.fixture.ts";
 import { compileSchemaFromFile } from "#shared/runtime/index.ts";
+import harnessProblemsSchema from "#shared/telemetry/harness-problems.schema.json" with {
+  type: "json",
+};
 
 import {
   ALLOWED_EFFECTS,
@@ -117,6 +120,10 @@ test("domain-values matches every enum in root schemas/v1/*.schema.json", () => 
   assert.deepEqual((runDefs.stopReason as JsonObject).enum, STOP_REASONS);
   assert.deepEqual((runDefs.failureClass as JsonObject).enum, FAILURE_CLASSES);
   assert.deepEqual((runDefs.harnessProblemCategory as JsonObject).enum, HARNESS_PROBLEM_CATEGORIES);
+  assert.deepEqual(
+    harnessProblemsSchema.items.properties.category.enum,
+    HARNESS_PROBLEM_CATEGORIES,
+  );
   assert.deepEqual((runDefs.remediationKind as JsonObject).enum, REMEDIATION_KINDS);
   assert.deepEqual((runDefs.routingEnforcement as JsonObject).enum, ROUTING_ENFORCEMENTS);
   assert.deepEqual((runDefs.costSource as JsonObject).enum, COST_SOURCES);

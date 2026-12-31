@@ -184,7 +184,7 @@ test("failure-classifier unifies workspace spend-limit credit-stop, HTTP 402/403
   assert.equal(cutRateLimitStructured.handoffReason, "limit-stop");
 });
 
-test("claudeCodeDriver emits --add-dir for pluginDirs and protects them as read-only even under acceptEdits", () => {
+test("claudeCodeDriver emits --add-dir for pluginDirs and limits edits to the repository in auto mode", () => {
   const toolsDir = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-add-dir-"));
   const fakeRunnerRoot = fs.mkdtempSync(path.join(os.tmpdir(), "plugin-runner-root-"));
   const pluginA = path.join(toolsDir, "plugin-a");
@@ -194,7 +194,7 @@ test("claudeCodeDriver emits --add-dir for pluginDirs and protects them as read-
   try {
     const prepared = claudeCodeDriver.prepareInvocation({
       invocation: makeInvocation(process.cwd(), {
-        permissionMode: "acceptEdits",
+        permissionMode: "auto",
         pluginDirs: [pluginA, pluginB, pluginA],
         blockOutsideReads: false,
         sandbox: {
@@ -218,13 +218,16 @@ test("claudeCodeDriver emits --add-dir for pluginDirs and protects them as read-
       const settings = JSON.parse(fs.readFileSync(args[settingsIdx + 1] ?? "", "utf8"));
       const realA = fs.realpathSync(pluginA);
       const realB = fs.realpathSync(pluginB);
-      assert.equal(settings.permissions?.defaultMode, "acceptEdits");
+      assert.equal(settings.permissions?.defaultMode, "auto");
+      assert.equal(settings.permissions?.blockWritesOutsideWorkingDirectories, true);
       assert.ok(settings.permissions?.deny?.includes(`Edit(/${realA}/**)`));
       assert.ok(settings.permissions?.deny?.includes(`Write(/${realA}/**)`));
       assert.ok(settings.permissions?.deny?.includes(`Edit(/${realB}/**)`));
       assert.ok(settings.permissions?.deny?.includes(`Write(/${realB}/**)`));
       assert.deepEqual(settings.sandbox?.filesystem?.allowRead, [realA, realB]);
-      assert.deepEqual(settings.sandbox?.filesystem?.denyWrite, [realA, realB]);
+      for (const dir of [realA, realB]) {
+        assert.ok(settings.sandbox?.filesystem?.denyWrite.includes(dir));
+      }
     } finally {
       prepared.cleanup();
     }
@@ -294,7 +297,10 @@ test("claudeCodeDriver emits --add-dir for pluginDirs and protects them as read-
         assert.ok(settings.permissions?.deny?.includes(`Write(/${realA}/**)`));
         assert.equal(settings.permissions?.deny?.includes(`Edit(/${realCheckout}/**)`), false);
         assert.equal(settings.permissions?.deny?.includes(`Edit(/${realLocal}/**)`), false);
-        assert.deepEqual(settings.sandbox?.filesystem?.denyWrite, [realA]);
+        const { denyWrite } = settings.sandbox.filesystem;
+        assert.ok(denyWrite.includes(realA));
+        assert.equal(denyWrite.includes(realCheckout), false);
+        assert.equal(denyWrite.includes(realLocal), false);
       } finally {
         mixedPrepared.cleanup();
       }

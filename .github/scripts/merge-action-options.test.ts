@@ -38,10 +38,7 @@ const REPO_ROOT = path.resolve(SCRIPTS_DIR, "../..");
 const SCRIPT_PATH = path.join(SCRIPTS_DIR, "merge-action-options.mts");
 
 test("parseOptionsObject accepts JSON objects and rejects invalid or non-object JSON", () => {
-  assert.deepEqual(parseOptionsObject('{"a":"b","n":2}', "options-json"), {
-    a: "b",
-    n: 2,
-  });
+  assert.deepEqual(parseOptionsObject('{"a":"b","n":2}', "options-json"), { a: "b", n: 2 });
   assert.throws(() => parseOptionsObject("{bad", "options-json"), /valid JSON/u);
   assert.throws(() => parseOptionsObject("[]", "options-json"), /JSON object/u);
   assert.throws(() => parseOptionsObject('"str"', "options-json"), /JSON object/u);
@@ -73,18 +70,10 @@ test("mergeActionOptions applies precedence: explicit legacy > options-json > pa
   );
 
   const specs = [
-    {
-      key: "fail-on-severity",
-      envVar: "FAIL_ON_SEVERITY",
-      defaultValue: "low",
-    },
+    { key: "fail-on-severity", envVar: "FAIL_ON_SEVERITY", defaultValue: "low" },
     { key: "persona", envVar: "PERSONA", defaultValue: "regular" },
     { key: "config", envVar: "CONFIG", defaultValue: "" },
-    {
-      key: "degraded-fails",
-      envVar: "DEGRADED_FAILS",
-      defaultValue: "false",
-    },
+    { key: "degraded-fails", envVar: "DEGRADED_FAILS", defaultValue: "false" },
     { key: "paths", envVar: "PATHS", defaultValue: ".github/workflows" },
   ] as const;
 
@@ -95,10 +84,7 @@ test("mergeActionOptions applies precedence: explicit legacy > options-json > pa
       CONFIG: "",
       DEGRADED_FAILS: "false",
       PATHS: ".github/workflows",
-      OPTIONS_JSON: JSON.stringify({
-        "fail-on-severity": "never",
-        persona: "pedantic",
-      }),
+      OPTIONS_JSON: JSON.stringify({ "fail-on-severity": "never", persona: "pedantic" }),
       OPTIONS_PAYLOAD_FILE: payloadFile,
     },
     specs,
@@ -117,11 +103,7 @@ test("mergeActionOptions applies precedence: explicit legacy > options-json > pa
 
 test("mergeActionOptions supports dynamic defaultEnvVar for GitHub expression defaults", () => {
   const specs = [
-    {
-      key: "base-ref",
-      envVar: "BASE_REF",
-      defaultEnvVar: "OPT_DEFAULT_BASE_REF",
-    },
+    { key: "base-ref", envVar: "BASE_REF", defaultEnvVar: "OPT_DEFAULT_BASE_REF" },
   ] as const;
 
   const fromOptions = mergeActionOptions({
@@ -177,10 +159,7 @@ test("shell CLI safely quotes multiline values and single quotes and evaluates c
     {
       PATHS: ".",
       EXTRA_GLOBS: "",
-      OPTIONS_JSON: JSON.stringify({
-        paths: "src docs",
-        "extra-globs": multiline,
-      }),
+      OPTIONS_JSON: JSON.stringify({ paths: "src docs", "extra-globs": multiline }),
     },
   );
   assert.equal(output, `PATHS=${shellQuote("src docs")}\nEXTRA_GLOBS=${shellQuote(multiline)}\n`);
@@ -195,10 +174,7 @@ test("shell CLI safely quotes multiline values and single quotes and evaluates c
       "-c",
       'eval "$MERGED"; printf "%s|%s" "$PATHS" "$EXTRA_GLOBS"',
     ],
-    {
-      env: { PATH: process.env.PATH, HOME: os.tmpdir(), MERGED: output },
-      encoding: "utf8",
-    },
+    { env: { PATH: process.env.PATH, HOME: os.tmpdir(), MERGED: output }, encoding: "utf8" },
   );
   assert.equal(probe, `src docs|${multiline}`);
 });
@@ -215,10 +191,7 @@ test("CLI exits non-zero on invalid JSON or forbidden secret keys", () => {
     process.execPath,
     [SCRIPT_PATH, "--shell", "--map", "paths=PATHS=.", "--forbid", "token"],
     {
-      env: {
-        PATH: process.env.PATH,
-        OPTIONS_JSON: JSON.stringify({ token: "nope" }),
-      },
+      env: { PATH: process.env.PATH, OPTIONS_JSON: JSON.stringify({ token: "nope" }) },
       encoding: "utf8",
     },
   );
@@ -295,10 +268,7 @@ test("check-static-analysis merges options-json with legacy override and rejects
   assert.equal(merged.STATIC_ANALYSIS_MODE_RUFF, "advisory");
   assert.equal(merged.BASE_REF, "release");
   assert.throws(
-    () =>
-      resolveStaticAnalysisEnv({
-        OPTIONS_JSON: JSON.stringify({ token: "ghs_bad" }),
-      }),
+    () => resolveStaticAnalysisEnv({ OPTIONS_JSON: JSON.stringify({ token: "ghs_bad" }) }),
     /Secret input "token"/u,
   );
 });
@@ -309,10 +279,7 @@ test("check-trusted-trigger merges options-json, payload-file, and automation.js
   const payloadFile = path.join(dir, "trigger-payload.json");
   fs.writeFileSync(
     payloadFile,
-    JSON.stringify({
-      "app-label": "from-payload",
-      "switch-expected-value": "false",
-    }),
+    JSON.stringify({ "app-label": "from-payload", "switch-expected-value": "false" }),
     "utf8",
   );
   fs.writeFileSync(
@@ -346,15 +313,10 @@ test("check-trusted-trigger merges options-json, payload-file, and automation.js
   assert.equal(merged.VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE, "false");
 
   const standardsDir = path.join(dir, "standards");
-  fs.mkdirSync(path.join(standardsDir, "components/trusted-actors"), {
-    recursive: true,
-  });
+  fs.mkdirSync(path.join(standardsDir, "components/trusted-actors"), { recursive: true });
   fs.writeFileSync(
     path.join(standardsDir, "components/trusted-actors/trusted-actors.json"),
-    JSON.stringify({
-      version: 1,
-      actors: [{ id: 99, login: "owner", kind: "human" }],
-    }),
+    JSON.stringify({ version: 1, actors: [{ id: 99, login: "owner", kind: "human" }] }),
     "utf8",
   );
   const eventPath = path.join(dir, "event.json");
@@ -383,26 +345,16 @@ test("check-trusted-trigger merges options-json, payload-file, and automation.js
       GITHUB_RUN_ID: "100",
       GITHUB_RUN_ATTEMPT: "1",
       GITHUB_OUTPUT: ghOut,
-      OPTIONS_JSON: JSON.stringify({
-        "require-pr": false,
-        "require-kind": "human",
-      }),
+      OPTIONS_JSON: JSON.stringify({ "require-pr": false, "require-kind": "human" }),
     },
     github: async (_method: string, apiPath: string) => {
       if (apiPath.includes("/contents/automation.json")) {
         return JSON.stringify({
-          triggers: {
-            "switch-name": "REMOTE_SWITCH_ENABLED",
-            "switch-expected-value": "true",
-          },
+          triggers: { "switch-name": "REMOTE_SWITCH_ENABLED", "switch-expected-value": "true" },
         });
       }
       if (apiPath.includes("/actions/runs/")) {
-        return {
-          id: 100,
-          run_attempt: 1,
-          triggering_actor: { id: 99, login: "owner" },
-        };
+        return { id: 100, run_attempt: 1, triggering_actor: { id: 99, login: "owner" } };
       }
       return {};
     },
@@ -465,10 +417,7 @@ test("select-model-credential, publish-verified-commit, reconcile-auto-merge, re
   assert.equal(sel.outputs.present, "true");
   assert.equal(sel.outputs["secret-name"], "REVIEWS_CLAUDE_CODE_OAUTH_TOKEN");
   await assert.rejects(
-    () =>
-      selectCredential.main({
-        OPTIONS_JSON: JSON.stringify({ "github-token": "ghs_nope" }),
-      }),
+    () => selectCredential.main({ OPTIONS_JSON: JSON.stringify({ "github-token": "ghs_nope" }) }),
     /Secret input "github-token"/u,
   );
 
@@ -477,7 +426,6 @@ test("select-model-credential, publish-verified-commit, reconcile-auto-merge, re
     COMMIT_HEADLINE: "legacy headline",
     CREATE_BRANCH: "false",
     MAX_ATTEMPTS: "1",
-    ENFORCE_RESTRICTED_PATHS: "true",
     OPTIONS_JSON: JSON.stringify({
       branch: "feat/demo",
       "commit-headline": "from options",
@@ -490,10 +438,7 @@ test("select-model-credential, publish-verified-commit, reconcile-auto-merge, re
   assert.equal(commitEnv.CREATE_BRANCH, "true");
   assert.equal(commitEnv.MAX_ATTEMPTS, "3");
   assert.throws(
-    () =>
-      resolvePublishCommitEnv({
-        OPTIONS_JSON: JSON.stringify({ token: "ghs_nope" }),
-      }),
+    () => resolvePublishCommitEnv({ OPTIONS_JSON: JSON.stringify({ token: "ghs_nope" }) }),
     /Secret input "token"/u,
   );
 
@@ -568,12 +513,7 @@ test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const runAction = (script: string, env: Record<string, string>, options: object) =>
     spawnSync("bash", [path.join(REPO_ROOT, ".github/actions", script)], {
-      env: {
-        PATH: process.env.PATH,
-        HOME: dir,
-        ...env,
-        OPTIONS_JSON: JSON.stringify(options),
-      },
+      env: { PATH: process.env.PATH, HOME: dir, ...env, OPTIONS_JSON: JSON.stringify(options) },
       encoding: "utf8",
     });
 
@@ -615,7 +555,7 @@ test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
 
   const checkSchema = runAction(
     "check-jsonschema/run.sh",
-    { VERSION: "0.40.0" },
+    {},
     { files: "nonexistent-options.json", "builtin-schema": "vendor.dependabot" },
   );
   assert.equal(checkSchema.status, 1);
@@ -634,9 +574,7 @@ test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
     `#!/usr/bin/env bash\nprintf '%s\\n' "$@" >"${bumpArgsFile}"\nprintf '{"bumps":[]}\\n' >"${bumpOutDir}/results.json"\n`,
     { mode: 0o755 },
   );
-  fs.writeFileSync(path.join(shimDir, "jq"), "#!/usr/bin/env bash\necho 0\n", {
-    mode: 0o755,
-  });
+  fs.writeFileSync(path.join(shimDir, "jq"), "#!/usr/bin/env bash\necho 0\n", { mode: 0o755 });
   const bumpGhOut = path.join(dir, "bump-gh-out");
   fs.writeFileSync(bumpGhOut, "", "utf8");
   const bumpRun = runAction(
@@ -660,48 +598,6 @@ test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
   const policyIdx = bumpArgs.indexOf("--policy");
   assert.notEqual(policyIdx, -1);
   assert.equal(bumpArgs[policyIdx + 1], "custom/policy.yaml");
-
-  const armBinDir = path.join(dir, "arm-bin");
-  fs.mkdirSync(armBinDir);
-  const armArgsFile = path.join(dir, "arm-args.txt");
-  fs.writeFileSync(
-    path.join(armBinDir, "python3"),
-    `#!/usr/bin/env bash\nprintf '%s\\n' "$@" >"${armArgsFile}"\n`,
-    { mode: 0o755 },
-  );
-  fs.symlinkSync(process.execPath, path.join(armBinDir, "node"));
-  for (const tool of ["bash", "dirname"]) {
-    const toolPath = execFileSync("which", [tool], { encoding: "utf8" }).trim();
-    fs.symlinkSync(toolPath, path.join(armBinDir, tool));
-  }
-  const armRun = runAction(
-    "bump-versions/run.sh",
-    {
-      PATH: armBinDir,
-      GITHUB_ACTION_PATH: path.join(REPO_ROOT, ".github/actions/bump-versions"),
-      GITHUB_OUTPUT: bumpGhOut,
-      BUMP_COMMAND: "arm",
-      BUMP_OUT: ".work/version-bump",
-    },
-    { "pr-number": 2534, "app-slug": "melodic-version-bumps" },
-  );
-  assert.equal(armRun.status, 0, armRun.stderr);
-  const armArgs = fs.readFileSync(armArgsFile, "utf8").trim().split("\n");
-  assert.deepEqual(armArgs.slice(-5), [
-    "arm",
-    "--pr",
-    "2534",
-    "--app-slug",
-    "melodic-version-bumps",
-  ]);
-  const bumpActionYml = fs.readFileSync(
-    path.join(REPO_ROOT, ".github/actions/bump-versions/action.yml"),
-    "utf8",
-  );
-  assert.match(
-    bumpActionYml,
-    /name: Set up Python\n\s+if: \$\{\{ inputs\.command == 'prepare' \|\| inputs\.command == 'arm' \}\}/u,
-  );
 });
 
 test("runMergeCli requires --shell and known flags with a value", () => {

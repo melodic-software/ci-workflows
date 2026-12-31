@@ -24,6 +24,7 @@ const issueClient = ({
   write = async () => ({}),
   comments = [failureComment],
   posted = [],
+  removeLabel = async () => ({}),
 }) => ({
   graphql: async (query) => {
     if (!query.startsWith("query")) return write();
@@ -51,6 +52,7 @@ const issueClient = ({
   rest: {
     issues: {
       listComments() {},
+      removeLabel,
       createComment: async ({ body }) => {
         posted.push(body);
         return { data: {} };
@@ -151,12 +153,99 @@ test("a held work result reports how its work-status escalation ended", async ()
   assert.match(posted[0], /^Could not transition .* due to an API error\.$/mu);
 });
 
+const refuse = (status) => async () => {
+  throw Object.assign(new Error("refused"), { status });
+};
+
+test("a result that needs a person takes the label back, and the comment says how to go on", async () => {
+  const removed = [];
+  const remove = async (request) => removed.push(request);
+  for (const [removeLabel, line] of [
+    [remove, /not built again until somebody adds the label `run:implement`/u],
+    [refuse(404), /not built again until somebody adds the label `run:implement`/u],
+    [refuse(500), /Could not remove the label `run:implement`/u],
+  ]) {
+    const posted = [];
+    const client = issueClient({ options: ["needs-owner-decision"], posted, removeLabel });
+    await publishResult(client, { status: "needs-human" });
+    assert.equal(posted.length, 1);
+    assert.match(posted[0], line);
+  }
+  assert.deepEqual(removed, [
+    { owner: "acme", repo: "demo", issue_number: 7, name: "run:implement" },
+  ]);
+});
+
+for (const failureClass of ["max-turns", "infrastructure"]) {
+  test(`a final failure (${failureClass}) takes the label back and names the manual start`, async () => {
+    const removed = [];
+    const posted = [];
+    await failedWorkAction(failureClass, {
+      posted,
+      removeLabel: async ({ name }) => removed.push(name),
+    });
+    assert.deepEqual(removed, ["run:implement"]);
+    assert.match(
+      posted[0],
+      /does not start this issue again\. To try once more, run the workflow/u,
+    );
+    assert.doesNotMatch(posted[0], /until somebody adds the label/u);
+  });
+}
+
+for (const [failureClass, env, expected] of [
+  ["infrastructure", {}, "recorded-failure-cooldown"],
+  ["rate-limit", {}, "recorded-rate-limit-cooldown"],
+  ["max-turns", { PATCH_KIND: "checkpoint", PUSHED: "true" }, "recorded-checkpoint-continuation"],
+]) {
+  test(`a failure that is tried again (${failureClass}) keeps the label`, async () => {
+    const { publishWork } = await loadPublish();
+    const removed = [];
+    const { issueAction } = await publishWork({
+      github: issueClient({
+        comments: [],
+        removeLabel: async (request) => removed.push(request),
+      }),
+      context,
+      core,
+      env: { SELECTED_ISSUE: "7", RESOLVE_FAILURE_CLASS: failureClass, ...env },
+    });
+    assert.equal(issueAction, expected);
+    assert.deepEqual(removed, []);
+  });
+}
+
+test("a build that ends with a pull request takes the label back", async () => {
+  const removed = [];
+  const client = issueClient({ removeLabel: async (request) => removed.push(request) });
+  client.rest.pulls = { list: async () => ({ data: [{ number: 5 }] }) };
+  const { issueAction } = await publishResult(
+    client,
+    { status: "ready" },
+    { PUSHED: "true", BRANCH: "work/7" },
+  );
+  assert.equal(issueAction, "pr-opened");
+  assert.deepEqual(removed, [
+    { owner: "acme", repo: "demo", issue_number: 7, name: "run:implement" },
+  ]);
+});
+
+test("a build that closes an already fixed issue takes the label back", async () => {
+  const removed = [];
+  const client = issueClient({ removeLabel: async ({ name }) => removed.push(name) });
+  client.rest.issues.update = async () => ({});
+  const { issueAction } = await publishResult(client, { status: "already-fixed" });
+  assert.equal(issueAction, "closed-already-fixed");
+  assert.deepEqual(removed, ["run:implement"]);
+});
+
 test("a ready work result reuses the branch's open pull request", async () => {
   const heads = [];
   const created = [];
   const { prNumber, issueAction } = await publishResult(
     {
       rest: {
+        issues: { removeLabel: async () => ({}) },
         pulls: {
           list: async ({ head, state }) => {
             heads.push([head, state]);

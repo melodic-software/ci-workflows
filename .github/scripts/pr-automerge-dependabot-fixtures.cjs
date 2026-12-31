@@ -35,9 +35,7 @@ const updatesBody = (updates) =>
     .join("\n");
 
 function assertSkipped(result, reason) {
-  assert.equal(result.armCalls.length, 0);
-  assert.equal(result.notices.length, 1);
-  assert.match(result.notices[0], reason);
+  assert.match(result.reason, reason);
 }
 
 module.exports = {

@@ -18,7 +18,7 @@
       "markdown",
       "yaml"
     ],
-    "affectedTestCommand": "npm --prefix packages/automation-core run verify && bash .github/scripts/with-test-git-settings.sh node --test .github/scripts/actions-lock.test.cjs .github/scripts/repo-invariants.test.cjs .github/scripts/workflow-yaml.test.cjs .github/scripts/automation-ops.test.cjs .github/scripts/check-trusted-trigger.test.cjs .github/scripts/check-trusted-trigger-pr.test.cjs",
+    "affectedTestCommand": "npm run --silent --script-shell=bash shared-files && npm --prefix packages/automation-core run verify && bash .github/scripts/with-test-git-settings.sh node --test .github/scripts/actions-lock.test.cjs .github/scripts/repo-invariants.test.cjs .github/scripts/workflow-yaml.test.cjs .github/scripts/automation-ops.test.cjs .github/scripts/check-trusted-trigger.test.cjs .github/scripts/check-trusted-trigger-pr.test.cjs",
     "prePrCommand": "bash scripts/pre-pr-check.sh",
     "tools": [
       "shfmt",

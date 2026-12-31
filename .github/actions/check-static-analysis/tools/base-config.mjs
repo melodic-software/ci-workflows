@@ -10,7 +10,6 @@ import {
   deferTerminationSignals,
   readBaseEntry,
   repoPrefix,
-  SKIP_DIRS_PATTERN,
 } from "./git-snapshots.mjs";
 
 const MAX_LINKS_IN_PATH = 40;
@@ -21,6 +20,7 @@ function openBaseBranch(rootDir, snapshot) {
   const entries = new Map();
   return {
     listFiles: snapshot.listBaseTreeFiles,
+    isSkipped: snapshot.isSkipped,
     contains: (file) => !path.posix.join(prefix, file).startsWith("../"),
     changedFiles: [...new Set([...changedAll, ...renames.keys()])].map((file) =>
       path.posix.relative(prefix, file),
@@ -90,7 +90,7 @@ function listConfigSources(base, { isConfig, listExtended = () => [] }) {
 function listChangedConfig(base, tool) {
   const sources = listConfigSources(base, tool);
   return base.changedFiles
-    .filter((file) => sources.has(file) || (tool.isConfig(file) && !SKIP_DIRS_PATTERN.test(file)))
+    .filter((file) => sources.has(file) || (tool.isConfig(file) && !base.isSkipped(file)))
     .map((file) => ({ name: file, ...base.read(file) }));
 }
 

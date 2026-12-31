@@ -3,11 +3,6 @@
 
 /** @import { GitHubClient, MergeVariables } from "./types.ts" */
 
-const ARM_SQUASH = `mutation($id: ID!, $head: GitObjectID!) {
-  enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH, expectedHeadOid: $head}) {
-    clientMutationId
-  }
-}`;
 const ENQUEUE = `mutation($id: ID!, $head: GitObjectID!) {
   enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head}) {
     clientMutationId
@@ -27,7 +22,6 @@ function createMergeOps(app) {
   /** @param {string} query @returns {(variables: MergeVariables) => Promise<unknown>} */
   const mutation = (query) => (variables) => app.graphql(query, variables);
   return {
-    armSquash: mutation(ARM_SQUASH),
     enqueue: mutation(ENQUEUE),
     mergeSquash: mutation(MERGE_SQUASH),
     /** @param {string} id */

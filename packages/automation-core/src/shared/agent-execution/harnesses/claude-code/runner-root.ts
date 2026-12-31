@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
+import type { writeLimits } from "./shell-isolation.ts";
+
 export interface ProcReader {
   parentPid(pid: number): number | undefined;
   executable(pid: number): string | undefined;
@@ -134,7 +136,7 @@ function readDenyRules(paths: readonly string[]): string[] {
   );
 }
 
-export function containsPath(parent: string, child: string): boolean {
+function containsPath(parent: string, child: string): boolean {
   const rel = path.relative(parent, child);
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
@@ -143,6 +145,28 @@ function pathsOverlap(a: string, b: string): boolean {
   const normA = path.resolve(a);
   const normB = path.resolve(b);
   return containsPath(normA, normB) || containsPath(normB, normA);
+}
+
+export function resolveExternalPluginCandidates(
+  workingDir: string,
+  realWorkingDir: string,
+  pluginDirs: readonly string[] | undefined,
+): readonly string[] {
+  const external: string[] = [];
+  for (const dir of pluginDirs ?? []) {
+    const candidate = path.resolve(workingDir, dir);
+    const realCandidate = fs.existsSync(candidate) ? fs.realpathSync(candidate) : candidate;
+    if (realCandidate !== realWorkingDir && containsPath(realCandidate, realWorkingDir)) {
+      throw new SecurityGuardError(
+        "PLUGIN_DIR_CONTAINS_WORKING_DIR",
+        `claude-code driver refuses pluginDir "${dir}" because it is an ancestor of workingDir "${workingDir}"`,
+      );
+    }
+    if (!containsPath(realWorkingDir, realCandidate)) {
+      external.push(candidate);
+    }
+  }
+  return external;
 }
 
 export function resolveSandboxReadOnlyPaths(
@@ -194,6 +218,8 @@ export function buildClaudeSettingsDocument(params: {
   readonly sandboxEnabled: boolean;
   readonly allowedDomains: readonly string[];
   readonly denyRead: readonly string[];
+  readonly writeLimits: ReturnType<typeof writeLimits>;
+  readonly secretEnvNames: readonly string[];
   readonly readOnlyPaths: readonly string[];
   readonly permissionMode: string | undefined;
   readonly blockOutsideReads: boolean | undefined;
@@ -211,13 +237,21 @@ export function buildClaudeSettingsDocument(params: {
           sandbox: {
             enabled: true,
             allowUnsandboxedCommands: false,
+            autoAllowBashIfSandboxed: false,
             failIfUnavailable: true,
+            credentials: {
+              envVars: params.secretEnvNames.map((name) => ({ name, mode: "deny" })),
+            },
             network: { allowedDomains: params.allowedDomains },
             filesystem: {
+              allowWrite: params.writeLimits.allowed,
               denyRead: params.denyRead,
-              ...(params.readOnlyPaths.length > 0
-                ? { allowRead: params.readOnlyPaths, denyWrite: params.readOnlyPaths }
-                : {}),
+              denyWrite: [
+                ...params.denyRead,
+                ...params.writeLimits.denied,
+                ...params.readOnlyPaths,
+              ],
+              ...(params.readOnlyPaths.length > 0 ? { allowRead: params.readOnlyPaths } : {}),
             },
           },
         }
@@ -226,6 +260,8 @@ export function buildClaudeSettingsDocument(params: {
       defaultMode: params.permissionMode ?? "acceptEdits",
       deny: [...readDenyRules(params.denyRead), ...readOnlyWriteDeny, ...params.denyRules],
       disableBypassPermissionsMode: "disable",
+      // Why: the sandbox limits only the shell, and auto mode may let an edit outside the repository through.
+      blockWritesOutsideWorkingDirectories: true,
       ...(params.blockOutsideReads ? { blockReadsOutsideWorkingDirectories: true } : {}),
     },
   };

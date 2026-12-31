@@ -316,6 +316,7 @@
       "properties": {
         "category": { "$ref": "#/$defs/harnessProblemCategory" },
         "tool": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 80 },
         "silentFailure": { "type": "boolean" },
         "summary": { "type": "string", "minLength": 1, "maxLength": 300 },
         "runId": { "type": "string", "minLength": 1, "maxLength": 80 },

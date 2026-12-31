@@ -5,7 +5,7 @@ import path from "node:path";
 import process from "node:process";
 import type { TestContext } from "node:test";
 
-import type { AllowedEffect } from "#shared/kernel/index.ts";
+import type { AgentInvocation, AllowedEffect } from "#shared/kernel/index.ts";
 
 import { createExecutionPipeline, type RunAgentPipelineInput } from "../index.ts";
 import { TEST_MODELS } from "../invocation-models.fixture.ts";
@@ -15,7 +15,8 @@ const WRITE_STAGE: readonly AllowedEffect[] = ["read-only", "branch-push"];
 const READ_STAGE: readonly AllowedEffect[] = ["read-only"];
 
 function git(cwd: string, ...args: readonly string[]): string {
-  return execFileSync("git", args, {
+  // Why: the commit's own maintenance runs on in the background and deletes its lock while a test copies the repository.
+  return execFileSync("git", ["-c", "maintenance.auto=false", ...args], {
     cwd,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
@@ -90,7 +91,12 @@ async function runStage(
   root: string,
   allowedEffects: readonly AllowedEffect[],
   change: (repo: string) => void,
-  gitExecutor?: RunAgentPipelineInput["gitExecutor"],
+  {
+    invocation,
+    ...input
+  }: Partial<Omit<RunAgentPipelineInput, "invocation">> & {
+    readonly invocation?: Partial<AgentInvocation>;
+  } = {},
 ) {
   const repo = path.join(root, "repo");
   const outputDir = path.join(root, "out");
@@ -132,10 +138,11 @@ async function runStage(
         secretName: "STAGE_TOKEN",
         value: MADE_UP_TOKEN,
       },
+      ...invocation,
     },
     outputDir,
     promptText: "Implement",
-    gitExecutor,
+    ...input,
   });
   return {
     problems: runResult.harnessProblems ?? [],

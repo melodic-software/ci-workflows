@@ -56,28 +56,15 @@ function tierRoleValues(tierId: string): Record<SpilloverRoleVariable, string> {
 }
 
 function simulatedSnapshot(spendUsd: number, utcNow = MID_MONTH_UTC): BillingSnapshot {
-  return {
-    ok: true,
-    summary: buildSimulatedBillingSummary(spendUsd, DEFAULT_POLICY, utcNow),
-  };
+  return { ok: true, summary: buildSimulatedBillingSummary(spendUsd, DEFAULT_POLICY, utcNow) };
 }
 
 function overflowConfigured(spendUsd: number): OverflowBillingSnapshot {
-  return {
-    ok: true,
-    configured: true,
-    spendUsd,
-    source: "ubicloud-invoice",
-  };
+  return { ok: true, configured: true, spendUsd, source: "ubicloud-invoice" };
 }
 
 function overflowUnconfigured(): OverflowBillingSnapshot {
-  return {
-    ok: true,
-    configured: false,
-    spendUsd: null,
-    source: "ubicloud-invoice",
-  };
+  return { ok: true, configured: false, spendUsd: null, source: "ubicloud-invoice" };
 }
 
 type TransitionInput = Parameters<typeof evaluateFailoverTransition>[0];
@@ -112,10 +99,7 @@ function fakeDeps(overrides: Partial<CliDependencies> = {}) {
     },
     primaryMeter: {
       async readPrimaryBilling(policy, utcNow) {
-        return {
-          ok: true,
-          summary: buildSimulatedBillingSummary(0, policy, utcNow),
-        };
+        return { ok: true, summary: buildSimulatedBillingSummary(0, policy, utcNow) };
       },
     },
     overflowMeter: {
@@ -125,16 +109,10 @@ function fakeDeps(overrides: Partial<CliDependencies> = {}) {
         return overflowUnconfigured();
       },
     },
-    workflowDispatcher: {
-      async dispatchFreshWorkflow() {},
-    },
+    workflowDispatcher: { async dispatchFreshWorkflow() {} },
     ...overrides,
   };
-  return {
-    deps,
-    applied: () => applyCalled,
-    overflowReads: () => overflowReadCalled,
-  };
+  return { deps, applied: () => applyCalled, overflowReads: () => overflowReadCalled };
 }
 
 const LIVE_ENV = {
@@ -270,10 +248,7 @@ describe("itemized enterprise billing aggregator", () => {
     assert.equal(summary.remainingBudgetUsd, 45);
     assert.equal(summary.elapsedDaysInMonth, 15);
     assert.equal(summary.projected30DaySpendUsd, 510);
-    assert.deepEqual(summary.spendByRepository, {
-      "private-core": 120.5,
-      "private-api": 134.5,
-    });
+    assert.deepEqual(summary.spendByRepository, { "private-core": 120.5, "private-api": 134.5 });
   });
 
   test("counts a repository that GitHub no longer lists as private, and refuses to guess without any list", () => {
@@ -353,10 +328,7 @@ describe("itemized enterprise billing aggregator", () => {
           },
         ],
       },
-      {
-        policy: DEFAULT_POLICY,
-        utcNow: new Date("2026-12-25T18:00:00Z"),
-      },
+      { policy: DEFAULT_POLICY, utcNow: new Date("2026-12-25T18:00:00Z") },
     );
 
     assert.equal(midMonthStart.projected30DaySpendUsd, 72);
@@ -399,10 +371,7 @@ describe("itemized enterprise billing aggregator", () => {
           },
         ],
       },
-      {
-        policy: DEFAULT_POLICY,
-        utcNow: MID_MONTH_UTC,
-      },
+      { policy: DEFAULT_POLICY, utcNow: MID_MONTH_UTC },
     );
 
     assert.equal(steadyMonth.rolling7DayWindowDays, 7);
@@ -455,10 +424,7 @@ describe("itemized enterprise billing aggregator", () => {
           },
         ],
       },
-      {
-        policy: DEFAULT_POLICY,
-        utcNow: new Date("2026-07-05T12:00:00Z"),
-      },
+      { policy: DEFAULT_POLICY, utcNow: new Date("2026-07-05T12:00:00Z") },
     );
     assert.equal(earlyMonth.rolling7DayWindowDays, 2);
     assert.equal(earlyMonth.rolling7DaySpendUsd, 20);
@@ -468,9 +434,7 @@ describe("itemized enterprise billing aggregator", () => {
 
 describe("deterministic 3-tier failover state machine", () => {
   test("stays steady on Tier 0 at 84% spend ($252 / $300)", () => {
-    const decision = evaluate(TIER_0_ID, {
-      billing: simulatedSnapshot(252),
-    });
+    const decision = evaluate(TIER_0_ID, { billing: simulatedSnapshot(252) });
 
     assert.equal(decision.nextTierId, TIER_0_ID);
     assert.equal(decision.changed, false);
@@ -613,11 +577,7 @@ describe("deterministic 3-tier failover state machine", () => {
     const decision = evaluate(TIER_1_ID, {
       currentTierSince: new Date("2026-06-12T09:00:00Z"),
       billing: simulatedSnapshot(210),
-      overflowBilling: {
-        ok: false,
-        errorCode: "http-502",
-        errorMessage: "Bad Gateway",
-      },
+      overflowBilling: { ok: false, errorCode: "http-502", errorMessage: "Bad Gateway" },
     });
 
     assert.equal(decision.nextTierId, TIER_1_ID);
@@ -645,26 +605,10 @@ describe("deterministic 3-tier failover state machine", () => {
 
   test("resets cleanly to Tier 0 on new UTC month from both Tier 1 overflow and Pause", () => {
     const cases = [
-      {
-        from: TIER_1_ID,
-        since: "2026-06-28T09:00:00Z",
-        now: "2026-07-01T00:05:00Z",
-      },
-      {
-        from: TIER_1_ID,
-        since: "2026-12-29T09:00:00Z",
-        now: "2027-01-03T06:00:00Z",
-      },
-      {
-        from: PAUSE_ID,
-        since: "2026-06-28T09:00:00Z",
-        now: "2026-07-02T06:00:00Z",
-      },
-      {
-        from: PAUSE_ID,
-        since: "2026-06-30T23:59:59Z",
-        now: "2026-07-19T06:00:00Z",
-      },
+      { from: TIER_1_ID, since: "2026-06-28T09:00:00Z", now: "2026-07-01T00:05:00Z" },
+      { from: TIER_1_ID, since: "2026-12-29T09:00:00Z", now: "2027-01-03T06:00:00Z" },
+      { from: PAUSE_ID, since: "2026-06-28T09:00:00Z", now: "2026-07-02T06:00:00Z" },
+      { from: PAUSE_ID, since: "2026-06-30T23:59:59Z", now: "2026-07-19T06:00:00Z" },
     ];
     for (const { from, since, now } of cases) {
       const utcNow = new Date(now);
@@ -714,11 +658,7 @@ describe("deterministic 3-tier failover state machine", () => {
 
   test("fails closed on primary billing API error, holding current tier with zero patches", () => {
     const decision = evaluate(PAUSE_ID, {
-      billing: {
-        ok: false,
-        errorCode: "http-503",
-        errorMessage: "Service Unavailable",
-      },
+      billing: { ok: false, errorCode: "http-503", errorMessage: "Service Unavailable" },
     });
 
     assert.equal(decision.nextTierId, PAUSE_ID);
@@ -732,11 +672,7 @@ describe("deterministic 3-tier failover state machine", () => {
 
   test("still trips Tier 1 overflow to pause at $40 during a GitHub primary billing API outage", () => {
     const decision = evaluate(TIER_1_ID, {
-      billing: {
-        ok: false,
-        errorCode: "http-503",
-        errorMessage: "Service Unavailable",
-      },
+      billing: { ok: false, errorCode: "http-503", errorMessage: "Service Unavailable" },
       overflowBilling: overflowConfigured(40),
     });
 
@@ -757,10 +693,7 @@ describe("deterministic 3-tier failover state machine", () => {
   test("supports manual override and rollback without touching HOSTED_* roles", () => {
     const rollback = evaluate(PAUSE_ID, {
       billing: simulatedSnapshot(280),
-      manualOverride: {
-        targetTierId: TIER_0_ID,
-        reason: "operator emergency rollback",
-      },
+      manualOverride: { targetTierId: TIER_0_ID, reason: "operator emergency rollback" },
     });
 
     assert.equal(rollback.nextTierId, TIER_0_ID);
@@ -807,10 +740,7 @@ describe("fresh-event requeue planner", () => {
   };
 
   test("plans fresh workflow_dispatch for spending-limit zero-step casualties and enforces max_requeues=1", () => {
-    const duplicateSameBatch: CasualtyRunCandidate = {
-      ...baseCasualty,
-      runId: 1002,
-    };
+    const duplicateSameBatch: CasualtyRunCandidate = { ...baseCasualty, runId: 1002 };
     const alreadyRequeuedPreviously: CasualtyRunCandidate = {
       ...baseCasualty,
       runId: 1003,
@@ -824,10 +754,7 @@ describe("fresh-event requeue planner", () => {
 
     const plan = planFreshEventRequeues(
       [baseCasualty, duplicateSameBatch, alreadyRequeuedPreviously],
-      {
-        maxRequeuesPerRunKey: 1,
-        priorRequeueCounts: { [priorKey]: 1 },
-      },
+      { maxRequeuesPerRunKey: 1, priorRequeueCounts: { [priorKey]: 1 } },
     );
 
     assert.equal(plan.dispatches.length, 1);
@@ -847,24 +774,14 @@ describe("fresh-event requeue planner", () => {
         ...baseCasualty,
         runId: 2002,
         jobs: [
-          {
-            name: "Test",
-            conclusion: "failure",
-            stepsCount: 4,
-            annotations: ["spending limit"],
-          },
+          { name: "Test", conclusion: "failure", stepsCount: 4, annotations: ["spending limit"] },
         ],
       },
       {
         ...baseCasualty,
         runId: 2003,
         jobs: [
-          {
-            name: "Test",
-            conclusion: "failure",
-            stepsCount: 0,
-            annotations: ["runner offline"],
-          },
+          { name: "Test", conclusion: "failure", stepsCount: 0, annotations: ["runner offline"] },
         ],
       },
       { ...baseCasualty, runId: 2004, supportsWorkflowDispatch: false },
@@ -973,10 +890,7 @@ describe("CLI orchestration, fail-closed guards, and summary rendering", () => {
     assert.match(formatted, /RUNNER_ROLE_HOSTED_LIGHT/u);
     assert.match(
       serializeGitHubOutputs({
-        decision: evaluate(TIER_0_ID, {
-          currentRoleValues: {},
-          billing: simulatedSnapshot(100),
-        }),
+        decision: evaluate(TIER_0_ID, { currentRoleValues: {}, billing: simulatedSnapshot(100) }),
         requeuePlan: planFreshEventRequeues([]),
         dryRun: true,
         appliedPatchCount: 0,

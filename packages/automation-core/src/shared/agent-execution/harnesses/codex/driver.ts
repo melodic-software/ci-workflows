@@ -34,7 +34,10 @@ const CLAUDE_MODEL_PATTERN = /^(?:haiku|sonnet|opus|best|claude-)/iu;
 
 const TRUSTED_OAUTH_FILE_STAGES: ReadonlySet<string> = new Set(["work-implementation"]);
 
-function buildCodexConfigToml(effort: string | undefined, deadlineEpochMs?: number): string {
+function buildCodexConfigToml(
+  effort: string | undefined,
+  shellVariables: Readonly<Record<string, string>>,
+): string {
   const lines = ['web_search = "disabled"'];
   if (effort !== undefined && effort.trim() !== "") {
     lines.push(`model_reasoning_effort = ${JSON.stringify(effort.trim())}`);
@@ -49,13 +52,10 @@ function buildCodexConfigToml(effort: string | undefined, deadlineEpochMs?: numb
     'inherit = "core"',
     'exclude = ["CODEX_AUTH_JSON", "CODEX_HOME", "OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"]',
   );
-  if (deadlineEpochMs !== undefined && Number.isFinite(deadlineEpochMs)) {
-    lines.push(
-      "",
-      "[shell_environment_policy.set]",
-      `AUTOMATION_DEADLINE_EPOCH_MS = ${JSON.stringify(String(deadlineEpochMs))}`,
-    );
-  }
+  const settings = Object.entries(shellVariables).map(
+    ([name, value]) => `${name} = ${JSON.stringify(value)}`,
+  );
+  if (settings.length > 0) lines.push("", "[shell_environment_policy.set]", ...settings);
   lines.push("");
   return lines.join("\n");
 }
@@ -280,27 +280,30 @@ export const codexDriver: HarnessDriver = Object.freeze({
         discloseLimits.deadlineAt === undefined
           ? Number.NaN
           : Date.parse(discloseLimits.deadlineAt);
-      layout.writeFile(
-        path.join("home", ".codex", "config.toml"),
-        buildCodexConfigToml(
-          invocation.effort,
-          Number.isFinite(deadlineEpochMs) ? deadlineEpochMs : undefined,
-        ),
-      );
+      const deadlineVariable: Readonly<Record<string, string>> = Number.isFinite(deadlineEpochMs)
+        ? { AUTOMATION_DEADLINE_EPOCH_MS: String(deadlineEpochMs) }
+        : {};
       const env = buildIsolatedDriverEnv({
         baseEnv: input.baseEnv,
         layout,
         invocation: envInvocation,
         driverVars: {
           AUTOMATION_HARNESS_MANIFEST: manifestPath,
-          ...(Number.isFinite(deadlineEpochMs)
-            ? { AUTOMATION_DEADLINE_EPOCH_MS: String(deadlineEpochMs) }
-            : {}),
+          ...deadlineVariable,
           CODEX_HOME: codexHome,
           ...extraDriverVars,
         },
       });
 
+      const { standardsDir } = invocation;
+      layout.writeFile(
+        path.join("home", ".codex", "config.toml"),
+        buildCodexConfigToml(invocation.effort, {
+          ...deadlineVariable,
+          ...(env.GITHUB_ACTIONS === undefined ? {} : { GITHUB_ACTIONS: env.GITHUB_ACTIONS }),
+          ...(standardsDir === undefined ? {} : { STANDARDS_DIR: standardsDir }),
+        }),
+      );
       return Object.freeze({
         harness: "codex" as const,
         command: "codex",

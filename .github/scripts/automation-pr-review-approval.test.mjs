@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+
+import { publishPrVerdict } from "./automation-pr-review-ops.mjs";
+
+const HEAD = "b".repeat(40);
+
+async function publish({ environment = "", ...reduced }) {
+  const labels = [];
+  const failures = [];
+  const outputs = {};
+  await publishPrVerdict({
+    github: {
+      rest: {
+        issues: { addLabels: async (request) => labels.push(...request.labels) },
+      },
+    },
+    context: { repo: { owner: "acme", repo: "app" } },
+    core: {
+      info: () => {},
+      notice: () => {},
+      warning: () => {},
+      exportVariable: () => {},
+      setOutput: (name, value) => {
+        outputs[name] = value;
+      },
+      setFailed: (message) => failures.push(message),
+    },
+    env: {
+      PR_NUMBER: "9",
+      HEAD_SHA: HEAD,
+      CTX_RESULT: "success",
+      APPROVAL_ENVIRONMENT: environment,
+      REDUCED_JSON: JSON.stringify({
+        codeVerdict: "pass",
+        securityVerdict: "pass",
+        specStatus: "skip",
+        holdReasons: ["merge risk"],
+        ...reduced,
+      }),
+    },
+  });
+  return { labels, failures: failures.length, approval: outputs["approval-environment"] };
+}
+
+describe("a held pull request waits in exactly one place", () => {
+  const hold = { pipelineOutcome: "hold", shouldSetFailed: true, mergeRiskHold: true };
+  const byLabel = { labels: ["needs-human"], failures: 0, approval: undefined };
+  for (const [name, scenario, expected] of [
+    [
+      "in the approval environment, without a label and without a failure",
+      { ...hold, environment: "merge-approval", releaseOffered: true },
+      { labels: [], failures: 0, approval: "merge-approval" },
+    ],
+    ["under the label without an environment", { ...hold, releaseOffered: true }, byLabel],
+    [
+      "under the label when the review offers no release",
+      { ...hold, environment: "merge-approval", releaseOffered: false },
+      byLabel,
+    ],
+  ]) {
+    test(name, async () => {
+      assert.deepEqual(await publish(scenario), expected);
+    });
+  }
+
+  test("asks for no approval after a pass", async () => {
+    const { labels, approval } = await publish({
+      environment: "merge-approval",
+      pipelineOutcome: "pass",
+      mergeRiskHold: false,
+      releaseOffered: false,
+    });
+    assert.deepEqual({ labels, approval }, { labels: [], approval: undefined });
+  });
+});

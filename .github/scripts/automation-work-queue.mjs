@@ -4,9 +4,11 @@ import process from "node:process";
 
 import { DEFAULT_WORK_STATUS_FIELD } from "#automation-core/capabilities/work-admission";
 import { DEFAULT_AUTOMATION_CONFIG } from "#automation-core/config";
+import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { readIssueHold } from "./automation-issue-hold.mjs";
+import { hasActiveImplementation, isSharedRun } from "./automation-shared-runs.mjs";
 import { isTrustedAuthor } from "./automation-work-comments.mjs";
 import {
   collectIssueDependencies,
@@ -37,10 +39,10 @@ export const WORK_READY_ISSUES_FALLBACK_QUERY =
   "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } } }";
 
 export const WORK_EXPLICIT_ISSUE_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
 
 export const WORK_EXPLICIT_ISSUE_FALLBACK_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
 
 export const WORK_ISSUE_COMMENTS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { issue(number: $number) { comments(last: 100, before: $cursor) { pageInfo { hasPreviousPage startCursor } nodes { databaseId author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation editor { __typename login } lastEditedAt createdAt body bodyText } } } } }";
@@ -286,7 +288,8 @@ async function readCurrentWorkflowId(github, context) {
   return currentRun.data?.workflow_id ?? null;
 }
 
-function shouldCountActiveRun(run, currentWorkflowId, currentRunId) {
+function shouldCountActiveRun(run, currentWorkflowId, currentRunId, countsEverySharedRun) {
+  if (run && isSharedRun(run)) return countsEverySharedRun || run.id < currentRunId;
   if (!run || run.id === currentRunId) return false;
   if (currentWorkflowId !== null && run.workflow_id === currentWorkflowId) {
     return run.id < currentRunId;
@@ -310,7 +313,7 @@ async function collectPaginatedRuns({ listPage, filterRun, runsById }) {
   return hitCap;
 }
 
-async function fetchActiveWorkflowRuns(github, context, currentWorkflowId) {
+async function fetchActiveWorkflowRuns(github, context, currentWorkflowId, countsEverySharedRun) {
   const runsById = new Map();
   const hasRepoList = typeof github.rest?.actions?.listWorkflowRunsForRepo === "function";
   const hasWorkflowList =
@@ -324,7 +327,8 @@ async function fetchActiveWorkflowRuns(github, context, currentWorkflowId) {
           per_page: ACTIVE_RUN_PAGE_SIZE,
           page,
         }),
-      filterRun: (run) => shouldCountActiveRun(run, currentWorkflowId, context.runId),
+      filterRun: (run) =>
+        shouldCountActiveRun(run, currentWorkflowId, context.runId, countsEverySharedRun),
       runsById,
     });
     if (!hitCap || !hasWorkflowList) return runsById;
@@ -345,12 +349,29 @@ async function fetchActiveWorkflowRuns(github, context, currentWorkflowId) {
   return runsById;
 }
 
-export async function listActiveWork({ github, context, core }) {
+export async function listActiveWork({ github, context, core, countsEverySharedRun = false }) {
   const activeWork = [];
   try {
     const currentWorkflowId = await readCurrentWorkflowId(github, context);
-    const runsById = await fetchActiveWorkflowRuns(github, context, currentWorkflowId);
+    const runsById = await fetchActiveWorkflowRuns(
+      github,
+      context,
+      currentWorkflowId,
+      countsEverySharedRun,
+    );
     for (const run of runsById.values()) {
+      if (
+        isSharedRun(run) &&
+        !(await hasActiveImplementation({
+          github,
+          repo: context.repo,
+          run,
+          core,
+          retry: withBoundedRetry,
+        }))
+      ) {
+        continue;
+      }
       const issueNumber = await resolveActiveRunIssueNumber(
         github,
         context.repo,
@@ -582,7 +603,14 @@ export async function readExplicitItem({ github, repo, issue, node, statusField 
 
 async function pickIfEligible({ item, issue, name, openIds, ...intake }) {
   const { github, repo, core, trustedList, policyConfig, nowMs } = intake;
-  const eligibility = judgeWorkItem(item, { policyConfig, openIds, nowMs });
+  if (!item.labels.includes(RUN_IMPLEMENT_LABEL)) {
+    core?.info?.(`Skipping ${name} #${item.number}: it has no ${RUN_IMPLEMENT_LABEL} label.`);
+    return [];
+  }
+  const eligibility = judgeWorkItem(
+    { ...item, dispatch: { ready: true } },
+    { policyConfig, openIds, nowMs },
+  );
   if (!eligibility.eligible) {
     core?.info?.(`Skipping ${name} #${item.number}: ${eligibility.reason}.`);
     return [];
@@ -624,7 +652,8 @@ async function pickExplicitIssue({ number, ...intake }) {
       labels: queued.labels,
       blockedBy: node.blockedBy?.nodes || [],
     });
-    const item = { ...queued, number: node.number ?? number, deps, latestFailure };
+    const state = readIssueState(node);
+    const item = { ...queued, state, number: node.number ?? number, deps, latestFailure };
     return pickIfEligible({ ...intake, item, issue: node, name, openIds });
   }
   const issue = await loadExplicitIssue({ github, repo, number });
@@ -650,7 +679,7 @@ async function pickReadyIssues({ openPullRequests, ...intake }) {
   const openIds = toWorkItemIds(openIssueNumbers);
   const candidates = [];
   for (const issue of issues) {
-    if (!issue || readIssueField(issue, statusField.toLowerCase()) !== "agent-ready") continue;
+    if (!readLabelNames(issue?.labels?.nodes).includes(RUN_IMPLEMENT_LABEL)) continue;
     const item = readQueuedItem(issue, { statusField, openIssueNumbers });
     const isBlocked =
       item.size === "large" || item.openSubIssuesCount > 0 || item.deps.blockedByCount > 0;

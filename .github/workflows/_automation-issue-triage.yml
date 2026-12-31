@@ -1,0 +1,95 @@
+name: Automation Issue Triage
+
+on:
+  workflow_call:
+    outputs:
+      proceed:
+        description: "`true` when the trigger may start triage."
+        value: ${{ jobs.verify-trigger.outputs.proceed }}
+    secrets:
+      ISSUE_LANE_CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
+      AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN:
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: on-issue-triage-${{ github.event.inputs['issue-number'] || github.event.issue.number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  verify-trigger:
+    name: Verify Trigger
+    if: >-
+      vars.AUTOMATION_LANES_ENABLED == 'true' &&
+      vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+    uses: $/.github/workflows/verify-trigger.yml
+    with:
+      options-json: ${{ format('{{"bot-sender-ids":{0}}}', toJSON(github.event.sender.login == 'github-actions[bot]' && format('{0}', github.event.sender.id) || '')) }}
+
+  triage-work-item:
+    name: Triage Work Item
+    needs: [verify-trigger]
+    if: ${{ !cancelled() && needs.verify-trigger.outputs.proceed == 'true' }}
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    uses: $/.github/workflows/triage-work-item.yml
+    with:
+      issue-number: ${{ github.event.inputs['issue-number'] || format('{0}', github.event.issue.number) }}
+      options-json: ${{ format('{{"role":"issue-lane","skip-handoff-artifact":true,"config-path":"automation.json","broker-url":{0},"broker-audience":{1},"traceparent":{2}}}', toJSON(vars.LANES_BROKER_URL), toJSON(vars.LANES_BROKER_AUDIENCE), toJSON(needs.verify-trigger.outputs.traceparent)) }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.ISSUE_LANE_CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+
+  explore:
+    name: Explore
+    needs: [verify-trigger, triage-work-item]
+    if: >-
+      !cancelled() &&
+      needs.triage-work-item.outputs.should-invoke-investigation == 'true' &&
+      (needs.triage-work-item.outputs.investigation-command == 'needs-exploration' ||
+      needs.triage-work-item.outputs.investigation-command == 'all')
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    uses: $/.github/workflows/explore.yml
+    with:
+      issue-number: ${{ needs.triage-work-item.outputs.issue-number }}
+      options-json: ${{ format('{{"command-label":"needs-exploration","role":"automations","config-path":"automation.json","broker-url":{0},"broker-audience":{1},"traceparent":{2}}}', toJSON(vars.LANES_BROKER_URL), toJSON(vars.LANES_BROKER_AUDIENCE), toJSON(needs.triage-work-item.outputs.traceparent || needs.verify-trigger.outputs.traceparent)) }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+
+  research:
+    name: Research
+    needs: [verify-trigger, triage-work-item]
+    if: >-
+      !cancelled() &&
+      needs.triage-work-item.outputs.should-invoke-investigation == 'true' &&
+      (needs.triage-work-item.outputs.investigation-command == 'needs-research' ||
+      needs.triage-work-item.outputs.investigation-command == 'all')
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    uses: $/.github/workflows/research.yml
+    with:
+      issue-number: ${{ needs.triage-work-item.outputs.issue-number }}
+      options-json: ${{ format('{{"command-label":"needs-research","role":"automations","config-path":"automation.json","broker-url":{0},"broker-audience":{1},"traceparent":{2}}}', toJSON(vars.LANES_BROKER_URL), toJSON(vars.LANES_BROKER_AUDIENCE), toJSON(needs.triage-work-item.outputs.traceparent || needs.verify-trigger.outputs.traceparent)) }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}

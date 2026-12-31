@@ -78,6 +78,7 @@ test("read-only harness-problem MCP handler records structured entries and refus
   });
   assert.ok(callRes?.result);
   assert.equal((callRes.result as { isError: boolean }).isError, false);
+  assert.match(JSON.stringify(callRes.result), /names no subject/u);
   const lines = fs.readFileSync(sinkFile, "utf8").trim().split("\n");
   assert.equal(lines.length, 1);
   const firstLine = lines[0];

@@ -15,7 +15,7 @@ import {
   parsePromptSections,
   stripBiDiControlChars,
 } from "#shared/presentation/index.ts";
-import { renderPublisherPaths } from "#shared/presentation/publisher-paths.ts";
+import { readOutputSchema } from "#shared/runtime/index.ts";
 
 export const ALLOWED_EFFECTS: ReadonlySet<string> = new Set(KERNEL_ALLOWED_EFFECTS);
 export { KEBAB_CASE_PATTERN };
@@ -50,7 +50,7 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 function validateOutputSchemaFile(schemaPath: string, stem: string, errors: string[]): void {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(schemaPath, "utf8"));
+    parsed = readOutputSchema(schemaPath);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     errors.push(`${stem}.manifest.json: outputSchema is invalid JSON (${message})`);
@@ -185,7 +185,7 @@ function validatePromptFile(
   warnings: string[],
 ): void {
   const { mdPath, entryName, budgetBytes, sections } = input;
-  const mdText = renderPublisherPaths(readFileSync(mdPath, "utf8"));
+  const mdText = readFileSync(mdPath, "utf8");
   const size = Buffer.byteLength(mdText);
   if (size === 0) {
     errors.push(`${entryName}: prompt file is empty`);

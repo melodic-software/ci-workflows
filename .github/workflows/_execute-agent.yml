@@ -108,6 +108,9 @@ on:
       harness-problems-json:
         description: JSON array of bounded, redacted harness problems reported by the stage.
         value: ${{ jobs.run-agent.outputs.harness-problems-json }}
+      has-harness-problem-reports:
+        description: "`true` when the stage uploaded harness problem reports with a fingerprint, else empty."
+        value: ${{ jobs.run-agent.outputs.has-harness-problem-reports }}
 
 permissions:
   contents: read
@@ -140,6 +143,7 @@ jobs:
       otel-artifact: ${{ steps.emit-telemetry.outputs.artifact-name }}
       harness-problems: ${{ steps.publish-output.outputs.harness-problems }}
       harness-problems-json: ${{ steps.publish-output.outputs.harness-problems-json }}
+      has-harness-problem-reports: ${{ steps.publish-output.outputs.has-harness-problem-reports }}
     steps:
       - name: Resolve workflow options
         id: opts
@@ -223,6 +227,13 @@ jobs:
           command: ensure-check-tools
           write-summary: "false"
 
+      - name: Download shared files
+        id: shared-files
+        if: ${{ steps.checkout.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: $/.github/actions/download-shared-files
+
       - name: Clear context folder
         shell: bash
         run: rm -rf .automation-context
@@ -243,12 +254,19 @@ jobs:
 
       - name: Flatten partition context directory
         if: ${{ steps.opts.outputs.context-artifact != '' && steps.opts.outputs.context-subdir != '' }}
-        shell: bash
         env:
           SUBDIR: ${{ steps.opts.outputs.context-subdir }}
-        run: |
-          set -euo pipefail
-          [[ ! -d ".automation-context/$SUBDIR" ]] || cp -f ".automation-context/$SUBDIR"/* .automation-context/
+        run: '[[ ! -d ".automation-context/$SUBDIR" ]] || cp -f ".automation-context/$SUBDIR"/* .automation-context/'
+
+      - name: Tell the agent about the shared files
+        if: ${{ steps.shared-files.outcome == 'failure' || steps.shared-files.outputs.found == 'true' }}
+        continue-on-error: true
+        uses: $/.github/actions/run-automation-script
+        env:
+          SHARED_FILES_OUTCOME: ${{ steps.shared-files.outcome }}
+        with:
+          runner: bash
+          script: agent-stage-describe-shared-files.sh
 
       - name: Resolve stage prompt, trace context, and provider
         id: prepare
@@ -317,7 +335,7 @@ jobs:
 
       - name: Install the repository's locked packages
         if: ${{ steps.opts.outputs.export-patch == 'true' || inputs.stage == 'spec-verify' || inputs.install-packages == true }}
-        continue-on-error: ${{ inputs.stage == 'pull-request-unblocking' }}
+        continue-on-error: ${{ inputs.stage == 'pull-request-unblocking' || steps.opts.outputs.prior-patch-artifact != '' || (inputs.stage == 'work-implementation' && steps.opts.outputs.checkout-ref != github.sha) }}
         timeout-minutes: 20
         uses: $/.github/actions/install-agent-packages
 
@@ -343,6 +361,7 @@ jobs:
           AUTOMATION_INVOKE_CREDENTIAL_KIND: ${{ steps.prepare.outputs.provider-fallback-applied == 'true' && 'subscription' || steps.opts.outputs.credential-kind }}
           AUTOMATION_INVOKE_PROMPT_PATH: ${{ steps.prepare.outputs.resolved-prompt-file || steps.opts.outputs.prompt-file }}
           AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH: ${{ steps.standards.outputs.path }}/components/global-agent-instructions/instructions.md
+          AUTOMATION_INVOKE_STANDARDS_DIR: ${{ steps.standards.outputs.path }}
           AUTOMATION_INVOKE_SCHEMA_PATH: ${{ steps.prepare.outputs.resolved-schema-file || steps.opts.outputs.json-schema-file }}
           AUTOMATION_INVOKE_STAGE: ${{ inputs.stage }}
           AUTOMATION_INVOKE_ROLE: ${{ inputs.role }}
@@ -397,6 +416,10 @@ jobs:
         with:
           runner: bash
           script: agent-stage-normalize-outputs.sh
+
+      - name: Upload the videos and images of the agent
+        if: ${{ !cancelled() && env.PLAYWRIGHT_BROWSERS_PATH != '' && steps.normalize.outputs.execution-file-clean == 'true' }}
+        uses: $/.github/actions/upload-agent-media
 
       - name: Export workspace patch
         id: export-patch

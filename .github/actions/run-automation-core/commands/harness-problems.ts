@@ -8,12 +8,14 @@ import {
 } from "#automation-core/presentation";
 import {
   deduplicateHarnessProblems,
+  fingerprintHarnessProblem,
   formatHarnessProblemText,
   HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
   type HarnessProblemInput,
   isHarnessProblemInput,
   readHarnessProblemsJsonlFile,
   sanitizeHarnessProblemLine,
+  sanitizeHarnessProblemV1,
   sanitizeTelemetryHarnessProblems,
 } from "#automation-core/telemetry";
 import type { HarnessProblemEntry } from "#automation-core/types";
@@ -100,6 +102,38 @@ function readMidRunSinkProblems(workspaceDir: string): readonly RawProblem[] {
   return [...fromRunnerTemp, ...fromWorkspace];
 }
 
+interface HarnessProblemReport {
+  readonly fingerprint: string;
+  readonly stage: string;
+  readonly category: string;
+  readonly subject: string;
+  readonly summary: string;
+}
+
+function reportsWithFingerprint(
+  stage: string,
+  problems: readonly RawProblem[],
+): readonly HarnessProblemReport[] {
+  const reports = new Map<string, HarnessProblemReport>();
+  for (const raw of problems) {
+    const problem = typeof raw === "string" ? null : sanitizeHarnessProblemV1(raw);
+    const fingerprint = fingerprintHarnessProblem(problem?.subject);
+    const [summary] = sanitizeTelemetryHarnessProblems(problem ? [problem.summary] : []) ?? [];
+    if (
+      problem?.subject === undefined ||
+      fingerprint === undefined ||
+      summary === undefined ||
+      reports.has(fingerprint) ||
+      disclosesSecurityFinding(`${problem.subject} ${summary}`)
+    ) {
+      continue;
+    }
+    const { category, subject } = problem;
+    reports.set(fingerprint, { fingerprint, stage, category, subject, summary });
+  }
+  return [...reports.values()].slice(0, MAX_HARNESS_PROBLEMS);
+}
+
 function escapeMarkdown(text: string): string {
   return text.replace(/[&<>`*_[\]|\\]/gu, (ch) =>
     ch === "&" ? "&amp;" : ch === "<" ? "&lt;" : ch === ">" ? "&gt;" : `\\${ch}`,
@@ -115,8 +149,10 @@ function handleReportHarnessProblems(ctx: CommandExecutionContext): CommandResul
   const midRunSink = readMidRunSinkProblems(hasRunResult ? "" : ctx.workspaceDir);
   const stage = ctx.stage || "stage";
   const isScan = filtersSecurityDisclosures(stage);
+  const reported = [...supplemental, ...primary, ...midRunSink];
+  const reports = reportsWithFingerprint(stage, reported);
   const collected = readHarnessProblems(
-    { harnessProblems: [...supplemental, ...primary, ...midRunSink] },
+    { harnessProblems: reported },
     isScan ? Number.MAX_SAFE_INTEGER : undefined,
   );
   const problems = isScan
@@ -136,6 +172,7 @@ function handleReportHarnessProblems(ctx: CommandExecutionContext): CommandResul
       "result-json": JSON.stringify({ harnessProblems: problems }),
       "harness-problems": String(problems.length),
       "harness-problems-json": JSON.stringify(telemetryProblems),
+      "harness-problem-reports": reports.length === 0 ? "" : JSON.stringify(reports),
     },
     summaryMarkdown: problems.length === 0 ? "" : summaryLines.join("\n"),
   };

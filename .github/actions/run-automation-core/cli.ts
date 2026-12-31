@@ -11,6 +11,7 @@ import {
   buildStepContext,
   type CommandExecutionContext,
   type CommandResult,
+  type ExecutedBatchStep,
   finalizeBatchResult,
   readBatchSteps,
 } from "./commands/batch.ts";
@@ -48,7 +49,7 @@ export async function executeCommandAsync(params: CommandParams): Promise<Comman
   const ctx = buildContext(params);
   if (ctx.command === "batch") {
     const steps = readBatchSteps(ctx.payloadFile, ctx.payload);
-    const executed = [];
+    const executed: ExecutedBatchStep[] = [];
     for (const step of steps) {
       const res = await executeCommandAsync(buildStepContext(ctx, step));
       executed.push({ id: step.id, command: step.command, ...res });
