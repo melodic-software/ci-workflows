@@ -32,11 +32,7 @@ const START = { type: "system", subtype: "init", model: "claude-opus-4-6" };
 const RETRY = { type: "system", subtype: "api_retry" };
 const limitEvent = (info: object) => ({ type: "rate_limit_event", rate_limit_info: info });
 const rejected = (resetsAt?: string, rateLimitType = "seven_day") =>
-  limitEvent({
-    status: "rejected",
-    rateLimitType,
-    ...(resetsAt && { resetsAt: epoch(resetsAt) }),
-  });
+  limitEvent({ status: "rejected", rateLimitType, ...(resetsAt && { resetsAt: epoch(resetsAt) }) });
 const ended = (status: number, text: string) => ({
   type: "result",
   subtype: "success",

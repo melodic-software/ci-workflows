@@ -10,9 +10,7 @@ const limitEvent = fc.record({
   rate_limit_info: fc.record({
     status: fc.constantFrom("allowed", "allowed_warning", "rejected"),
     rateLimitType: fc.constantFrom("five_hour", "seven_day", "a_new_window"),
-    resetsAt: fc.option(fc.integer({ min: 1_780_000_000, max: 1_900_000_000 }), {
-      nil: undefined,
-    }),
+    resetsAt: fc.option(fc.integer({ min: 1_780_000_000, max: 1_900_000_000 }), { nil: undefined }),
   }),
 });
 const RETRY = { type: "system", subtype: "api_retry" };
