@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { changeFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
+import { changeFixtureRepo, writePinnedTool, writeStandards } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const FINDS_DOUBLE_SPACES_UNLESS_CONFIGURED = `#!${process.execPath}
@@ -155,7 +155,7 @@ function change(t, scenario) {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-language-bin-"));
   writePinnedTool(bin, "sqruff", FINDS_DOUBLE_SPACES_UNLESS_CONFIGURED);
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-language-std-"));
-  writeFiles(standardsDir, {
+  writeStandards(standardsDir, {
     "components/complexipy/complexipy.toml": `max-complexity-allowed = ${COMPLEXITY_LIMIT}\n`,
     "components/lefthook/sqruff.cfg": "[sqruff]\nlarge_file_skip_byte_limit = 0\n",
   });

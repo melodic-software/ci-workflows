@@ -3,8 +3,8 @@ import path from "node:path";
 
 import {
   REPO_CODE_STATIC_ANALYSIS_TOOLS,
-  STANDARDS_READING_STATIC_ANALYSIS_TOOLS,
   STATIC_ANALYSIS_TOOL_REGISTRY,
+  STATIC_ANALYSIS_TOOLS,
 } from "#automation-core/types";
 
 import { listRepoFiles } from "../check-static-analysis/tools/git-snapshots.mjs";
@@ -46,7 +46,7 @@ export const STANDARDS_READING_CHECKS = [
   "policy-ratchets",
   "managed-files-guard",
   "zizmor",
-  ...STANDARDS_READING_STATIC_ANALYSIS_TOOLS,
+  ...STATIC_ANALYSIS_TOOLS,
   "psscriptanalyzer",
 ] as const;
 
