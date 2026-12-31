@@ -98,7 +98,6 @@ async function runAgent(
       maxTurns: 20,
       maxSubagents,
       tools: ["Read", "Bash"],
-      // Auto mode: https://code.claude.com/docs/en/permission-modes
       permissionMode: "acceptEdits",
       allowedTools: ["Read", "Bash", "Workflow"],
       disallowedTools: ["Bash(git push *)"],
