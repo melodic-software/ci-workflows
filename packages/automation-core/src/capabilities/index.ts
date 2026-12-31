@@ -112,7 +112,6 @@ export {
   isBaseBranchReviewEvent,
   isDependabotCarryForwardDisallowed,
   isPriorReviewRunCandidate,
-  isQuotaOnlyLegFailure,
   isReviewCoverageComplete,
   isSecuritySensitiveChange,
   isStrictlyDocOnlyFile,
