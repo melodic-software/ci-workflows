@@ -60,6 +60,16 @@ export interface WebAccessReport {
   readonly problem: string | undefined;
 }
 
+export interface SubagentTranscripts {
+  readonly lines: readonly string[];
+  readonly leftOut: number;
+}
+
+export interface SubagentSupport {
+  createCounter(): (line: string) => number;
+  readTranscripts(homeDir: string, maxBytes: number): SubagentTranscripts;
+}
+
 export interface HarnessDriver {
   readonly id: HarnessId;
   readonly supportsNativeOutputSchema: boolean;
@@ -67,6 +77,7 @@ export interface HarnessDriver {
   readonly ownedConfigKeys: readonly string[];
   readonly failureClassificationPolicy?: HarnessFailureClassificationPolicy | undefined;
   readonly mutatingTools: readonly string[];
+  readonly subagents?: SubagentSupport | undefined;
   resolveTools(requestedTools: readonly string[]): readonly string[];
   parseStream(stdout: string, stdoutCut?: boolean): ParsedStreamResult;
   inspectWebAccess?(

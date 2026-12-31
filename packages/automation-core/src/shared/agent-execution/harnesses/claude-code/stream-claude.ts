@@ -1,3 +1,5 @@
+import type { AgentUsage } from "#shared/kernel/index.ts";
+
 import { buildRateLimitEvent, toCanonicalTranscriptUsage } from "../../canonical-transcript.ts";
 import type { LiveLogEntry, LiveLogParsedLine } from "../../live-log.ts";
 import {
@@ -20,13 +22,17 @@ function messageBlocks(obj: Record<string, unknown>): readonly Record<string, un
   return Array.isArray(content) ? content.map(asRecord).filter((block) => block !== null) : [];
 }
 
+const fromSubagent = (obj: Record<string, unknown>): boolean =>
+  typeof obj.parent_tool_use_id === "string";
+
 function recordClaudeAssistantBlock(
   state: MutableParseState,
   block: Record<string, unknown>,
   model: string | undefined,
+  isAnswer: boolean,
 ): void {
   if (block.type === "text" && typeof block.text === "string") {
-    state.textChunks.push(block.text);
+    if (isAnswer) state.textChunks.push(block.text);
     pushEvent(state, {
       kind: "turn.assistant",
       role: "assistant",
@@ -49,11 +55,7 @@ function recordClaudeAssistantBlock(
 
 function recordMainResponse(state: MutableParseState, obj: Record<string, unknown>): void {
   const msg = asRecord(obj.message);
-  if (
-    typeof obj.parent_tool_use_id !== "string" &&
-    typeof msg?.id === "string" &&
-    msg.model !== "<synthetic>"
-  ) {
+  if (!fromSubagent(obj) && typeof msg?.id === "string" && msg.model !== "<synthetic>") {
     state.mainMessageIds.add(msg.id);
     if (typeof msg.model === "string") {
       state.answeringModel = msg.model;
@@ -62,7 +64,7 @@ function recordMainResponse(state: MutableParseState, obj: Record<string, unknow
 }
 
 function recordDocumentCalls(state: MutableParseState, obj: Record<string, unknown>): void {
-  if (typeof obj.parent_tool_use_id === "string") return;
+  if (fromSubagent(obj)) return;
   for (const block of messageBlocks(obj)) {
     if (block.type === "tool_use" && block.name === STRUCTURED_OUTPUT_TOOL) {
       state.documentCallIds.add(block.id);
@@ -101,14 +103,34 @@ function recordResultProblems(state: MutableParseState, obj: Record<string, unkn
   }
 }
 
+// Why: `usage` leaves out subagents and starts again with each result, while `modelUsage` covers the whole run: https://code.claude.com/docs/en/agent-sdk/typescript#sdkresultmessage
+function resultUsage(obj: Record<string, unknown>): AgentUsage {
+  const models = Object.values(asRecord(obj.modelUsage) ?? {}).map(asRecord);
+  if (models.length === 0) {
+    return mergeAgentUsage(emptyAgentUsage(), extractUsageFromRecord(obj.usage));
+  }
+  return models.reduce<AgentUsage>(
+    (sum, model) =>
+      mergeAgentUsage(
+        sum,
+        extractUsageFromRecord({
+          inputTokens: model?.inputTokens,
+          outputTokens: model?.outputTokens,
+          cacheReadTokens: model?.cacheReadInputTokens,
+          cacheWriteTokens: model?.cacheCreationInputTokens,
+        }),
+      ),
+    emptyAgentUsage(),
+  );
+}
+
 function handleClaudeResult(state: MutableParseState, obj: Record<string, unknown>): void {
-  const usage = mergeAgentUsage(emptyAgentUsage(), extractUsageFromRecord(obj.usage));
+  const usage = resultUsage(obj);
   state.usage = usage;
   state.costUsd = extractResultCostUsd(obj) ?? state.costUsd;
   state.durationMs = extractResultDurationMs(obj) ?? state.durationMs;
   if (state.mainMessageIds.size > 0) {
     state.turnsUsed = state.mainMessageIds.size;
-    state.mainMessageIds.clear();
   } else if (typeof obj.num_turns === "number" && obj.num_turns > 0) {
     state.turnsUsed = Math.trunc(obj.num_turns);
   }
@@ -138,14 +160,15 @@ function handleClaudeResult(state: MutableParseState, obj: Record<string, unknow
 function handleClaudeAssistant(state: MutableParseState, obj: Record<string, unknown>): void {
   recordDocumentCalls(state, obj);
   recordMainResponse(state, obj);
-  state.turnsUsed += 1;
+  const isAnswer = !fromSubagent(obj);
+  if (isAnswer) state.turnsUsed += 1;
   const msg = asRecord(obj.message);
   const model = typeof msg?.model === "string" ? msg.model : undefined;
   if (model !== undefined && model !== "<synthetic>") {
     state.modelsUsed.add(model);
   }
   for (const block of messageBlocks(obj)) {
-    recordClaudeAssistantBlock(state, block, model);
+    recordClaudeAssistantBlock(state, block, model, isAnswer);
   }
 }
 

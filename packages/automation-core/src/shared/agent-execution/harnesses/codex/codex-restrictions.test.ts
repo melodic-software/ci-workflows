@@ -18,6 +18,7 @@ test("codexDriver fails closed on unsupported restrictions, incompatible models,
     string,
   ])[] = [
     ["blockOutsideReads", { blockOutsideReads: true }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
+    ["maxSubagents", { maxSubagents: 5 }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     ["disallowedTools", { disallowedTools: ["Bash"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     ["tools", { tools: ["Read"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     ["allowedTools", { allowedTools: ["read"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],

@@ -24,6 +24,7 @@ import { withCanonicalOutcomeWriter } from "./middleware/canonical-outcome-write
 import { withOtelTelemetry } from "./middleware/otel-telemetry.ts";
 import { withSecretScrub } from "./middleware/secret-scrub.ts";
 import { withStructuredOutputValidator } from "./middleware/structured-output-validator.ts";
+import { withSubagents } from "./middleware/subagents.ts";
 import { withTraceContext } from "./middleware/trace-context.ts";
 import { withTranscriptSealing } from "./middleware/transcript-sealing.ts";
 import type {
@@ -117,6 +118,7 @@ export const DEFAULT_EXECUTION_MIDDLEWARES: readonly ExecutionMiddleware[] = Obj
   withWebAccessCheck,
   withStructuredOutputValidator,
   withSecretScrub,
+  withSubagents,
 ]);
 
 function loadJsonSchema(
