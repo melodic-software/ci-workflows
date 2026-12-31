@@ -29,8 +29,8 @@ export function isAdHocPrMode(mode: string): mode is "draft-pr" | "pr" {
 export const AD_HOC_ALLOWED_EVENTS = Object.freeze(["workflow_dispatch", "schedule"] as const);
 export const MAX_TASK_INSTRUCTIONS_CHARS = 4000;
 export const PERF_HILL_CLIMB_MAX_OPEN_PRS = 1;
-export const DEFAULT_DRAFT_PR_MAX_OPEN_PRS = 3;
-export const MAX_ALLOWED_OPEN_PRS_CAP = 5;
+export const SCHEDULED_MAX_OPEN_PRS = 3;
+export const ON_DEMAND_MAX_OPEN_PRS = 50;
 
 const CAPABILITY_SET = new Set<string>(AD_HOC_CAPABILITIES);
 const MODE_SET = new Set<string>(AD_HOC_MODES);
@@ -156,12 +156,13 @@ export function sanitizeTaskInstructions(raw: string | undefined): string {
 export function resolveMaxOpenPrs(
   capability: AdHocCapability,
   rawOverride: number | string | undefined,
+  eventName: string,
 ): number {
   if (capability === "perf-hill-climb") return PERF_HILL_CLIMB_MAX_OPEN_PRS;
-  if (rawOverride === undefined || rawOverride === "") return DEFAULT_DRAFT_PR_MAX_OPEN_PRS;
-  const parsed = typeof rawOverride === "number" ? rawOverride : Number.parseInt(rawOverride, 10);
-  if (!Number.isInteger(parsed) || parsed < 1) return DEFAULT_DRAFT_PR_MAX_OPEN_PRS;
-  return Math.min(parsed, MAX_ALLOWED_OPEN_PRS_CAP);
+  const limit = eventName === "schedule" ? SCHEDULED_MAX_OPEN_PRS : ON_DEMAND_MAX_OPEN_PRS;
+  const parsed = Number.parseInt(String(rawOverride ?? ""), 10);
+  if (!Number.isInteger(parsed) || parsed < 1) return limit;
+  return Math.min(parsed, limit);
 }
 
 export function buildAdHocBranchName(capability: AdHocCapability, runId: string): string {
@@ -265,7 +266,7 @@ export function prepareAdHocContext(input: AdHocPrepareInput): AdHocPrepareDecis
     };
   }
 
-  const maxOpenPrs = resolveMaxOpenPrs(capability, input.maxOpenPrs);
+  const maxOpenPrs = resolveMaxOpenPrs(capability, input.maxOpenPrs, input.eventName);
   const openPrCount = Math.max(0, Math.trunc(input.openPrCount ?? 0));
   const prMode = isAdHocPrMode(mode);
   const context: AdHocContextEnvelope = {
