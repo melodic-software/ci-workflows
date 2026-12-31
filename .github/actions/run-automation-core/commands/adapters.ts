@@ -122,9 +122,14 @@ const readTimeoutMs = (raw: unknown): number | undefined =>
 const isTrueFlag = (value: unknown): boolean => typeof value === "boolean" && value;
 const isFalseFlag = (value: unknown): boolean => typeof value === "boolean" && !value;
 
-function readSandboxPolicy(payload: InvokePayload, workingDir: string): SandboxPolicy {
+function readSandboxPolicy(
+  payload: InvokePayload,
+  workingDir: string,
+  harness: string,
+): SandboxPolicy {
   const isExternal = payload.sandboxMode === "external" || isFalseFlag(payload.sandbox);
-  const checkToolsDir = readTrimmedString(process.env.AUTOMATION_CHECK_TOOLS_DIR);
+  const checkToolsDir =
+    harness === "claude-code" ? readTrimmedString(process.env.AUTOMATION_CHECK_TOOLS_DIR) : "";
   const readOnlyPaths = [
     ...new Set([
       ...toStringArray(payload.readOnlyPaths),
@@ -158,7 +163,7 @@ function readInvocation(
     strictIsolation:
       (parseStrictBoolean(payload.strictIsolation, "strictIsolation") ?? false) ||
       (parseStrictBoolean(payload.verifyIsolation, "verifyIsolation") ?? false),
-    sandbox: readSandboxPolicy(payload, resolved.workingDir),
+    sandbox: readSandboxPolicy(payload, resolved.workingDir, resolved.harness),
     standardsDir: nonEmptyString(payload.standardsDir),
     traceparent: nonEmptyString(payload.traceparent) ?? `00-${"0".repeat(32)}-${"1".repeat(16)}-01`,
   };
