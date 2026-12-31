@@ -5,7 +5,8 @@ import process from "node:process";
 import { harnessProblemTexts } from "#automation-core/telemetry";
 
 import { mergeHarnessProblems } from "../../scripts/automation-harness-problems.mjs";
-import { parkIssue, removeBuildLabel } from "./park-issue.mjs";
+import { commentsSinceBuildLabel } from "../../scripts/work-failure-markers.mjs";
+import { parkIssue, readBuildLabelAdditions, removeBuildLabel } from "./park-issue.mjs";
 import { resolvePublishEnv } from "./publish-env.mjs";
 import { publishReadyWork } from "./ready-work.mjs";
 import {
@@ -44,8 +45,16 @@ async function recordWorkFailure({
     repo: context.repo,
     issueNumber,
   });
+  const additions = await readBuildLabelAdditions({
+    github: issueClient,
+    context,
+    core,
+    issueNumber,
+  });
   const priorMarkers = parseFailureMarkers(
-    comments.filter((c) => isTrustedAutomationBotComment(c)).map((c) => c.body || ""),
+    commentsSinceBuildLabel(comments, additions)
+      .filter((c) => isTrustedAutomationBotComment(c))
+      .map((c) => c.body || ""),
   );
   const nonRateLimitMarkers = priorMarkers.filter((m) => m.failureClass !== "rate-limit");
   const priorAttempts = nonRateLimitMarkers.reduce(

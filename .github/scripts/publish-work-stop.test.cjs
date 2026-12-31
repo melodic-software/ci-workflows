@@ -66,11 +66,7 @@ async function build(
   await publishWork({
     github: client.github,
     context: { repo: { owner: "acme", repo: "demo" }, runId: 1, ...event },
-    core: {
-      info() {},
-      setOutput() {},
-      warning: (message) => client.seen.warnings.push(message),
-    },
+    core: { info() {}, setOutput() {}, warning: (message) => client.seen.warnings.push(message) },
     env: {
       SELECTED_ISSUE: "7",
       STANDARDS_DIR: standards,

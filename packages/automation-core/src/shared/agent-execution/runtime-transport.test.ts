@@ -113,11 +113,7 @@ test("createExecutionPipeline refuses LANE_LOOPBACK_BASE_URL for subscription an
               model: TEST_MODELS.claude,
               maxTurns: 5,
               allowedTools: ["read"],
-              sandbox: {
-                workspaceDir: tmp,
-                readOnlyPaths: [],
-                mode: "external",
-              },
+              sandbox: { workspaceDir: tmp, readOnlyPaths: [], mode: "external" },
               traceparent: "00-11111111111111111111111111111111-2222222222222222-01",
               credential: {
                 provider: "env",

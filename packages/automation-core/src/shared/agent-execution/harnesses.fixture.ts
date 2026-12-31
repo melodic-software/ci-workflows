@@ -11,11 +11,7 @@ function makeInvocation(overrides?: Partial<AgentInvocation>): AgentInvocation {
     effort: "high",
     maxTurns: 12,
     allowedTools: ["read", "search"],
-    sandbox: {
-      workspaceDir: process.cwd(),
-      readOnlyPaths: [],
-      mode: "external",
-    },
+    sandbox: { workspaceDir: process.cwd(), readOnlyPaths: [], mode: "external" },
     traceparent: "00-11111111111111111111111111111111-2222222222222222-01",
     credential: {
       provider: "env",
