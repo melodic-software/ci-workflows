@@ -14,6 +14,7 @@ import {
   type RunAgentPipelineInput,
 } from "./index.ts";
 import {
+  dirtyAfterFirstStatus,
   EXPLORATION_REQUEST,
   makeInvocation as makePipelineInvocation,
   withTempRoot,
@@ -90,6 +91,7 @@ test("subagents and the agents of every workflow count once, the queued ones too
     [progress("w", [2]), 4],
     [progress("x", [1]), 5],
     [started("b"), 6],
+    [{ ...started("own"), ambient: true }, 6],
     [{ type: "user", message: { content: '"subtype":"task_started"' } }, 6],
   ] as const;
   for (const [event, expected] of events) {
@@ -99,7 +101,17 @@ test("subagents and the agents of every workflow count once, the queued ones too
 });
 
 interface RunOptions
-  extends Partial<Pick<RunAgentPipelineInput, "maxOutputBytes" | "liveLog" | "liveLogWriter">> {
+  extends Partial<
+    Pick<
+      RunAgentPipelineInput,
+      | "allowedEffects"
+      | "exportPatchOnSuccess"
+      | "gitExecutor"
+      | "liveLog"
+      | "liveLogWriter"
+      | "maxOutputBytes"
+    >
+  > {
   readonly firstLineBytes?: number;
   readonly limit?: number | null;
 }
@@ -228,6 +240,20 @@ test("a run that sends work to a cloud session is stopped and hands over nothing
         /a cloud session, outside its sandbox/u,
       );
     }
+  }
+});
+
+test("a run that sends work to a cloud session hands over no patch either", async () => {
+  for (const [events, exported] of [
+    [[RESULT], true],
+    [[started("r", "remote_agent"), RESULT], false],
+  ] as const) {
+    const { outcome } = await run(events, !exported, {
+      allowedEffects: ["read-only", "branch-push"],
+      exportPatchOnSuccess: true,
+      gitExecutor: dirtyAfterFirstStatus(" M a.ts\n", "diff --git a/a.ts b/a.ts\n"),
+    });
+    assert.equal(outcome.patchPath !== undefined, exported);
   }
 });
 

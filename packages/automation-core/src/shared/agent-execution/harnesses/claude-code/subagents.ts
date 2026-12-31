@@ -56,7 +56,7 @@ function createWatch(): (line: string) => SubagentActivity {
   return (line) => {
     const event = /"task_|"remote_/u.test(line) ? parseJsonRecord(line) : null;
     if (event?.type === "system" && event.subtype === "task_started") {
-      if (event.task_type === "local_agent") subagents.add(event.task_id);
+      if (event.task_type === "local_agent" && !event.ambient) subagents.add(event.task_id);
     } else if (event?.type === "system" && event.subtype === "task_progress") {
       const known = workflowAgents.get(event.task_id) ?? 0;
       workflowAgents.set(

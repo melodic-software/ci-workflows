@@ -106,11 +106,7 @@ async function assertLoginHidden(t: test.TestContext, overrides: Partial<AgentIn
   t.after(() => prepared.cleanup());
   const agent = spawn("claude", [...(prepared.args ?? [])], {
     cwd: repo,
-    env: {
-      ...prepared.env,
-      ANTHROPIC_BASE_URL: model.url,
-      CLAUDE_CODE_OAUTH_TOKEN: LOGIN,
-    },
+    env: { ...prepared.env, ANTHROPIC_BASE_URL: model.url, CLAUDE_CODE_OAUTH_TOKEN: LOGIN },
     timeout: TIMEOUT_MS,
   });
   const pids = [runnerPid, Number(agent.pid)];

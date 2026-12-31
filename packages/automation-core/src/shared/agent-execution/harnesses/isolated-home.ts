@@ -71,14 +71,16 @@ function allowRemoval(dir: string): void {
   }
 }
 
-function removeOwnFiles(rootDir: string, ownFiles: readonly string[]): void {
+function removeOwnFiles(rootDir: string, ownFiles: readonly string[]): number {
+  let left = 0;
   for (const file of ownFiles) {
     try {
       fs.rmSync(assertSafeSyncOutPath(rootDir, file), { force: true });
     } catch {
-      continue;
+      left += 1;
     }
   }
+  return left;
 }
 
 function removeHomeOrWarn(rootDir: string, ownFiles: readonly string[]): void {
@@ -86,10 +88,14 @@ function removeHomeOrWarn(rootDir: string, ownFiles: readonly string[]): void {
   try {
     fs.rmSync(rootDir, { recursive: true, force: true });
   } catch (error) {
-    removeOwnFiles(rootDir, ownFiles);
+    const left = removeOwnFiles(rootDir, ownFiles);
+    const secrets =
+      left === 0
+        ? ""
+        : ` ${left} files with settings of the run stay too and can hold credentials: replace those if others use the machine.`;
     const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
     process.stderr.write(
-      `::warning title=Agent folder::${rootDir} was not deleted (${code}). The result of the run is kept, and so are files that the agent wrote to its home. Fix: on a self-hosted machine, delete the folder by hand.\n`,
+      `::warning title=Agent folder::${rootDir} was not deleted (${code}). The result of the run is kept, and so are files that the agent wrote to its home. Fix: on a self-hosted machine, delete the folder by hand.${secrets}\n`,
     );
   }
 }
