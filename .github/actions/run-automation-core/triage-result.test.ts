@@ -92,7 +92,13 @@ async function apply({
     env.ALREADY_TRIAGED === "true"
       ? { reasons: [] }
       : JSON.parse(readFileSync(commentPayload, "utf8"));
-  return { patches, assigned, added, reasons: (comment.reasons as string[]).join("\n") };
+  return {
+    patches,
+    assigned,
+    added,
+    reasons: (comment.reasons as string[]).join("\n"),
+    storedText: comment.bodySha256 as string,
+  };
 }
 
 const statuses = (patches: Record<string, unknown>[]) => patches.map((patch) => patch.status);
@@ -168,12 +174,13 @@ for (const [name, options] of [
 }
 
 test("a held issue that a person sends to triage gets nobody, and the comment names the hold", async () => {
-  const { patches, assigned, reasons } = await apply({
+  const { patches, assigned, reasons, storedText } = await apply({
     env: { HELD: "true", TRIAGE_ADMITTED: "false", TRIAGE_ADMISSION_REASON: "A hold label" },
   });
   assert.deepEqual([statuses(patches), assigned], [[], []]);
   assert.match(reasons, /Nothing starts until it is removed/u);
   assert.doesNotMatch(reasons, /add to the issue/u);
+  assert.equal(storedText, "", "the next triage must run again");
 });
 
 for (const status of ["Draft", "Todo", "In progress", "In review"]) {

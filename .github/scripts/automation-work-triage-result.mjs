@@ -13,7 +13,7 @@ export function decideTriageResult({ data, env, investigation, conwipAdmitted })
   if (env.SCOPE_EXCLUDED === "true" || investigation.isAllowed) return NOTHING;
   if (env.HELD === "true") {
     return {
-      kind: "label",
+      kind: "held",
       note: "A hold label is on this issue. Nothing starts until it is removed.",
     };
   }
@@ -65,5 +65,5 @@ export async function applyTriageResult(options, result) {
   if (result.kind === "ready") {
     return { saved: (await restoreTodoStatus(options)) !== "unset" };
   }
-  return { saved: true, line: result.note };
+  return { saved: result.kind !== "held", line: result.note };
 }
