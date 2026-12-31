@@ -13,7 +13,8 @@ const read = (file) => fs.readFileSync(path.join(REPO_ROOT, file), "utf8");
 const POLICY = workflowYaml.parseWorkflow(read(".github/version-bump/policy.yaml"));
 
 const TOOLS_WITHOUT_LOCK = {
-  gdtoolkit: "The installer in standards would link bin/gdtoolkit, but the command is gdlint.",
+  gdtoolkit:
+    "With a lock, the installer in standards links only gdlint, but a shared hook needs gdformat too.",
 };
 const PYTHON_TOOLS = Object.values(POLICY.tools).filter(
   ({ file, source }) =>

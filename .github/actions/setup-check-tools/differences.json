@@ -1,8 +1,4 @@
 {
-  "lychee": {
-    "where": "only-in-the-cloud",
-    "reason": "The installer in standards does not have it yet; install-unlisted-tools.sh installs it until then."
-  },
   "gh-stack": {
     "where": "only-on-computers",
     "reason": "It changes pull requests on GitHub, and an agent has no login there."

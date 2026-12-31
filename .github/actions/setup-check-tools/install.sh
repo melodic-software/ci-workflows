@@ -26,7 +26,6 @@ install_tools() {
   installed=$?
   [[ -e "$missing" ]] ||
     printf 'the shared check tools\tthe installer in standards stopped with exit code %s\n' "$installed" >"$missing"
-  run_clean 120 bash "$here/install-unlisted-tools.sh" "$STANDARDS_CHECKOUT" "$tools" >unlisted.log 2>&1
   wait "$packages" ||
     printf 'the packages of standards\tnpm ci failed, so checks that need them cannot run\n' >>"$missing"
 
