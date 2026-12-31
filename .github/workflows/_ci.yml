@@ -205,6 +205,9 @@ jobs:
 
   pr-run-checks:
     name: PR Run Checks
+    strategy:
+      matrix:
+        group: [""]
     needs: detect-changes
     if: ${{ !cancelled() && needs.detect-changes.outputs.run-url == '' }}
     permissions:
@@ -252,6 +255,9 @@ jobs:
 
   test-contracts:
     name: Test Contracts
+    strategy:
+      matrix:
+        group: [""]
     needs: detect-changes
     if: ${{ !cancelled() && needs.detect-changes.outputs.run-url == '' && !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,lua,') }}
     permissions:
@@ -262,6 +268,9 @@ jobs:
 
   pr-run-checks-go:
     name: PR Run Checks Go
+    strategy:
+      matrix:
+        group: [""]
     needs: detect-changes
     if: ${{ !cancelled() && needs.detect-changes.outputs.run-url == '' && !contains(needs.detect-changes.outputs.skipped, ',go,') }}
     permissions:

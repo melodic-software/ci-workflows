@@ -193,14 +193,50 @@ for (const failureClass of ["max-turns", "infrastructure"]) {
   });
 }
 
-test("a failure that is tried again keeps the label", async () => {
-  const removed = [];
-  const action = await failedWorkAction("infrastructure", {
-    comments: [],
-    removeLabel: async (request) => removed.push(request),
+for (const [failureClass, env, expected] of [
+  ["infrastructure", {}, "recorded-failure-cooldown"],
+  ["rate-limit", {}, "recorded-rate-limit-cooldown"],
+  ["max-turns", { PATCH_KIND: "checkpoint", PUSHED: "true" }, "recorded-checkpoint-continuation"],
+]) {
+  test(`a failure that is tried again (${failureClass}) keeps the label`, async () => {
+    const { publishWork } = await loadPublish();
+    const removed = [];
+    const { issueAction } = await publishWork({
+      github: issueClient({
+        comments: [],
+        removeLabel: async (request) => removed.push(request),
+      }),
+      context,
+      core,
+      env: { SELECTED_ISSUE: "7", RESOLVE_FAILURE_CLASS: failureClass, ...env },
+    });
+    assert.equal(issueAction, expected);
+    assert.deepEqual(removed, []);
   });
-  assert.equal(action, "recorded-failure-cooldown");
-  assert.deepEqual(removed, []);
+}
+
+test("a build that ends with a pull request takes the label back", async () => {
+  const removed = [];
+  const client = issueClient({ removeLabel: async (request) => removed.push(request) });
+  client.rest.pulls = { list: async () => ({ data: [{ number: 5 }] }) };
+  const { issueAction } = await publishResult(
+    client,
+    { status: "ready" },
+    { PUSHED: "true", BRANCH: "work/7" },
+  );
+  assert.equal(issueAction, "pr-opened");
+  assert.deepEqual(removed, [
+    { owner: "acme", repo: "demo", issue_number: 7, name: "run:implement" },
+  ]);
+});
+
+test("a build that closes an already fixed issue takes the label back", async () => {
+  const removed = [];
+  const client = issueClient({ removeLabel: async ({ name }) => removed.push(name) });
+  client.rest.issues.update = async () => ({});
+  const { issueAction } = await publishResult(client, { status: "already-fixed" });
+  assert.equal(issueAction, "closed-already-fixed");
+  assert.deepEqual(removed, ["run:implement"]);
 });
 
 test("a ready work result reuses the branch's open pull request", async () => {
@@ -209,6 +245,7 @@ test("a ready work result reuses the branch's open pull request", async () => {
   const { prNumber, issueAction } = await publishResult(
     {
       rest: {
+        issues: { removeLabel: async () => ({}) },
         pulls: {
           list: async ({ head, state }) => {
             heads.push([head, state]);
