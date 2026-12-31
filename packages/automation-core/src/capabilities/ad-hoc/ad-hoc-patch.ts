@@ -173,7 +173,7 @@ function globToRegExp(pattern: string): RegExp {
     i += 1;
   }
   out += "(?:/.*)?$";
-  return new RegExp(out, "u");
+  return new RegExp(out, "su");
 }
 
 function buildExcludeMatchers(excludePaths: readonly string[]): readonly RegExp[] {

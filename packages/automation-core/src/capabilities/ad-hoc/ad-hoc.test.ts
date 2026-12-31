@@ -14,6 +14,7 @@ import {
   formatUntrustedIssueArtifactDocument,
   inspectPatchPaths,
   MAX_TASK_INSTRUCTIONS_CHARS,
+  omitExcludedPatchBlocks,
   PERF_HILL_CLIMB_MAX_OPEN_PRS,
   parseExcludePaths,
   parseIssueArtifactRef,
@@ -400,6 +401,26 @@ test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block pa
   assert.equal(blocked.shouldPublishPr, false);
   assert.equal(blocked.outcome, "failed");
   assert.match(blocked.publishBlockedReason, /excluded path\(s\): hosts\/example-host\/wslconfig/u);
+});
+
+test("an excluded folder covers a file whose name holds a line break", () => {
+  const patch = [
+    String.raw`diff --git "a/private/a\nb" "b/private/a\nb"`,
+    String.raw`--- "a/private/a\nb"`,
+    String.raw`+++ "b/private/a\nb"`,
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  for (const pattern of ["private/**", "private"]) {
+    assert.deepEqual(findExcludedPatchPaths(patch, [pattern]), ["private/a\nb"]);
+    assert.deepEqual(omitExcludedPatchBlocks(patch, [pattern]), {
+      patchText: "",
+      omittedBlocks: 1,
+      unparsedBlocks: 0,
+    });
+  }
 });
 
 test("only a named closes-issue number closes an issue in the PR body", () => {
