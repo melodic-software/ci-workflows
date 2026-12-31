@@ -213,3 +213,19 @@ test("only the run:implement label starts the build of an issue", () => {
     [],
   );
 });
+
+test("the repair of a pull request knows a start by hand from an automatic one", () => {
+  const { jobs } = readWorkflow("_automation-pull-request-unblock.yml");
+  const triggerOf = (event_name, workflow_run) =>
+    JSON.parse(
+      evaluate(jobs["unblock-pull-request"].with["options-json"], {
+        github: { event_name, event: { workflow_run } },
+        needs: {},
+        vars: {},
+      }),
+    )["trigger-event"];
+  assert.equal(triggerOf("workflow_dispatch"), "workflow_dispatch");
+  assert.equal(triggerOf("workflow_run", { event: "workflow_dispatch" }), "workflow_run");
+  assert.equal(triggerOf("workflow_run", { event: "merge_group" }), "merge_group");
+  assert.equal(triggerOf("workflow_run", { event: "pull_request" }), "pull_request");
+});
