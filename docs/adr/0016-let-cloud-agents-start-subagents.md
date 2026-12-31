@@ -17,6 +17,7 @@ The setting sits under the harness it belongs to. The configuration refuses it f
 ## Consequences
 
 - The run stops after the start of the first subagent above the limit, not before it. A workflow announces its agents together, so most of them are still waiting then.
+- The number of agents in a workflow comes from a field of the output stream that the documentation does not name. `subagents.check.ts` fails when a new version of Claude Code drops it.
 - Subagents share the usage limit of the login. When it is reached, the affected subagents fail, and Claude Code goes on without them: https://code.claude.com/docs/en/workflows
 - That auto mode judges each action of a subagent rests on the documentation, because its check runs on a server: https://code.claude.com/docs/en/permission-modes
 - Four workflows loaded `Agent` before this decision. Without the setting they keep it, without a limit.

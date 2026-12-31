@@ -13,6 +13,7 @@ import {
   STRICT_ISOLATION_STRIPPED_BASE_ENV_KEYS,
 } from "../constants.ts";
 import { assertSafeSyncOutPath, writeIsolatedOutputFile } from "../security.ts";
+import { removeFolder } from "./remove-folder.ts";
 
 export interface IsolatedHomeLayout {
   readonly rootDir: string;
@@ -60,17 +61,6 @@ export function assertSafeExtraEnv(extraEnv: Readonly<Record<string, string>> | 
   }
 }
 
-function allowRemoval(dir: string): void {
-  try {
-    fs.chmodSync(dir, 0o700);
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isDirectory()) allowRemoval(path.join(dir, entry.name));
-    }
-  } catch {
-    return;
-  }
-}
-
 function removeOwnFiles(rootDir: string, ownFiles: readonly string[]): number {
   let left = 0;
   for (const file of ownFiles) {
@@ -84,9 +74,8 @@ function removeOwnFiles(rootDir: string, ownFiles: readonly string[]): number {
 }
 
 function removeHomeOrWarn(rootDir: string, ownFiles: readonly string[]): void {
-  allowRemoval(rootDir);
   try {
-    fs.rmSync(rootDir, { recursive: true, force: true });
+    removeFolder(rootDir);
   } catch (error) {
     const left = removeOwnFiles(rootDir, ownFiles);
     const secrets =

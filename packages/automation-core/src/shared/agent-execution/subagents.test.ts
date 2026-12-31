@@ -355,11 +355,36 @@ test("a worktree that a subagent leaves behind is removed, and an older one stay
       restore?.();
       prepared.cleanup();
     };
-    runWith(() => fs.mkdirSync(path.join(worktrees, "agent-1"), { recursive: true }));
+    const leaveReadOnlyFolder = (name: string) => {
+      const cache = path.join(worktrees, name, "cache");
+      fs.mkdirSync(path.join(cache, "module"), { recursive: true });
+      fs.chmodSync(cache, 0o555);
+    };
+    runWith(() => leaveReadOnlyFolder("agent-1"));
     assert.equal(fs.existsSync(worktrees), false);
-    fs.mkdirSync(worktrees);
-    runWith(() => fs.mkdirSync(path.join(worktrees, "agent-2")));
-    assert.equal(fs.existsSync(worktrees), true);
+    fs.mkdirSync(path.join(worktrees, "older"), { recursive: true });
+    runWith(() => leaveReadOnlyFolder("agent-2"));
+    assert.deepEqual(fs.readdirSync(worktrees), ["older"]);
+  });
+});
+
+test("a link in place of the worktrees is removed, and its target is left alone", async () => {
+  await withTempRoot("subagent-link-", async (tempRoot) => {
+    const target = path.join(tempRoot, "target");
+    const worktrees = path.join(tempRoot, ".claude", "worktrees");
+    fs.mkdirSync(target);
+    fs.chmodSync(target, 0o555);
+    fs.mkdirSync(path.dirname(worktrees));
+    const prepared = claude.prepareInvocation({
+      invocation: makePipelineInvocation(tempRoot, { maxSubagents: 2 }),
+      promptText: "Go.",
+    });
+    const restore = prepared.prepareCheckout?.();
+    fs.symlinkSync(target, worktrees);
+    restore?.();
+    prepared.cleanup();
+    assert.equal(fs.lstatSync(worktrees, { throwIfNoEntry: false }), undefined);
+    assert.equal(fs.statSync(target).mode & 0o777, 0o555);
   });
 });
 

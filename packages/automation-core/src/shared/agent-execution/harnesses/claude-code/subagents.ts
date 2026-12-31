@@ -5,6 +5,7 @@ import type { AgentInvocation } from "#shared/kernel/index.ts";
 
 import { DEFAULT_COMMAND_TIMEOUT_MS } from "../../constants.ts";
 import { asRecord, parseJsonRecord } from "../../stream-state.ts";
+import { removeFolder } from "../remove-folder.ts";
 import type { SubagentActivity, SubagentSupport, SubagentTranscripts } from "../types.ts";
 import { resolveClaudeLoadedTools } from "./tools.ts";
 
@@ -129,9 +130,14 @@ const entryAt = (file: string) => fs.lstatSync(file, { throwIfNoEntry: false });
 export function removeNewWorktrees(checkout: string): () => void {
   const configDir = path.join(checkout, ".claude");
   const worktrees = path.join(configDir, "worktrees");
-  if (entryAt(worktrees) !== undefined) return () => {};
+  const before = entryAt(worktrees);
+  const older = new Set(before?.isDirectory() ? fs.readdirSync(worktrees) : []);
   return () => {
-    if (entryAt(configDir)?.isDirectory())
-      fs.rmSync(worktrees, { recursive: true, force: true, maxRetries: 3 });
+    if (!entryAt(configDir)?.isDirectory()) return;
+    if (before === undefined) return removeFolder(worktrees);
+    if (!entryAt(worktrees)?.isDirectory()) return;
+    for (const name of fs.readdirSync(worktrees)) {
+      if (!older.has(name)) removeFolder(path.join(worktrees, name));
+    }
   };
 }
