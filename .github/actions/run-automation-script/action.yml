@@ -156,6 +156,9 @@ outputs:
   run-auto-merge:
     description: "`true` when auto-merge evaluation should execute."
     value: ${{ steps.bash.outputs.run-auto-merge }}
+  merge-enabled:
+    description: "`false` when the merge stage is off or the pull request edits the review policy. With the stage on, the merge step withdraws an armed auto-merge after a policy edit; with the stage off, it does not run."
+    value: ${{ steps.bash.outputs.merge-enabled }}
   workflow-modified-skip:
     description: "`true` when a pull_request diff modifies the caller workflow and broker-backed review stages skip early."
     value: ${{ steps.bash.outputs.workflow-modified-skip }}
