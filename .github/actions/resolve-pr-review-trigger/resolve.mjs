@@ -163,14 +163,23 @@ export function evaluateReviewTrigger(options) {
   };
 }
 
+/** @param {Options} options */
+const demandsPassedChecks = (options) =>
+  options.requireChecksForReady && !lacksActionsRead(options);
+
 /** @param {GateArgs} params @returns {Promise<Decision>} */
-async function gateReadyForReview({ decision, options, request }) {
-  if (!options.requireChecksForReady || lacksActionsRead(options)) return decision;
-  const { repository, runId } = options;
+async function gatePassedChecks({ decision, options, request }) {
+  if (!demandsPassedChecks(options)) return decision;
+  const { repository } = options;
   const checksPassed = await hasPassedChecksRun({ request, repository, headSha: decision.headSha });
-  if (!checksPassed) {
-    return { proceed: false, reason: "checks-not-successful" };
-  }
+  return checksPassed ? decision : { proceed: false, reason: "checks-not-successful" };
+}
+
+/** @param {GateArgs} params @returns {Promise<Decision>} */
+async function gateNewReview({ decision, options, request }) {
+  const checked = await gatePassedChecks({ decision, options, request });
+  if (!checked.proceed || !demandsPassedChecks(options)) return checked;
+  const { repository, runId } = options;
   const reviewed = await isAlreadyReviewed({
     request,
     repository,
@@ -181,13 +190,18 @@ async function gateReadyForReview({ decision, options, request }) {
   return reviewed ? ALREADY_REVIEWED : decision;
 }
 
-/** @param {GateArgs} params */
-function gateReleasedHold({ decision, options }) {
-  return !lacksActionsRead(options) && options.hasPassedReview() ? ALREADY_REVIEWED : decision;
+/** @param {GateArgs} params @returns {Promise<Decision>} */
+async function gateReleasedHold({ decision, options, request }) {
+  if (!lacksActionsRead(options) && options.hasPassedReview()) return ALREADY_REVIEWED;
+  return gatePassedChecks({ decision, options, request });
 }
 
 /** @type {Gates} */
-const GATES = { ready_for_review: gateReadyForReview, unlabeled: gateReleasedHold };
+const GATES = {
+  ready_for_review: gateNewReview,
+  edited: gateNewReview,
+  unlabeled: gateReleasedHold,
+};
 
 /** @param {Options} options @param {Request} request @returns {Promise<Decision>} */
 export async function resolveReviewTrigger(options, request) {
