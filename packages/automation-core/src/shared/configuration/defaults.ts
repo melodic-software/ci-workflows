@@ -26,7 +26,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     tokenBrokerRunner: "ubuntu-slim",
     harnessRunners: {},
   },
-  setup: { installPlaywright: false },
+  setup: { installPlaywright: true },
   checks: {
     languages: ["typescript"],
     tools: ["biome", "ast-grep", "osv-scanner", "check-jsonschema", "editorconfig-checker"],

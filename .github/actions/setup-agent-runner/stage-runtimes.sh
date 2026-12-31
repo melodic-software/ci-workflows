@@ -5,7 +5,6 @@ here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 install_pwsh="${INSTALL_PWSH:-false}"
 install_playwright="${INSTALL_PLAYWRIGHT:-false}"
 options_json="${OPTIONS_JSON:-}"
-browsers_dir="${PLAYWRIGHT_BROWSERS_DIR:-/opt/playwright-browsers}"
 
 pwsh_version="7.5.13"
 pwsh_sha256_x64="e9256bfc6ac98fcbec97270e8a986577a7346a587837cc80d30595eef3c2546b"
@@ -56,39 +55,8 @@ if [[ "$install_pwsh" == "true" ]] && ! command -v pwsh >/dev/null 2>&1; then
   trap - EXIT
 fi
 
-if [[ "$install_playwright" == "true" ]]; then
-  root="$here"
-  until [[ -f "$root/vendor/playwright/package.json" || "$root" == / ]]; do root="$(dirname -- "$root")"; done
-  playwright_package="$root/vendor/playwright"
-  pw_version="$(jq -r '.dependencies["playwright-core"] // ""' "$playwright_package/package.json")"
-  [[ -n "$pw_version" ]] || {
-    echo "::error::Missing pinned playwright-core version in $playwright_package/package.json" >&2
-    exit 1
-  }
-  pw_marker="$browsers_dir/.playwright-ready-v${pw_version}"
-  if [[ ! -f "$pw_marker" ]]; then
-    sudo install -d -m 0755 -- "$browsers_dir"
-    sudo chown "$(id -u):$(id -g)" -- "$browsers_dir"
-    work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/stage-playwright.XXXXXXXX")"
-    trap 'rm -rf -- "${work:-}"' EXIT
-    cp "$playwright_package/package.json" "$playwright_package/package-lock.json" "$work/"
-    (
-      cd "$work" &&
-        npm ci --ignore-scripts --no-audit --no-fund --no-update-notifier \
-          --registry=https://registry.npmjs.org/ \
-          --allow-git=none --allow-remote=none --allow-file=none --allow-directory=none >/dev/null
-    )
-    node_bin="$(command -v node)"
-    sudo PLAYWRIGHT_BROWSERS_PATH="$browsers_dir" \
-      "$node_bin" "$work/node_modules/playwright-core/cli.js" install-deps chromium
-    PLAYWRIGHT_BROWSERS_PATH="$browsers_dir" \
-      "$node_bin" "$work/node_modules/playwright-core/cli.js" install chromium
-    printf '%s\n' "$pw_version" >"$pw_marker"
-    sudo chmod -R a+rX -- "$browsers_dir"
-    rm -rf -- "$work"
-    trap - EXIT
-  fi
-  if [[ -n "${GITHUB_ENV:-}" ]]; then
-    printf 'PLAYWRIGHT_BROWSERS_PATH=%s\n' "$browsers_dir" >>"$GITHUB_ENV"
-  fi
+# Why: most agents do not need the browser, so a failed or slow download must not stop their run.
+if [[ "$install_playwright" == "true" ]] &&
+  ! timeout --kill-after=10 "${PLAYWRIGHT_TIME_LIMIT:-240}" bash "$here/stage-playwright.sh"; then
+  echo "::warning::Playwright was not installed, so this run has no browser. The lines above show why." >&2
 fi

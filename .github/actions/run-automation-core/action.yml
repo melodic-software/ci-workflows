@@ -221,7 +221,7 @@ outputs:
     description: Default-branch commit SHA that supplied `setup.preSandboxCommand` and its script digest, or empty.
     value: ${{ steps.run.outputs.setup-trusted-ref }}
   setup-install-playwright:
-    description: "`true` when trusted default-branch `automation.json` enables `setup.installPlaywright`."
+    description: "`false` when the stage is off or trusted default-branch `automation.json` switches `setup.installPlaywright` off, else `true`."
     value: ${{ steps.run.outputs.setup-install-playwright }}
   active-author-cooldown-minutes:
     description: Configured `activeAuthorCooldownMinutes` for the resolved stage, or empty when using the default.

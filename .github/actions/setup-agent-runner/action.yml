@@ -17,7 +17,7 @@ inputs:
     required: false
     default: "false"
   install-playwright:
-    description: Stage Playwright Chromium OS libraries and browser binary on Linux runners before sudo is removed.
+    description: Put the `playwright` command and its headless Chromium on `PATH` on Linux runners before sudo is removed. A failure only warns.
     required: false
     default: "false"
   options-json:
