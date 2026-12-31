@@ -160,7 +160,8 @@ async function checkIssueSender({ issueAuthor, requireKind, lanesAppId, ...param
   const hasFilter =
     parseAppLabels(appLabel).length > 0 || appField !== null || appFieldName !== null;
   const isLanesApp = lanesAppId !== null && event.sender?.id === lanesAppId;
-  if (hasFilter && requireKind === "human" && isLanesApp) {
+  const isListedClose = event.action === "closed" && isListed(params.botSenderIds, event.sender);
+  if (hasFilter && requireKind === "human" && isLanesApp && !isListedClose) {
     return checkAppLabel({ ...params, lanesAppId });
   }
   requireTrustedSender(params);
