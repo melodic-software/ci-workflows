@@ -53,7 +53,8 @@ test("each Python tool has a lock with the pinned version and a hash for each pa
 test("a raised Python version renews the lock of that tool and no other", () => {
   assert.deepEqual(POLICY.afterBump, [["bash", SCRIPT]]);
   const root = temporaryDirectories.makeTemporaryDirectory("renew-python-locks-");
-  const uv = '#!/bin/sh\nwhile [ "$1" != --output-file ]; do shift; done\ncat >"$2"\n';
+  const uv =
+    '#!/bin/sh\nprintf "%s\\n" "$*" >>arguments\nwhile [ "$1" != --output-file ]; do shift; done\ncat >"$2"\n';
   fs.mkdirSync(path.join(root, "bin"));
   fs.writeFileSync(path.join(root, "bin/uv"), uv, { mode: 0o755 });
   const [raised, untouched] = PYTHON_TOOLS.filter(
@@ -72,9 +73,12 @@ test("a raised Python version renews the lock of that tool and no other", () => 
       env: {
         PATH: `${path.join(root, "bin")}:${process.env.PATH}`,
         VERSION_BUMP_READY: JSON.stringify(ready),
+        VERSION_BUMP_DEPENDENCIES_BEFORE: "2026-01-01T12:00:00+00:00",
       },
     });
   renew();
+  const cutoff = `--exclude-newer 2026-01-01T12:00:00+00:00 --exclude-newer-package ${raised.source.package}=false`;
+  assert.ok(fs.readFileSync(path.join(root, "arguments"), "utf8").includes(` ${cutoff} `));
   const lockIn = (tool) => fs.readFileSync(path.join(root, lockOf(tool)), "utf8");
   assert.equal(lockIn(raised), `${raised.source.package}==99.0.0\n`);
   assert.equal(lockIn(untouched), "old\n");
