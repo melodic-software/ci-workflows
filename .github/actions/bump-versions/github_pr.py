@@ -94,13 +94,16 @@ def pr_body(
             else f" a {r['class']} release past its {r['targetCooldown']}-day cooldown"
         )
         for r in rows
-    ) + manifest_table(rows)
+    ) + manifest_table(rows) or "- No version changed."
     changes = "\n".join(
         f"- `{e['path']}`: `{e['old']}` -> `{e['new']}`"
         for r in rows
         for e in r["edits"]
+    ) or "- No pin changed."
+    verification = (
+        "\n".join(f"- {r['tool']}: {r['verification']}" for r in rows)
+        or "- Nothing was checked."
     )
-    verification = "\n".join(f"- {r['tool']}: {r['verification']}" for r in rows)
     files = "\n".join(f"- `{p}`" for p in bump["paths"])
     note_lines = "".join(f"- {n}\n" for n in notes)
     return f"""No related issue: scheduled pin bump under `{policy_path}`.
