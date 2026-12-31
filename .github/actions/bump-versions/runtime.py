@@ -21,6 +21,11 @@ CURL_OPTIONS = [
 ]
 UNDATED = dt.datetime.max.replace(tzinfo=dt.UTC)
 GITHUB_COMMITTER = "noreply@github.com"
+# Why: with these two, any command could request the OIDC token that signs in as the App; only the token step may.
+OIDC_REQUEST_VARIABLES = {
+    "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+    "ACTIONS_ID_TOKEN_REQUEST_URL",
+}
 
 T = TypeVar("T")
 
@@ -97,13 +102,14 @@ def nupkg_hash_matches(data: bytes, package_hash: str, algo: str) -> bool:
 def run_raw(
     args: list[str], *, env: dict[str, str] | None = None, input_text: str | None = None
 ) -> subprocess.CompletedProcess[str]:
+    inherited = {k: v for k, v in os.environ.items() if k not in OIDC_REQUEST_VARIABLES}
     return subprocess.run(  # noqa: S603 -- no shell reads argv; an afterBump command comes from the policy file of the repository
         args,
         check=False,
         capture_output=True,
         text=True,
         input=input_text,
-        env={**os.environ, **(env or {})},
+        env={**inherited, **(env or {})},
     )
 
 
