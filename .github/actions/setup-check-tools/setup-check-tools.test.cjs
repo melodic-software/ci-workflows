@@ -17,7 +17,7 @@ const DIFFERENCES = require("./differences.json");
 
 const CLOUD = "components/cloud-environment";
 const HOST_TOOLS =
-  "awk base64 bash cat chmod cp date dirname env find git grep gzip head install jq ln mkdir mktemp mv rm sed sha256sum sort tar timeout tr uname".split(
+  "awk base64 bash cat chmod cp date dirname env find git grep gzip head install jq ln mkdir mktemp mv od rm sed sha256sum sort tail tar timeout tr uname".split(
     " ",
   );
 const RECORD = 'env >>"$(dirname "$0")/../environment"\n';
@@ -161,6 +161,35 @@ test("an installer that never starts is a problem too", () => {
     problems().map(({ summary }) => summary),
     ["The agent ran without: the shared check tools, the packages of standards"],
   );
+});
+
+test("an installer that is stopped halfway is a problem, whatever it had reported", () => {
+  for (const earlier of ["", "gh\tno network\n"]) {
+    const { root, run, problems } = makeRunner({ npm: FAIL });
+    const standards = path.join(root, "standards");
+    const installer = path.join(standards, CLOUD, "install-git-hook-tools.sh");
+    fs.mkdirSync(path.dirname(installer), { recursive: true });
+    fs.writeFileSync(installer, `printf '${earlier}' >"$1/missing-tools"\nexit 124\n`);
+    run("install.sh", ["tools"], { env: { STANDARDS_CHECKOUT: standards } });
+    assert.match(problems()[0].summary, /the shared check tools/u);
+  }
+});
+
+test("text that a pull request controls cannot give the runner a command", () => {
+  const spoof = ["##[add-mask]true", "::add-mask::true"];
+  const lefthook = `#!/bin/sh\nprintf '%s\\n' ${spoof.map((line) => `'${line}'`).join(" ")}\nexit 1\n`;
+  const { root, tools, run } = makeRunner({ lefthook });
+  const checkout = path.join(root, "checkout");
+  fs.mkdirSync(tools);
+  fs.mkdirSync(checkout);
+  git(checkout, "init", "--quiet");
+  commitFiles(checkout, { "lefthook.yml": "pre-commit: {}\n" });
+  const { stdout } = run("install.sh", ["git-hooks"], { cwd: checkout, env: { HOME: root } });
+  const [, , quoted] = /^::stop-commands::([0-9a-f]{32})\n([\s\S]*?)\n::\1::$/mu.exec(stdout);
+  for (const line of spoof) {
+    assert.ok(quoted.includes(line));
+    assert.ok(!stdout.replace(quoted, "").includes(line));
+  }
 });
 
 test("the installation sees no variable of the job", () => {

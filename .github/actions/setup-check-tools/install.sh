@@ -9,6 +9,8 @@ bin="$tools/python/bin"
 missing="$tools/missing-tools"
 library="$STANDARDS_CHECKOUT/components/cloud-environment/setup.sh"
 room_in_one_problem=220
+# shellcheck source=../_shared/workflow-command.sh
+source "$here/../_shared/workflow-command.sh"
 
 run_clean() {
   local seconds="$1"
@@ -26,8 +28,9 @@ install_tools() {
   packages=$!
   run_clean 240 bash "$STANDARDS_CHECKOUT/components/cloud-environment/install-git-hook-tools.sh" "$tools" >install.log 2>&1
   installed=$?
-  [[ -e "$missing" ]] ||
-    printf 'the shared check tools\tthe installer in standards stopped with exit code %s\n' "$installed" >"$missing"
+  if ((installed > 1)) || { ((installed == 1)) && [[ ! -s "$missing" ]]; }; then
+    printf 'the shared check tools\tthe installer in standards stopped with exit code %s\n' "$installed" >>"$missing"
+  fi
   wait "$packages" ||
     printf 'the packages of standards\tnpm ci failed, so checks that need them cannot run\n' >>"$missing"
 
@@ -51,10 +54,17 @@ install_git_hooks() {
   find "$repository/hooks" -mindepth 1 ! -name pre-commit ! -name prepare-commit-msg ! -name commit-msg -delete
 }
 
+print_logs() {
+  local log
+  for log in "$tools"/*.log; do
+    [[ ! -s "$log" ]] || print_without_commands "$log"
+  done
+}
+
 report_missing() {
   local subject="$1" tool reason
   while IFS=$'\t' read -r tool reason; do
-    echo "::warning::The agent runs without $tool: $reason"
+    echo "::warning::$(escape_data "The agent runs without $tool: $reason")"
   done <"$missing"
   jq -Rnc --arg subject "$subject" --argjson room "$room_in_one_problem" '
     reduce (inputs | split("\t")[0] | split(":")[0] | split("/")[-1]) as $name ([];
@@ -77,7 +87,7 @@ case "$part" in
   *) exit 2 ;;
 esac
 if [[ -s "$missing" ]]; then
-  cat "$tools"/*.log
+  print_logs
   report_missing "$subject"
 fi
 echo "Setting up the $part took $SECONDS s."
