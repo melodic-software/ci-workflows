@@ -87,10 +87,10 @@ const CHECK_RESULT_TEXT: Readonly<Record<AdHocCheck["result"], string>> = Object
   "not-run": "not run",
 });
 
-function formatChecks(output: AdHocStructuredOutput | null): string[] {
+function formatChecks(output: AdHocStructuredOutput | null, gapsAreShown: boolean): string[] {
   if (!output || output.checks.length === 0) return ["- No check was reported."];
   return output.checks.map(({ command, result, detail }) => {
-    const note = result === "passed" && detail ? ` (${safeProse(detail)})` : "";
+    const note = detail && (result === "passed" || !gapsAreShown) ? ` (${safeProse(detail)})` : "";
     return `- \`${safeCodeSpan(command)}\`: ${CHECK_RESULT_TEXT[result]}${note}`;
   });
 }
@@ -98,11 +98,14 @@ function formatChecks(output: AdHocStructuredOutput | null): string[] {
 function formatOutputSections(
   output: AdHocStructuredOutput,
   gate: BenchmarkGateEvaluation,
+  gapsAreShown: boolean,
 ): string[] {
+  const remaining = gapsAreShown ? [] : output.remaining_work;
   return [
+    ...formatSection("Not finished", toBullets(remaining.map(safeProse))),
     ...formatSection("Summary", [safeProseBlock(output.summary)]),
     ...formatSection("Changes", toBullets(output.changes.map(safeProse))),
-    ...formatSection("Verification", formatChecks(output)),
+    ...formatSection("Verification", formatChecks(output, gapsAreShown)),
     ...(output.benchmark ? formatBenchmarkSection(output.benchmark, gate) : []),
     ...formatSection("Findings", toBullets(output.findings.map(formatFinding))),
     ...formatSection(
@@ -133,7 +136,7 @@ export function renderAdHocReportMarkdown(params: RenderAdHocReportInput): strin
       : []),
     ...(params.shouldPublishPr ? formatGaps(params.gaps) : []),
     ...(params.output
-      ? formatOutputSections(params.output, params.benchmarkGate)
+      ? formatOutputSections(params.output, params.benchmarkGate, params.shouldPublishPr)
       : ["", "No valid structured agent output was produced."]),
     "",
     "## Harness Problems",
@@ -157,7 +160,7 @@ function buildAdHocPrVerifyLines(
   output: AdHocStructuredOutput | null,
   benchmarkGate: BenchmarkGateEvaluation | undefined,
 ): string[] {
-  const lines = formatChecks(output);
+  const lines = formatChecks(output, true);
   if (output?.benchmark) {
     const b = output.benchmark;
     const speedup = benchmarkGate?.computedImprovementPct ?? b.improvement_pct;

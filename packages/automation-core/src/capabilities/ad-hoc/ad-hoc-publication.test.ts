@@ -107,6 +107,12 @@ const DRAFTS: readonly [string, Partial<EvaluateAdHocResultInput>, string, strin
     "changes-unfinished",
     "## Not finished\n\n- The agent stopped at its time limit.",
   ],
+  ...["schema-invalid", "review-unposted"].map((failureClass): (typeof DRAFTS)[number] => [
+    `a finished agent and a report of class ${failureClass}`,
+    { agentOutcome: "failure", failureClass, rawOutput: null },
+    "changes-unfinished",
+    "## Not finished\n\n- The agent wrote no valid report.",
+  ]),
   [
     "a report that cannot be read",
     { rawOutput: { status: "done" } },
@@ -165,6 +171,35 @@ for (const [name, input, reason] of [
 test("a failure class of an earlier attempt does not stop a run that succeeded", () => {
   const result = evaluate("draft-pr", { failureClass: "policy-denied" });
   assert.equal(result.outcome, "changes-proposed");
+});
+
+test("a change that mode pr does not publish ends as failed, never as clean", () => {
+  for (const input of [
+    { capability: "perf-hill-climb" },
+    { rawOutput: { ...REPORT, status: "clean" } },
+    { rawOutput: { ...REPORT, status: "findings-reported" } },
+  ] as const) {
+    const result = evaluate("pr", input);
+    assert.equal(result.outcome, "failed");
+    assert.notEqual(result.publishBlockedReason, "");
+  }
+});
+
+test("a report without a pull request gives the reason of each check and what is left", () => {
+  const rawOutput = {
+    ...REPORT,
+    checks: [PASSED, FAILED, NOT_RUN],
+    remaining_work: ["The test of the empty key."],
+  };
+  for (const mode of ["verify", "pr"] as const) {
+    const { reportMarkdown } = evaluate(mode, { rawOutput });
+    assert.ok(reportMarkdown.includes("- `npm test`: failed (3 of 28 tests fail.)"));
+    assert.ok(reportMarkdown.includes("- `knip`: not run (it is not installed.)"));
+    assert.ok(reportMarkdown.includes("## Not finished\n\n- The test of the empty key."));
+  }
+  const draft = evaluate("draft-pr", { rawOutput }).reportMarkdown;
+  assert.equal(draft.split("3 of 28 tests fail.").length, 2);
+  assert.equal(draft.split("The test of the empty key.").length, 2);
 });
 
 test("a run without a change opens nothing, and only a clean one succeeds", () => {

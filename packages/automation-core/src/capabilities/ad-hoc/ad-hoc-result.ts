@@ -2,7 +2,7 @@ import { stripBiDiControlChars } from "#shared/presentation/index.ts";
 import { harnessProblemTexts } from "#shared/telemetry/index.ts";
 
 import { type AdHocCapability, type AdHocMode, isAdHocPrMode } from "./ad-hoc-context.ts";
-import type { AdHocGaps } from "./ad-hoc-gaps.ts";
+import { type AdHocGaps, NO_GAPS } from "./ad-hoc-gaps.ts";
 import {
   AD_HOC_RESULT_SCHEMA_VERSION,
   type AdHocOutcome,
@@ -42,6 +42,20 @@ const VALID_STATUSES = new Set(["changes-proposed", "clean", "findings-reported"
 const VALID_SEVERITIES = new Set(["high", "medium", "low", "info"]);
 const VALID_CHECK_RESULTS = new Set(["passed", "failed", "not-run"]);
 
+const NO_BENCHMARK_GATE: BenchmarkGateEvaluation = Object.freeze({
+  required: false,
+  passed: true,
+  computedImprovementPct: null,
+  reason: "",
+});
+
+interface AdHocResultJson extends Omit<AdHocEvaluation, "resultJson" | "reportMarkdown"> {
+  readonly schemaVersion: typeof AD_HOC_RESULT_SCHEMA_VERSION;
+  readonly capability: string;
+  readonly mode: string;
+  readonly hold: boolean;
+}
+
 export interface AdHocEvaluation {
   readonly outcome: AdHocOutcome;
   readonly shouldPublishPr: boolean;
@@ -53,7 +67,7 @@ export interface AdHocEvaluation {
   readonly benchmarkGate: BenchmarkGateEvaluation;
   readonly harnessProblems: readonly string[];
   readonly output: AdHocStructuredOutput | null;
-  readonly resultJson: Readonly<Record<string, unknown>>;
+  readonly resultJson: AdHocResultJson;
   readonly reportMarkdown: string;
 }
 
@@ -153,7 +167,7 @@ export function evaluatePerfBenchmarkGate(
   output: AdHocStructuredOutput | null,
 ): BenchmarkGateEvaluation {
   if (capability !== "perf-hill-climb" || !isAdHocPrMode(mode)) {
-    return { required: false, passed: true, computedImprovementPct: null, reason: "" };
+    return NO_BENCHMARK_GATE;
   }
   if (!output) return failGate("missing structured output for perf-hill-climb benchmark gate");
   if (!output.benchmark) {
@@ -244,6 +258,33 @@ function parseStructuredOutput(
   };
 }
 
+export function buildRefusedAdHocResult({
+  capability,
+  mode,
+  reason,
+}: {
+  readonly capability: string;
+  readonly mode: string;
+  readonly reason: string;
+}): AdHocResultJson {
+  return {
+    schemaVersion: AD_HOC_RESULT_SCHEMA_VERSION,
+    capability,
+    mode,
+    hold: false,
+    outcome: "refused",
+    shouldPublishPr: false,
+    isDraftPr: mode === "draft-pr",
+    applyHoldLabel: false,
+    publishBlockedReason: reason,
+    publishNextStep: "Remove this cause, then start the run again.",
+    gaps: NO_GAPS,
+    benchmarkGate: NO_BENCHMARK_GATE,
+    harnessProblems: [],
+    output: null,
+  };
+}
+
 export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvaluation {
   const hold = Boolean(input.hold);
   const output = parseStructuredOutput(input.rawOutput, input.capability, input.mode);
@@ -254,7 +295,7 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
   const isDraftPr = input.mode === "draft-pr";
   const applyHoldLabel = input.mode === "pr" && hold;
 
-  const resultJson: Readonly<Record<string, unknown>> = {
+  const resultJson: AdHocResultJson = {
     schemaVersion: AD_HOC_RESULT_SCHEMA_VERSION,
     capability: input.capability,
     mode: input.mode,

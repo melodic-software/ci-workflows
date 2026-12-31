@@ -18,8 +18,12 @@ export interface AdHocGaps {
 
 export const NO_GAPS: AdHocGaps = Object.freeze({ unfinished: [], unproven: [] });
 
+const REPORT_FAILURES = new Set(["schema-invalid", "review-unposted"]);
+
 function describeStop({ agentOutcome, failureClass, maxTurns }: AgentStop): string {
-  if (agentOutcome === "success") return "The agent wrote no valid report.";
+  if (agentOutcome === "success" || REPORT_FAILURES.has(failureClass ?? "")) {
+    return "The agent wrote no valid report.";
+  }
   if (failureClass === "max-turns") {
     return `The agent stopped at its limit of ${maxTurns ? `${safeProse(maxTurns)} ` : ""}turns.`;
   }

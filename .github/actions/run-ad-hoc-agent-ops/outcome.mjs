@@ -3,10 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 
-import {
-  AD_HOC_RESULT_SCHEMA_VERSION,
-  isFailedAdHocRun,
-} from "#automation-core/capabilities/ad-hoc";
+import { buildRefusedAdHocResult, isFailedAdHocRun } from "#automation-core/capabilities/ad-hoc";
 import { sanitizeProseLine } from "#automation-core/presentation";
 import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
 import workflowCommands from "#scripts/workflow-commands";
@@ -46,15 +43,11 @@ function describeOutcome(outcome, published) {
 
 function storeRefusal(reason, env) {
   const reportDir = path.join(env.RUNNER_TEMP ?? tmpdir(), "ad-hoc-refusal");
-  const result = {
-    schemaVersion: AD_HOC_RESULT_SCHEMA_VERSION,
+  const result = buildRefusedAdHocResult({
     capability: env.CAPABILITY ?? "",
     mode: env.MODE ?? "",
-    outcome: "refused",
-    shouldPublishPr: false,
-    publishBlockedReason: reason,
-    publishNextStep: "Remove this cause, then start the run again.",
-  };
+    reason,
+  });
   mkdirSync(reportDir, { recursive: true });
   writeFileSync(path.join(reportDir, "result.json"), `${JSON.stringify(result, null, 2)}\n`);
   return reportDir;

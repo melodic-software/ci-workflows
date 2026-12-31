@@ -42,7 +42,7 @@ export {
   parseExcludePaths,
 } from "./ad-hoc-exclude-paths.ts";
 export type { AdHocGaps } from "./ad-hoc-gaps.ts";
-export { AD_HOC_RESULT_SCHEMA_VERSION, isFailedAdHocRun } from "./ad-hoc-outcome.ts";
+export { isFailedAdHocRun } from "./ad-hoc-outcome.ts";
 export {
   extractTouchedPathsFromPatch,
   findExcludedPatchPaths,
@@ -85,6 +85,7 @@ export {
   type AdHocPushStatus,
   type AdHocStructuredOutput,
   type BenchmarkGateEvaluation,
+  buildRefusedAdHocResult,
   type EvaluateAdHocResultInput,
   evaluateAdHocResult,
   evaluatePerfBenchmarkGate,

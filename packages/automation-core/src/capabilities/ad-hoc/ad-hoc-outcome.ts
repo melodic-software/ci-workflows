@@ -30,6 +30,7 @@ export type AdHocOutcome =
   | "clean"
   | "findings-reported"
   | "skipped"
+  | "refused"
   | "failed";
 
 export function isFailedAdHocRun(result: {
@@ -163,7 +164,7 @@ function findReadinessStop(
 ): AdHocPublication | undefined {
   if (output.status !== "changes-proposed") {
     return blocked(
-      output.status,
+      "failed",
       `the agent reported ${output.status} but exported a change`,
       APPLY_BY_HAND,
     );
@@ -178,7 +179,7 @@ function findReadinessStop(
       `${APPLY_BY_HAND} Mode draft-pr publishes a change whose checks did not pass.`,
     );
   }
-  return benchmarkGate.passed ? undefined : blocked("clean", benchmarkGate.reason, APPLY_BY_HAND);
+  return benchmarkGate.passed ? undefined : blocked("failed", benchmarkGate.reason, APPLY_BY_HAND);
 }
 
 function resolveReportOutcome(mode: AdHocMode, output: AdHocStructuredOutput): AdHocOutcome {

@@ -65,6 +65,9 @@ test("a refused run ends red and gives its reason in the summary and in a result
   const result = JSON.parse(fs.readFileSync(stored, "utf8"));
   assert.equal(result.outcome, "refused");
   assert.equal(result.publishBlockedReason, LIMIT);
+  assert.deepEqual(result.gaps, { unfinished: [], unproven: [] });
+  assert.deepEqual([result.hold, result.output, result.harnessProblems], [false, null, []]);
+  assert.equal(result.benchmarkGate.required, false);
 });
 
 test("every refusal names its cause, and only a planned one of a schedule stays green", () => {

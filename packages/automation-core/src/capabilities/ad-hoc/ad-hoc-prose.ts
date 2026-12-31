@@ -5,7 +5,7 @@ import {
 } from "#shared/presentation/index.ts";
 
 const CLOSING_KEYWORD_RE =
-  /\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*(?:https?:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:issues|pull)\/(\d+)|(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?(?:#|gh-)(\d+))\b/giu;
+  /\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?:\s*:)?\s*(?:https?:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:issues|pull)\/(\d+)|(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?(?:#|gh-)(\d+))\b/giu;
 
 function detachIssues(text: string): string {
   return text.replace(
@@ -30,5 +30,6 @@ export function safeCodeSpan(text: string): string {
 export function shortenText(text: string, maxLength: number, notice: string): string {
   if (text.length <= maxLength) return text;
   const cut = text.slice(0, Math.max(0, maxLength - notice.length));
-  return `${cut.slice(0, Math.max(0, cut.search(/\s\S*$/u))).trimEnd()}${notice}`;
+  const lastSpace = cut.search(/\s\S*$/u);
+  return `${(lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trimEnd()}${notice}`;
 }

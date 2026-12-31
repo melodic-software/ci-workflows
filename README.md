@@ -29,11 +29,11 @@ The last job of [`ad-hoc-agent.yml`](.github/workflows/ad-hoc-agent.yml), `Repor
 | `changes-unfinished` | A draft is open, but the agent stopped early or left work open. | red |
 | `clean` | The agent found nothing to change. | green |
 | `findings-reported` | The agent reports findings and no change. | green; red in `draft-pr` and `pr` |
-| `skipped` | The agent skipped the task, a switch is off, or the CI budget pauses a schedule. | green; red when the agent skipped in `draft-pr` or `pr`, or a change was not published |
+| `skipped` | The agent skipped the task, a switch is off, or the CI budget pauses a schedule. | green; red when the agent skipped in `draft-pr` or `pr` |
 | `refused` | The run ended before the agent started. The summary names the reason and the fix. | red; green for a schedule at its limit of open pull requests or with the agent turned off |
 | `failed` | Nothing was published, or its publication failed. | red |
 
-- Mode `draft-pr` publishes every change, whatever the checks say. Only a patch with a secret or a forbidden path, or a broken sandbox rule, stops it.
+- Mode `draft-pr` publishes every change, whatever the checks say and also when the agent stopped early or wrote no valid report. Only a patch with a secret or a forbidden path, or a broken sandbox rule, stops it.
 - Mode `pr` opens a pull request only when the task is finished and every check passed.
 
 ## Set up security triage
