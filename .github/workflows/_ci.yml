@@ -33,6 +33,7 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/detect-earlier-pass
         with:
+          merge-queue-selective-ci: ${{ vars.MERGE_QUEUE_SELECTIVE_CI_ENABLED }}
           live-repositories: |
             melodic-software/standards
           skippable-jobs: |
