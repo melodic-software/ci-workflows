@@ -103,9 +103,12 @@ for sum_file in "${sum_files[@]}"; do
   ((status == 0)) || stop "go mod download failed for $mod_file: exit code $status: $(tail -n 3 "$home/log")"
 done
 
+delete_lists_that_hide_newer_versions() {
+  find "$1" -path '*/@v/list' -delete
+}
+
 mkdir -p "$agent/bin" "$home/mod/cache/download"
-# Why: Go would read these lists as every published version, and "go get <module>@latest" would stay at the locked one.
-find "$home/mod/cache/download" -path '*/@v/list' -delete
+delete_lists_that_hide_newer_versions "$home/mod/cache/download"
 rm -rf "$agent/download"
 mv -T "$home/mod/cache/download" "$agent/download"
 ln -sfn "$(command -v go)" "$agent/go"
