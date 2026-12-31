@@ -555,7 +555,7 @@ test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
 
   const checkSchema = runAction(
     "check-jsonschema/run.sh",
-    { VERSION: "0.40.0" },
+    {},
     { files: "nonexistent-options.json", "builtin-schema": "vendor.dependabot" },
   );
   assert.equal(checkSchema.status, 1);

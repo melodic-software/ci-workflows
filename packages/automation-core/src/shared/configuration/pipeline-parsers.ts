@@ -85,6 +85,8 @@ const AGENT_TOOL_SPEC = {
     "gdtoolkit",
     "sqruff",
     "complexipy",
+    "check-jsonschema",
+    "editorconfig-checker",
   ],
   label: "tool for agent runs",
   otherFix: "delete the entry if agent runs do not need it",
