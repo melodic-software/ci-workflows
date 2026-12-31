@@ -102,11 +102,10 @@ export function completePrContract(
   if (hasIssueLinkage(completed) && lacksSections(completed).length === 0) {
     return completed;
   }
-  // A closing line that already leads the body stays first.
   const [first = "", ...rest] = bounded.split("\n");
-  const isLed = extractClosingIssueNumbers(first).length > 0;
-  const lead = isLed ? [first] : linkage;
-  const tail = isLed ? rest.join("\n").trim() : bounded;
+  const startsWithClosingLine = extractClosingIssueNumbers(first).length > 0;
+  const lead = startsWithClosingLine ? [first] : linkage;
+  const tail = startsWithClosingLine ? rest.join("\n").trim() : bounded;
   return boundPrBody([...lead, ...sections, tail].filter(Boolean).join("\n\n"));
 }
 

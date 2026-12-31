@@ -1,4 +1,3 @@
-// Every pull request body an automation writes, judged by the check that CI runs on it.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -24,13 +23,14 @@ const CHECK = ".github/actions/pr-require-checks/check-contract/body-findings.sh
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "pr-body-contract-"));
 after(() => fs.rmSync(temporary, { recursive: true, force: true }));
 
+const NO_TEMPLATE = "{}";
+
 /** The findings of the contract check for one body: empty when it passes. */
 function contractFindings(body) {
   const scratch = fs.mkdtempSync(path.join(temporary, "case-"));
   fs.writeFileSync(path.join(scratch, "title.txt"), "chore: fixture\n");
   fs.writeFileSync(path.join(scratch, "body.txt"), body);
-  // No template: the policy's own required sections apply.
-  fs.writeFileSync(path.join(scratch, "response.json"), "{}");
+  fs.writeFileSync(path.join(scratch, "response.json"), NO_TEMPLATE);
   const script = `set -euo pipefail
     source "$1"
     resolved_standards_dir="\${REAL_STANDARDS_ROOT:-}"
