@@ -182,6 +182,9 @@ function createReader(options, requestLog) {
       assert.match(query, /^query/u, "the reading client may not write");
       fail("state");
       const state = stateReads.length > 1 ? stateReads.shift() : stateReads[0];
+      for (const [, name] of JSON.stringify(state.reviewThreads ?? {}).matchAll(/"(\w+)":/gu)) {
+        assert.match(query, new RegExp(`\\b${name}\\b`, "u"), "a fact the job never asks for");
+      }
       const facts = { changedFiles: options.files.length, ...state };
       return {
         repository: {

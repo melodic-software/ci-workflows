@@ -4,7 +4,12 @@ import test from "node:test";
 import { parseGitHubPrSnapshot } from "#shared/code-hosting/index.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 
-import { classifyDependabotPr, evaluateAutoMergeEligibility, triageBotThreads } from "./index.ts";
+import {
+  type BotReviewThread,
+  classifyDependabotPr,
+  evaluateAutoMergeEligibility,
+  triageBotThreads,
+} from "./index.ts";
 
 test("a review-only pattern covers scoped packages in any letter case", () => {
   const tierWith = (pattern: string) =>
@@ -72,16 +77,38 @@ test("dependabot classifier separates safe bumps, review-only deps, major bumps,
 test("bot thread triage and auto-merge eligibility validate all PR gates cleanly", () => {
   const codex = { __typename: "Bot", login: "chatgpt-codex-connector" };
   const person = { __typename: "User", login: "alice" };
+  const thread = (
+    id: string,
+    authors: readonly (typeof codex | null)[],
+    overrides: Partial<BotReviewThread> = {},
+  ): BotReviewThread => ({
+    id,
+    isResolved: false,
+    isOutdated: true,
+    resolvedBy: null,
+    comments: {
+      totalCount: authors.length,
+      nodes: authors.map((author) => ({
+        author,
+        body: "![P2 Badge](https://example.test/P2) Check the null case",
+        lastEditedAt: null,
+        editor: null,
+        userContentEdits: null,
+      })),
+    },
+    ...overrides,
+  });
   const triage = triageBotThreads([
-    { id: "t1", resolved: false, outdated: true, authors: [codex, codex] },
-    { id: "t2", resolved: false, outdated: false, authors: [codex] },
-    { id: "t3", resolved: false, outdated: true, authors: [codex, person] },
-    { id: "t4", resolved: false, outdated: true, authors: [codex, null] },
-    { id: "t5", resolved: false, outdated: true, authors: [] },
-    { id: "t6", resolved: true, outdated: true, authors: [codex] },
+    thread("t1", [codex, codex]),
+    thread("t2", [codex], { isOutdated: false }),
+    thread("t3", [codex, person]),
+    thread("t4", [codex, null]),
+    thread("t5", []),
+    thread("t6", [codex], { isResolved: true }),
+    thread("t7", [codex], { resolvedBy: { login: "alice" } }),
   ]);
   assert.deepEqual(triage.autoResolvableBotThreadIds, ["t1"]);
-  assert.deepEqual(triage.activeBotThreadIds, ["t2"]);
+  assert.deepEqual(triage.activeBotThreadIds, ["t2", "t7"]);
   assert.deepEqual(triage.humanOpenThreadIds, ["t3", "t4", "t5"]);
 
   const cleanSnapshot = parseGitHubPrSnapshot({

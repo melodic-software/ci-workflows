@@ -774,7 +774,7 @@ test("review-pull-request.yml opts into closed-pr-ok on verdict mint and publish
     "Stage reduction input and poll Codex fallback",
     "Await Codex fallback review when triggered",
     "Reduce SHA-bound pipeline verdicts and render comment",
-    "Publish PR verdict comment and auto-resolve bot threads",
+    "Publish PR verdict comment",
     "Publish additive PR review artifact",
   ]) {
     const step = verdictSteps.find((s) => s.name === stepName);

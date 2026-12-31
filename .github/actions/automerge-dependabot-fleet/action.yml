@@ -5,8 +5,9 @@ description: >-
   can only read, which pull requests of one repository may merge. `merge` checks
   each of them again and merges or queues it. When a pull request waits only for
   open review threads, both also cover closing the outdated ones that hold
-  comments of bots alone; a later run then merges it. The log can be public, so
-  for a repository that is not public it holds counts only.
+  only comments of known reviewer bots, are rated below critical, were edited by
+  nobody else and were never closed before; a later run then merges it. The log
+  can be public, so for a repository that is not public it holds counts only.
 
 inputs:
   operation:
@@ -15,7 +16,8 @@ inputs:
   token:
     description: >-
       GitHub App token that only reads. `list` needs pull requests. `evaluate`
-      and `merge` need contents and pull requests.
+      and `merge` need contents and pull requests. Review threads are closed
+      only where this token can also read checks and commit statuses.
     required: true
   review-token:
     description: >-

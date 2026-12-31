@@ -1,4 +1,4 @@
-import type { ThreadAuthor } from "#automation-core/capabilities/pull-request-merging";
+import type { BotReviewThread } from "#automation-core/capabilities/pull-request-merging";
 
 import type { User as Account, ReviewRun, Sleep } from "../check-trusted-trigger/types.ts";
 import type { GATE_STATES, MERGE_OUTCOMES, MERGE_STRATEGIES } from "./constants.cjs";
@@ -192,15 +192,6 @@ interface QueueEvent {
   readonly reason?: string | null;
 }
 
-interface ReviewThread {
-  readonly id: string;
-  readonly isResolved: boolean;
-  readonly isOutdated: boolean;
-  readonly comments: Nodes<{ readonly author: ThreadAuthor | null }> & {
-    readonly totalCount: number;
-  };
-}
-
 interface PullState {
   readonly state: "OPEN" | "CLOSED" | "MERGED";
   readonly isDraft: boolean;
@@ -214,7 +205,7 @@ interface PullState {
   readonly baseChanges: Nodes<TypedEvent>;
   readonly labelEvents: Page<LabelNode>;
   readonly queueEvents: Nodes<QueueEvent>;
-  readonly reviewThreads: Nodes<ReviewThread>;
+  readonly reviewThreads: Nodes<BotReviewThread>;
 }
 
 interface SameBranchPull {
@@ -280,6 +271,7 @@ export interface RepositoryTarget {
   readonly isPublic: boolean;
   readonly log: Log;
   readonly appSlug: string;
+  readonly uncheckedPulls: Set<number>;
 }
 
 export interface ReviewOnlyEntry {

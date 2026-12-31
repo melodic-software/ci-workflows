@@ -1,12 +1,11 @@
 name: Publish PR Verdict
 description: >-
   Reduce SHA-bound PR review verdicts, render and publish the sticky verdict
-  comment, auto-resolve eligible bot review threads, and emit step summary and
-  OTel trace telemetry.
+  comment, and emit step summary and OTel trace telemetry.
 
 inputs:
   github-token:
-    description: GitHub token used for PR verdict comments and thread resolution.
+    description: GitHub token used for PR verdict comments.
     required: false
     default: ${{ github.token }}
   pr-number:
@@ -202,7 +201,7 @@ runs:
         payload-file: ${{ runner.temp }}/reduce-verdicts-payload.json
         write-summary: "false"
 
-    - name: Publish PR verdict comment and auto-resolve bot threads
+    - name: Publish PR verdict comment
       id: publish
       if: ${{ !cancelled() && inputs.mint-skip-status == '' }}
       uses: $/.github/actions/run-automation-script

@@ -222,9 +222,6 @@ outputs:
   context-artifact:
     description: Context artifact name for PR review or simplify runs.
     value: ${{ steps.js.outputs.context-artifact }}
-  threads-artifact:
-    description: Review threads artifact name for PR review runs.
-    value: ${{ steps.js.outputs.threads-artifact }}
   partitions-artifact:
     description: Combined diff partitions artifact name for PR review runs.
     value: ${{ steps.js.outputs.partitions-artifact }}

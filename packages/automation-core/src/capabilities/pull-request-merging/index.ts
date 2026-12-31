@@ -7,7 +7,7 @@ export {
 export {
   type BotReviewThread,
   type BotThreadTriageResult,
-  type ThreadAuthor,
+  reasonToLeaveThreadOpen,
   triageBotThreads,
 } from "./bot-thread-triage.ts";
 export {

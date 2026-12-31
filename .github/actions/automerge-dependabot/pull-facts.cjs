@@ -25,6 +25,7 @@ const PASSED_CHECKS = new Set(["success", "neutral", "skipped"]);
 /** @type {ReadonlySet<number | undefined>} */
 const UNREADABLE = new Set([403, 404]);
 const FAILED_CHECKS = new Set(["failed_checks", "checks_timed_out"]);
+const UNREADABLE_CHECKS = "its checks cannot be read";
 const MAX_EJECTIONS = 2;
 const STATE_READS = 4;
 const STATE_WAIT_MS = 5000;
@@ -52,7 +53,21 @@ const PULL_FACTS = `query($owner: String!, $repo: String!, $number: Int!, $head:
         nodes { __typename ... on RemovedFromMergeQueueEvent { reason } }
       }
       reviewThreads(first: 100) {
-        nodes { id isResolved isOutdated comments(first: 100) { totalCount nodes { author { __typename login } } } }
+        nodes {
+          id isResolved isOutdated resolvedBy { login }
+          comments(first: 10) {
+            totalCount
+            nodes {
+              body lastEditedAt
+              author { __typename login }
+              editor { __typename login }
+              userContentEdits(first: 20) {
+                totalCount
+                nodes { editor { __typename login } }
+              }
+            }
+          }
+        }
       }
     }
     pullRequests(headRefName: $head, first: 100) {
@@ -161,17 +176,9 @@ function findSettledThreads(facts, target) {
     facts.mergeStateStatus === "BLOCKED" &&
     !UNAPPROVED.has(facts.reviewDecision ?? "") &&
     !holdReason({ ...facts, mergeStateStatus: "CLEAN" }, target);
-  if (!waitsForThreads) return [];
-  const threads = facts.reviewThreads.nodes.map(({ id, isResolved, isOutdated, comments }) => ({
-    id,
-    resolved: isResolved,
-    outdated: isOutdated,
-    authors:
-      comments.nodes.length === comments.totalCount
-        ? comments.nodes.map(({ author }) => author)
-        : [],
-  }));
-  return triageBotThreads(threads).autoResolvableBotThreadIds;
+  return waitsForThreads
+    ? triageBotThreads(facts.reviewThreads.nodes).autoResolvableBotThreadIds
+    : [];
 }
 
 /** @param {{ github: GitHubClient, repo: RepositoryRef, headSha: string }} target */
@@ -195,13 +202,14 @@ async function checksReason(target) {
       (status.total_count === 0 || status.state === "success");
     return passed ? "" : "not every check of its commit has passed";
   } catch (error) {
-    if (UNREADABLE.has(httpStatus(error))) return "its checks cannot be read";
+    if (UNREADABLE.has(httpStatus(error))) return UNREADABLE_CHECKS;
     throw error;
   }
 }
 
 module.exports = {
   HOLD_LABELS,
+  UNREADABLE_CHECKS,
   checksReason,
   findSettledThreads,
   holdReason,

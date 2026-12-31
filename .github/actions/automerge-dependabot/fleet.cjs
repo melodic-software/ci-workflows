@@ -19,6 +19,7 @@ const {
 } = require("./gate.cjs");
 const { findListedPath, readPathRules } = require("./merge-paths.cjs");
 const {
+  UNREADABLE_CHECKS,
   checksReason,
   findSettledThreads,
   holdReason,
@@ -243,7 +244,7 @@ async function judgePaths({ github, repo, branch, rules, pr, facts }) {
 
 /** @param {JudgeContext & { pr: PullRequest }} target @returns {Promise<Verdict>} */
 async function judgePull({ pr, ...target }) {
-  const { github, repo, branch, policy, appSlug, sleep } = target;
+  const { github, repo, branch, policy, appSlug, sleep, uncheckedPulls } = target;
   if ("failure" in policy) return { reason: failureReason(policy.failure), refused: true };
   const facts = await readPullFacts({ github, repo, pr, sleep });
   const armed = armedByOther(pr, appSlug);
@@ -258,6 +259,7 @@ async function judgePull({ pr, ...target }) {
   if (!hold || verdict.refused) return verdict;
   if (!verdict.merge || settledThreads === 0) return { reason: hold };
   const unchecked = await checksReason({ github, repo, headSha: pr.head.sha });
+  if (unchecked === UNREADABLE_CHECKS) uncheckedPulls.add(pr.number);
   return unchecked ? { reason: `${hold} and ${unchecked}` } : { reason: hold, settledThreads };
 }
 
@@ -322,6 +324,14 @@ async function reportCounts({ core, repository, counts, dryRun }) {
   }
 }
 
+/** @param {ActionCore} core @param {RepositoryTarget} target */
+function warnOfUncheckedPulls(core, { uncheckedPulls }) {
+  if (uncheckedPulls.size === 0) return;
+  core.warning(
+    `Outdated bot threads of ${uncheckedPulls.size} pull request(s) stay open: the checks of their commits cannot be read.`,
+  );
+}
+
 /** @param {JobClients} options @returns {Promise<RepositoryTarget>} */
 async function readTarget({ github, core, env }) {
   const repo = parseRepository(env.REPOSITORY);
@@ -338,6 +348,7 @@ async function readTarget({ github, core, env }) {
     isPublic,
     log: isPublic ? core : SILENT,
     appSlug: env.APP_SLUG,
+    uncheckedPulls: new Set(),
   };
 }
 
@@ -403,6 +414,7 @@ async function planRepository({ github, core, env, readStandards, createProver, 
       `${repository}: no pull request that needs a review can merge: ${UNREADABLE_REVIEWS}.`,
     );
   }
+  warnOfUncheckedPulls(core, target);
   const writes = plan.merges.length + plan.disarms.length + plan.closes.length;
   const hasWork = writes + plan.comments.length > 0;
   if (dryRun || !hasWork) {
@@ -451,7 +463,10 @@ async function closePlanned({ planned, writer, ...target }) {
   const { settledThreads } = await judgePull({ pr, ...target });
   const facts = await readPullFacts({ github, repo, pr, sleep });
   const threads = settledThreads ? findSettledThreads(facts, { branch, pr }) : [];
-  for (const id of threads) await createMergeOps(writer).closeThread(id);
+  for (const id of threads) {
+    await createMergeOps(writer).closeThread(id);
+    log.info(`Closed review thread ${id} of #${pr.number}.`);
+  }
   log.notice(`Closed ${threads.length} outdated bot thread(s) of #${pr.number}.`);
 }
 
@@ -511,6 +526,7 @@ async function applyPlan({ github, writer, core, env, readStandards, createProve
       }),
     );
   }
+  warnOfUncheckedPulls(core, target);
   await reportCounts({ core, repository: env.REPOSITORY, counts, dryRun: false });
   return counts;
 }
