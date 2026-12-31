@@ -169,7 +169,8 @@ function findSkip(unblock: UnblockCase): { status: string; reason: string } | un
     };
   }
   const { found, sha } = rounds.lastMarker;
-  if (found && sha && sha.toLowerCase() === attemptKey.toLowerCase()) {
+  const isStartedByHand = unblock.trigger.triggerEvent === "workflow_dispatch";
+  if (!isStartedByHand && found && sha?.toLowerCase() === attemptKey.toLowerCase()) {
     return {
       status: "already-attempted-head",
       reason:
