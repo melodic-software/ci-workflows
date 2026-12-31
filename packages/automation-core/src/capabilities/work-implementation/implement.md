@@ -14,7 +14,7 @@ Implement one agent-ready work item inside the isolated sandbox.
 
 ## Rules
 
-1. Ensure every behavior change is covered by unit tests that fail without the fix and pass with it so regressions are caught deterministically, without fitting branches to test cases.
+1. Ensure every behavior change is covered by unit tests that fail without the fix and pass with it so regressions are caught deterministically, without fitting branches to test cases. Afterwards another agent, which does not see your reasoning, checks every acceptance criterion at your commit with a command that must exit 0; one that it cannot check does not pass. So name in `pr_body` the test or command that proves each criterion, and say which one cannot be checked.
 2. When `pre_push_simplify` is `true` in `.automation-context/context.json`, run an inline `tidy-diff` pass scoped strictly to your changed hunks before finalizing.
 3. Run the repository's configured affected tests and linters and record exact command outputs. Before you hand in, and before any commit, run `gh-preflight check --changed --base "$(git rev-parse HEAD)"` and repair every finding. Report a check that could not run (no base, tool or package) as not run, never as passed; go on.
 4. Draft `pr_title` using Conventional Commits and `pr_body` filling every required `##` section from the staged PR template (`required_sections` / `pr_template` in `.automation-context/context.json`) with a closing keyword (`Closes #<issue_number>`) and without placing a bare `#<n>` issue number at column 0 of any line.
