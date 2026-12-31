@@ -23,7 +23,7 @@ export async function removeBuildLabel({ github, context, core, issueNumber }) {
   }
 }
 
-export async function readBuildLabelAdditions({ github, context, core, issueNumber }) {
+async function readBuildLabelAdditions({ github, context, core, issueNumber }) {
   try {
     const events = await github.paginate(github.rest.issues.listEvents, {
       ...context.repo,
