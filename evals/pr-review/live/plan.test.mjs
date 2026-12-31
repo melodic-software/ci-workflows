@@ -261,16 +261,19 @@ test("the workflow names the live jobs the way the plan looks them up", () => {
   assert.equal(name, liveJobName(`\${{ matrix.lane }}`));
 });
 
-test("a release starts the selection, but neither the recorded cases nor a cancellation", () => {
+test("a release starts a run, and removing another label neither starts nor cancels one", () => {
   const { on, concurrency, jobs } = readEvalWorkflow();
   const pushes = ["opened", "synchronize", "reopened"];
-  const releases = ["ready_for_review", "unlabeled"];
-  assert.deepEqual(on.pull_request.types, [...pushes, ...releases]);
-  const recordedCases = jobs["run-pr-review-evals"].if;
-  for (const action of releases) {
-    const isOther = `github.event.action != '${action}'`;
-    assert.ok(String(concurrency["cancel-in-progress"]).includes(isOther), action);
-    assert.ok(recordedCases.includes(isOther), action);
-    assert.ok(!jobs["select-live-review-evals"].if.includes(action), action);
+  assert.deepEqual(on.pull_request.types, [...pushes, "ready_for_review", "unlabeled"]);
+  assert.match(
+    concurrency.group,
+    /action == 'unlabeled' && github\.event\.label\.name != 'needs-human' && github\.run_id \|\|/u,
+  );
+  for (const name of ["run-pr-review-evals", "select-live-review-evals"]) {
+    assert.match(
+      jobs[name].if,
+      /\(github\.event\.action != 'unlabeled' \|\| github\.event\.label\.name == 'needs-human'\)/u,
+      name,
+    );
   }
 });

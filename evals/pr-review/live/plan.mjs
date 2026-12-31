@@ -133,7 +133,6 @@ async function findStartedLanes({ readJson, headSha }) {
 async function findLanesToMeasure(env, { request, findChangedLanes }) {
   const readJson = async (resource) =>
     (await request(`/repos/${env.GITHUB_REPOSITORY}/${resource}`)).json();
-  // Why: the event can be older than this decision, because a release waits for the run before it.
   const hold = findHold(await readJson(`pulls/${env.PULL_NUMBER}`));
   if (hold) {
     process.stdout.write(`::notice::No live review eval: the pull request ${hold}.\n`);

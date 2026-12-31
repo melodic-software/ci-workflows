@@ -46,14 +46,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  # Why: a release does not change the commit, so it waits for the run of that commit.
-  cancel-in-progress: ${{ github.event.action != 'ready_for_review' && github.event.action != 'unlabeled' }}
+  group: ${{ github.workflow }}-${{ github.event.action == 'unlabeled' && github.event.label.name != 'needs-human' && github.run_id || github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   run-pr-review-evals:
     name: Run PR Review Evals
-    if: ${{ (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') && github.event.action != 'ready_for_review' && github.event.action != 'unlabeled' }}
+    if: ${{ (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') && (github.event.action != 'unlabeled' || github.event.label.name == 'needs-human') }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 15
     cache-mode: none
@@ -90,7 +89,7 @@ jobs:
 
   select-live-review-evals:
     name: Select Live Review Evals
-    if: ${{ (github.event_name != 'pull_request' || github.event.sender.type == 'User') && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ (github.event_name != 'pull_request' || github.event.sender.type == 'User') && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') && (github.event.action != 'unlabeled' || github.event.label.name == 'needs-human') }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
