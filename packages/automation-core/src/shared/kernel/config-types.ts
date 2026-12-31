@@ -227,9 +227,18 @@ export interface StageExecutionConfig extends MutationTestingConfig, Architectur
   readonly prePushSimplify?: boolean | undefined;
 }
 
+export interface ClaudeCodeSettings {
+  readonly maxSubagents?: number | undefined;
+}
+
+export interface HarnessSettings {
+  readonly "claude-code"?: ClaudeCodeSettings | undefined;
+}
+
 export interface ExecutionConfig {
   readonly defaultHarness: HarnessId;
   readonly harnesses: readonly HarnessId[];
+  readonly harnessSettings: HarnessSettings;
   readonly mcpServers: readonly McpServerConfig[];
   readonly stages: Readonly<Record<string, StageExecutionConfig>>;
 }
