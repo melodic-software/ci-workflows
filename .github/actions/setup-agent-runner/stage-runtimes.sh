@@ -60,33 +60,41 @@ if [[ "$install_playwright" == "true" ]]; then
   root="$here"
   until [[ -f "$root/vendor/playwright/package.json" || "$root" == / ]]; do root="$(dirname -- "$root")"; done
   playwright_package="$root/vendor/playwright"
-  pw_version="$(jq -r '.dependencies["playwright-core"] // ""' "$playwright_package/package.json")"
+  pw_version="$(jq -r '.dependencies.playwright // ""' "$playwright_package/package.json")"
   [[ -n "$pw_version" ]] || {
-    echo "::error::Missing pinned playwright-core version in $playwright_package/package.json" >&2
+    echo "::error::Missing pinned playwright version in $playwright_package/package.json" >&2
     exit 1
   }
-  pw_marker="$browsers_dir/.playwright-ready-v${pw_version}"
-  if [[ ! -f "$pw_marker" ]]; then
+  tool_dir="$browsers_dir/playwright-v$pw_version"
+  launcher="$tool_dir/bin/playwright"
+  if [[ ! -x "$launcher" ]]; then
     sudo install -d -m 0755 -- "$browsers_dir"
     sudo chown "$(id -u):$(id -g)" -- "$browsers_dir"
-    work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/stage-playwright.XXXXXXXX")"
-    trap 'rm -rf -- "${work:-}"' EXIT
-    cp "$playwright_package/package.json" "$playwright_package/package-lock.json" "$work/"
+    install -d -m 0755 -- "$tool_dir/bin"
+    cp "$playwright_package/package.json" "$playwright_package/package-lock.json" "$tool_dir/"
     (
-      cd "$work" &&
+      cd "$tool_dir" &&
         npm ci --ignore-scripts --no-audit --no-fund --no-update-notifier \
           --registry=https://registry.npmjs.org/ \
           --allow-git=none --allow-remote=none --allow-file=none --allow-directory=none >/dev/null
     )
     node_bin="$(command -v node)"
-    sudo PLAYWRIGHT_BROWSERS_PATH="$browsers_dir" \
-      "$node_bin" "$work/node_modules/playwright-core/cli.js" install-deps chromium
-    PLAYWRIGHT_BROWSERS_PATH="$browsers_dir" \
-      "$node_bin" "$work/node_modules/playwright-core/cli.js" install chromium
-    printf '%s\n' "$pw_version" >"$pw_marker"
-    sudo chmod -R a+rX -- "$browsers_dir"
-    rm -rf -- "$work"
-    trap - EXIT
+    playwright_cli="$tool_dir/node_modules/playwright/cli.js"
+    PLAYWRIGHT_BROWSERS_PATH="$browsers_dir" "$node_bin" "$playwright_cli" install --only-shell chromium
+    missing_libraries="$(find "$browsers_dir" -type f -name chrome-headless-shell -exec ldd {} + | grep 'not found' || true)"
+    if [[ -n "$missing_libraries" ]]; then
+      sudo "$node_bin" "$playwright_cli" install-deps chromium-headless-shell
+    fi
+    cat >"$launcher" <<EOF
+#!/usr/bin/env bash
+export PLAYWRIGHT_BROWSERS_PATH='$browsers_dir' NODE_PATH='$tool_dir/node_modules'
+exec '$node_bin' '$playwright_cli' "\$@"
+EOF
+    chmod 0755 "$launcher"
+    chmod -R a+rX -- "$browsers_dir"
+  fi
+  if [[ -n "${GITHUB_PATH:-}" ]]; then
+    printf '%s\n' "$tool_dir/bin" >>"$GITHUB_PATH"
   fi
   if [[ -n "${GITHUB_ENV:-}" ]]; then
     printf 'PLAYWRIGHT_BROWSERS_PATH=%s\n' "$browsers_dir" >>"$GITHUB_ENV"

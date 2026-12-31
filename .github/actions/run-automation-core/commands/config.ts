@@ -75,7 +75,7 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
   const setup =
     enabled && PRE_SANDBOX_ALLOWED_STAGES.has(canonicalStage)
       ? resolveTrustedSetup(ctx.workspaceDir, config.setup)
-      : NO_SETUP;
+      : { ...NO_SETUP, installPlaywright: enabled && config.setup.installPlaywright };
 
   return {
     outputs: buildResolvedConfigOutputs({

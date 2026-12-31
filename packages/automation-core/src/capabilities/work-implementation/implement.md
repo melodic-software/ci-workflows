@@ -10,6 +10,7 @@ Implement one agent-ready work item inside the isolated sandbox.
 - `.automation-context/owner-stops.md` (trusted): what the owner reserves.
 - `.automation-context/RESUME_CONTEXT.md` (optional): read first when present to resume.
 - `.automation-context/shared-files.md` (if present): where the files that `shared-files.json` names are, or that they are missing.
+- `playwright`: headless Chromium, if on `PATH`.
 
 ## Rules
 

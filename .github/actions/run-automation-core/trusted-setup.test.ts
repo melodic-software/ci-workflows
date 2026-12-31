@@ -17,7 +17,7 @@ const {
 const SCRIPT = "exit 0\n";
 const COMMAND = "bash scripts/setup.sh";
 const STAGES_OF_THE_WIRED_WORKFLOWS = ["ad-hoc", "work-implementation"];
-const UNUSED_SETUP = { command: "", sha256: "", trustedRef: "", installPlaywright: "false" };
+const UNUSED_SETUP = { command: "", sha256: "", trustedRef: "", installPlaywright: "true" };
 
 function makeDefaultBranch(setup: object, files: Readonly<Record<string, string>>) {
   const workspaceDir = makeTemporaryDirectory("trusted-setup-");
@@ -72,14 +72,23 @@ test("a broken setup command does not stop a stage that does not run setup, or t
   const { workspaceDir } = makeDefaultBranch({ preSandboxCommand: "bash scripts/typo.sh" }, {});
   assert.deepEqual(await resolveSetup(workspaceDir, "research"), UNUSED_SETUP);
   await withEnv({ ANTHROPIC_PROVIDER_DISABLED: "true" }, async () => {
-    assert.deepEqual(await resolveSetup(workspaceDir, "work-implementation"), UNUSED_SETUP);
+    assert.deepEqual(await resolveSetup(workspaceDir, "work-implementation"), {
+      ...UNUSED_SETUP,
+      installPlaywright: "false",
+    });
   });
 });
 
-test("resolve-config exports installPlaywright without a setup command", async () => {
-  const { workspaceDir } = makeDefaultBranch({ installPlaywright: true }, {});
-  assert.deepEqual(await resolveSetup(workspaceDir, "ad-hoc"), {
-    ...UNUSED_SETUP,
-    installPlaywright: "true",
-  });
+test("resolve-config installs Playwright unless the repository switches it off", async () => {
+  for (const [setup, installPlaywright] of [
+    [{}, "true"],
+    [{ installPlaywright: true }, "true"],
+    [{ installPlaywright: false }, "false"],
+  ] as const) {
+    const { workspaceDir } = makeDefaultBranch(setup, {});
+    for (const stage of ["ad-hoc", "pull-request-unblocking"]) {
+      const resolved = await resolveSetup(workspaceDir, stage);
+      assert.deepEqual(resolved, { ...UNUSED_SETUP, installPlaywright }, stage);
+    }
+  }
 });
