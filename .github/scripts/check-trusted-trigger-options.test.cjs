@@ -7,6 +7,7 @@ const test = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const ACTIONS = path.join(__dirname, "..", "actions");
 const HUMAN = 101;
@@ -157,4 +158,25 @@ test("a push checks only who started the run, not the sender", async () => {
     await push(DENIED, { BOT_SENDER_IDS: String(DENIED), DENIED_ACTOR_IDS: "" }),
     "untrusted-rerunner",
   );
+});
+
+test("a person and the lanes App may start a build with the label, and nobody else", async () => {
+  const workflow = fs.readFileSync(
+    path.join(__dirname, "..", "workflows", "_automation-work-implement.yml"),
+    "utf8",
+  );
+  const { jobs } = parseWorkflow(workflow);
+  const env = { OPTIONS_JSON: jobs["verify-trigger"].with["options-json"] };
+  const added = (id, name = "run:implement") =>
+    runMain({
+      event: { action: "labeled", sender: { id }, issue: { number: 12 }, label: { name } },
+      rerunner: id,
+      env,
+    });
+  assert.equal(await added(HUMAN), "ok");
+  assert.equal(await added(LANES_APP), "ok");
+  assert.equal(await added(999901), "untrusted-actor");
+  assert.equal(await added(DENIED), "bot-actor");
+  assert.equal(await added(HUMAN, "bug"), "unmatched-trigger");
+  assert.equal(await added(LANES_APP, "bug"), "bot-actor");
 });

@@ -5,6 +5,7 @@ import process from "node:process";
 import { harnessProblemTexts } from "#automation-core/telemetry";
 
 import { mergeHarnessProblems } from "../../scripts/automation-harness-problems.mjs";
+import { parkIssue } from "./park-issue.mjs";
 import { resolvePublishEnv } from "./publish-env.mjs";
 import { publishReadyWork } from "./ready-work.mjs";
 import {
@@ -22,7 +23,6 @@ import {
   normalizeWorkStatus,
   parseFailureMarkers,
   RATE_LIMIT_COOLDOWN_MS,
-  safeTransitionWorkStatus,
 } from "./work-status.mjs";
 
 export * from "./work-status.mjs";
@@ -83,7 +83,7 @@ async function recordWorkFailure({
       issueAction = "recorded-checkpoint-continuation";
     } else {
       targetWorkStatus = NEEDS_SPEC_WORK_STATUS_OPTION;
-      transition = await safeTransitionWorkStatus({
+      transition = await parkIssue({
         github: issueClient,
         context,
         core,
@@ -105,7 +105,7 @@ async function recordWorkFailure({
     nextAfter = new Date(nowMs + cooldownMs).toISOString();
     if (escalates) {
       targetWorkStatus = HOLD_WORK_STATUS_OPTION;
-      transition = await safeTransitionWorkStatus({
+      transition = await parkIssue({
         github: issueClient,
         context,
         core,
@@ -200,7 +200,7 @@ async function applyIssueOutcome({
     status !== "skipped" &&
     issueNumber !== null
   ) {
-    const transition = await safeTransitionWorkStatus({
+    const transition = await parkIssue({
       github: issueClient,
       context,
       core,
