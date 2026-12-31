@@ -30,7 +30,7 @@ if [[ ! -f "$home/manifest.tsv" ]]; then
 fi
 
 agent="$RUNNER_TEMP/agent-python"
-uv_python_dir="${UV_PYTHON_INSTALL_DIR:-$agent/uv-python}"
+uv_python_dir="$agent/uv-python"
 mkdir -p "$home/venvs" "$home/cache" "$uv_python_dir"
 
 fail_clean() {

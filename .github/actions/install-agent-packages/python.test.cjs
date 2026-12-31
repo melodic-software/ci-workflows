@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const {
+  assertReadableByAgent,
   assertRefused,
   makeCheckout,
   makePrograms,
@@ -109,6 +110,7 @@ test(
       UV_PYTHON: "3.14.11",
       GITHUB_ENV: envFile,
       GITHUB_PATH: pathFile,
+      UV_PYTHON_INSTALL_DIR: path.join(made.root, "temp/ci-workflows-release-cache/uv-python"),
     });
 
     assert.equal(run.code, 0, run.output);
@@ -146,6 +148,7 @@ test(
     );
     const shimOut = execFileSync(path.join(exportedBin, "python"), [], { encoding: "utf8" }).trim();
     assert.equal(shimOut, "persistent-python-ok");
+    await assertReadableByAgent(run.temp, "agent-python");
   },
 );
 
