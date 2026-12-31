@@ -15,6 +15,7 @@ export {
   parseGitDiffRaw,
   partitionPrDiff,
   selectPathsForPatchFetch,
+  splitEditedRenames,
   splitPatchIntoLineBoundedChunks,
   splitUnifiedDiffByFile,
   TIER1_MAX_BYTES,

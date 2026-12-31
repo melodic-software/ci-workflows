@@ -177,12 +177,7 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
       path.join(aliasDir, "automation.json"),
       JSON.stringify({
         schemaVersion: 1,
-        execution: {
-          stages: {
-            scanArchitecture: { mode: "off" },
-            specVerify: { mode: "off" },
-          },
-        },
+        execution: { stages: { scanArchitecture: { mode: "off" }, specVerify: { mode: "off" } } },
       }),
       "utf8",
     );

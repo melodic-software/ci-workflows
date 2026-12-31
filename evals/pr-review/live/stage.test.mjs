@@ -387,9 +387,11 @@ test("the copied diff commands are the production ones", () => {
       `git ${RAW_DIFF_ARGS.join(" ")} "$merge_base" "$HEAD_SHA" >`,
     ),
   );
-  assert.ok(
-    read("workflows/_resolve-pr-context.yml").includes(
-      `git ${PATCH_DIFF_ARGS.join(" ")} "$MERGE_BASE" "$HEAD_SHA" -- >`,
-    ),
-  );
+  const workflow = read("workflows/_resolve-pr-context.yml");
+  for (const versions of [
+    '"$MERGE_BASE" "$HEAD_SHA"',
+    '"$MERGE_BASE:$old_name" "$HEAD_SHA:$new_name"',
+  ]) {
+    assert.ok(workflow.includes(`git ${PATCH_DIFF_ARGS.join(" ")} ${versions} -- >`), versions);
+  }
 });

@@ -32,12 +32,7 @@ test("stages.scanArchitecture resolves additively", () => {
 test("execution.stages normalizes scanArchitecture and specVerify aliases into canonical stage policies", () => {
   const disabled = loadConfigStrict({
     schemaVersion: 1,
-    execution: {
-      stages: {
-        scanArchitecture: { mode: "off" },
-        specVerify: { mode: "off" },
-      },
-    },
+    execution: { stages: { scanArchitecture: { mode: "off" }, specVerify: { mode: "off" } } },
   });
 
   assert.equal(disabled.stages["architecture-scanning"]?.mode, "off");
