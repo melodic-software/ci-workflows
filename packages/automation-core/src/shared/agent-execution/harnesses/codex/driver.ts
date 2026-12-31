@@ -283,14 +283,6 @@ export const codexDriver: HarnessDriver = Object.freeze({
       const deadlineVariable: Readonly<Record<string, string>> = Number.isFinite(deadlineEpochMs)
         ? { AUTOMATION_DEADLINE_EPOCH_MS: String(deadlineEpochMs) }
         : {};
-      const { standardsDir } = invocation;
-      layout.writeFile(
-        path.join("home", ".codex", "config.toml"),
-        buildCodexConfigToml(invocation.effort, {
-          ...deadlineVariable,
-          ...(standardsDir === undefined ? {} : { STANDARDS_DIR: standardsDir }),
-        }),
-      );
       const env = buildIsolatedDriverEnv({
         baseEnv: input.baseEnv,
         layout,
@@ -303,6 +295,15 @@ export const codexDriver: HarnessDriver = Object.freeze({
         },
       });
 
+      const { standardsDir } = invocation;
+      layout.writeFile(
+        path.join("home", ".codex", "config.toml"),
+        buildCodexConfigToml(invocation.effort, {
+          ...deadlineVariable,
+          ...(env.GITHUB_ACTIONS === undefined ? {} : { GITHUB_ACTIONS: env.GITHUB_ACTIONS }),
+          ...(standardsDir === undefined ? {} : { STANDARDS_DIR: standardsDir }),
+        }),
+      );
       return Object.freeze({
         harness: "codex" as const,
         command: "codex",
