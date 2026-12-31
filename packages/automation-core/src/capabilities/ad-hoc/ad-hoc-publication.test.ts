@@ -113,6 +113,12 @@ const DRAFTS: readonly [string, Partial<EvaluateAdHocResultInput>, string, strin
     "changes-unfinished",
     "## Not finished\n\n- The agent stopped at its time limit.",
   ],
+  [
+    "an agent that broke off",
+    { agentOutcome: "failure", failureClass: "shell-failed", rawOutput: null },
+    "changes-unfinished",
+    "## Not finished\n\n- The agent stopped before it was done (`shell-failed`).",
+  ],
   ...["schema-invalid", "review-unposted"].map((failureClass): (typeof DRAFTS)[number] => [
     `a finished agent and a report of class ${failureClass}`,
     { agentOutcome: "failure", failureClass, rawOutput: null },
@@ -163,7 +169,7 @@ for (const [name, input, reason] of [
 ] as const) {
   test(`no mode publishes a change with ${name}`, () => {
     for (const mode of ["draft-pr", "pr"] as const) {
-      for (const rawOutput of [REPORT, { ...REPORT, checks: [FAILED] }]) {
+      for (const rawOutput of [REPORT, { ...REPORT, checks: [FAILED] }, null]) {
         const result = evaluate(mode, { ...input, rawOutput });
         assert.equal(result.outcome, "failed");
         assert.equal(result.shouldPublishPr, false);
@@ -173,6 +179,16 @@ for (const [name, input, reason] of [
     }
   });
 }
+
+test("a change whose branch was not pushed gets no pull request", () => {
+  for (const mode of ["draft-pr", "pr"] as const) {
+    for (const pushStatus of ["not-pushed", "skipped"] as const) {
+      const result = evaluate(mode, { pushStatus });
+      assert.equal(result.shouldPublishPr, false, pushStatus);
+      assert.match(result.publishBlockedReason, /branch was not pushed/u, pushStatus);
+    }
+  }
+});
 
 test("a failure class of an earlier attempt does not stop a run that succeeded", () => {
   const result = evaluate("draft-pr", { failureClass: "policy-denied" });
