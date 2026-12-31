@@ -190,6 +190,8 @@ test("the git hooks are installed in the checkout, and a failure is a problem", 
     const result = run("install.sh", ["git-hooks"], { cwd: checkout });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(fs.existsSync(path.join(checkout, ".git/hooks/pre-commit")), installed);
+    const author = (key) => git(checkout, "config", "--local", `user.${key}`);
+    assert.deepEqual([author("name"), author("email")], ["automation", "automation@localhost"]);
     assert.equal(problems()[0]?.tool.split(":")[0], problem);
     assert.doesNotMatch(read(root, "environment"), /SECRET_OF_THE_JOB/u);
   }

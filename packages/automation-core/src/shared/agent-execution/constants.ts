@@ -27,6 +27,7 @@ export const SAFE_BASE_ENV_KEYS: readonly string[] = Object.freeze([
   "TMP",
   "TZ",
   "GITHUB_ACTIONS",
+  "PLAYWRIGHT_BROWSERS_PATH",
   "SSL_CERT_FILE",
   "SSL_CERT_DIR",
   "NODE_EXTRA_CA_CERTS",

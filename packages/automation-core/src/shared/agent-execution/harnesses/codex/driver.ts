@@ -43,6 +43,11 @@ const TRUSTED_OAUTH_FILE_STAGES: ReadonlySet<string> = new Set(["work-implementa
 
 const PERMISSION_PROFILE = "automation";
 
+const RUNNER_VARIABLES_OF_THE_SHELL: ReadonlySet<string> = new Set([
+  "GITHUB_ACTIONS",
+  "PLAYWRIGHT_BROWSERS_PATH",
+]);
+
 type CodexPermissionBase = ":read-only" | ":workspace";
 
 // The network proxy refuses loopback, link-local and private destinations itself, also behind a public name. Azure's host agent has a public address.
@@ -349,7 +354,9 @@ export const codexDriver: HarnessDriver = Object.freeze({
           shellVariables: {
             ...deadlineVariable,
             ...MISSING_COMMAND_VARIABLES,
-            ...(env.GITHUB_ACTIONS === undefined ? {} : { GITHUB_ACTIONS: env.GITHUB_ACTIONS }),
+            ...Object.fromEntries(
+              Object.entries(env).filter(([name]) => RUNNER_VARIABLES_OF_THE_SHELL.has(name)),
+            ),
             ...(standardsDir === undefined ? {} : standardsVariables(standardsDir)),
           },
         }),

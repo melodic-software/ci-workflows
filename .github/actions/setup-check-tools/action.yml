@@ -8,8 +8,9 @@ inputs:
   part:
     description: >-
       `tools` installs the tools and fetches the history that the checks compare
-      with. `git-hooks` runs `lefthook install`; use it as the last step before
-      the agent, because git would run a hook of the checkout outside the sandbox.
+      with. `git-hooks` names an author for commits and runs `lefthook install`;
+      use it as the last step before the agent, because git would run a hook of
+      the checkout outside the sandbox.
     required: false
     default: tools
 
