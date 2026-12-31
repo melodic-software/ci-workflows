@@ -12,12 +12,10 @@ import { isolatedSandbox, makeInvocation } from "./harnesses.fixture.ts";
 import { claudeCodeDriver } from "./index.ts";
 import { prependStandingInstructions } from "./standing-instructions.ts";
 
-// Why: a change in standards turns nothing red here until shared-files.json records it.
-const RECORDED = path.join(findRepoRoot(), ".shared-files/standards");
+const RECORDED_STANDARDS = path.join(findRepoRoot(), ".shared-files/standards");
 const INSTRUCTIONS_FILE = "components/global-agent-instructions/instructions.md";
 const RULE = "Bash(gh release create*)";
 
-// Why: on a runner the driver refuses a working folder outside its read block.
 delete process.env.GITHUB_ACTIONS;
 delete process.env.RUNNER_TEMP;
 
@@ -37,10 +35,9 @@ interface Difference {
   readonly reason: string;
 }
 
-// Invariant: `cut -` is only on the owner's computer, `add -` only in a run.
 const LISTED_DIFFERENCES: readonly Difference[] = [
   {
-    id: "add - instructions preface",
+    id: "run only: instructions preface",
     reason: "nobody can answer during a run, and the task overrides the standing instructions",
   },
   ...[
@@ -58,11 +55,11 @@ const LISTED_DIFFERENCES: readonly Difference[] = [
     "*.internal",
     "*.local",
   ].map((host) => ({
-    id: `add - refusal WebFetch(domain:${host})`,
+    id: `run only: refusal WebFetch(domain:${host})`,
     reason: "a runner can reach private and cloud metadata addresses",
   })),
   {
-    id: "add - refusal of the run's own files",
+    id: "run only: refusal of the run's own files",
     reason: "a run hides its settings and the runner's secrets, and shares standards read-only",
   },
 ];
@@ -122,25 +119,25 @@ function findDifferences(standardsDir: string): string[] {
     fs.readFileSync(path.join(standardsDir, SHARED_SETTINGS_FILE), "utf8"),
   ) as { permissions: Record<string, unknown> & { deny: string[] } };
   const run = prepare({ standardsDir }).settings.permissions.deny;
-  const instructionsFile = path.join(RECORDED, INSTRUCTIONS_FILE);
+  const instructionsFile = path.join(RECORDED_STANDARDS, INSTRUCTIONS_FILE);
   const instructions = fs.readFileSync(instructionsFile, "utf8").trim();
   const prompt = prependStandingInstructions("task", instructionsFile);
   return [
-    ...(prompt.includes(instructions) ? [] : ["cut - instructions"]),
-    ...(prompt.replace(instructions, "") === "task" ? [] : ["add - instructions preface"]),
+    ...(prompt.includes(instructions) ? [] : ["computer only: instructions"]),
+    ...(prompt.replace(instructions, "") === "task" ? [] : ["run only: instructions preface"]),
     ...Object.keys(shared.permissions)
       .filter((key) => key !== "deny")
-      .map((key) => `cut - permissions.${key}`),
+      .map((key) => `computer only: permissions.${key}`),
     ...shared.permissions.deny
       .filter((rule) => !run.includes(rule))
-      .map((rule) => `cut - refusal ${rule}`),
+      .map((rule) => `computer only: refusal ${rule}`),
     ...new Set(
       run
         .filter((rule) => !shared.permissions.deny.includes(rule))
         .map((rule) =>
           isRunFileRule(rule, standardsDir)
-            ? "add - refusal of the run's own files"
-            : `add - refusal ${rule}`,
+            ? "run only: refusal of the run's own files"
+            : `run only: refusal ${rule}`,
         ),
     ),
   ];
@@ -157,7 +154,8 @@ function assertParity(found: readonly string[]): void {
   );
 }
 
-const recordedSettings = () => fs.readFileSync(path.join(RECORDED, SHARED_SETTINGS_FILE), "utf8");
+const recordedSettings = () =>
+  fs.readFileSync(path.join(RECORDED_STANDARDS, SHARED_SETTINGS_FILE), "utf8");
 
 test("a run gets what the owner's computer gets, apart from the listed differences", () => {
   assertParity(findDifferences(standardsDirWith(recordedSettings())));
@@ -168,8 +166,11 @@ test("the parity check fails for a difference that is not listed", () => {
   const settings = JSON.parse(recordedSettings());
   settings.permissions.ask = ["Bash(git push*)"];
   const found = findDifferences(standardsDirWith(JSON.stringify(settings)));
-  assert.throws(() => assertParity(found), /cut - permissions\.ask/u);
-  assert.throws(() => assertParity([...found, "add - refusal Bash"]), /add - refusal Bash/u);
+  assert.throws(() => assertParity(found), /computer only: permissions\.ask/u);
+  assert.throws(
+    () => assertParity([...found, "run only: refusal Bash"]),
+    /run only: refusal Bash/u,
+  );
 });
 
 test("a shared refusal reaches the settings of a run", () => {
@@ -203,7 +204,6 @@ test("shared settings give no job a tool or permission, only refusals", () => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const write = (settings: unknown) => fs.writeFileSync(file, JSON.stringify(settings));
   for (const [job, tools] of Object.entries(JOB_TOOLS)) {
-    // Invariant: the run refuses this already, so it stands for no shared refusal.
     write({ permissions: { deny: ["Agent(web-fetch)"] } });
     const before = prepare({ ...tools, standardsDir });
     write({

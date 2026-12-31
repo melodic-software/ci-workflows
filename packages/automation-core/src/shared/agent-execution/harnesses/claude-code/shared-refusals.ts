@@ -21,7 +21,6 @@ function parseDenyRules(file: string): readonly string[] | undefined {
   }
 }
 
-// Invariant: only `permissions.deny` is read, so the shared file never adds a tool or permission.
 export function readSharedRefusals(standardsDir: string | undefined): readonly string[] {
   if (standardsDir === undefined) return [];
   const file = path.join(standardsDir, SHARED_SETTINGS_FILE);
