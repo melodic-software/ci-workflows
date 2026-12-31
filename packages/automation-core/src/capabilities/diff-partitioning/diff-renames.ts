@@ -14,11 +14,6 @@ const isEditedRename = (file: DiffFileInput): boolean =>
   !file.comesFromSkippedPath &&
   ![file.filename, file.oldFilename ?? ""].some((name) => name.includes(REPLACEMENT_CHARACTER));
 
-/**
- * Takes the edited renames out of the paths whose patch is fetched. A patch of the new name alone
- * misses the removed lines, so their two versions are compared with each other instead. A file that
- * moves into a protected path stays, because it must be shown whole.
- */
 export function splitEditedRenames(
   entries: readonly DiffFileInput[],
   pathsToFetch: readonly string[],
