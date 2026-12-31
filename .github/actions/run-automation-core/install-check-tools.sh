@@ -151,8 +151,9 @@ tool_satisfies_floor() {
       want="$(read_action_default "$actions_root/gitleaks/action.yml" version)"
       have="$( (cd "$probe_dir" && gitleaks version) 2>/dev/null | awk "$semver_awk" || true)"
       ;;
-    ty | yamllint | tombi | complexipy | gdtoolkit | sqruff)
+    ty | yamllint | tombi | complexipy | gdtoolkit | sqruff | check-jsonschema | editorconfig-checker)
       case "$tool" in
+        check-jsonschema | editorconfig-checker) want="$(read_action_default "$actions_root/$tool/action.yml" version)" ;;
         sqruff) want="$(read_pinned_assignment "$actions_root/check-static-analysis/install-sqruff.sh" "^version=")" ;;
         *) want="$(pinned_uv_version "$tool")" ;;
       esac
@@ -224,6 +225,11 @@ install_release_tool() {
       archive_member="gitleaks"
       version_cmd="version"
       ;;
+    editorconfig-checker)
+      url="https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v${version}/editorconfig-checker-linux-amd64.tar.gz"
+      url_arm64="https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v${version}/editorconfig-checker-linux-arm64.tar.gz"
+      archive_member="editorconfig-checker"
+      ;;
     *) return 1 ;;
   esac
   URL="$url" SHA256="$sha256" URL_ARM64="$url_arm64" SHA256_ARM64="$sha256_arm64" \
@@ -253,12 +259,6 @@ install_uv_tool() {
     fi
   fi
   return 1
-}
-
-install_ruff_tool() {
-  local version
-  version="$(read_action_default "$actions_root/ruff/action.yml" version)"
-  install_uv_tool "ruff" "ruff" "$version"
 }
 
 pinned_uv_version() {
@@ -373,13 +373,13 @@ for tool in $cleaned; do
   if [[ -n "${seen[$tool]:-}" ]]; then continue; fi
   seen["$tool"]=1
   case "$tool" in
-    shfmt | typos | shellcheck | actionlint | zizmor | gitleaks)
+    shfmt | typos | shellcheck | actionlint | zizmor | gitleaks | editorconfig-checker)
       ensure_optional_tool "$tool" install_release_tool "$tool"
       ;;
     golangci-lint) ensure_optional_tool golangci-lint install_golangci_tool ;;
     hadolint) ensure_optional_tool hadolint install_hadolint_tool ;;
     osv-scanner) ensure_optional_tool osv-scanner install_osv_tool ;;
-    ruff) ensure_optional_tool ruff install_ruff_tool ;;
+    ruff | check-jsonschema) ensure_optional_tool "$tool" install_uv_tool "$tool" "$tool" "$(read_action_default "$actions_root/$tool/action.yml" version)" ;;
     pytest) ensure_optional_tool pytest install_uv_tool "pytest" "pytest" "$pytest_version" ;;
     ty | yamllint | tombi | complexipy) ensure_optional_tool "$tool" install_uv_tool "$tool" "$tool" "$(pinned_uv_version "$tool")" ;;
     gdtoolkit) ensure_optional_tool gdtoolkit install_uv_tool gdlint gdtoolkit "$(pinned_uv_version gdtoolkit)" ;;

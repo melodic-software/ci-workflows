@@ -730,6 +730,11 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
     gdtoolkit: [TOOL_PINS.gdscript.version, (version) => `gdtoolkit ${version}`],
     sqruff: [TOOL_PINS.sqruff.version, (version) => `sqruff ${version}`],
     complexipy: [TOOL_PINS.complexipy.version, (version) => `complexipy ${version}`],
+    "check-jsonschema": [
+      actionPin("check-jsonschema"),
+      (version) => `check-jsonschema, version ${version}`,
+    ],
+    "editorconfig-checker": [actionPin("editorconfig-checker"), (version) => `v${version}`],
   };
   const replaced = (versionOf) => {
     const root = makeTemporaryDirectory("automation-tools-floor-");
@@ -776,7 +781,7 @@ test("automation.schema.json checks.tools, check-tools-manifest.json, and instal
   const schemaTools = [...schema.properties.checks.properties.tools.items.enum].sort((a, b) =>
     a.localeCompare(b),
   );
-  assert.equal(schemaTools.length, 23);
+  assert.equal(schemaTools.length, 25);
 
   const manifest = JSON.parse(
     fs.readFileSync(
