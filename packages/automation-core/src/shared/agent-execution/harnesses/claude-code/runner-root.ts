@@ -102,6 +102,9 @@ export function findRunnerInstallRoot(
   return undefined;
 }
 
+// Why: Ubicloud writes a machine token and the address of its cache there.
+export const MACHINE_ENVIRONMENT_FILE = "/etc/environment";
+
 // Denying an absent entry mounts nothing (readDenyTargetOf): https://github.com/anthropic-experimental/sandbox-runtime/blob/main/src/sandbox/linux-sandbox-utils.ts
 export function runnerRootDenyRead(runnerRoot: string | undefined): string[] {
   return runnerRoot === undefined
@@ -233,7 +236,6 @@ export function buildClaudeSettingsDocument(params: {
             credentials: {
               envVars: params.secretEnvNames.map((name) => ({ name, mode: "deny" })),
             },
-            // Every host except those that the deny rules name. Measured with Claude Code 2.1.358. The documented WebFetch(domain:*) allow rule would also skip the auto mode check of each fetch: https://code.claude.com/docs/en/permissions#allow-or-deny-every-fetch
             network: { allowedDomains: ["*"] },
             filesystem: {
               allowWrite: params.writeLimits.allowed,

@@ -149,8 +149,6 @@ export function resolveGeminiToolPolicy(
   return Object.freeze({
     coreTools: Object.freeze(coreTools),
     excludedTools: Object.freeze([...disallowed]),
-    // Why: without a person to confirm it, plan mode refuses web_fetch. The tool itself refuses private addresses.
-    // https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/policy/policies/plan.toml
     preapprovedTools: Object.freeze(
       coreTools.filter((tool) => GEMINI_WEB_TOOLS.includes(toolBaseName(tool))),
     ),

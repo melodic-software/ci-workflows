@@ -51,9 +51,14 @@ function blockPrivateAddresses(iptables) {
       mode: 0o755,
     });
   }
+  const resolvers = path.join(bin, "resolv.conf");
+  fs.writeFileSync(
+    resolvers,
+    "# nameserver 10.9.9.9\nnameserver 10.0.0.53\nnameserver fe80::53%eth0\nsearch example.com\n",
+  );
   const { status } = spawnSync(
     "bash",
-    [path.join(isolationDir, "block-private-addresses.sh"), "1001"],
+    [path.join(isolationDir, "block-private-addresses.sh"), "1001", resolvers],
     {
       env: { PATH: `${bin}:${process.env.PATH}`, FAKE_LOG: log },
     },
@@ -61,11 +66,21 @@ function blockPrivateAddresses(iptables) {
   return { status, rules: fs.readFileSync(log, "utf8").trim().split("\n") };
 }
 
-test("the runner user is refused every private, link-local and cloud host address", () => {
+test("the runner user is refused every private, link-local and cloud host address, except for DNS", () => {
   const { status, rules } = blockPrivateAddresses("exit 0");
   assert.equal(status, 0);
+  const allowed = rules.splice(8);
+  assert.deepEqual(
+    allowed,
+    ["10.0.0.53", "fe80::53"].flatMap((server) =>
+      ["udp", "tcp"].map(
+        (protocol) =>
+          `-I OUTPUT -m owner --uid-owner 1001 -d ${server} -p ${protocol} --dport 53 -j ACCEPT`,
+      ),
+    ),
+  );
   const blocked = rules.map((rule) => {
-    assert.match(rule, /^-I OUTPUT -m owner --uid-owner 1001 -d \S+ -j REJECT$/u);
+    assert.match(rule, /^-I OUTPUT ! -o lo -m owner --uid-owner 1001 -d \S+ -j REJECT$/u);
     return rule.split(" ").at(-3);
   });
   assert.deepEqual(blocked, [
@@ -80,6 +95,21 @@ test("the runner user is refused every private, link-local and cloud host addres
   ]);
 });
 
-test("a rule that cannot be set fails the block", () => {
+test("a rule that cannot be set fails the block, and the block fails the install on every runner", () => {
   assert.notEqual(blockPrivateAddresses("exit 4").status, 0);
+  const bin = makeTemporaryDirectory("isolation-without-firewall-");
+  fs.writeFileSync(path.join(bin, "sudo"), "#!/bin/bash\nexit 1\n", { mode: 0o755 });
+  for (const hosting of ["github-hosted", "self-hosted"]) {
+    const { status, stdout } = spawnSync("bash", [path.join(isolationDir, "install.sh")], {
+      encoding: "utf8",
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        INSTALL_BWRAP: "false",
+        REMOVE_SUDO: "true",
+        RUNNER_HOSTING: hosting,
+      },
+    });
+    assert.equal(status, 1, hosting);
+    assert.match(stdout, /cannot block the runner's private network/u, hosting);
+  }
 });

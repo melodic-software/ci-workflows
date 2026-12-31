@@ -161,6 +161,7 @@ test("claude-code driver denies its own settings, manifest and runner root entri
       const expected = [
         path.join(harnessRoot, "home/.claude/manifest.json"),
         path.join(harnessRoot, "home/.claude/settings.json"),
+        "/etc/environment",
         ...RUNNER_ROOT_SECRET_ENTRIES.map((entry) => path.join(runnerRoot, entry)),
       ];
       assert.deepEqual(settings.sandbox.filesystem.denyRead, expected);

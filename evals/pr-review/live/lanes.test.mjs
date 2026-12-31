@@ -66,9 +66,13 @@ for (const lane of LANES) {
   test(`${lane} settings match the production workflows, except for the web tools`, () => {
     const production = productionOptions(lane);
     const settings = laneSettings(lane, "ci-workflows");
-    assert.deepEqual([...settings.allowedTools, ...WEB_TOOLS], toolList(production.tools));
+    const loaded = settings.tools.length > 0 ? settings.tools : settings.allowedTools;
+    assert.deepEqual([...loaded, ...WEB_TOOLS], toolList(production.tools));
     assert.deepEqual(settings.allowedTools, toolList(production["allowed-tools"]));
-    for (const tool of WEB_TOOLS) assert.ok(settings.disallowedTools.includes(tool));
+    assert.deepEqual(
+      new Set(settings.disallowedTools),
+      new Set(["Bash", "Edit", "Write", ...WEB_TOOLS]),
+    );
     assert.equal(settings.timeoutMs, Number(production["timeout-minutes"]) * 60_000);
     assert.equal(settings.schemaPath, path.join(BUNDLED_ROOT, production["json-schema-file"]));
   });

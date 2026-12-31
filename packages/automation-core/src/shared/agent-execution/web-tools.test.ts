@@ -95,6 +95,12 @@ test("claude-code driver refuses web tools that auto mode would not check, and t
   ]) {
     assert.throws(() => prepareClaude(overrides), refusedWith("WEB_TOOLS_NEED_AUTO_MODE"));
   }
+  for (const tool of WEB_TOOLS) {
+    assert.throws(
+      () => prepareClaude({ ...inSandbox, tools: ["Read"], allowedTools: ["Read", tool] }),
+      refusedWith("ALLOWED_TOOL_NOT_LOADED"),
+    );
+  }
   assert.throws(
     () => prepareClaude({ toolProfile: "readonly-research", tools: ["Read", "Bash"] }),
     refusedWith("RESEARCH_PROFILE_WITH_TOOL_LISTS"),

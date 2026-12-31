@@ -38,7 +38,7 @@ export function resolveClaudeLoadedTools(
   return allowed.length > 0 ? allowed : DEFAULT_LOADED_TOOLS;
 }
 
-const TOOLS_TO_NAME = Object.freeze([CLAUDE_SHELL, "PowerShell"]);
+const TOOLS_TO_NAME = Object.freeze([CLAUDE_SHELL, "PowerShell", ...CLAUDE_TOOL_MAP.web]);
 
 export function assertPowerfulToolsNamed(
   invocation: Pick<AgentInvocation, "tools" | "allowedTools">,
@@ -95,10 +95,8 @@ function loadsWeb(
   );
 }
 
-// WebFetch connects to private addresses unless a rule denies them, and the sandbox refuses the shell the same hosts. It reads no wildcard inside an address, so the metadata address also stands alone.
-// https://code.claude.com/docs/en/permissions#webfetch
+// Why: the sandbox reads no wildcard inside an address, so it refuses the shell only the names and the full addresses. The runner's firewall refuses it the ranges.
 export const WEB_DENY_RULES: readonly string[] = Object.freeze([
-  // https://code.claude.com/docs/en/tools-reference#turn-off-the-web-fetch-subagent
   "Agent(web-fetch)",
   ...[
     "localhost",
@@ -117,7 +115,6 @@ export const WEB_DENY_RULES: readonly string[] = Object.freeze([
   ].map((host) => `WebFetch(domain:${host})`),
 ]);
 
-/** Auto mode checks each web request, but only of a tool that no allow rule covers: https://code.claude.com/docs/en/permission-modes */
 function withCheckedWeb(invocation: AgentInvocation): AgentInvocation {
   if (!loadsWeb(invocation)) return invocation;
   const mode = invocation.permissionMode ?? "auto";

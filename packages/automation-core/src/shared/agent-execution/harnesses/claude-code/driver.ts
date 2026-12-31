@@ -32,6 +32,7 @@ import {
   assertRunnerTempReadBlocked,
   buildClaudeSettingsDocument,
   findRunnerInstallRoot,
+  MACHINE_ENVIRONMENT_FILE,
   missingRunnerRootProblem,
   READ_BLOCKED_ROOTS,
   resolveExternalPluginCandidates,
@@ -287,6 +288,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
               path.relative(layout.rootDir, path.resolve(layout.rootDir, file)),
             ),
           ),
+        MACHINE_ENVIRONMENT_FILE,
         ...runnerRootDenyRead(runnerRoot),
       ];
       const settingsPath = layout.writeFile(
