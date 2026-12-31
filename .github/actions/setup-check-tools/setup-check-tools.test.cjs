@@ -75,15 +75,22 @@ function makeRunner(commands) {
   return { root, tools, run, problems, missing };
 }
 
-function installHooks({ install = INSTALL_HOOKS, settings = "{}", hasBwrap = true }) {
+function installHooks({
+  install = INSTALL_HOOKS,
+  settings = "{}",
+  hasBwrap = true,
+  isRepository = true,
+}) {
   const lefthook = `#!/bin/sh\n[ "$1" = dump ] && exec cat lefthook.yml\n${install}`;
   const runner = makeRunner({ lefthook });
   const checkout = path.join(runner.root, "checkout");
   if (!hasBwrap) fs.rmSync(path.join(runner.root, "bin/bwrap"), { force: true });
   fs.mkdirSync(checkout);
   fs.mkdirSync(runner.tools);
-  git(checkout, "init", "--quiet");
-  commitFiles(checkout, { "lefthook.yml": settings });
+  if (isRepository) {
+    git(checkout, "init", "--quiet");
+    commitFiles(checkout, { "lefthook.yml": settings });
+  }
   fs.writeFileSync(
     path.join(runner.root, ".gitconfig"),
     `[core]\n\thooksPath = ${runner.root}/other\n`,
@@ -314,9 +321,11 @@ ${INSTALL_HOOKS}`,
   },
 );
 
-test("without bwrap lefthook does not run, and the missing hooks are one problem", () => {
-  const { hooks, summaries } = installHooks({ hasBwrap: false });
-  assert.deepEqual([hooks, summaries], [[], REFUSED_HOOKS]);
+test("hooks that cannot be installed are one problem", () => {
+  for (const missing of [{ hasBwrap: false }, { isRepository: false }]) {
+    const { hooks, summaries } = installHooks(missing);
+    assert.deepEqual([hooks, summaries], [[], REFUSED_HOOKS], JSON.stringify(missing));
+  }
 });
 
 test(
@@ -396,18 +405,22 @@ test("a history that cannot be fetched is a problem that the agent is told", () 
   const fetchHistory = () =>
     assert.equal(run("install.sh", ["history"], { cwd: checkout }).status, 0);
 
+  const problem = {
+    category: "silent-degradation",
+    subject: "merge base",
+    silentFailure: true,
+    summary: "The agent ran without: the history back to the base branch",
+  };
+
   fetchHistory();
   assert.deepEqual(problems(), []);
+  git(checkout, "checkout", "--quiet", "--orphan", "unrelated");
+  commitFiles(checkout, { "b.txt": "1" });
+  fetchHistory();
+  assert.deepEqual(problems(), [problem]);
   fs.rmSync(origin, { recursive: true });
   fetchHistory();
-  assert.deepEqual(problems(), [
-    {
-      category: "silent-degradation",
-      subject: "merge base",
-      silentFailure: true,
-      summary: "The agent ran without: the history back to the base branch",
-    },
-  ]);
+  assert.deepEqual(problems(), [problem, problem]);
   const { steps } = parseWorkflow(read(__dirname, "action.yml")).runs;
   assert.match(steps.at(-1).run, /install\.sh" history$/u);
 });

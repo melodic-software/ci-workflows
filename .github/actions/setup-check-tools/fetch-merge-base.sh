@@ -26,4 +26,5 @@ for commits in 50 500 5000 "$whole_history"; do
   if git merge-base HEAD "$base" >/dev/null; then break; fi
   git fetch --quiet --no-tags --deepen="$commits" origin "+refs/heads/$branch:$base" "$head"
 done
+git merge-base HEAD "$base" >/dev/null
 git symbolic-ref refs/remotes/origin/HEAD "$base"

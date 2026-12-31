@@ -54,9 +54,12 @@ name_author() {
 
 install_git_hooks() {
   local repository writable writable_paths=()
+  repository="$(git rev-parse --path-format=absolute --git-common-dir)" || {
+    printf 'git-hooks\tthe git folder of the checkout was not found\n' >>"$missing"
+    return
+  }
   name_author name automation
   name_author email automation@localhost
-  repository="$(git rev-parse --path-format=absolute --git-common-dir)" || return
   mkdir -p "$repository/hooks" "$repository/info"
   : >"$tools/git-hooks.log"
   for writable in "$repository/hooks" "$repository/info" "$tools/git-hooks.log" "$missing"; do
