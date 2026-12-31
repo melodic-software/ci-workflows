@@ -254,7 +254,6 @@ jobs:
 
       - name: Flatten partition context directory
         if: ${{ steps.opts.outputs.context-artifact != '' && steps.opts.outputs.context-subdir != '' }}
-        shell: bash
         env:
           SUBDIR: ${{ steps.opts.outputs.context-subdir }}
         run: '[[ ! -d ".automation-context/$SUBDIR" ]] || cp -f ".automation-context/$SUBDIR"/* .automation-context/'

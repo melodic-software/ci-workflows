@@ -10,7 +10,7 @@ const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs")
 
 const FAKES = {
   sudo: 'exec "$@"',
-  npm: "mkdir -p node_modules/playwright && touch node_modules/playwright/cli.js",
+  npm: "mkdir -p node_modules/.bin && touch node_modules/.bin/playwright",
   node: `shift
 printf '%s\\t%s\\t%s\\n' "$PLAYWRIGHT_BROWSERS_PATH" "$NODE_PATH" "$*" >>"$CALLS"
 [[ $1 != install ]] || { mkdir -p "$PLAYWRIGHT_BROWSERS_PATH/shell" && touch "$PLAYWRIGHT_BROWSERS_PATH/shell/chrome-headless-shell"; }`,
