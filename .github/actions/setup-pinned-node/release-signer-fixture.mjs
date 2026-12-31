@@ -1,6 +1,4 @@
-// Signs test releases in the OpenPGP format of RFC 9580 without gpg, whose agent needs a Unix socket.
-//   node release-signer-fixture.mjs create FOLDER NAME   writes FOLDER/pubring.kbx and FOLDER/private.pem
-//   node release-signer-fixture.mjs sign FOLDER FILE     writes FILE.sig
+// https://www.rfc-editor.org/rfc/rfc9580
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";

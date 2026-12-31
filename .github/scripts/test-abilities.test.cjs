@@ -9,10 +9,11 @@ const helper = path.join(__dirname, "test-abilities.cjs");
 
 function runTestThatNeeds(isPresent, CI) {
   const script = `
+    const assert = require("node:assert/strict");
     const { test } = require("node:test");
     const { needsAbility } = require(${JSON.stringify(helper)});
     test("planted", needsAbility("fly", ${isPresent}), () => {
-      if (!${isPresent}) throw new Error("cannot fly");
+      assert.ok(${isPresent}, "cannot fly");
     });
   `;
   const { NODE_TEST_CONTEXT: _context, ...env } = process.env;
