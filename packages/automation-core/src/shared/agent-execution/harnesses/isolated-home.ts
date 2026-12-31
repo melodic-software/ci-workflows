@@ -12,7 +12,7 @@ import {
   SAFE_EXTRA_ENV_KEY_PATTERN,
   STRICT_ISOLATION_STRIPPED_BASE_ENV_KEYS,
 } from "../constants.ts";
-import { writeIsolatedOutputFile } from "../security.ts";
+import { assertSafeSyncOutPath, writeIsolatedOutputFile } from "../security.ts";
 
 export interface IsolatedHomeLayout {
   readonly rootDir: string;
@@ -61,19 +61,35 @@ export function assertSafeExtraEnv(extraEnv: Readonly<Record<string, string>> | 
 }
 
 function allowRemoval(dir: string): void {
-  fs.chmodSync(dir, 0o700);
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.isDirectory()) allowRemoval(path.join(dir, entry.name));
+  try {
+    fs.chmodSync(dir, 0o700);
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) allowRemoval(path.join(dir, entry.name));
+    }
+  } catch {
+    return;
   }
 }
 
-function removeHomeOrWarn(rootDir: string): void {
+function removeOwnFiles(rootDir: string, ownFiles: readonly string[]): void {
+  for (const file of ownFiles) {
+    try {
+      fs.rmSync(assertSafeSyncOutPath(rootDir, file), { force: true });
+    } catch {
+      continue;
+    }
+  }
+}
+
+function removeHomeOrWarn(rootDir: string, ownFiles: readonly string[]): void {
+  allowRemoval(rootDir);
   try {
-    if (fs.existsSync(rootDir)) allowRemoval(rootDir);
     fs.rmSync(rootDir, { recursive: true, force: true });
   } catch (error) {
+    removeOwnFiles(rootDir, ownFiles);
+    const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
     process.stderr.write(
-      `::warning title=Agent folder::${rootDir} was not deleted (${String(error)}). The result of the run is kept. Fix: on a self-hosted machine, delete the folder by hand, because it can hold settings of the run.\n`,
+      `::warning title=Agent folder::${rootDir} was not deleted (${code}). The result of the run is kept, and so are files that the agent wrote to its home. Fix: on a self-hosted machine, delete the folder by hand.\n`,
     );
   }
 }
@@ -110,7 +126,7 @@ export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayo
       return targetPath;
     },
     cleanup(): void {
-      removeHomeOrWarn(rootDir);
+      removeHomeOrWarn(rootDir, createdFiles);
     },
   };
 }
