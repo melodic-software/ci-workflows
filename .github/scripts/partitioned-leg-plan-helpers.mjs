@@ -23,11 +23,6 @@ export function buildPartitionPlan(candidatePartitions, pending, fallback, reaso
   };
 }
 
-export function resolvePriorFallbackReason(priorHandoffReason, validFallbackReasons) {
-  const trimmed = String(priorHandoffReason || "").trim();
-  return validFallbackReasons.has(trimmed) ? trimmed : "limit-stop";
-}
-
 export function isPrimaryKeyMissing(hasPrimaryKey, flags) {
   return String(hasPrimaryKey).trim().toLowerCase() === "false" || flags.primary === "false";
 }

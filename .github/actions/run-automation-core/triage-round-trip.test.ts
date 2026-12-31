@@ -86,6 +86,9 @@ function fakeGithub(issueComments: unknown[]) {
           },
         }),
         addLabels: async () => ({}),
+        addAssignees: async ({ assignees }: { assignees: string[] }) => ({
+          data: { assignees: assignees.map((login) => ({ login })) },
+        }),
         createComment: async () => ({}),
       },
     },
@@ -137,6 +140,7 @@ async function applyAndRender(
       },
     },
     env: {
+      STANDARDS_DIR,
       ENABLED: "true",
       ISSUE_NUMBER: "7",
       TRUSTED_ORG_AUTHOR: "true",
@@ -179,6 +183,7 @@ test("an escalated triage posts its outcome and is recognized on the next run", 
     assert.match(body, /next_action=hold-human/u);
     assert.match(body, /Needs a product decision on the retry limit\./u);
     assert.match(body, /Possible duplicate: #12/u);
+    assert.match(body, /Needed from \S+: answer the escalation above\./u);
     assert.match(body, /Priority: high/u);
     assert.match(body, /Size: m/u);
     assert.match(body, /The retry loop has no upper bound\./u);
@@ -682,74 +687,6 @@ test("the triage agent sees the same label list the apply step accepts", () => {
   };
   assert.ok(allowed("apply"));
   assert.equal(allowed("stage"), allowed("apply"));
-});
-
-test("admitted bug with investigation label defers agent-ready Work status", async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-field-defer-"));
-  try {
-    const ops = await loadOps();
-    const triagePath = path.join(dir, "triage.json");
-    writeFileSync(
-      triagePath,
-      JSON.stringify({
-        issue_type: "Bug",
-        needs_human: false,
-        conwip_eligible: true,
-        labels: ["needs-exploration"],
-        priority: "P2",
-      }),
-    );
-    const postedValues: unknown[] = [];
-    const github = {
-      paginate: async () => [{ name: "needs-exploration" }],
-      rest: { issues: { addLabels: async () => ({}), update: async () => ({}) } },
-      graphql: async () => ({
-        repository: {
-          issueFields: {
-            nodes: [
-              {
-                fullDatabaseId: 101,
-                name: "Work status",
-                options: [{ name: "agent-ready" }, { name: "needs-triage" }],
-              },
-            ],
-          },
-        },
-      }),
-      request: async (_route: string, params: { issue_field_values: unknown[] }) => {
-        postedValues.push(...params.issue_field_values);
-        return {};
-      },
-    };
-    const outputs: Record<string, string> = {};
-    assert.ok(ops.applyWorkTriage);
-    await ops.applyWorkTriage({
-      github,
-      context: { repo: { owner: "melodic-software", repo: "test" } },
-      core: {
-        warning: () => {},
-        setOutput: (k: string, v: string) => {
-          outputs[k] = String(v);
-        },
-      },
-      env: {
-        ENABLED: "true",
-        ISSUE_NUMBER: "42",
-        OUTPUT_DIR: dir,
-        ARTIFACT_NAME: "triage.json",
-        TRUSTED_ORG_AUTHOR: "true",
-        TRIAGE_ADMITTED: "true",
-        INVESTIGATION_ENABLED: "true",
-        ALLOWED_LABELS: "needs-exploration,needs-research",
-        COMMENT_PAYLOAD: path.join(dir, "comment.json"),
-        SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
-      },
-    });
-    assert.equal(outputs["investigation-command"], "needs-exploration");
-    assert.deepEqual(postedValues, [{ field_id: 101, value: "needs-triage" }]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 test("org issue field write failure warns without aborting triage comment publication", async () => {

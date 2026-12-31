@@ -90,7 +90,7 @@ test("partitioned stage always selects both problem fields from the winning leg"
   }
 });
 
-test("unblock forwards verifier and agent JSON to distinct inputs", () => {
+test("unblock forwards the agent problem JSON", () => {
   const job = workflow("unblock-pull-request.yml").jobs["publish-unblock"];
   const options = job.steps.find(({ id }) => id === "publish").with["options-json"];
   const result = JSON.parse(
@@ -99,28 +99,10 @@ test("unblock forwards verifier and agent JSON to distinct inputs", () => {
         "unblock-pr": {
           outputs: { "harness-problems": "1", "harness-problems-json": '["agent"]' },
         },
-        "verify-unblock": { outputs: { "harness-problems-json": '["verifier"]' } },
         "push-unblock": { outputs: { "resolved-thread-count": "" } },
       },
     }),
   );
   assert.equal(result["harness-problems-json"], '["agent"]');
-  assert.equal(result["verify-harness-problems-json"], '["verifier"]');
   assert.equal(result["resolved-thread-count"], "");
-});
-
-test("mutation generation requires a reported, nonzero eligible file count", () => {
-  const { jobs } = workflow("run-mutation-tests.yml");
-  const plan = jobs["resolve-mutation-plan"];
-  const generate = jobs["generate-mutants"].if;
-  for (const count of ["", "0", "1"]) {
-    const steps = { scope: { outputs: { "eligible-file-count": count } } };
-    const reported = evaluate(plan.outputs["eligible-file-count"], { steps });
-    assert.equal(reported, count);
-    const outputs = { enabled: "true", "eligible-file-count": reported };
-    assert.equal(
-      evaluate(generate, { needs: { "resolve-mutation-plan": { outputs } } }),
-      count === "1",
-    );
-  }
 });

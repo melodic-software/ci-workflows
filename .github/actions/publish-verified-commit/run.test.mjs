@@ -519,6 +519,26 @@ test("createVerifiedCommit returns explicit rejectedReason when structured outpu
   assert.equal(mock.requests.length, 0);
 });
 
+test("createVerifiedCommit refuses a patch that adds a symbolic link", async (t) => {
+  const { dir, headSha } = createGitRepo({ "docs/guide.md": "# Guide\n" });
+  const mock = await startMockGitHub(t, () => ({ status: 500, body: {} }));
+  const patchFile = path.join(makeTemporaryDirectory("automation-vc-patch-"), "link.patch");
+  fs.writeFileSync(
+    patchFile,
+    "diff --git a/link b/link\nnew file mode 120000\n--- /dev/null\n+++ b/link\n@@ -0,0 +1 @@\n+docs/guide.md\n\\ No newline at end of file\n",
+    "utf8",
+  );
+  const result = await commitTo(mock, dir, {
+    branch: "feat/unblock",
+    expectedHeadOid: headSha,
+    headline: "fix(unblock): test",
+    patchFile,
+  });
+  assert.equal(result.pushed, false);
+  assert.match(result.rejectedReason, /patch contains symlink mode 120000/u);
+  assert.equal(mock.requests.length, 0);
+});
+
 test("formatCommitSummary renders domain status, branch, short SHA, and rejection reason", () => {
   const pushed = formatCommitSummary({
     pushed: true,

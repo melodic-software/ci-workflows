@@ -32,7 +32,6 @@ const STAGES_IN_USE = [
   "exploration",
   "merge",
   "merge-risk",
-  "mutation-testing",
   "pull-request-merging",
   "pull-request-unblocking",
   "research",

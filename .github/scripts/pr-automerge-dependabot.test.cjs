@@ -58,10 +58,9 @@ async function runGate({
   const getContent = async (params) => {
     policyReads.push(params);
     if (params.path === SOURCE_CONTROL_PATH && baseSourceControlError) throw baseSourceControlError;
-    const data = {
-      [SOURCE_CONTROL_PATH]: baseSourceControl,
-      [SYNCED_COPY_PATH]: baseSyncedCopy,
-    }[params.path];
+    const data = { [SOURCE_CONTROL_PATH]: baseSourceControl, [SYNCED_COPY_PATH]: baseSyncedCopy }[
+      params.path
+    ];
     if (data === undefined || data === null) {
       throw Object.assign(new Error("Not Found"), { status: 404 });
     }
@@ -203,10 +202,7 @@ for (const [label, baseSourceControl] of [
   ["another standards repository", "standards_repository: other/standards\n"],
 ]) {
   test(`a base with ${label} reads no policy and refuses every update`, async () => {
-    const result = await runGate({
-      baseSourceControl,
-      baseSyncedCopy: policyText(),
-    });
+    const result = await runGate({ baseSourceControl, baseSyncedCopy: policyText() });
     assert.equal(result.standardsReads.length, 0);
     assert.match(
       result.reason,

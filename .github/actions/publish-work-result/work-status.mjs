@@ -11,9 +11,8 @@ export const INFRA_FIRST_COOLDOWN_MS = 30 * 60 * 1000;
 export const INFRA_ESCALATED_COOLDOWN_MS = 2 * 60 * 60 * 1000;
 export const INFRA_ESCALATION_ATTEMPT_THRESHOLD = 2;
 
-const MANUAL_START_STEPS =
-  "run the workflow `On Automation Event` by hand with `work-implement` and the number of this issue.";
-const MANUAL_START_LINE = `After repeated failures, the label \`${RUN_IMPLEMENT_LABEL}\` does not start this issue again. To try once more, ${MANUAL_START_STEPS}`;
+const ADD_AGAIN = `add the label \`${RUN_IMPLEMENT_LABEL}\` again.`;
+const REMOVE_AND_ADD = `remove the label \`${RUN_IMPLEMENT_LABEL}\` and add it again.`;
 
 const ALLOWED_WORK_STATUSES = new Set([
   "ready",
@@ -219,13 +218,18 @@ export function buildFailureComment({
   if (isBuildLabelLeft(stop)) {
     lines.push("", `Could not remove the label \`${RUN_IMPLEMENT_LABEL}\`.`);
   }
-  if (needsPerson) lines.push("", MANUAL_START_LINE);
+  if (needsPerson) lines.push("", describeRetry(stop));
   return `${lines.join("\n")}\n`;
+}
+
+function describeRetry(stop) {
+  const step = isBuildLabelLeft(stop) ? REMOVE_AND_ADD : ADD_AGAIN;
+  return `After repeated failures, this issue waits for a person. To try once more, ${step}`;
 }
 
 function describeBuildLabel(stop) {
   if (isBuildLabelLeft(stop)) {
-    return `Could not remove the label \`${RUN_IMPLEMENT_LABEL}\`. This issue is not built again by itself. To start it, ${MANUAL_START_STEPS}`;
+    return `Could not remove the label \`${RUN_IMPLEMENT_LABEL}\`. This issue is not built again by itself. To start it, ${REMOVE_AND_ADD}`;
   }
   if (!stop?.buildLabel) return "";
   return `This issue is not built again until somebody adds the label \`${RUN_IMPLEMENT_LABEL}\`.`;

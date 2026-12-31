@@ -474,19 +474,3 @@ test("unblock publication preserves an absent harness count and a measured zero"
     assert.equal(outputs["harness-problems"], count);
   }
 });
-
-test("unblock publication includes unique agent and verifier problems, preserving the total above the sample cap", async () => {
-  const verifier = "all verification checks skipped";
-  for (const count of [1, 8]) {
-    const { outputs } = await postWithDetails([], {
-      HARNESS_PROBLEMS: String(count),
-      HARNESS_PROBLEMS_JSON: JSON.stringify(["missing tool"]),
-      VERIFY_HARNESS_PROBLEMS_JSON: JSON.stringify(["missing tool", verifier]),
-    });
-    assert.equal(outputs["harness-problems"], String(count + 1));
-    assert.deepEqual(JSON.parse(outputs["harness-problems-json"]).sort(), [
-      verifier,
-      "missing tool",
-    ]);
-  }
-});

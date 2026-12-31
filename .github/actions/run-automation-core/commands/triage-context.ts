@@ -31,7 +31,7 @@ export function buildWorkItemSnapshot(
   payload: Readonly<Record<string, unknown>>,
 ): WorkItemSnapshot {
   const num = Number(payload.issueNumber);
-  const rawState = String(payload.state ?? payload.workStatus ?? "open").toLowerCase();
+  const rawState = String(payload.state ?? "open").toLowerCase();
   const issueTypeName = readIssueTypeName(payload);
   return {
     id: readWorkItemId(payload),

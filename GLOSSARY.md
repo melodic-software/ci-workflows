@@ -19,7 +19,7 @@ The order never changes, but two neighboring levels can stand for the same model
 
 ## Partition
 
-One bounded slice of a pull request diff or mutant set evaluated independently by a review or mutation-testing stage and reduced into a single stage verdict. Distinct from a leg.
+One bounded slice of a pull request diff evaluated independently by a review stage and reduced into a single stage verdict. Distinct from a leg.
 
 ## Tool permission
 

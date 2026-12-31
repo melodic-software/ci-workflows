@@ -38,9 +38,9 @@ for (const stage of ["code-review", "security-review", "spec-verify"]) {
 }
 
 test("a stage runs on the model that levels.json names for its level", async () => {
-  const modelOf = modelReader("pull-request-unblocking");
+  const modelOf = modelReader("exploration");
   for (const level of ["balanced", "strong", "frontier"] as const) {
-    assert.equal(await modelOf(atLevel("pull-request-unblocking", level)), MODEL_BY_LEVEL[level]);
+    assert.equal(await modelOf(atLevel("exploration", level)), MODEL_BY_LEVEL[level]);
   }
 });
 

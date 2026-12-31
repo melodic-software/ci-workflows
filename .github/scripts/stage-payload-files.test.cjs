@@ -15,7 +15,6 @@ const RUN_ENV = {
   GITHUB_RUN_ID: "101",
   GITHUB_RUN_ATTEMPT: "2",
   GITHUB_SHA: "abc",
-  MUTATION_BASE_SHA: "base",
   RESOLVED_MODEL: "m",
 };
 
@@ -71,56 +70,6 @@ test("architecture payloads default to a file named after the kind", async () =>
     }),
     output:
       "report-file=<tmp>/arch-report/arch-scan-report-101-2.v1.json\nproposals-file=<tmp>/arch-proposals.json\nsummary-file=<tmp>/arch-summary.md\nsealed-dir=<tmp>/arch-sealed\n",
-  });
-});
-
-test("mutation payloads default to a file named after the kind", async () => {
-  assert.deepEqual(await stage("mutation-resolve-payload", {}), {
-    text: pretty({
-      baseSha: "",
-      headSha: "",
-      contextOutputFile: "<tmp>/mutation-gen-context/context.json",
-    }),
-    output: "artifact-name=mutation-gen-context-0-1\n",
-  });
-  assert.deepEqual(await stage("mutation-partition-payload", RUN_ENV), {
-    text: pretty({
-      baseSha: "base",
-      headSha: "abc",
-      structuredOutputsDir: "<tmp>/mutation-gen-outputs",
-      partitionsDir: "<tmp>/mutation-partitions",
-    }),
-    output: "artifact-name=mutation-partitions-101-2\npartitions-dir=<tmp>/mutation-partitions\n",
-  });
-  assert.deepEqual(await stage("mutation-exec-payload", { ...RUN_ENV, PARTITION_INDEX: "3" }), {
-    text: pretty({
-      partitionSpecFile: "<tmp>/mutation-partitions/partition-00.v1.json",
-      receiptOutputFile: "<tmp>/mutation-receipt/receipt-03.v1.json",
-    }),
-    output: "artifact-name=mutation-receipt-3-101-2\nreceipt-dir=<tmp>/mutation-receipt\n",
-  });
-  assert.deepEqual(await stage("mutation-triage-payload", RUN_ENV), {
-    text: pretty({
-      baseSha: "base",
-      headSha: "abc",
-      receiptsDir: "<tmp>/mutation-receipts",
-      contextOutputFile: "<tmp>/mutation-triage-context/context.json",
-    }),
-    output: "artifact-name=mutation-triage-context-101-2\n",
-  });
-  assert.deepEqual(await stage("mutation-merge-payload", RUN_ENV), {
-    text: pretty({
-      headSha: "abc",
-      workflowRunUrl: "https://github.test/o/r/actions/runs/101",
-      generationFile: "<tmp>/mutation-partitions/generation-chain.v1.json",
-      receiptsDir: "<tmp>/mutation-receipts",
-      triageOutputsDir: "<tmp>/mutation-triage-outputs",
-      model: "m",
-      reportOutputFile: "<tmp>/mutation-report/mutation-report-101-2.v1.json",
-      summaryOutputFile: "<tmp>/mutation-summary.md",
-    }),
-    output:
-      "report-file=<tmp>/mutation-report/mutation-report-101-2.v1.json\nsummary-file=<tmp>/mutation-summary.md\nreport-dir=<tmp>/mutation-report\n",
   });
 });
 

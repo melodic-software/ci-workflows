@@ -16,7 +16,7 @@ import { parseTomlStringEntries } from "./toml-strings.mjs";
 export { parseTomlStringEntries };
 
 export const RUFF = { binary: "ruff", version: readActionVersion("ruff") };
-const COMPLEXITY_RULE_CODES = Object.freeze(["C901", "PLR0913"]);
+const COMPLEXITY_RULE_CODES = Object.freeze(["PLR0913"]);
 const LINT_CODES_BY_FORMAT_CODE = Object.freeze({
   "invalid-syntax": ["invalid-syntax"],
   io: ["E902", "invalid-syntax"],
