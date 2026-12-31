@@ -1,13 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 
-function commitRange(env) {
-  return {
-    baseSha: env.MUTATION_BASE_SHA || "",
-    headSha: env.MUTATION_HEAD_SHA || env.GITHUB_SHA || "",
-  };
-}
-
 function modelRoute(env) {
   return {
     model: env.RESOLVED_MODEL || undefined,
@@ -62,76 +55,9 @@ const PAYLOADS = {
       },
     };
   },
-  "mutation-resolve-payload": ({ env, inTemp, runSuffix }) => ({
-    payload: {
-      ...commitRange(env),
-      contextOutputFile: inTemp("mutation-gen-context", "context.json"),
-    },
-    outputs: { "artifact-name": `mutation-gen-context-${runSuffix}` },
-  }),
-  "mutation-partition-payload": ({ env, inTemp, runSuffix }) => {
-    const partitionsDir = inTemp("mutation-partitions");
-    return {
-      payload: {
-        ...commitRange(env),
-        structuredOutputsDir: inTemp("mutation-gen-outputs"),
-        partitionsDir,
-      },
-      outputs: {
-        "artifact-name": `mutation-partitions-${runSuffix}`,
-        "partitions-dir": partitionsDir,
-      },
-    };
-  },
-  "mutation-exec-payload": ({ env, inTemp, runSuffix }) => {
-    const index = env.PARTITION_INDEX || "0";
-    const receiptOutputFile = inTemp(
-      "mutation-receipt",
-      `receipt-${String(index).padStart(2, "0")}.v1.json`,
-    );
-    return {
-      payload: {
-        partitionSpecFile: inTemp("mutation-partitions", env.SPEC_FILE || "partition-00.v1.json"),
-        receiptOutputFile,
-      },
-      outputs: {
-        "artifact-name": `mutation-receipt-${index}-${runSuffix}`,
-        "receipt-dir": path.dirname(receiptOutputFile),
-      },
-    };
-  },
-  "mutation-triage-payload": ({ env, inTemp, runSuffix }) => ({
-    payload: {
-      ...commitRange(env),
-      receiptsDir: inTemp("mutation-receipts"),
-      contextOutputFile: inTemp("mutation-triage-context", "context.json"),
-    },
-    outputs: { "artifact-name": `mutation-triage-context-${runSuffix}` },
-  }),
-  "mutation-merge-payload": ({ env, inTemp, runSuffix }) => {
-    const reportOutputFile = inTemp("mutation-report", `mutation-report-${runSuffix}.v1.json`);
-    const summaryOutputFile = inTemp("mutation-summary.md");
-    return {
-      payload: {
-        headSha: commitRange(env).headSha,
-        workflowRunUrl: workflowRunUrlOf(env),
-        generationFile: inTemp("mutation-partitions", "generation-chain.v1.json"),
-        receiptsDir: inTemp("mutation-receipts"),
-        triageOutputsDir: inTemp("mutation-triage-outputs"),
-        ...modelRoute(env),
-        reportOutputFile,
-        summaryOutputFile,
-      },
-      outputs: {
-        "report-file": reportOutputFile,
-        "summary-file": summaryOutputFile,
-        "report-dir": path.dirname(reportOutputFile),
-      },
-    };
-  },
 };
 
-export function runScanMutationPayloadAction(kind, env) {
+export function runArchitecturePayloadAction(kind, env) {
   if (!Object.hasOwn(PAYLOADS, kind)) return null;
   const runnerTemp = env.RUNNER_TEMP || process.cwd();
   const inTemp = (...names) => path.join(runnerTemp, ...names);

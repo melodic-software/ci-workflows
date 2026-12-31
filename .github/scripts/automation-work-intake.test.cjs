@@ -521,7 +521,7 @@ test("stageWorkContext omits untrusted/held parent title and body and skips cros
             },
           };
         }
-        if (query.includes("timelineItems")) {
+        if (query.includes("lastEditedAt")) {
           return {
             repository: {
               issue: {

@@ -15,6 +15,8 @@ const readAction = (name) =>
 const PLANTED = ["gh", "p_", "FAKE".repeat(9)].join("");
 const HEX32 = "c".repeat(32);
 const HEX64 = "d".repeat(64);
+const RUN_WITH_GATE =
+  "require(process.argv[1]).main(process.env, process.argv[2]).then((code) => { process.exitCode = code; });";
 
 const GATE = `
 const hex = (n) => new RegExp(\`(?<![0-9a-f])[0-9a-f]{\${n}}(?![0-9a-f])\`, "i");
@@ -39,14 +41,15 @@ function gateFile(dir, text = GATE + FINGERPRINT) {
   return file;
 }
 
-function run(dir, paths, extra = {}) {
+function run(dir, paths, { gate, ...extra } = {}) {
   const output = path.join(dir, "github-output");
   const summary = path.join(dir, "step-summary");
   const temp = path.join(dir, "runner-temp");
   fs.writeFileSync(output, "");
   fs.writeFileSync(summary, "");
   fs.mkdirSync(temp, { recursive: true });
-  const result = spawnSync(process.execPath, [SCRIPT], {
+  const args = gate ? ["-e", RUN_WITH_GATE, SCRIPT, gate] : [SCRIPT];
+  const result = spawnSync(process.execPath, args, {
     cwd: dir,
     env: {
       PATH: process.env.PATH,
@@ -75,45 +78,16 @@ function withheld(result, label) {
   );
 }
 
-test("the caller's gate is imported from a read-only copy under RUNNER_TEMP, the bytes it checked", () => {
-  const dir = makeTemporaryDirectory("scan-gate-copy-");
-  const gate = gateFile(dir);
+test("a scanner that is missing or cannot load withholds the upload", () => {
+  const dir = makeTemporaryDirectory("scan-gate-unreadable-");
   fs.writeFileSync(path.join(dir, "reply.txt"), "a clean reply\n");
-  const result = run(dir, path.join(dir, "reply.txt"), { SCAN_GATE: gate });
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  const temp = path.join(dir, "runner-temp");
-  const copies = fs.readdirSync(temp).filter((name) => name.startsWith("custom-gate-"));
-  assert.equal(copies.length, 1);
-  const copy = path.join(temp, copies[0], "custom-gate.mjs");
-  assert.equal(fs.readFileSync(copy, "utf8"), fs.readFileSync(gate, "utf8"));
-  assert.equal(fs.statSync(copy).mode & 0o777, 0o444);
-});
-
-test("SCAN_GATE scans with the caller's gate, relative to the workspace, and fetches nothing", () => {
-  const dir = makeTemporaryDirectory("scan-gate-");
-  gateFile(dir);
-  fs.writeFileSync(path.join(dir, "reply.txt"), "a clean reply\n");
-  const result = run(dir, path.join(dir, "reply.txt"), { SCAN_GATE: "custom-gate.mjs" });
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.equal(result.outputs, "clean=true\n");
-  assert.equal(result.stdout, "scan-upload: 1 file(s) clean\n", "no fetched gate is announced");
-  fs.writeFileSync(path.join(dir, "handoff.json"), `{"review":"${PLANTED}"}\n`);
+  const unloadable = gateFile(dir, "export function (\n");
   withheld(
-    run(dir, path.join(dir, "handoff.json"), { SCAN_GATE: "custom-gate.mjs" }),
-    "GitHub token; nothing is uploaded. Rotate this credential",
-  );
-});
-
-test("a caller's gate that imports more than node builtins, or is absent, withholds the upload", () => {
-  const dir = makeTemporaryDirectory("scan-gate-imports-");
-  gateFile(dir, `import "./elsewhere.mjs";\n${GATE}`);
-  fs.writeFileSync(path.join(dir, "reply.txt"), "a clean reply\n");
-  withheld(
-    run(dir, path.join(dir, "reply.txt"), { SCAN_GATE: "custom-gate.mjs" }),
-    "no finished scan \\(Error\\); nothing is uploaded",
+    run(dir, path.join(dir, "reply.txt"), { gate: unloadable }),
+    "no finished scan \\(SyntaxError\\); nothing is uploaded",
   );
   withheld(
-    run(dir, path.join(dir, "reply.txt"), { SCAN_GATE: "absent.mjs" }),
+    run(dir, path.join(dir, "reply.txt"), { gate: path.join(dir, "absent.mjs") }),
     "no finished scan \\(Error\\); nothing is uploaded",
   );
 });
@@ -126,14 +100,14 @@ test("a block writes the gate's fingerprint to the summary, headed by what it wi
     path.join(dir, "out", "nested", "handoff.json"),
     `{\n  "review": "${PLANTED}"\n}\n`,
   );
-  const whole = run(dir, path.join(dir, "out"), { SCAN_GATE: gate });
+  const whole = run(dir, path.join(dir, "out"), { gate });
   withheld(whole, "GitHub token");
   assert.equal(
     whole.summary,
     "### scan-upload withheld the upload\n\n- rule `GitHub token`, path `nested/handoff.json`, line 2\n\n",
   );
   const part = run(dir, path.join(dir, "out"), {
-    SCAN_GATE: gate,
+    gate,
     SCAN_WITHHOLDS: "the telemetry is left out and the transcript still uploads",
   });
   withheld(part, "GitHub token; the telemetry is left out and the transcript still uploads");
@@ -159,7 +133,7 @@ ${FINGERPRINT}`,
   const masked = 'password = "&#x73;FAKEFAKE"';
   fs.mkdirSync(path.join(dir, "out", "case"), { recursive: true });
   fs.writeFileSync(path.join(dir, "out", "case", "result.md"), `# result\n\n${masked}\n`);
-  const result = run(dir, path.join(dir, "out"), { SCAN_GATE: gate });
+  const result = run(dir, path.join(dir, "out"), { gate });
   withheld(result, hidden);
   assert.match(
     result.stdout,
@@ -168,7 +142,7 @@ ${FINGERPRINT}`,
   assert.ok(!result.stdout.includes("FAKEFAKE"), "the matched text is never printed");
   fs.writeFileSync(path.join(dir, "out", "case", "result.md"), `{\n  "review": "${PLANTED}"\n}\n`);
   assert.match(
-    run(dir, path.join(dir, "out"), { SCAN_GATE: gate }).stdout,
+    run(dir, path.join(dir, "out"), { gate }).stdout,
     /; nothing is uploaded\. Rotate this credential; hit: rule `GitHub token`, path `case\/result\.md`, line 2\n$/u,
   );
 });
@@ -180,7 +154,7 @@ test("a fingerprint holding % or a line break stays one escaped error line", () 
     `${GATE}\nexport const hitFingerprint = () => "- rule \`GitHub token\`, path \`100%\\nx\`, line 1\\n";\n`,
   );
   fs.writeFileSync(path.join(dir, "reply.txt"), `${PLANTED}\n`);
-  const result = run(dir, path.join(dir, "reply.txt"), { SCAN_GATE: gate });
+  const result = run(dir, path.join(dir, "reply.txt"), { gate });
   withheld(result, "GitHub token");
   assert.match(result.stdout, /; hit: rule `GitHub token`, path `100%25%0Ax`, line 1\n$/u);
 });
@@ -189,7 +163,7 @@ test("a fingerprint that is no string still prints one error line and withholds"
   const dir = makeTemporaryDirectory("scan-error-object-");
   const gate = gateFile(dir, `${GATE}\nexport const hitFingerprint = () => ({ line: 1 });\n`);
   fs.writeFileSync(path.join(dir, "reply.txt"), `${PLANTED}\n`);
-  const result = run(dir, path.join(dir, "reply.txt"), { SCAN_GATE: gate });
+  const result = run(dir, path.join(dir, "reply.txt"), { gate });
   withheld(result, "GitHub token; nothing is uploaded");
   assert.equal(result.stdout.match(/^::error::/gmu)?.length, 1, result.stderr);
 });
@@ -198,13 +172,13 @@ test("a hit in a file name is fingerprinted as `a file name`, and a gate with no
   const dir = makeTemporaryDirectory("scan-name-");
   fs.mkdirSync(path.join(dir, "out"));
   fs.writeFileSync(path.join(dir, "out", `${PLANTED}.txt`), "clean bytes\n");
-  const named = run(dir, path.join(dir, "out"), { SCAN_GATE: gateFile(dir) });
+  const named = run(dir, path.join(dir, "out"), { gate: gateFile(dir) });
   withheld(named, "GitHub token");
   assert.equal(
     named.summary,
     "### scan-upload withheld the upload\n\n- rule `GitHub token`, path `a file name`, line 1\n\n",
   );
-  const bare = run(dir, path.join(dir, "out"), { SCAN_GATE: gateFile(dir, GATE) });
+  const bare = run(dir, path.join(dir, "out"), { gate: gateFile(dir, GATE) });
   withheld(bare, "GitHub token");
   assert.equal(bare.summary, "");
   assert.match(
@@ -225,7 +199,7 @@ test("with SCAN_TELEMETRY=true a trace id is not read as the R2 key pair's 32-he
     resourceLogs: [{ logRecords: [{ trace_id: HEX32.toUpperCase(), body: HEX64 }] }],
   });
   fs.writeFileSync(file, `${spanLine()}${logLine}\n${JSON.stringify({ body: spanLine() })}\n`);
-  const result = run(dir, file, { SCAN_GATE: gate, SCAN_TELEMETRY: "true" });
+  const result = run(dir, file, { gate, SCAN_TELEMETRY: "true" });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(result.outputs, "clean=true\n");
   assert.equal(result.summary, "");
@@ -233,7 +207,7 @@ test("with SCAN_TELEMETRY=true a trace id is not read as the R2 key pair's 32-he
 
 test("with SCAN_TELEMETRY=true a 32-hex word that is no trace id, or any other rule, still withholds", () => {
   const dir = makeTemporaryDirectory("scan-telemetry-hit-");
-  const env = { SCAN_GATE: gateFile(dir), SCAN_TELEMETRY: "true" };
+  const env = { gate: gateFile(dir), SCAN_TELEMETRY: "true" };
   const bare = path.join(dir, "bare.jsonl");
   fs.writeFileSync(bare, `{"a": 1}\n${HEX32} ${HEX64}\n`);
   const result = run(dir, bare, env);
@@ -255,30 +229,25 @@ test("without SCAN_TELEMETRY=true a trace id beside a 64-hex word withholds", ()
   const gate = gateFile(dir);
   const file = path.join(dir, "execution.json");
   fs.writeFileSync(file, spanLine());
-  withheld(run(dir, file, { SCAN_GATE: gate }), "R2 key pair");
-  withheld(run(dir, file, { SCAN_GATE: gate, SCAN_TELEMETRY: "1" }), "R2 key pair");
-  withheld(run(dir, file, { SCAN_GATE: gate, SCAN_TELEMETRY: "false" }), "R2 key pair");
+  withheld(run(dir, file, { gate }), "R2 key pair");
+  withheld(run(dir, file, { gate, SCAN_TELEMETRY: "1" }), "R2 key pair");
+  withheld(run(dir, file, { gate, SCAN_TELEMETRY: "false" }), "R2 key pair");
 });
 
-test("scan-upload passes gate-path and hide-trace-ids to scan.cjs, both off by default", () => {
+test("scan-upload passes hide-trace-ids to scan.cjs, off by default", () => {
   const action = readAction("scan-upload");
   assert.deepEqual(action.runs.steps[0].env, {
     SCAN_PATHS: `\${{ inputs.path }}`,
-    SCAN_GATE: `\${{ inputs.gate-path }}`,
     SCAN_TELEMETRY: `\${{ inputs.hide-trace-ids }}`,
   });
-  assert.equal(action.inputs["gate-path"].default, "");
   assert.equal(action.inputs["hide-trace-ids"].default, "false");
 });
 
-test("upload-lane-transcript passes gate-path to both scans and hide-trace-ids to the telemetry's alone", () => {
+test("upload-lane-transcript passes hide-trace-ids to the telemetry's scan alone", () => {
   const action = readAction("upload-lane-transcript");
   const steps = Object.fromEntries(action.runs.steps.map((step) => [step.id, step]));
-  assert.equal(steps.scan.env.SCAN_GATE, `\${{ inputs.gate-path }}`);
-  assert.equal(steps["scan-otel"].env.SCAN_GATE, `\${{ inputs.gate-path }}`);
   assert.equal(steps["scan-otel"].env.SCAN_TELEMETRY, `\${{ inputs.hide-trace-ids }}`);
   assert.equal("SCAN_TELEMETRY" in steps.scan.env, false);
-  assert.equal(action.inputs["gate-path"].default, "");
   assert.equal(action.inputs["hide-trace-ids"].default, "false");
 });
 
@@ -345,14 +314,14 @@ test("a listed path that is absent is skipped, and a listed link is withheld eve
   const gate = gateFile(dir);
   fs.writeFileSync(path.join(dir, "reply.txt"), "a clean reply\n");
   const absent = run(dir, `${path.join(dir, "absent.txt")}\n${path.join(dir, "reply.txt")}`, {
-    SCAN_GATE: gate,
+    gate,
   });
   assert.equal(absent.status, 0, absent.stdout + absent.stderr);
   assert.match(absent.stdout, /scan-upload: 1 file\(s\) clean/u);
   fs.symlinkSync("absent.txt", path.join(dir, "dangling"));
   fs.symlinkSync("reply.txt", path.join(dir, "link"));
-  withheld(run(dir, path.join(dir, "dangling"), { SCAN_GATE: gate }), "a link");
-  withheld(run(dir, path.join(dir, "link"), { SCAN_GATE: gate }), "a link");
+  withheld(run(dir, path.join(dir, "dangling"), { gate }), "a link");
+  withheld(run(dir, path.join(dir, "link"), { gate }), "a link");
 });
 
 test("a directory is scanned whole, up to the first file the scan cannot read", () => {
@@ -362,17 +331,17 @@ test("a directory is scanned whole, up to the first file the scan cannot read", 
   fs.mkdirSync(path.join(tree, "sub"), { recursive: true });
   fs.writeFileSync(path.join(tree, "a.txt"), "one\n");
   fs.writeFileSync(path.join(tree, "sub", "b.txt"), "two\n");
-  const clean = run(dir, tree, { SCAN_GATE: gate });
+  const clean = run(dir, tree, { gate });
   assert.match(clean.stdout, /scan-upload: 2 file\(s\) clean/u);
   assert.equal(clean.outputs, "clean=true\n");
 
-  withheld(run(dir, `${tree}/*`, { SCAN_GATE: gate }), "a glob or exclude pattern");
+  withheld(run(dir, `${tree}/*`, { gate }), "a glob or exclude pattern");
   fs.writeFileSync(path.join(tree, "sub", "b.txt"), PLANTED);
-  const hit = run(dir, tree, { SCAN_GATE: gate });
+  const hit = run(dir, tree, { gate });
   withheld(hit, "GitHub token");
   assert.match(hit.summary, /path `sub\/b\.txt`/u);
   fs.writeFileSync(path.join(tree, "a.gz"), Buffer.from([0x1f, 0x8b, 0]));
-  withheld(run(dir, tree, { SCAN_GATE: gate }), "a compressed file");
+  withheld(run(dir, tree, { gate }), "a compressed file");
 });
 
 test("a pipe is withheld, and a gate that only warns lets the upload go", () => {
@@ -380,12 +349,12 @@ test("a pipe is withheld, and a gate that only warns lets the upload go", () => 
   const file = path.join(dir, "reply.txt");
   fs.writeFileSync(file, "password=x\n");
   const warns = 'export const scanLeak = () => ({ warn: "assignment" });\n';
-  const result = run(dir, file, { SCAN_GATE: gateFile(dir, warns) });
+  const result = run(dir, file, { gate: gateFile(dir, warns) });
   assert.equal(result.status, 0);
   assert.match(result.stdout, /^::warning::scan-upload: a password or secret assignment/mu);
 
   const pipe = path.join(dir, "pipe");
   assert.equal(spawnSync("mkfifo", [pipe]).status, 0);
-  withheld(run(dir, pipe, { SCAN_GATE: gateFile(dir) }), "a file that is not a regular file");
-  withheld(run(dir, file, { SCAN_GATE: gateFile(dir, "export {};\n") }), "no finished scan");
+  withheld(run(dir, pipe, { gate: gateFile(dir) }), "a file that is not a regular file");
+  withheld(run(dir, file, { gate: gateFile(dir, "export {};\n") }), "no finished scan");
 });
