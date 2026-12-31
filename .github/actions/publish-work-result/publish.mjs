@@ -5,6 +5,7 @@ import process from "node:process";
 import { harnessProblemTexts } from "#automation-core/telemetry";
 
 import { mergeHarnessProblems } from "../../scripts/automation-harness-problems.mjs";
+import { parkIssue } from "./park-issue.mjs";
 import { resolvePublishEnv } from "./publish-env.mjs";
 import { publishReadyWork } from "./ready-work.mjs";
 import {
@@ -20,7 +21,6 @@ import {
   NEEDS_SPEC_WORK_STATUS_OPTION,
   normalizeFailureClass,
   normalizeWorkStatus,
-  parkIssue,
   parseFailureMarkers,
   RATE_LIMIT_COOLDOWN_MS,
 } from "./work-status.mjs";

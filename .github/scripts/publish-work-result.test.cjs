@@ -153,32 +153,43 @@ test("a held work result reports how its work-status escalation ended", async ()
   assert.match(posted[0], /^Could not transition .* due to an API error\.$/mu);
 });
 
-for (const [name, publish] of [
-  [
-    "a result that needs a person",
-    (client) => publishResult(issueClient(client), { status: "needs-human" }),
-  ],
-  ["a repeated failure", (client) => failedWorkAction("infrastructure", client)],
-]) {
-  test(`${name} takes the label back, so that the issue is not built again`, async () => {
-    const refuse = (status) => async () => {
-      throw Object.assign(new Error("refused"), { status });
-    };
+const refuse = (status) => async () => {
+  throw Object.assign(new Error("refused"), { status });
+};
+
+test("a result that needs a person takes the label back, and the comment says how to go on", async () => {
+  const removed = [];
+  const remove = async (request) => removed.push(request);
+  for (const [removeLabel, line] of [
+    [remove, /not built again until somebody adds the label `run:implement`/u],
+    [refuse(404), /not built again until somebody adds the label `run:implement`/u],
+    [refuse(500), /Could not remove the label `run:implement`/u],
+  ]) {
+    const posted = [];
+    const client = issueClient({ options: ["needs-owner-decision"], posted, removeLabel });
+    await publishResult(client, { status: "needs-human" });
+    assert.equal(posted.length, 1);
+    assert.match(posted[0], line);
+  }
+  assert.deepEqual(removed, [
+    { owner: "acme", repo: "demo", issue_number: 7, name: "run:implement" },
+  ]);
+});
+
+for (const failureClass of ["max-turns", "infrastructure"]) {
+  test(`a final failure (${failureClass}) takes the label back and names the manual start`, async () => {
     const removed = [];
-    const remove = async (request) => removed.push(request);
-    for (const [removeLabel, line] of [
-      [remove, /not built again until somebody adds the label `run:implement`/u],
-      [refuse(404), /not built again until somebody adds the label `run:implement`/u],
-      [refuse(500), /Could not remove the label `run:implement`/u],
-    ]) {
-      const posted = [];
-      await publish({ options: ["needs-owner-decision"], posted, removeLabel });
-      assert.equal(posted.length, 1);
-      assert.match(posted[0], line);
-    }
-    assert.deepEqual(removed, [
-      { owner: "acme", repo: "demo", issue_number: 7, name: "run:implement" },
-    ]);
+    const posted = [];
+    await failedWorkAction(failureClass, {
+      posted,
+      removeLabel: async ({ name }) => removed.push(name),
+    });
+    assert.deepEqual(removed, ["run:implement"]);
+    assert.match(
+      posted[0],
+      /does not start this issue again\. To try once more, run the workflow/u,
+    );
+    assert.doesNotMatch(posted[0], /until somebody adds the label/u);
   });
 }
 
