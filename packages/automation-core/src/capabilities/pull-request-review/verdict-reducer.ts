@@ -1,5 +1,9 @@
 import { summarizeCodexAdvisory } from "./codex-advisory.ts";
-import { type ResolvedReviewStage, resolveStageWithCodexFallback } from "./degradation.ts";
+import {
+  type ResolvedReviewStage,
+  resolveStageWithCodexFallback,
+  waitingStage,
+} from "./degradation.ts";
 import { summarizeFindings } from "./finding-summary.ts";
 import { isDependabotCarryForwardDisallowed } from "./incremental-review.ts";
 import { selectReducedJudgeProvenance } from "./judge-provenance.ts";
@@ -20,11 +24,12 @@ import {
   resolveSecuritySkipReason,
   selectHeldReview,
 } from "./review-stage-verdicts.ts";
+import { type RefusedStage, recordRefusal, summarizeWait, WAITING_VERDICT } from "./review-wait.ts";
 import {
   hasBlockingFinding,
   routeSemanticClassifierOutcome,
-  SECURITY_HOLD_REASON,
   SECURITY_REVIEW_OFF_REASON,
+  SECURITY_WAIT_REASON,
 } from "./semantic-classifier-routing.ts";
 import { reduceSpecVerifyStage } from "./spec-verify-degradation.ts";
 import { routeSpecVerifyOutcome } from "./spec-verify-mode.ts";
@@ -99,6 +104,7 @@ interface ReviewNotes {
   readonly holdReasons: string[];
   readonly degradedReasons: string[];
   readonly advisoryReasons: string[];
+  readonly refusedStages: RefusedStage[];
   readonly codeFindings: ReviewFindingRecord[];
   readonly securityFindings: ReviewFindingRecord[];
 }
@@ -146,7 +152,7 @@ function lacksPlannedSecurityReview(params: ReviewStagesParams): boolean {
   );
 }
 
-function resolveSecurityStage(params: ReviewStagesParams): { verdict: string; provenance: string } {
+function resolveSecurityStage(params: ReviewStagesParams): ResolvedReviewStage {
   const initial = initialStageOutcome(params.securityCarriedForward);
   if (!params.runSecurityReview) {
     if (!lacksPlannedSecurityReview(params)) return initial;
@@ -154,27 +160,32 @@ function resolveSecurityStage(params: ReviewStagesParams): { verdict: string; pr
     return { ...initial, verdict: "hold" };
   }
   const degradedReasons: string[] = [];
-  const { verdict, provenance, securityGap } = resolvePartitionedReviewStage({
+  const { verdict, provenance, switchedOff, ...refused } = resolvePartitionedReviewStage({
     ...sharedStageParams(params),
     lane: "security-review",
     verdictsByPartition: params.securityVerdictsByPartition,
     degradedReasons,
     findingsOut: params.securityFindings,
   });
-  if (params.securitySensitive && securityGap !== undefined) {
-    params.holdReasons.push(
-      securityGap === "limit-stop" ? SECURITY_HOLD_REASON : SECURITY_REVIEW_OFF_REASON,
-    );
+  if (params.securitySensitive && switchedOff) {
+    params.holdReasons.push(SECURITY_REVIEW_OFF_REASON);
     return { ...initial, verdict: "hold" };
   }
   params.degradedReasons.push(...degradedReasons);
+  const refusal =
+    refused.refusal ?? (params.securitySensitive ? refused.refusalCoveredByCodex : undefined);
+  if (refusal && verdict === "pass") {
+    params.degradedReasons.push(SECURITY_WAIT_REASON);
+    return waitingStage(refusal);
+  }
   if (verdict === "escalate" && !hasBlockingFinding(params.securityFindings)) {
+    if (refusal) return waitingStage(refusal);
     params.advisoryReasons.push(
       `security-review escalated without error/critical findings (${params.securityFindings.length} warning(s)); treating as advisory pass`,
     );
     return { verdict: "pass", provenance };
   }
-  return { verdict, provenance };
+  return { verdict, provenance, refusal };
 }
 
 function evaluateReviewStages(params: ReviewStagesParams) {
@@ -196,15 +207,19 @@ function evaluateReviewStages(params: ReviewStagesParams) {
     });
     codeVerdict = resolved.verdict;
     codeProvenance = resolved.provenance;
+    recordRefusal(params.refusedStages, "code-review", resolved);
     if (codeVerdict === "changes-requested") {
       params.failureReasons.push(
         `code-review requested changes (${params.codeFindings.length} finding(s))`,
       );
     }
   }
-  const { verdict: securityVerdict, provenance: securityProvenance } = resolveSecurityStage(params);
+  const security = resolveSecurityStage(params);
+  const { verdict: securityVerdict, provenance: securityProvenance } = security;
+  recordRefusal(params.refusedStages, "security-review", security);
   if ((params.stage === "all" || params.stage === "spec-verify") && params.specEnabled) {
     const specReasons: string[] = [];
+    const specDegradedReasons: string[] = [];
     const reducedSpec = reduceSpecVerifyStage({
       headSha: params.headSha,
       specSkip: params.specSkip,
@@ -214,19 +229,22 @@ function evaluateReviewStages(params: ReviewStagesParams) {
       isSameRepo: params.effectiveIsSameRepo,
       degradation: params.degradation,
       failureReasons: specReasons,
-      degradedReasons: params.degradedReasons,
+      degradedReasons: specDegradedReasons,
     });
-    specStatus = reducedSpec.specStatus;
     specProvenance = reducedSpec.specProvenance;
     const routed = routeSpecVerifyOutcome({
       specMode: params.specMode,
-      specStatus,
+      specStatus: reducedSpec.specStatus,
       verifyHold: reducedSpec.verifyHold,
       specReasons,
+      specDegradedReasons,
       failureReasons: params.failureReasons,
+      degradedReasons: params.degradedReasons,
       advisoryReasons: params.advisoryReasons,
     });
+    specStatus = routed.specStatus;
     specBlocking = routed.blocking;
+    recordRefusal(params.refusedStages, "spec-verify", { ...reducedSpec, verdict: specStatus });
     verifyHold = routed.verifyHold;
   }
   return {
@@ -280,7 +298,8 @@ function reviewPolicy(
     snapshot?.code_review.findings_count ??
     countLaneFindings("code-review", codeProvenance, codeFindings, codexFallback);
   const securityFindingsCount =
-    securityVerdict === "hold"
+    securityVerdict === "hold" ||
+    (securityVerdict === WAITING_VERDICT && securityFindings.length === 0)
       ? null
       : (snapshot?.security_review.findings_count ??
         countLaneFindings("security-review", securityProvenance, securityFindings, codexFallback));
@@ -298,6 +317,7 @@ export function reducePrPipelineVerdicts(
     holdReasons: [],
     degradedReasons: [],
     advisoryReasons: [],
+    refusedStages: [],
     codeFindings: [],
     securityFindings: [],
   };
@@ -326,10 +346,11 @@ export function reducePrPipelineVerdicts(
     outcome: semanticClassifierOutcome,
     released: isReleasedByOwner(params),
   });
+  const waiting = summarizeWait(notes.refusedStages);
   const unseenHolds = recordUnseenProtectedFile(params, notes.holdReasons);
   const mergeRiskHold = lostReview || (escalation && !snapshot) || classifierHolds || unseenHolds;
   const verifyHold = stageHold || mergeRiskHold;
-  const pipelineOutcome = computePipelineOutcome(ctxResult, stageState, verifyHold);
+  const pipelineOutcome = computePipelineOutcome(ctxResult, stageState, verifyHold, waiting);
   const codexAdvisory = summarizeCodexAdvisory(params, stageState, securityReviewInfraFailed);
   const judge =
     snapshot?.held?.judgeProvenance ??
@@ -348,12 +369,13 @@ export function reducePrPipelineVerdicts(
     specBlocking,
     verifyHold,
     mergeRiskHold,
-    releaseBlocked: lostReview || stageHold || (dependabot && escalation),
+    releaseBlocked: lostReview || stageHold || waiting !== undefined || (dependabot && escalation),
     ownerReleased: isReleasedByOwner(params),
     releasedByLabelRemoval:
       isReleasedByOwner(params) && params.ownerRelease?.source === "owner-label-removal",
     pipelineOutcome,
-    shouldSetFailed: pipelineOutcome !== "pass",
+    ...(waiting && { waiting }),
+    shouldSetFailed: pipelineOutcome === "fail" || pipelineOutcome === "hold",
     failureReasons: Object.freeze(notes.failureReasons),
     holdReasons: Object.freeze(notes.holdReasons),
     degradedReasons: Object.freeze(notes.degradedReasons),

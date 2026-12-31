@@ -104,6 +104,7 @@ function validatePullRequest({ pr, workflowRun, repository, repositoryId, payloa
 /** @param {ReturnType<typeof readAiVerdicts>[number]} meta */
 function isDegradedVerdict(meta) {
   return (
+    meta?.outcome === "waiting" ||
     PRE_AI_PROVENANCES.has(meta?.code_provenance ?? "none") ||
     PRE_AI_PROVENANCES.has(meta?.security_provenance ?? "none")
   );

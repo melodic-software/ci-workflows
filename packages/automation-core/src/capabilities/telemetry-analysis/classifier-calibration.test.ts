@@ -67,11 +67,12 @@ test("computeSemanticClassifierCalibration measures per-axis Tricorder <5% effec
       resolution: "reverted-or-incident",
     },
     { axis: "none", mode: "off", verdictStatus: "skip", resolution: "merged-clean" },
+    { axis: "none", mode: "enforcing", verdictStatus: "waiting", resolution: "merged-clean" },
     { axis: "none", mode: "advisory", verdictStatus: "pass", resolution: "merged-clean" },
   ];
 
   const summary = computeSemanticClassifierCalibration(samples);
-  assert.equal(summary.skippedTotal, 1);
+  assert.equal(summary.skippedTotal, 2);
   assert.equal(summary.evaluatedTotal, 64);
   assert.equal(summary.pendingTotal, 1);
   assert.equal(summary.resolvedFlaggedTotal, 60);

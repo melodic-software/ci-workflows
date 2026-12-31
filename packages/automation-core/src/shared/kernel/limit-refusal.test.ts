@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import * as fc from "fast-check";
 
-import { earliestReset, limitRefusal, type RunOutcome } from "./limit-refusal.ts";
+import { describeWait, earliestReset, limitRefusal, type RunOutcome } from "./limit-refusal.ts";
 
 const time = fc
   .date({ min: new Date("2026-01-01"), max: new Date("2030-01-01"), noInvalidDate: true })
@@ -61,4 +61,14 @@ test("no run, or only skipped ones, is no refusal", () => {
 
 test("text that is no time counts as unknown", () => {
   assert.equal(earliestReset([{ resetsAt: "soon" }, { resetsAt: "" }, {}]), null);
+});
+
+test("the text of a wait names the time, or says that nobody knows it", () => {
+  assert.equal(
+    describeWait({ resetsAt: "2026-12-11T08:00:00.000Z" }),
+    "Waits for quota until 2026-12-11T08:00:00Z",
+  );
+  for (const resetsAt of [null, undefined, ""]) {
+    assert.equal(describeWait({ resetsAt }), "Waits for quota, end unknown");
+  }
 });

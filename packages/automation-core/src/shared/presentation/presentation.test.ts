@@ -172,6 +172,7 @@ test("step summary renders badges, 7-char SHA, partitions, and frontier without 
 test("PR briefing enforces <= 40 lines and PR template respects closing and negated keywords", () => {
   const longInput = Array.from({ length: 45 }, (_, i) => `Summary item ${i}`);
   const briefing = renderPrBriefing({
+    noIssueReason: "fixture run.",
     summaryLines: longInput,
     fixLines: ["Adjusted parser"],
     verificationLines: ["Ran unit tests"],
@@ -202,6 +203,7 @@ test("PR briefing enforces <= 40 lines and PR template respects closing and nega
 
   const template = "## Summary\n\n## Fix\n\n## Verification\n\n## Related\n";
   const resolved = resolvePrTemplateMarkdown(template, {
+    noIssueReason: "fixture run.",
     summaryLines: ["Added sanitizer"],
     fixLines: ["Updated sticky comment renderer"],
     verificationLines: ["node --test"],
@@ -211,6 +213,7 @@ test("PR briefing enforces <= 40 lines and PR template respects closing and nega
   assert.deepEqual(
     extractClosingIssueNumbers(
       resolvePrTemplateMarkdown(template, {
+        noIssueReason: "fixture run.",
         summaryLines: ["Fixes #12"],
         fixLines: ["Closes #13"],
         verificationLines: ["Resolves #14"],

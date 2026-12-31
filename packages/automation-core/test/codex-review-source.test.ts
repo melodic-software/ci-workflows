@@ -175,7 +175,7 @@ test("an open or unknown Codex review decides the verdict, on a fork too", () =>
       (isSameRepo) => reduce("code-review", posted([body]), isSameRepo).codeVerdict,
     );
   assert.deepEqual(verdicts(summary(CLEAN)), ["pass", "pass"]);
-  assert.deepEqual(verdicts(note(CLEAN)), ["skip", "fail"]);
+  assert.deepEqual(verdicts(note(CLEAN)), ["waiting", "fail"]);
   assert.deepEqual(verdicts(note(OPEN)), ["fail", "fail"]);
 });
 

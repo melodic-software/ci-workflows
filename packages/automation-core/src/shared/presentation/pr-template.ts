@@ -1,11 +1,12 @@
 import { parseMarkdownSections } from "./markdown-sections.ts";
-import { type PrBriefingInput, renderPrBriefing } from "./pr-briefing.ts";
+import { type PrBriefingInput, REQUIRED_PR_SECTIONS, renderPrBriefing } from "./pr-briefing.ts";
 import { sanitizeProseLine } from "./prose-line.ts";
 import {
   OBJECT_REPLACEMENT_CHARACTER,
   sanitizeInlineText,
   sanitizeMultilineText,
   visibleProse,
+  visibleText,
   ZERO_WIDTH_SPACE,
 } from "./sanitizer.ts";
 import { boundCommentBody, GITHUB_COMMENT_LIMIT } from "./sticky-comment.ts";
@@ -45,6 +46,79 @@ export function extractClosedIssueIds(body: string, repository = ""): readonly s
     .map((ref) => ref.split("#"))
     .filter(([owner = ""]) => owner === "" || local === "" || owner.toLowerCase() === local)
     .map(([, number = ""]) => number);
+}
+
+const LINKAGE_LINE_PATTERN =
+  /\bno (?:linked|related) issue\b|^[ \t]*(?:[-*+][ \t]+)?(?:refs|relates to):[ \t]+(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+[ \t]*$/im;
+const NO_ISSUE_LINE_PATTERN = /^[ \t]*no (?:linked|related) issue:.*(?:\r?\n)*/gim;
+
+export function withoutContradictingNoIssueLine(body: string): string {
+  if (extractClosingIssueNumbers(body).length === 0) {
+    return body;
+  }
+  const firstSectionOrFence = body.search(/^[ \t]*(?:#{1,6}[ \t]|`{3}|~{3})/m);
+  const introEnd = firstSectionOrFence === -1 ? body.length : firstSectionOrFence;
+  const intro = body.slice(0, introEnd).replaceAll(NO_ISSUE_LINE_PATTERN, "");
+  return (intro + body.slice(introEnd)).trim();
+}
+
+function hasIssueLinkage(body: string): boolean {
+  return (
+    extractClosingIssueNumbers(body).length > 0 || LINKAGE_LINE_PATTERN.test(visibleProse(body))
+  );
+}
+
+type RequiredHeading = (typeof REQUIRED_PR_SECTIONS)[number]["heading"];
+
+function lacksSections(body: string): (typeof REQUIRED_PR_SECTIONS)[number][] {
+  const written = [...parsePrTemplateSections(body)]
+    .filter(([, content]) => visibleText(content).trim().length > 0)
+    .map(([heading]) => heading.trim().toLowerCase());
+  return REQUIRED_PR_SECTIONS.filter(({ heading, aliases }) =>
+    [heading, ...aliases].every((name) => !written.includes(name.toLowerCase())),
+  );
+}
+
+/**
+ * Adds to a body that someone else wrote what the pull request contract requires and it lacks.
+ * An empty section is filled where it stands and a missing one goes at the end. Both go at the start
+ * when the body would hide them: inside an unclosed code block, or past GitHub's size limit.
+ */
+export function completePrContract(
+  body: string,
+  input: {
+    readonly linkageLine: string;
+    readonly lines?: Partial<Readonly<Record<RequiredHeading, readonly string[]>>>;
+  },
+): string {
+  const bounded = boundPrBody(body);
+  const linkage = hasIssueLinkage(bounded) ? [] : [input.linkageLine];
+  let filled = bounded;
+  const added: string[] = [];
+  const sections = lacksSections(bounded).map(({ heading, aliases, fallback }) => {
+    const lines = (input.lines?.[heading] ?? []).filter((line) => line.trim().length > 0);
+    const bullets = toBullets(lines.length > 0 ? lines : [fallback]).join("\n");
+    const section = `## ${heading}\n\n${bullets}`;
+    const written = new RegExp(`^##[ \\t]+(?:${[heading, ...aliases].join("|")})[ \\t]*$`, "im");
+    if (written.test(filled)) {
+      filled = filled.replace(written, (found) => `${found}\n\n${bullets}`);
+    } else {
+      added.push(section);
+    }
+    return section;
+  });
+  if (linkage.length === 0 && sections.length === 0) {
+    return bounded;
+  }
+  const completed = boundPrBody([...linkage, filled, ...added].filter(Boolean).join("\n\n"));
+  if (hasIssueLinkage(completed) && lacksSections(completed).length === 0) {
+    return completed;
+  }
+  const [first = "", ...rest] = bounded.split("\n");
+  const startsWithClosingLine = extractClosingIssueNumbers(first).length > 0;
+  const lead = startsWithClosingLine ? [first] : linkage;
+  const tail = startsWithClosingLine ? rest.join("\n").trim() : bounded;
+  return boundPrBody([...lead, ...sections, tail].filter(Boolean).join("\n\n"));
 }
 
 export function parsePrTemplateSections(markdown: string): ReadonlyMap<string, string> {

@@ -1,5 +1,6 @@
 import process from "node:process";
 
+import { renderPrBriefing } from "#automation-core/presentation";
 import { compareCodeUnits } from "#automation-core/types";
 
 import {
@@ -201,11 +202,16 @@ export async function prepareSimplifyContext({
   core.setOutput("artifact-name", artifactName);
 }
 
-const SIMPLIFY_LANE = {
+export const SIMPLIFY_LANE = {
   publication: "PR branch creation",
   branch: "",
   title: "chore(simplify): simplify recent changes",
-  emptyBody: "No related issue: periodic code simplification.",
+  emptyBody: renderPrBriefing({
+    noIssueReason: "periodic code simplification.",
+    summaryLines: ["Simplifies recent changes. The run wrote no description."],
+    fixLines: ["See the diff of this pull request."],
+    verificationLines: [],
+  }),
   marker: SIMPLIFY_STICKY_MARKER,
 };
 

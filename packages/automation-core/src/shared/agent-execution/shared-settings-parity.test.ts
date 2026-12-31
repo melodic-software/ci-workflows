@@ -222,10 +222,7 @@ test("shared settings give no job a tool or permission, only refusals", () => {
       after.settings,
       {
         ...before.settings,
-        permissions: {
-          ...before.settings.permissions,
-          deny: after.settings.permissions.deny,
-        },
+        permissions: { ...before.settings.permissions, deny: after.settings.permissions.deny },
       },
       job,
     );
