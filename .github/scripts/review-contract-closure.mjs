@@ -68,7 +68,10 @@ const MODULES_WITH_KNOWN_LOCATION_USES = new Set([
   ".github/actions/report-lane-outcome/classify.cjs",
   `${SCRIPTS_DIR}/review-contract-code-paths.mjs`,
 ]);
-const SCRIPTS_THAT_RUN_FROM_A_COPY = new Set([".github/actions/install-agent-packages/dotnet.sh"]);
+const SCRIPTS_THAT_RUN_FROM_A_COPY = new Set([
+  ".github/actions/install-agent-packages/dotnet.sh",
+  ".github/actions/install-agent-packages/go-command.sh",
+]);
 
 const TEST_FILE_RE = /(?:\.test\.|(?:^|[-/])test-helpers\.|[-.]fixtures?\.)[^/]+$/u;
 const CODE_FILE_RE = /\.(?:cjs|js|mjs|mts|ts)$/u;
