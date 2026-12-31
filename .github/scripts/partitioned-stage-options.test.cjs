@@ -26,6 +26,40 @@ async function loadScript(relativePath) {
   return import(pathToFileURL(path.join(__dirname, relativePath)).href);
 }
 
+async function resolveLeg(leg, partition, stageFlags) {
+  const { resolveWorkflowOptions } = await loadScript(
+    "../actions/resolve-workflow-options/resolve.ts",
+  );
+  const stage = readWorkflow("_partitioned-agent-stage.yml").jobs;
+  const optionsStep = Object.values(readWorkflow("_execute-agent.yml").jobs)
+    .flatMap((job) => job.steps ?? [])
+    .find((step) => step.id === "opts");
+  const inputs = { "stage-flags": stageFlags, "options-json": "{}", "matrix-partition": partition };
+  return resolveWorkflowOptions({
+    optionsJson: render(stage[leg].with["options-json"], { inputs }),
+    defaultsJson: optionsStep.with["defaults-json"],
+  });
+}
+
+for (const leg of ["run-primary", "run-fallback"]) {
+  test(`${leg} hands each partition its own context and turn limit`, async () => {
+    const partition = { id: "02", artifact: "ctx", max_turns: "30" };
+    const pick = (resolved) => [
+      resolved["context-artifact"],
+      resolved["context-subdir"],
+      resolved["max-turns"],
+      resolved["allowed-tools"],
+    ];
+    const readOnly = "Read\nGrep\nGlob";
+
+    const split = await resolveLeg(leg, partition, "primary=true;metered=false;partitions=2");
+    assert.deepEqual(pick(split), ["ctx", "02", "30", readOnly]);
+
+    const whole = await resolveLeg(leg, partition, "primary=true;metered=false;partitions=1");
+    assert.deepEqual(pick(whole), ["ctx", "", "30", readOnly]);
+  });
+}
+
 async function selectPending(env) {
   const { selectPendingPartitions } = await loadScript("partitioned-leg-ops.mjs");
   const outputs = {};
