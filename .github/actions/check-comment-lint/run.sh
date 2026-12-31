@@ -117,7 +117,7 @@ stage_head_over_policy() {
   local folder="$1" objects policy tree
   objects="$(git rev-parse --path-format=absolute --git-path objects)"
   policy="$(git merge-base "$base" "$change")"
-  tree="$(git rev-parse 'HEAD^{tree}')"
+  tree="$(git rev-parse "$change^{tree}")"
   git -c init.defaultBranch=main init -q "$folder"
   mkdir -p "$folder/.git/info"
   printf '%s\n' "$objects" >"$folder/.git/objects/info/alternates"

@@ -52,6 +52,7 @@ printf 'repo mode=%s files=%s python3=%s token=%s\n' "$*" "$(git ls-files | tr '
 if [ -n "${STUB_POLICY_FILE:-}" ]; then
   grep -qx 'comment_lint: block' "$STUB_POLICY_FILE" || exit 0
   ! grep -q 'narrat' "$STUB_POLICY_FILE" || exit 0
+  git cat-file -e :narrated.py 2>/dev/null || exit 0
   git show :narrated.py | sed -n 's/^# narrates.*/narrated.py:1: narration/p' >&2
   exit 1
 fi
@@ -308,6 +309,19 @@ for loosened in 'comment_lint: off' $'comment_lint: block\ncomment_lint_allow:\n
   expect_exit 0 "repo scope on a schedule at a commit that sets '$loosened'"
   grep -qx 'level HEAD HEAD' "$LOG" || fail "repo scope on a schedule: the level was not read at HEAD ($(<"$LOG"))"
 done
+
+git -C "$origin" checkout -q -B behind governed
+printf 'y = 1\n' >"$origin/other.py"
+commit_in "$origin" 'a change that is behind its base'
+behind_sha="$(git -C "$origin" rev-parse HEAD)"
+git -C "$origin" checkout -q governed
+printf 'comment_lint: block\ncomment_lint_exclude:\n  - narrated.py\n' >"$origin/$STUB_POLICY_FILE"
+printf '# narrates the assignment\nx = 1\n' >"$origin/narrated.py"
+commit_in "$origin" 'the base gains a file and its exclude entry'
+git -C "$origin" checkout -q -B merged governed
+git -C "$origin" -c user.name=t -c user.email=t@example.invalid merge -q --no-edit behind
+HEAD_SHA="$behind_sha" BASE_REF=governed CHECKED_OUT=merged COMMENT_LINT_SCOPE=repo FETCH_TOKEN=fetch-token-7c41d9 run
+expect_exit 0 'repo scope, a change that is behind a base with a new exclude entry'
 git -C "$origin" checkout -q main
 unset STUB_POLICY_FILE
 
