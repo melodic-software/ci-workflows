@@ -112,7 +112,7 @@ check_lock_only_advances() {
     fi
   done <"$scratch/lock-tree"
   git init --quiet --bare "$history"
-  standards_retry "git fetch of ci-workflows main" git -C "$history" fetch --quiet --no-tags \
+  standards_retry 60 "git fetch of ci-workflows main" git -C "$history" fetch --quiet --no-tags \
     --filter=tree:0 https://github.com/melodic-software/ci-workflows.git main
   local -a extra_args=()
   local wf

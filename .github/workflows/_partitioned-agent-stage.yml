@@ -128,6 +128,8 @@ jobs:
       ${{ !cancelled()
       && (!contains(format(';{0};', inputs.stage-flags), ';partitions=1;')
         || needs.run-primary.result != 'success'
+        || needs.run-primary.outputs.failure-class == 'rate-limit'
+        || needs.run-primary.outputs.failure-class == 'credit-stop'
         || needs.run-primary.outputs.handoff == 'true') }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
@@ -175,7 +177,7 @@ jobs:
           HAS_GEMINI_KEY: ${{ needs.run-primary.outputs.has-gemini-key }}
           EFFECTIVE_PROVIDER: ${{ needs.run-primary.outputs.provider }}
           PRIOR_LEG: primary
-          PRIOR_RESULT: ${{ needs.run-primary.result }}
+          PRIOR_RESULT: ${{ (needs.run-primary.outputs.failure-class == 'rate-limit' || needs.run-primary.outputs.failure-class == 'credit-stop') && needs.run-primary.outputs.handoff != 'true' && 'failure' || needs.run-primary.result }}
           PRIOR_HANDOFF: ${{ needs.run-primary.outputs.handoff }}
           PRIOR_HANDOFF_REASON: ${{ needs.run-primary.outputs.handoff-reason }}
           PRIOR_FAILURE_CLASS: ${{ needs.run-primary.outputs.failure-class }}

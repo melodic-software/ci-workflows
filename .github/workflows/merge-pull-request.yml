@@ -12,7 +12,7 @@ on:
         type: string
         required: true
       pipeline-outcome:
-        description: Consolidated PR pipeline outcome (`pass`, `hold`, or `fail`).
+        description: Consolidated PR pipeline outcome (`pass`, `waiting`, `hold`, or `fail`).
         type: string
         required: true
       options-json:

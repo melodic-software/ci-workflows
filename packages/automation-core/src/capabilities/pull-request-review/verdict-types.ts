@@ -7,6 +7,7 @@ import type {
   ReviewFindingRecord,
   ReviewStatePayload,
 } from "./incremental-review-types.ts";
+import type { ReviewWait } from "./review-wait.ts";
 
 export type { ReviewFindingRecord };
 
@@ -167,6 +168,8 @@ export interface ReducedFindingSummary {
   readonly action: string;
 }
 
+export type PipelineOutcome = "fail" | "hold" | "waiting" | "pass";
+
 export interface ReducedPipelineVerdicts extends HeldReviewVerdicts {
   readonly codeVerdict: string;
   readonly codeProvenance: string;
@@ -178,7 +181,8 @@ export interface ReducedPipelineVerdicts extends HeldReviewVerdicts {
   readonly releaseBlocked?: boolean | undefined;
   readonly ownerReleased?: boolean | undefined;
   readonly releasedByLabelRemoval?: boolean | undefined;
-  readonly pipelineOutcome: "fail" | "hold" | "pass";
+  readonly pipelineOutcome: PipelineOutcome;
+  readonly waiting?: ReviewWait | undefined;
   readonly shouldSetFailed: boolean;
   readonly failureReasons: readonly string[];
   readonly holdReasons: readonly string[];

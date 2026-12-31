@@ -217,7 +217,7 @@ test("a timeout or 5xx is retried with full-jitter waits, and try 3 can resolve"
   assert.ok(r.sleeps[0] >= 0 && r.sleeps[0] <= 2, `first wait 0-2 s, got ${r.sleeps[0]}`);
   assert.ok(r.sleeps[1] >= 0 && r.sleeps[1] <= 4, `second wait 0-4 s, got ${r.sleeps[1]}`);
   assert.match(r.stdout, /^::warning::resolve-branch-tip: try 1 got a server error; retrying$/m);
-  assert.match(r.stdout, /^::warning::resolve-branch-tip: try 2 timed out after 60 s; retrying$/m);
+  assert.match(r.stdout, /^::warning::resolve-branch-tip: try 2 timed out after 15 s; retrying$/m);
 });
 
 test("three retryable failures stop after try 3 and fail with no output", () => {

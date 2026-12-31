@@ -42,7 +42,7 @@ outputs:
     description: Count of non-protected bot review threads auto-resolved.
     value: ${{ steps.publish.outputs.auto-resolved-threads }}
   pipeline-outcome:
-    description: Consolidated pipeline outcome (`pass`, `hold`, or `fail`).
+    description: Consolidated pipeline outcome (`pass`, `waiting`, `hold`, or `fail`).
     value: ${{ steps.publish.outputs.pipeline-outcome }}
   approval-environment:
     description: Environment in which the held pull request waits for approval, or empty when no approval is asked.
@@ -95,10 +95,10 @@ runs:
         github-token: ${{ inputs.github-token }}
         script: pr-review:collect-owner-release
 
-    # Why: only a full review writes the status, and without the required status only the label blocks the merge.
+    # Why: only a full review writes the status, and without the required status a pending one blocks no merge.
     - name: Check that the review status is required
       id: review-status
-      if: ${{ !cancelled() && steps.opts.outputs.approval-environment != '' && steps.opts.outputs.stage == 'all' && steps.opts.outputs.ctx-result == 'success' }}
+      if: ${{ !cancelled() && steps.opts.outputs.stage == 'all' && steps.opts.outputs.ctx-result == 'success' }}
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
@@ -107,12 +107,12 @@ runs:
         if bash "$GITHUB_ACTION_PATH/../pr-require-checks/check-contract/requires-review-status.sh" "$GITHUB_REPOSITORY" "$BASE_REF"; then
           echo "required=true" >>"$GITHUB_OUTPUT"
         else
-          echo "::warning::No merge queue with the required review status was found for this branch, so a hold uses the label 'needs-human'."
+          echo "::warning::No merge queue with the required review status was found for this branch, so a hold uses the label 'needs-human', and a review that waits for quota fails this job."
         fi
 
     - name: Find approval environment
       id: approval
-      if: ${{ !cancelled() && steps.review-status.outputs.required == 'true' }}
+      if: ${{ !cancelled() && steps.opts.outputs.approval-environment != '' && steps.review-status.outputs.required == 'true' }}
       continue-on-error: true
       uses: $/.github/actions/run-automation-script
       env:
@@ -171,6 +171,7 @@ runs:
         CODE_LEGS: ${{ steps.opts.outputs.code-legs }}
         SEC_LEGS: ${{ steps.opts.outputs.sec-legs }}
         SPEC_LEGS: ${{ steps.opts.outputs.spec-legs }}
+        CLASSIFIER_LEGS: ${{ steps.opts.outputs.classifier-legs }}
         SWITCH_FLAGS: ${{ steps.opts.outputs.switch-flags }}
         IS_SAME_REPO: ${{ steps.opts.outputs.is-same-repo }}
         SEMANTIC_CLASSIFIER_JSON: ${{ steps.opts.outputs.semantic-classifier-json }}
@@ -215,6 +216,7 @@ runs:
         REVIEWED_BASE_REF: ${{ steps.opts.outputs.base-ref }}
         REDUCED_JSON: ${{ steps.reduce.outputs.result-json }}
         APPROVAL_ENVIRONMENT: ${{ steps.approval.outputs.approval-environment }}
+        REVIEW_STATUS_REQUIRED: ${{ steps.review-status.outputs.required }}
         COVERAGE_MODE: ${{ steps.opts.outputs.coverage-mode }}
         PARTITION_COUNT: ${{ steps.opts.outputs.partition-count }}
         RISK_TIER: ${{ steps.opts.outputs.merge-risk-tier }}
@@ -245,7 +247,7 @@ runs:
         overwrite: false
 
     - name: Upload non-pass review state artifact
-      if: ${{ always() && !cancelled() && inputs.mint-skip-status == '' && steps.reduce.outcome == 'success' && (steps.publish.outputs.pipeline-outcome == 'fail' || steps.publish.outputs.pipeline-outcome == 'hold') }}
+      if: ${{ always() && !cancelled() && inputs.mint-skip-status == '' && steps.reduce.outcome == 'success' && steps.publish.outputs.pipeline-outcome != '' && steps.publish.outputs.pipeline-outcome != 'pass' }}
       continue-on-error: true
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
@@ -273,4 +275,4 @@ runs:
       continue-on-error: true
       uses: $/.github/actions/publish-stage-telemetry
       with:
-        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"review-pull-request","task-name":"publish-pipeline-verdict","stage":"review","capability":"pull-request-review","task-result":{0},"entity-kind":"pr","entity-id":{1},"verify-hold":{2},"parent-traceparent":{3},"artifact-name":{4},"file-stem":{5},"include-rollup":"true","retention-days":"7"}}', toJSON(inputs.mint-skip-status != '' && 'skipped' || (steps.publish.outputs.pipeline-outcome == 'pass' && 'success' || 'failure')), toJSON(inputs.pr-number), toJSON(steps.publish.outputs.verify-hold == 'true' || steps.publish.outputs.pipeline-outcome == 'hold'), toJSON(inputs.traceparent), toJSON(format('automation-otel-review-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt)), toJSON(format('review-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt))) }}
+        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"review-pull-request","task-name":"publish-pipeline-verdict","stage":"review","capability":"pull-request-review","task-result":{0},"entity-kind":"pr","entity-id":{1},"verify-hold":{2},"parent-traceparent":{3},"artifact-name":{4},"file-stem":{5},"include-rollup":"true","retention-days":"7"}}', toJSON((inputs.mint-skip-status != '' || steps.publish.outputs.pipeline-outcome == 'waiting') && 'skipped' || (steps.publish.outputs.pipeline-outcome == 'pass' && 'success' || 'failure')), toJSON(inputs.pr-number), toJSON(steps.publish.outputs.verify-hold == 'true' || steps.publish.outputs.pipeline-outcome == 'hold'), toJSON(inputs.traceparent), toJSON(format('automation-otel-review-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt)), toJSON(format('review-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt))) }}
