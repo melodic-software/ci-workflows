@@ -41,7 +41,7 @@ import {
   resolveSandboxReadOnlyPaths,
   underReadBlockedRoot,
 } from "./runner-root.ts";
-import { readSharedRefusals } from "./shared-refusals.ts";
+import { collectDenyRules } from "./shared-refusals.ts";
 import {
   createStartupFiles,
   envScrub,
@@ -56,7 +56,6 @@ import {
   claudeSubagentSupport,
   dropUnusableLimit,
   removeNewWorktrees,
-  SUBAGENT_DENY_RULES,
   subagentEnv,
 } from "./subagents.ts";
 import {
@@ -70,7 +69,6 @@ import {
   resolveClaudeAllowRules,
   resolveClaudeLoadedTools,
   resolveClaudeTools,
-  WEB_DENY_RULES,
 } from "./tools.ts";
 import { inspectClaudeWebAccess } from "./web-access.ts";
 
@@ -215,13 +213,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       assertRunnerTempReadBlocked();
     }
 
-    const denyRules = [
-      ...new Set([
-        ...WEB_DENY_RULES,
-        ...SUBAGENT_DENY_RULES,
-        ...readSharedRefusals(invocation.standardsDir),
-      ]),
-    ];
+    const denyRules = collectDenyRules(invocation.standardsDir);
 
     const onActions = process.env.GITHUB_ACTIONS === "true";
     const runnerRoot = resolveRunnerRoot("claude-code", input.runnerInstallRoot);
