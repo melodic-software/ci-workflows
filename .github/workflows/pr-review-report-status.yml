@@ -13,8 +13,8 @@ on:
         required: false
         type: string
         default: ""
-      run-auto-merge:
-        description: "`true` when the merge stage may merge this pull request, so that an approval starts its merge."
+      merge-after-approval:
+        description: "`true` when an approval may start the merge; the output of the same name of `review-pull-request.yml`."
         required: false
         type: string
         default: "false"
@@ -186,7 +186,7 @@ jobs:
   merge-approved:
     name: Merge Pull Request
     needs: [report-review-status, record-approval]
-    if: ${{ !cancelled() && inputs.run-auto-merge == 'true' && needs.record-approval.outputs.state == 'success' }}
+    if: ${{ !cancelled() && inputs.merge-after-approval == 'true' && needs.record-approval.outputs.state == 'success' }}
     permissions:
       contents: read
       id-token: write

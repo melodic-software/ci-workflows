@@ -92,9 +92,9 @@ on:
       approval-environment:
         description: Environment in which the held pull request waits for approval, or empty when no approval is asked.
         value: ${{ jobs.publish-pipeline-verdict.outputs.approval-environment }}
-      run-auto-merge:
-        description: "`true` when the merge stage may merge this pull request after a pass or an approval."
-        value: ${{ jobs.resolve-pr-context.outputs.run-auto-merge }}
+      merge-after-approval:
+        description: "`true` when an approval of a held pull request may start its merge: the merge stage is on, the pull request does not edit the review policy, and its branch is in this repository."
+        value: ${{ jobs.resolve-pr-context.outputs.run-auto-merge == 'true' && jobs.resolve-pr-context.outputs.merge-enabled == 'true' && jobs.resolve-pr-context.outputs.is-same-repo == 'true' }}
       auto-merge-status:
         description: Native auto-merge reconciliation outcome.
         value: ${{ jobs.merge-pull-request.outputs.auto-merge-status || 'skipped' }}
