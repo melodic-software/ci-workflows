@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const COMMAND = 'gh-preflight check --changed --base "$(git rev-parse HEAD)"';
+const COMMAND = "`gh-preflight check --changed`";
 const PROMPTS = [
   "ad-hoc/ad-hoc.md",
   "code-simplification/simplify.md",
@@ -21,6 +21,7 @@ for (const prompt of PROMPTS) {
     assert.equal(text.split("gh-preflight check").length, 2);
     const line = text.split("\n").find((entry) => entry.includes(COMMAND));
     assert.match(line, /repair every finding/u);
+    assert.match(line, /no `--base`: it compares with the base branch of this run/u);
     assert.match(line, /as not run, never as passed/u);
   });
 }
