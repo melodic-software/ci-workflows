@@ -157,20 +157,51 @@ const refuse = (status) => async () => {
   throw Object.assign(new Error("refused"), { status });
 };
 
-test("a result that needs a person takes the label back, and the comment says how to go on", async () => {
+async function publishHeld(status, removeLabel) {
+  const posted = [];
+  const client = issueClient({ options: ["needs-owner-decision"], posted, removeLabel });
+  await publishResult(client, { status });
+  assert.equal(posted.length, 1);
+  return posted[0];
+}
+
+async function queueSkipReason(body) {
+  const { parseLatestFailureMarker, getCandidateSkipReason } = await import(
+    "./automation-work-markers.mjs"
+  );
+  const latestFailure = parseLatestFailureMarker([{ body, user: failureComment.user }]);
+  return getCandidateSkipReason({ size: "small", latestFailure, nowMs: Date.now() });
+}
+
+for (const status of ["needs-human", "blocked"]) {
+  test(`the queue refuses a ${status} issue whose label could not be removed`, async () => {
+    const comment = await publishHeld(status, refuse(502));
+    assert.match(await queueSkipReason(comment), /circuit breaker open/u);
+  });
+}
+
+test("a comment about a label that stays says how to start the issue", async () => {
+  const comment = await publishHeld("needs-human", refuse(502));
+  assert.match(
+    comment,
+    /Could not remove the label `run:implement`\. This issue is not built again by itself\. To start it, run the workflow `On Automation Event` by hand with `work-implement`/u,
+  );
+});
+
+for (const [outcome, removeLabel] of [
+  ["was removed", async () => ({})],
+  ["was not there", refuse(404)],
+]) {
+  test(`no failure marker is written when the label ${outcome}`, async () => {
+    const comment = await publishHeld("needs-human", removeLabel);
+    assert.doesNotMatch(comment, /automation-work-failure/u);
+    assert.match(comment, /not built again until somebody adds the label `run:implement`/u);
+  });
+}
+
+test("a result that needs a person takes the label back", async () => {
   const removed = [];
-  const remove = async (request) => removed.push(request);
-  for (const [removeLabel, line] of [
-    [remove, /not built again until somebody adds the label `run:implement`/u],
-    [refuse(404), /not built again until somebody adds the label `run:implement`/u],
-    [refuse(500), /Could not remove the label `run:implement`/u],
-  ]) {
-    const posted = [];
-    const client = issueClient({ options: ["needs-owner-decision"], posted, removeLabel });
-    await publishResult(client, { status: "needs-human" });
-    assert.equal(posted.length, 1);
-    assert.match(posted[0], line);
-  }
+  await publishHeld("needs-human", async (request) => removed.push(request));
   assert.deepEqual(removed, [
     { owner: "acme", repo: "demo", issue_number: 7, name: "run:implement" },
   ]);

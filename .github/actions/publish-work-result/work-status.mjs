@@ -1,3 +1,4 @@
+import { DEFAULT_MAX_FAILURE_ATTEMPTS } from "#automation-core/capabilities/work-admission";
 import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
 export const WORK_STATUS_FIELD_NAME = "work status";
@@ -12,7 +13,9 @@ export const INFRA_FIRST_COOLDOWN_MS = 30 * 60 * 1000;
 export const INFRA_ESCALATED_COOLDOWN_MS = 2 * 60 * 60 * 1000;
 export const INFRA_ESCALATION_ATTEMPT_THRESHOLD = 2;
 
-const MANUAL_START_LINE = `After repeated failures, the label \`${RUN_IMPLEMENT_LABEL}\` does not start this issue again. To try once more, run the workflow \`On Automation Event\` by hand with \`work-implement\` and the number of this issue.`;
+const MANUAL_START_STEPS =
+  "run the workflow `On Automation Event` by hand with `work-implement` and the number of this issue.";
+const MANUAL_START_LINE = `After repeated failures, the label \`${RUN_IMPLEMENT_LABEL}\` does not start this issue again. To try once more, ${MANUAL_START_STEPS}`;
 
 const ALLOWED_WORK_STATUSES = new Set([
   "ready",
@@ -88,8 +91,14 @@ export function buildIssueOutcomeComment({
     describeBuildLabel(workStatusTransition),
   ].filter(Boolean);
 
+  const stopMarker =
+    workStatusTransition?.buildLabel === "failed"
+      ? formatFailureMarker({ failureClass: safeStatus, attempt: DEFAULT_MAX_FAILURE_ATTEMPTS })
+      : "";
+
   const lines = [
     OUTCOME_COMMENT_MARKER,
+    ...(stopMarker ? [stopMarker] : []),
     heading,
     "",
     `- **Status:** \`${safeStatus}\``,
@@ -224,7 +233,7 @@ export function buildFailureComment({
 
 function describeBuildLabel(transition) {
   if (transition?.buildLabel === "failed") {
-    return `Could not remove the label \`${RUN_IMPLEMENT_LABEL}\`. Remove it by hand, or this issue is built again.`;
+    return `Could not remove the label \`${RUN_IMPLEMENT_LABEL}\`. This issue is not built again by itself. To start it, ${MANUAL_START_STEPS}`;
   }
   if (!transition?.buildLabel) return "";
   return `This issue is not built again until somebody adds the label \`${RUN_IMPLEMENT_LABEL}\`.`;
