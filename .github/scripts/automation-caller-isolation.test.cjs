@@ -181,3 +181,25 @@ test("each weekday starts its own gardening capability, and only Monday and Tues
   assert.deepEqual(chosen({ inputs: byHand }), Object.values(byHand));
   assert.match(inputs["options-json"], /"max-open-prs":1\}/u);
 });
+
+test("only the run:implement label starts the build of an issue", () => {
+  const { jobs } = readWorkflow("_automation-work-implement.yml");
+  const conditions = [
+    router.jobs["run-work-implement"].if,
+    jobs["verify-trigger"].if,
+    jobs["implement-work-item"].if,
+  ];
+  const startedBy = (event) =>
+    conditions.map((condition) =>
+      evaluate(condition, {
+        inputs: { allowlist: " work-implement " },
+        github: { event_name: "issues", event },
+        needs: { "verify-trigger": { outputs: { proceed: "true" } } },
+      }),
+    );
+  const labeled = (name) => ({ action: "labeled", label: { name } });
+  assert.deepEqual(startedBy(labeled("run:implement")), [true, true, true]);
+  assert.deepEqual(startedBy(labeled("bug")), [false, false, false]);
+  const marked = { action: "field_added", issue_field_value: { option: { name: "agent-ready" } } };
+  assert.deepEqual(startedBy(marked), [false, false, false]);
+});

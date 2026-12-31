@@ -78,13 +78,13 @@ function readyIssue(number, labels = []) {
     number,
     author: { __typename: "User", login: "member" },
     authorAssociation: "MEMBER",
-    labels: { nodes: labels },
+    labels: { nodes: [{ name: "run:implement" }, ...labels] },
     issueFieldValues: { nodes: [{ name: "agent-ready", field: { name: "Work status" } }] },
     comments: { nodes: [] },
   };
 }
 
-test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-ready and manual work cleanly", async () => {
+test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled and manual work cleanly", async () => {
   const { fetchCandidateQueue } = await loadEsm("automation-work-queue.mjs");
   const { executeCommandAsync } = await import(
     pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts")).href
