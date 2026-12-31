@@ -29,6 +29,10 @@ cat >"$engine/comment-lint-ci.sh" <<'EOF'
 #!/usr/bin/env bash
 if [[ $1 == --level ]]; then
   printf 'level %s %s\n' "$2" "$3" >>"$LOG"
+  if [[ -n ${STUB_POLICY_FILE:-} ]]; then
+    git show "$(git merge-base "$3" "$2"):$STUB_POLICY_FILE" | sed -n 's/^comment_lint: //p'
+    exit 0
+  fi
   printf '%s\n' "$STUB_LEVEL"
   exit "${STUB_LEVEL_STATUS:-0}"
 fi
@@ -44,7 +48,13 @@ EOF
 cat >"$engine/comment-lint.sh" <<'EOF'
 #!/bin/sh
 printf 'repo mode=%s files=%s python3=%s token=%s\n' "$*" "$(git ls-files | tr '\n' ' ')" "$(command -v python3)" "${GIT_TOKEN-unset}" >>"$LOG"
-[ -z "${STUB_SCANNED_COPY:-}" ] || cp -R . "$STUB_SCANNED_COPY"
+[ -z "${STUB_SCANNED_COPY:-}" ] || git checkout-index -a --prefix="$STUB_SCANNED_COPY/"
+if [ -n "${STUB_POLICY_FILE:-}" ]; then
+  grep -qx 'comment_lint: block' "$STUB_POLICY_FILE" || exit 0
+  ! grep -q 'narrat' "$STUB_POLICY_FILE" || exit 0
+  git show :narrated.py | sed -n 's/^# narrates.*/narrated.py:1: narration/p' >&2
+  exit 1
+fi
 printf '%b' "${STUB_REPO_OUTPUT:-}" >&2
 exit "${STUB_STATUS:-0}"
 EOF
@@ -102,7 +112,7 @@ run() {
   if [[ -n ${FULL_CLONE:-} ]]; then
     git clone -q --branch main "file://$origin" "$tmp/workspace"
   else
-    git clone -q --depth 1 --branch main "file://$origin" "$tmp/workspace"
+    git clone -q --depth 1 --branch "${CHECKED_OUT:-main}" "file://$origin" "$tmp/workspace"
   fi
   git -C "$tmp/workspace" config "url.file://$tmp/absent.insteadOf" "$STANDARDS_URL"
   : >"$LOG"
@@ -213,7 +223,7 @@ grep -qF "head-sha 'abc' is not a full commit SHA" "$tmp/out" || fail "a short h
 
 STUB_STATUS=0 run_repo
 expect_exit 0 'repo clean'
-grep -qxF "repo mode=--worktree files=$(git -C "$origin" ls-files | tr '\n' ' ') python3=$RUNNER_TEMP/ci-workflows-comment-lint/venv/bin/python3 token=unset" "$LOG" ||
+grep -qxF "repo mode= files=$(git -C "$origin" ls-files | tr '\n' ' ') python3=$RUNNER_TEMP/ci-workflows-comment-lint/venv/bin/python3 token=unset" "$LOG" ||
   fail "repo clean: the engine did not judge every tracked file ($(<"$LOG"))"
 
 STUB_STATUS=1 STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run_repo
@@ -277,6 +287,29 @@ grep -q "scope 'bogus' must be diff or repo" "$tmp/out" || fail "invalid scope: 
 COMMENT_LINT_MAX_FINDINGS=-1 run_repo
 expect_exit 1 'invalid max-findings'
 grep -q "max-findings '-1' must be a non-negative integer or unlimited" "$tmp/out" || fail "invalid max-findings: not named"
+
+export STUB_POLICY_FILE=docs/conventions/comment-policy.yaml
+git -C "$origin" checkout -q -b governed main
+mkdir -p "$origin/${STUB_POLICY_FILE%/*}"
+printf 'comment_lint: block\n' >"$origin/$STUB_POLICY_FILE"
+commit_in "$origin" 'the policy of the base'
+for loosened in 'comment_lint: off' $'comment_lint: block\ncomment_lint_allow:\n  - narrates' $'comment_lint: block\ncomment_lint_exclude:\n  - narrated.py'; do
+  git -C "$origin" checkout -q -B loosening governed
+  printf '%s\n' "$loosened" >"$origin/$STUB_POLICY_FILE"
+  printf '# narrates the assignment\nx = 1\n' >"$origin/narrated.py"
+  commit_in "$origin" 'loosen the policy'
+  loosening_sha="$(git -C "$origin" rev-parse HEAD)"
+  for base in governed refs/heads/governed; do
+    HEAD_SHA="$loosening_sha" BASE_REF="$base" CHECKED_OUT=loosening COMMENT_LINT_SCOPE=repo FETCH_TOKEN=fetch-token-7c41d9 run
+    expect_exit 1 "repo scope, base $base, a change that sets '$loosened'"
+    grep -qx 'narrated.py:1: narration' "$tmp/out" || fail "repo scope, base $base, a change that sets '$loosened': its file was not judged ($(<"$tmp/out"))"
+  done
+  HEAD_SHA='' BASE_REF='' CHECKED_OUT=loosening GITHUB_EVENT_NAME=schedule COMMENT_LINT_SCOPE=repo run
+  expect_exit 0 "repo scope on a schedule at a commit that sets '$loosened'"
+  grep -qx 'level HEAD HEAD' "$LOG" || fail "repo scope on a schedule: the level was not read at HEAD ($(<"$LOG"))"
+done
+git -C "$origin" checkout -q main
+unset STUB_POLICY_FILE
 
 change_adding() {
   git -C "$origin" checkout -q --detach main
