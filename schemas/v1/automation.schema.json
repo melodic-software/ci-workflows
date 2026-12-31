@@ -89,7 +89,7 @@
           }
         },
         "tools": {
-          "description": "The tools that agent lanes install. A list does not switch a check on; `runChecks` does.",
+          "description": "The tools that agent lanes install. Without a list, they follow from `languages`. A list does not switch a check on; `runChecks` does.",
           "type": "array",
           "uniqueItems": true,
           "items": {
