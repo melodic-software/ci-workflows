@@ -8,13 +8,11 @@ test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, opt-in pre-push clean
     "deterministic-failure",
   ]);
   assert.equal(DEFAULT_STAGE_ROUTING["work-implementation"]?.escalationEffort, "xhigh");
-  assert.equal(DEFAULT_STAGE_ROUTING["work-implementation"]?.maxTurns, 80);
   assert.equal(DEFAULT_STAGE_ROUTING["work-implementation"]?.prePushSimplify, undefined);
   assert.deepEqual(DEFAULT_STAGE_ROUTING["pull-request-unblocking"]?.escalateOn, [
     "deterministic-failure",
   ]);
   assert.equal(DEFAULT_STAGE_ROUTING["pull-request-unblocking"]?.escalationEffort, "xhigh");
-  assert.equal(DEFAULT_STAGE_ROUTING["pull-request-unblocking"]?.maxTurns, 60);
   for (const [stage, config] of Object.entries(DEFAULT_STAGE_ROUTING)) {
     assert.equal(
       config.escalateOn === undefined,
@@ -28,8 +26,6 @@ test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, opt-in pre-push clean
   assert.equal(DEFAULT_STAGE_ROUTING["merge-risk-classifier"]?.maxTurns, 20);
   assert.equal(DEFAULT_STAGE_ROUTING["mutation-testing"]?.maxTurns, 30);
   assert.equal(DEFAULT_STAGE_ROUTING.exploration?.maxTurns, 40);
-  assert.equal(DEFAULT_STAGE_ROUTING["code-simplification"]?.maxTurns, 45);
-  assert.equal(DEFAULT_STAGE_ROUTING["code-tidying"]?.maxTurns, 35);
   assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.enabled, false);
   assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.maxTurns, 35);
   assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.mode, "advisory");
@@ -62,13 +58,23 @@ test("each default stage names its level", () => {
     "spec-verify": "frontier",
     specVerify: "frontier",
     "merge-risk-classifier": "balanced",
-    "pull-request-unblocking": "balanced",
-    "code-simplification": "balanced",
-    "code-tidying": "balanced",
+    "pull-request-unblocking": "strong",
+    "code-simplification": "strong",
+    "code-tidying": "strong",
     "architecture-scanning": "strong",
     "mutation-testing": "balanced",
-    "ad-hoc": "balanced",
+    "ad-hoc": "strong",
   });
+  for (const stage of [
+    "work-implementation",
+    "pull-request-unblocking",
+    "code-simplification",
+    "code-tidying",
+    "ad-hoc",
+  ]) {
+    assert.equal(DEFAULT_STAGE_ROUTING[stage]?.effort, "high", stage);
+    assert.equal(DEFAULT_STAGE_ROUTING[stage]?.maxTurns, 200, stage);
+  }
   assert.equal(DEFAULT_STAGE_ROUTING["code-review"]?.effort, "medium");
   assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.effort, "medium");
   assert.equal(DEFAULT_STAGE_ROUTING["merge-risk-classifier"]?.effort, "low");
