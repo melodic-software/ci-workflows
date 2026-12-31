@@ -155,11 +155,7 @@ test("neither a start by hand nor an event of the old queue starts work admissio
 
 test("the triage job reads untrusted issue text and may only read contents and write issues", () => {
   const triage = readWorkflow("_automation-issue-triage.yml").jobs["triage-work-item"];
-  assert.deepEqual(triage.permissions, {
-    contents: "read",
-    "id-token": "write",
-    issues: "write",
-  });
+  assert.deepEqual(triage.permissions, { contents: "read", "id-token": "write", issues: "write" });
 });
 
 test("each weekday starts its own gardening capability, and only Monday and Tuesday open pull requests", () => {
@@ -229,9 +225,7 @@ test("a closed issue starts the queue without an issue number, and no other auto
   const contexts = {
     inputs,
     github: { event_name: "issues", event },
-    needs: {
-      "verify-trigger": { outputs: { proceed: "true" } },
-    },
+    needs: { "verify-trigger": { outputs: { proceed: "true" } } },
     vars: {},
   };
   const started = Object.keys(router.jobs).filter((id) => evaluate(router.jobs[id].if, contexts));

@@ -10,11 +10,7 @@ async function publish({ environment = "", ...reduced }) {
   const failures = [];
   const outputs = {};
   await publishPrVerdict({
-    github: {
-      rest: {
-        issues: { addLabels: async (request) => labels.push(...request.labels) },
-      },
-    },
+    github: { rest: { issues: { addLabels: async (request) => labels.push(...request.labels) } } },
     context: { repo: { owner: "acme", repo: "app" } },
     core: {
       info: () => {},

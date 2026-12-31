@@ -90,11 +90,7 @@ test("both credential legs of research start Claude with web tools and without s
           disallowedTools: options["disallowed-tools"],
         }),
         permissionMode: options["permission-mode"],
-        sandbox: {
-          workspaceDir: workspace,
-          readOnlyPaths: [],
-          mode: "external",
-        },
+        sandbox: { workspaceDir: workspace, readOnlyPaths: [], mode: "external" },
         traceparent: "00-11111111111111111111111111111111-2222222222222222-01",
         credential: {
           provider: "env",

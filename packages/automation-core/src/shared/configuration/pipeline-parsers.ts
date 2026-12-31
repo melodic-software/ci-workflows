@@ -43,11 +43,7 @@ const CHECKS_KEYS: ReadonlySet<string> = new Set([
   "customChecks",
   "statefulVerification",
 ]);
-const LANGUAGE_SPEC = {
-  allowed: LANGUAGES,
-  label: "language",
-  notAFix: DEFAULT_THEN_APPLIES,
-};
+const LANGUAGE_SPEC = { allowed: LANGUAGES, label: "language", notAFix: DEFAULT_THEN_APPLIES };
 const AGENT_TOOL_SPEC = {
   allowed: AGENT_TOOLS,
   label: "tool for agent runs",

@@ -130,11 +130,7 @@ function readSandboxPolicy(payload: InvokePayload, workingDir: string): SandboxP
       ...(checkToolsDir !== "" && path.isAbsolute(checkToolsDir) ? [checkToolsDir] : []),
     ]),
   ];
-  return {
-    workspaceDir: workingDir,
-    readOnlyPaths,
-    mode: isExternal ? "external" : "bwrap",
-  };
+  return { workspaceDir: workingDir, readOnlyPaths, mode: isExternal ? "external" : "bwrap" };
 }
 
 function readInvocation(
