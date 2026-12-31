@@ -212,7 +212,7 @@ jobs:
       code-partition-matrix: ${{ steps.incremental.outputs.code-partition-matrix || steps.partition.outputs.partition-matrix }}
       dependabot-tier: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
       dependabot-reasons: ${{ steps.dependabot.outputs.dependabot-reasons || '' }}
-      merge-enabled: ${{ steps.stage-configs.outputs.merge-stage-enabled }}
+      merge-enabled: ${{ steps.plan.outputs.merge-enabled || 'false' }}
       use-metered-api-keys: ${{ steps.cred.outputs.use-metered-api-keys || 'false' }}
       allowed-harnesses: ${{ steps.stage-configs.outputs.allowed-harnesses }}
       harness-settings: ${{ steps.stage-configs.outputs.harness-settings }}
