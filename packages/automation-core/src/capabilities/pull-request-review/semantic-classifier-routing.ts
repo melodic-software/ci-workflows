@@ -31,7 +31,7 @@ export function routeSemanticClassifierOutcome(params: {
 }): { readonly holds: boolean } {
   const { outcome, released, holdReasons, advisoryReasons } = params;
   if (!outcome || outcome.status === "skip") return { holds: false };
-  if (outcome.status === "waiting") {
+  if (outcome.status === "waiting" && !released) {
     params.degradedReasons.push(outcome.reason);
     recordRefusal(params.refusedStages, "merge-risk-classifier", {
       verdict: outcome.status,
@@ -43,7 +43,7 @@ export function routeSemanticClassifierOutcome(params: {
     holdReasons.push(outcome.reason);
     return { holds: true };
   }
-  if (outcome.status === "hold" || outcome.status === "advisory-hold") {
+  if (["waiting", "hold", "advisory-hold"].includes(outcome.status)) {
     advisoryReasons.push(`[advisory semantic-classifier] ${outcome.reason}`);
   } else if (outcome.breakGlassApplied) {
     advisoryReasons.push(`[break-glass semantic-classifier] ${outcome.reason}`);
