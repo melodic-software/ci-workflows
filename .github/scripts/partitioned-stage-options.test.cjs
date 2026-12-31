@@ -126,11 +126,35 @@ test("the planner treats the primary leg as missing whenever run-primary is gate
   assert.deepEqual(planned, [fallbackOnly, fallbackOnly, fallbackOnly]);
 });
 
-test("a selected fallback always carries a matrix and a reason", async () => {
+test("a fallback names a limit only when a limit stopped the primary run", async () => {
+  for (const [reason, failureClass, fallbackReason] of [
+    ["limit-stop", "rate-limit", "limit-stop"],
+    ["", "rate-limit", "limit-stop"],
+    ["credit-stop", "credit-stop", "credit-stop"],
+    ["auth", "auth", "auth"],
+    ["", "auth", "auth"],
+    ["", "shell-failed", ""],
+    ["", "timeout", ""],
+    ["", "overloaded", ""],
+    ["", "schema-invalid", ""],
+    ["", "", ""],
+  ]) {
+    const outputs = await selectPending({
+      STAGE_FLAGS: "primary=true;metered=false;partitions=1;provider=claude",
+      PRIOR_RESULT: "failure",
+      PRIOR_HANDOFF_REASON: reason,
+      PRIOR_FAILURE_CLASS: failureClass,
+    });
+    assert.equal(outputs.run, "true", failureClass);
+    assert.equal(outputs["fallback-reason"], fallbackReason, failureClass);
+  }
+});
+
+test("a selected fallback always carries a matrix", async () => {
   const expected = {
     run: "true",
     "pending-matrix": '{"partition":[{"id":"01"}]}',
-    "fallback-reason": "limit-stop",
+    "fallback-reason": "",
     ...REVIEW_FALLBACK,
   };
   assert.deepEqual(
