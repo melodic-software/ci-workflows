@@ -159,10 +159,10 @@ export function resolveMaxOpenPrs(
   eventName: string,
 ): number {
   if (capability === "perf-hill-climb") return PERF_HILL_CLIMB_MAX_OPEN_PRS;
-  const fallback = eventName === "schedule" ? SCHEDULED_MAX_OPEN_PRS : ON_DEMAND_MAX_OPEN_PRS;
+  const limit = eventName === "schedule" ? SCHEDULED_MAX_OPEN_PRS : ON_DEMAND_MAX_OPEN_PRS;
   const parsed = Number.parseInt(String(rawOverride ?? ""), 10);
-  if (!Number.isInteger(parsed) || parsed < 1) return fallback;
-  return Math.min(parsed, ON_DEMAND_MAX_OPEN_PRS);
+  if (!Number.isInteger(parsed) || parsed < 1) return limit;
+  return Math.min(parsed, limit);
 }
 
 export function buildAdHocBranchName(capability: AdHocCapability, runId: string): string {

@@ -129,6 +129,7 @@ test("a schedule stops at 3 open pull requests, a start on demand does not", () 
       ...(maxOpenPrs === undefined ? {} : { maxOpenPrs }),
     });
   assert.match(prepare("schedule", 3).skipReason, /open-pr-limit-reached \(3\/3\)/u);
+  assert.match(prepare("schedule", 3, 50).skipReason, /open-pr-limit-reached \(3\/3\)/u);
   assert.equal(prepare("workflow_dispatch", 3).shouldRun, true);
   assert.equal(prepare("workflow_dispatch", 49).shouldRun, true);
   assert.match(prepare("workflow_dispatch", 50).skipReason, /open-pr-limit-reached \(50\/50\)/u);
