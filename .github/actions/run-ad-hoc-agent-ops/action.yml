@@ -16,6 +16,22 @@ inputs:
     description: Optional boolean (`true`/`false`) to apply the `needs-human` hold label when opening a non-draft PR (`mode=pr`).
     required: false
     default: ""
+  report-artifact:
+    description: Name of the artifact that keeps the report for 7 days, or empty to upload no report.
+    required: false
+    default: ""
+  structured-output-artifact:
+    description: Structured output artifact name of the agent, for `publish-evidence`. Read by `publish`.
+    required: false
+    default: ""
+  commit:
+    description: Commit SHA that the recording of the agent shows. Read by `publish`.
+    required: false
+    default: ""
+  evidence:
+    description: The resolved `evidence` settings as JSON. Read by `publish`.
+    required: false
+    default: ""
 
 outputs:
   should-run:
@@ -109,3 +125,24 @@ runs:
         GH_TOKEN: ${{ inputs.github-token }}
         HOLD_INPUT: ${{ inputs.hold }}
       run: node "$GITHUB_ACTION_PATH/dispatch.mjs"
+
+    - name: Keep the recording with the pull request
+      if: ${{ !cancelled() && inputs.operation == 'publish' }}
+      continue-on-error: true
+      uses: $/.github/actions/publish-evidence
+      with:
+        pr-number: ${{ steps.run.outputs.pr-number }}
+        structured-output-artifact: ${{ inputs.structured-output-artifact }}
+        commit: ${{ inputs.commit }}
+        settings: ${{ inputs.evidence }}
+        github-token: ${{ inputs.github-token }}
+
+    - name: Upload canonical ad-hoc report and evidence artifact
+      if: ${{ !cancelled() && inputs.report-artifact != '' && steps.run.outputs.report-dir != '' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.report-artifact }}
+        path: ${{ steps.run.outputs.report-dir }}
+        retention-days: 7
+        if-no-files-found: error
+        overwrite: false

@@ -33,6 +33,7 @@ import {
 } from "./validators.ts";
 import {
   parseDiscoveryConfig,
+  parseEvidenceConfig,
   parseGardeningConfig,
   parseImplementationConfig,
   parseInvestigationConfig,
@@ -54,6 +55,7 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
   "investigation",
   "discovery",
   "gardening",
+  "evidence",
   "implementation",
   "simplification",
   "telemetry",
@@ -192,6 +194,7 @@ export function parseAutomationConfig(
   const investigation = parseInvestigationConfig(root.investigation, rejections);
   const discovery = parseDiscoveryConfig(root.discovery, rejections);
   const gardening = parseGardeningConfig(root.gardening, rejections);
+  const evidence = parseEvidenceConfig(root.evidence, rejections);
   const implementation = parseImplementationConfig(root.implementation, rejections);
   const simplification = parseSimplifyConfig(root.simplification, rejections);
   const pipeline = parsePipelineConfig(root.pipeline, rejections);
@@ -231,6 +234,7 @@ export function parseAutomationConfig(
       discovery,
       ...(gardening === undefined ? {} : { gardening }),
       implementation,
+      evidence,
       simplification,
       telemetry,
       dependabot,

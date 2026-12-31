@@ -315,6 +315,19 @@
       }
     },
     "gardening": { "$ref": "./gardening.schema.json" },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How long the videos and images of agents are kept with their pull request.",
+      "properties": {
+        "retentionDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 90,
+          "description": "Days that the files are kept. GitHub can shorten this to the limit of the repository."
+        }
+      }
+    },
     "implementation": {
       "type": "object",
       "additionalProperties": false,
@@ -859,7 +872,6 @@
         "machineSpecificPathsExclude": { "type": "string" },
         "eolRenormalize": { "$ref": "#/$defs/checkSwitch" },
         "commentHygiene": { "$ref": "#/$defs/checkSwitch" },
-        "commentHygieneExclude": { "type": "string" },
         "commentLint": { "$ref": "#/$defs/checkSwitch" },
         "commentLintScope": {
           "enum": ["diff", "repo"],

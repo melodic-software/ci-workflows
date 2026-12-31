@@ -8,7 +8,6 @@ workflows:
     '.github/workflows/_automation-issue-triage.yml': []
     '.github/workflows/_automation-pull-request-unblock.yml': []
     '.github/workflows/_automation-red-main-recovery.yml': []
-    '.github/workflows/_automation-work-admission.yml': []
     '.github/workflows/_automation-work-implement.yml': []
     '.github/workflows/_build-mutation-partitions.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
