@@ -4,6 +4,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 
+import { TOOL_PROFILE_PERMISSIONS } from "#automation-core/agent-execution";
+
 import temporaryDirectories from "../../scripts/temporary-directories.cjs";
 import { formatGithubOutputs, main, resolveWorkflowOptions } from "./resolve.ts";
 
@@ -117,8 +119,11 @@ test("has-shell names the options that give the agent a shell, and the profile w
     resolveWorkflowOptions({ optionsJson: JSON.stringify({ ctx: options }) })["has-shell"];
   assert.equal(hasShell({ tools: "Read\nBash", "allowed-tools": "Read" }), "true");
   assert.equal(hasShell({ "allowed-tools": "Read\nBash(git log:*)" }), "true");
-  assert.equal(hasShell({ "tool-profile": "workspace-edit" }), "true");
-  assert.equal(hasShell({ "tool-profile": "readonly-verify" }), "true");
+  assert.equal(hasShell({ tools: "read\nshell" }), "true");
+  for (const [profile, { allow }] of Object.entries(TOOL_PROFILE_PERMISSIONS)) {
+    const expected = allow.includes("shell") ? "true" : undefined;
+    assert.equal(hasShell({ "tool-profile": profile }), expected, profile);
+  }
   assert.equal(hasShell({ "tool-profile": "readonly-inspect", tools: "Bash" }), undefined);
   assert.equal(hasShell({ tools: "Read\nGrep", "allowed-tools": "Read" }), undefined);
 });

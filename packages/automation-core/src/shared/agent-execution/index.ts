@@ -214,6 +214,7 @@ export {
   type ResolveToolsOptions,
   resolveToolsForHarness,
 } from "./tool-permissions.ts";
+export { TOOL_PROFILE_PERMISSIONS } from "./tool-policy.ts";
 export {
   createProcessTransport,
   type ExecutionTransport,

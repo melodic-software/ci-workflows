@@ -173,7 +173,9 @@ function resolveOption(
 function hasShell(resolved: Readonly<Record<string, string>>): boolean {
   const profile = resolved["tool-profile"];
   if (profile) return PROFILES_WITH_SHELL.has(profile);
-  return /\bBash\b/u.test(`${resolved.tools ?? ""}\n${resolved["allowed-tools"] ?? ""}`);
+  return /\bBash\b|^\s*shell\s*$/imu.test(
+    `${resolved.tools ?? ""}\n${resolved["allowed-tools"] ?? ""}`,
+  );
 }
 
 export function resolveWorkflowOptions(input: ResolveWorkflowOptionsInput): Record<string, string> {
