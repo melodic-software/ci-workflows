@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Artifact names of the evidence of pull request <n>. The clean-up finds them by exact name, so these
-# are all of them:
+# Artifact names of the evidence of pull request <n>. GitHub finds an artifact only by its exact name,
+# so these are all of them:
 #   pr-<n>-evidence                        a ZIP of several files
 #   pr-<n>-evidence.{webm,mp4,png,jpg}     one file, uploaded unzipped (its file name is its name)
 

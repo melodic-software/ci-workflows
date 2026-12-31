@@ -283,8 +283,6 @@ export interface GardeningConfig {
 export interface EvidenceConfig {
   /** Days that the recordings of a pull request are kept. */
   readonly retentionDays: number;
-  /** Days after a pull request closes until its recordings are deleted. */
-  readonly gracePeriodDays: number;
 }
 
 export interface ImplementationConfig {

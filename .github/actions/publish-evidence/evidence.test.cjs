@@ -31,7 +31,7 @@ function stage(files, prNumber = "42") {
       GITHUB_OUTPUT: output,
       PR_NUMBER: prNumber,
       HANDOVER_DIR: handover,
-      SETTINGS: '{"retentionDays":60,"gracePeriodDays":7}',
+      SETTINGS: '{"retentionDays":60}',
     },
   });
   assert.equal(run.status, 0, run.stderr);
@@ -107,7 +107,7 @@ test("the hand-over name matches the one that upload-agent-media gives", () => {
     handover.name,
     `automation-media-${expr("env.LANE_LEG_JOB_ID")}-${expr("github.run_attempt")}`,
   );
-  assert.equal(handover["retention-days"], 1);
+  assert.equal(handover["retention-days"], 7);
 });
 
 function document(ghScript, env = {}) {

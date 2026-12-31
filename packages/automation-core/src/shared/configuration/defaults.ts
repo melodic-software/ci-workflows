@@ -64,7 +64,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   investigation: { enabled: true, branchPrefix: "investigation/item-" },
   discovery: { crossRepoRead: false },
   implementation: { inlineRefine: { enabled: false } },
-  evidence: { retentionDays: 90, gracePeriodDays: 7 },
+  evidence: { retentionDays: 90 },
   simplification: {
     cadence: { kind: "merge-count", threshold: 5 },
     trigger: "post-merge-count",

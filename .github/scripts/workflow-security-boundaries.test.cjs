@@ -10,6 +10,7 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(REPO_ROOT, ".github", "workflows");
 const MAX_ARTIFACT_RETENTION_DAYS = 30;
+const MAX_EVIDENCE_RETENTION_DAYS = 400;
 
 const expr = (body) => `\${{ ${body} }}`;
 
@@ -122,8 +123,13 @@ function isValidRetentionDays(label, value, doc) {
     const stageStep = flattenSteps(doc?.runs?.steps).find((step) => step?.id === "stage");
     return isBoundedRetentionInteger(stageStep?.env?.RETENTION_DAYS);
   }
-  // The `evidence.retentionDays` setting, which its schema bounds.
-  return label === ".github/actions/publish-evidence/action.yml";
+  if (label === ".github/actions/publish-evidence/action.yml") {
+    const schemaFile = path.join(REPO_ROOT, "schemas", "v1", "automation.schema.json");
+    const { minimum, maximum } = JSON.parse(fs.readFileSync(schemaFile, "utf8")).properties.evidence
+      .properties.retentionDays;
+    return minimum >= 1 && maximum <= MAX_EVIDENCE_RETENTION_DAYS;
+  }
+  return false;
 }
 
 function delegatesToLlmWorkflow(usesRef) {
