@@ -126,6 +126,12 @@ test("a body that closes an issue does not keep the no-issue line of the default
     assert.match(normalized, /^Closes #7$/m);
     assert.doesNotMatch(normalized, /no related issue/i);
   }
+  const example = "```text\nNo related issue: an example.\n```";
+  const { "pr-body": withExample = "" } = await run("normalize-pr-body", {
+    body: `Closes #7\n\n${example}\n\n## Summary\n\nAdds it.`,
+    issueNumber: "7",
+  });
+  assert.ok(withExample.includes(example));
   const { "pr-body": without = "" } = await run("normalize-pr-body", { body: kept });
   assert.match(without, /^No related issue:/);
 });

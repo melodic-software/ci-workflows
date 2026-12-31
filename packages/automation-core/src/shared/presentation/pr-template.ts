@@ -53,9 +53,13 @@ const LINKAGE_LINE_PATTERN =
 const NO_ISSUE_LINE_PATTERN = /^[ \t]*no (?:linked|related) issue:.*(?:\r?\n)*/gim;
 
 export function withoutContradictingNoIssueLine(body: string): string {
-  return extractClosingIssueNumbers(body).length === 0
-    ? body
-    : body.replaceAll(NO_ISSUE_LINE_PATTERN, "").trim();
+  if (extractClosingIssueNumbers(body).length === 0) {
+    return body;
+  }
+  const firstSectionOrFence = body.search(/^[ \t]*(?:#{1,6}[ \t]|`{3}|~{3})/m);
+  const introEnd = firstSectionOrFence === -1 ? body.length : firstSectionOrFence;
+  const intro = body.slice(0, introEnd).replaceAll(NO_ISSUE_LINE_PATTERN, "");
+  return (intro + body.slice(introEnd)).trim();
 }
 
 function hasIssueLinkage(body: string): boolean {
