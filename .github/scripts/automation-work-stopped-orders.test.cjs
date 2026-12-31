@@ -125,6 +125,32 @@ test("the label set again is a new order, and another reason is a new comment", 
   assert.equal(options.posted.length, 3);
 });
 
+test("an order that is being built is not stopped, whatever changed on the issue", async () => {
+  const pull = {
+    number: 40,
+    head: { ref: "automation/issue-7", repo: { full_name: "acme/demo" } },
+    user: { login: LANES_BOT.login, type: LANES_BOT.__typename },
+  };
+  const held = { labels: [LABEL, { name: "needs-human" }] };
+  for (const claim of [{ builds: [7] }, { pulls: [pull] }]) {
+    for (const overrides of [sized("large"), held]) {
+      const options = { posted: [], ...claim };
+      const run = await queue(ordered(overrides), options, SWEEP);
+      assert.deepEqual([run.candidates, options.posted], [[], []]);
+      assert.equal(endsRed(run), false);
+    }
+  }
+  const options = { posted: [], builds: [8] };
+  assert.equal(endsRed(await queue(ordered(sized("large")), options, SWEEP)), true);
+});
+
+test("the next step names the status field of the repository", async () => {
+  const options = { posted: [] };
+  const order = ordered({ author: OUTSIDER, authorAssociation: "NONE" });
+  await queue(order, options, { ...BY_LABEL_EVENT, WORK_STATUS_FIELD: "Sta`ge" });
+  assert.match(options.posted[0].body, /set `Sta ge` to another value/u);
+});
+
 test("a person's comment with the marker does not silence the report", async () => {
   const body = "<!-- automation-work-stopped reason=size-exceeds-cap -->";
   const options = { posted: [] };
@@ -220,9 +246,13 @@ test("every reason has a kind, and every stopped reason a next step in its comme
       rest: { issues: { createComment: async ({ body }) => posted.push(body) } },
     };
     const context = { repo: { owner: "acme", repo: "demo" }, runId: 1 };
-    const isStopped = await reportSkippedOrder({ github, context, issueNumber: 7, code });
+    const statusField = "Stage";
+    const order = { github, context, issueNumber: 7, code, statusField };
+    const isStopped = await reportSkippedOrder(order);
     assert.equal(isStopped, kind === "stopped", code);
     assert.equal(posted.length, isStopped ? 1 : 0, code);
-    if (isStopped) assert.ok(posted[0].includes(why) && posted[0].includes(nextStep), code);
+    if (!isStopped) continue;
+    const shownStep = nextStep.replace("{status-field}", statusField);
+    assert.ok(posted[0].includes(why) && posted[0].includes(shownStep), code);
   }
 });

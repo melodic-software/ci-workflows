@@ -1,9 +1,10 @@
 import { PR_LABELS } from "./pr-label-policy.ts";
 
-/** `waits` ends by itself. `stopped` lasts until somebody changes something. */
 export type SkipReason =
   | { readonly kind: "waits" }
   | { readonly kind: "stopped"; readonly why: string; readonly nextStep: string };
+
+export const STATUS_FIELD_PLACEHOLDER = "{status-field}";
 
 const WAITS = Object.freeze({ kind: "waits" });
 const stopped = (why: string, nextStep: string) =>
@@ -34,7 +35,7 @@ export const SKIP_REASONS = Object.freeze({
   ),
   "held-for-person": stopped(
     "Someone outside the trusted accounts wrote this issue, and no person has marked its current text as ready.",
-    "Read the issue. If it may be built, set `Work status` to another value and then back to `agent-ready`.",
+    `Read the issue. If it may be built, set \`${STATUS_FIELD_PLACEHOLDER}\` to another value and then back to \`agent-ready\`.`,
   ),
   "human-hold": stopped(
     "This issue has a label that holds it for a person.",
@@ -43,7 +44,7 @@ export const SKIP_REASONS = Object.freeze({
   "item-closed": stopped("This issue is closed.", "Reopen the issue if it still has to be built."),
   "missing-ready-status": stopped(
     "This issue is not marked as ready.",
-    "Set `Work status` to `agent-ready`.",
+    `Set \`${STATUS_FIELD_PLACEHOLDER}\` to \`agent-ready\`.`,
   ),
   "outside-target-scope": stopped(
     "This issue is outside the targets or the scope that this run may build.",

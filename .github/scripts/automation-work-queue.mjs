@@ -2,8 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-import { DEFAULT_WORK_STATUS_FIELD } from "#automation-core/capabilities/work-admission";
+import {
+  DEFAULT_WORK_STATUS_FIELD,
+  resolveOccupiedState,
+} from "#automation-core/capabilities/work-admission";
 import { DEFAULT_AUTOMATION_CONFIG } from "#automation-core/config";
+import { asWorkItemId } from "#automation-core/types";
 import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
@@ -541,8 +545,10 @@ async function readHoldCode({
 
 export const isIssueHeld = async (options) => (await readHoldCode(options)) !== "";
 
-async function skipOrder({ github, context, core, stoppedOrders }, issueNumber, code) {
-  if (await reportSkippedOrder({ github, context, core, issueNumber, code })) {
+async function skipOrder({ stoppedOrders, claimedIds, policyConfig, ...order }, issueNumber, code) {
+  const { statusField } = policyConfig;
+  const isClaimed = claimedIds.has(asWorkItemId(String(issueNumber)));
+  if (!isClaimed && (await reportSkippedOrder({ ...order, issueNumber, code, statusField }))) {
     stoppedOrders.push(`#${issueNumber} (${code})`);
   }
   return [];
@@ -735,8 +741,20 @@ export async function fetchCandidateQueue({
   const trustedList = readTrustedList(env, (message) => core.warning(message));
   const openPullRequests = await listAllOpenPullRequests(github, repo, trustedList);
   const activeWork = await listActiveWork({ github, context, core });
+  const repository = `${repo.owner}/${repo.repo}`;
+  const { claimedIds } = resolveOccupiedState(openPullRequests, activeWork, [], [], repository);
   const stoppedOrders = [];
-  const intake = { github, context, repo, core, trustedList, policyConfig, nowMs, stoppedOrders };
+  const intake = {
+    github,
+    context,
+    repo,
+    core,
+    trustedList,
+    policyConfig,
+    nowMs,
+    claimedIds,
+    stoppedOrders,
+  };
   const number = Number(explicitIssue);
   const pick = isManualDispatch(env) ? pickManualIssue : pickExplicitIssue;
   const candidates =

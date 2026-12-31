@@ -12,7 +12,11 @@ export {
   type WorkAdmissionFsmResult,
   type WorkAdmissionState,
 } from "./admission-fsm.ts";
-export type { SubIssuesSummary, WorkItemFailureMarker } from "./admission-types.ts";
+export {
+  resolveOccupiedState,
+  type SubIssuesSummary,
+  type WorkItemFailureMarker,
+} from "./admission-types.ts";
 export {
   ADMISSION_ACTIVE_WORK_STATUSES,
   ADMISSION_SOURCE_WORK_STATUS,

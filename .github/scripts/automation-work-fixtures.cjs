@@ -41,7 +41,7 @@ const argumentOf = (query, field) =>
 
 function githubWith(
   issue,
-  { pulls = [], unreadable = false, others = [], posted = [], refuseComment } = {},
+  { pulls = [], unreadable = false, others = [], posted = [], builds = [], refuseComment } = {},
 ) {
   const listComments = () => {};
   const listEvents = () => {};
@@ -134,6 +134,18 @@ function githubWith(
       actions: {
         getWorkflowRun: async () => ({ data: {} }),
         listWorkflowRuns: async () => ({ data: { workflow_runs: [] } }),
+        listWorkflowRunsForRepo: async () => ({
+          data: {
+            workflow_runs: builds.map((number) => ({
+              id: 100 + number,
+              run_attempt: 1,
+              path: ".github/workflows/on-work-implement.yml",
+            })),
+          },
+        }),
+        listWorkflowRunArtifacts: async ({ run_id: runId }) => ({
+          data: { artifacts: [{ name: `automation-work-context-${runId - 100}-1` }] },
+        }),
       },
     },
   };

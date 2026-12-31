@@ -311,7 +311,7 @@ jobs:
         env:
           STOPPED_ORDERS: ${{ needs.select-work-slot.outputs.stopped-orders }}
         run: |
-          echo "::error::Not started until somebody changes something: $STOPPED_ORDERS. The comment on each issue names the next step."
+          echo "::error::Not started until somebody changes something: $STOPPED_ORDERS. The comment on each issue names the next step; the job Select Work Slot warns when it could not write one."
           exit 1
 
   implement-issue:
