@@ -5,7 +5,7 @@ import { HEAD_SHA, type ReviewLane, reduceReviewLane } from "./reduce-lane.ts";
 
 const BOT = { id: 7, login: "codex-bot[bot]", type: "Bot" };
 const SUMMARY = "<!-- codex-pull-request-review-summary -->";
-const LIMIT_TEXT = "skipped (AI providers rate-limited/credit-stopped and fallback unavailable)";
+const LIMIT_TEXT = "waits (AI providers rate-limited/credit-stopped and fallback unavailable)";
 
 function degradedReasons(lane: ReviewLane, body: string | null) {
   const legs = [{ leg: "primary", result: "failure", failureClass: "rate-limit" }];
@@ -45,14 +45,14 @@ for (const lane of ["code-review", "security-review"] as const) {
     [summary(null), "it has no result for this review"],
     [`${SUMMARY}\n<!-- codex-review-state:v1 {oops -->`, "it could not be read"],
   ] as const) {
-    test(`${lane}: the skip text says why Codex's result wasn't used: ${category}`, () => {
+    test(`${lane}: the text says why Codex's result wasn't used: ${category}`, () => {
       assert.deepEqual(degradedReasons(lane, body), [
         `${lane} ${LIMIT_TEXT}; Codex result not used: ${category}`,
       ]);
     });
   }
 
-  test(`${lane}: the skip text is unchanged when Codex left no result`, () => {
+  test(`${lane}: the text is unchanged when Codex left no result`, () => {
     assert.deepEqual(degradedReasons(lane, null), [`${lane} ${LIMIT_TEXT}`]);
   });
 

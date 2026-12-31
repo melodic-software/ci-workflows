@@ -2,6 +2,7 @@ import {
   AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
   CODEX_FALLBACK_PROVENANCE,
   DEGRADED_DETERMINISTIC_PROVENANCE,
+  describeWait,
   type ReducedPipelineVerdicts,
 } from "#automation-core";
 import {
@@ -100,6 +101,7 @@ export function headingForOutcome(input: VerdictHeadingInput | string): string {
   const rec: VerdictHeadingInput = typeof input === "string" ? { pipelineOutcome: input } : input;
   const outcome = String(rec.pipelineOutcome ?? "fail");
   if (outcome === "hold") return "Pull Request Review On Hold";
+  if (outcome === "waiting") return "Pull Request Review Waits for Quota";
   if (outcome !== "pass") return "Pull Request Review Failed";
   const incomplete = incompleteStages(rec);
   if (incomplete.length > 0) return `${incomplete.join(" and ")} Review Did Not Complete`;
@@ -170,10 +172,20 @@ export function buildUnseenFileLines({
     : [];
 }
 
+function waitLines({ waiting }: ReducedPipelineVerdicts): string[] {
+  return waiting
+    ? [
+        `- ${describeWait(waiting)}: ${waiting.stages.join(", ")}.`,
+        "- Next step: once the limit has reset, start the review again, or re-run all jobs of this run. Do not merge before the review has finished.",
+      ]
+    : [];
+}
+
 export function buildPolicyReasonLines(reduced: ReducedPipelineVerdicts): string[] {
   return [
     ...reasonLines("Failure", reduced.failureReasons),
     ...reasonLines("Hold", reduced.holdReasons),
+    ...waitLines(reduced),
     ...reasonLines("Degraded", reduced.degradedReasons),
     ...(reduced.pipelineOutcome === "pass" && incompleteStages(reduced).length > 0
       ? [LOCAL_REVIEW_LINE]

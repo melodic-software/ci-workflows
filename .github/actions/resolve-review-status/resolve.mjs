@@ -1,10 +1,12 @@
 // @ts-check
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { writeGithubOutputs } from "#automation-core/runtime";
+import { describeWait, earliestReset } from "#automation-core/types";
 import { PR_LABELS } from "#automation-core/work-tracking";
 
 import { hasRequiredReviewer } from "../../scripts/find-approval-environment.mjs";
@@ -16,9 +18,14 @@ import { createRequest } from "../resolve-pr-review-trigger/resolve.mjs";
 import { findExemption, POLICY } from "./exemption.mjs";
 
 /** @import { TriggerEvent } from "../check-trusted-trigger/types.ts" */
+/** @import { PullComment } from "../automerge-dependabot/types.ts" */
 /** @import { ReviewPull } from "../resolve-pr-review-trigger/types.ts" */
 /** @import { ApprovalAnswer, CommitStatus, Pull, Report, ReportRequest, RunApproval, Verdict } from "./types.ts" */
 
+const require = createRequire(import.meta.url);
+const { readAiVerdicts } = require("../automerge-dependabot/gate.cjs");
+
+const WAITING = "waiting";
 const STATUS_WRITER_LOGIN = "melodic-automation-lanes[bot]";
 const NOT_REVIEWED =
   "No passing review of the queued commit. Start the review by hand, then queue again.";
@@ -88,6 +95,14 @@ function decideReviewed(outcome, pull) {
   return { state, description };
 }
 
+/** @param {ReportRequest} params @param {Pull} pull @returns {Promise<string>} */
+async function describeQuotaWait({ request, repository, headSha }, { number }) {
+  /** @type {PullComment[]} */
+  const comments = await readAll(request, `/repos/${repository}/issues/${number}/comments`);
+  const verdict = readAiVerdicts(comments, headSha).findLast(({ outcome }) => outcome === WAITING);
+  return describeWait({ resetsAt: earliestReset([{ resetsAt: verdict?.resets_at }]) });
+}
+
 /** @param {ReportRequest} params @returns {Promise<boolean>} */
 async function stillAsksForApproval({ request, repository, approvalEnvironment }) {
   const route = `/repos/${repository}/environments/${encodeURIComponent(approvalEnvironment)}`;
@@ -135,6 +150,9 @@ async function decide(params, pull) {
   if (approvalAnswer) return decideAnswered({ ...params, approvalAnswer }, pull);
   if (!reviewOutcome) return decideUnreviewed(params, pull);
   const verdict = decideReviewed(reviewOutcome, pull);
+  if (reviewOutcome === WAITING) {
+    return { ...verdict, description: await describeQuotaWait(params, pull) };
+  }
   return verdict.state === "pending" && approvalEnvironment && !isHeld(pull)
     ? { ...verdict, description: WAITS_FOR_APPROVAL, approvalEnvironment }
     : verdict;

@@ -556,6 +556,8 @@ test("does not treat degraded or pre-AI verdict comments as already reviewed", a
 <!-- automation-review-pull-request:v1 sha=${HEAD} outcome=pass code=pass code_provenance=automation-off-deterministic security=pass security_provenance=automation-off-deterministic -->`,
     `<!-- automation-review-pull-request -->
 <!-- automation-review-pull-request:v1 sha=${HEAD} outcome=pass code=pass code_provenance=ai security=pass security_provenance=degraded-deterministic -->`,
+    `<!-- automation-review-pull-request -->
+<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=waiting code=pass code_provenance=ai security=pass security_provenance=ai -->`,
   ];
   for (const body of degradedVerdicts) {
     for (const login of ["melodic-automation-lanes[bot]", "github-actions[bot]"]) {

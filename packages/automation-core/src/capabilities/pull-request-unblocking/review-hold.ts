@@ -27,12 +27,18 @@ function lastLineBreakIndex(value: string): number {
   );
 }
 
+const OUTCOMES_WITHOUT_REPAIR = new Set(["hold", "waiting"]);
+
 export function isReviewOnHold(
   comments: readonly PullRequestCommentRecord[],
   headSha: string,
 ): boolean {
   const verdict = findLatestStickyPrVerdictComment(comments);
-  return headSha !== "" && verdict?.headSha === headSha && verdict.marker.meta.outcome === "hold";
+  return (
+    headSha !== "" &&
+    verdict?.headSha === headSha &&
+    OUTCOMES_WITHOUT_REPAIR.has(verdict.marker.meta.outcome ?? "")
+  );
 }
 
 export function isReviewVerdictCheck(checkName: string): boolean {
