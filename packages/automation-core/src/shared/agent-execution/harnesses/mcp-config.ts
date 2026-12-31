@@ -41,16 +41,31 @@ function resolveServerEnv(
   return Object.freeze(resolved);
 }
 
-// Only the secrets that the server declares resolve, so `env` is the source.
+function requireHeaderSecret(
+  refName: string,
+  declaredSecrets: Readonly<Record<string, string>>,
+): string {
+  const val = requireSecret(refName, declaredSecrets);
+  if (/^\s|[\r\n]|\s$/u.test(val)) {
+    throw new SecurityGuardError(
+      "MCP_SECRET_MALFORMED",
+      `secret "${refName}" cannot go into an MCP server header: it has a line break, or a space at its start or end`,
+    );
+  }
+  return val;
+}
+
 function resolveHeaders(
   headers: Readonly<Record<string, string>>,
-  env: Readonly<Record<string, string>>,
+  declaredSecrets: Readonly<Record<string, string>>,
 ): Readonly<Record<string, string>> {
   return Object.freeze(
     Object.fromEntries(
       Object.entries(headers).map(([name, value]) => [
         name,
-        value.replace(/\$\{([^}]*)\}/gu, (_, refName: string) => requireSecret(refName, env)),
+        value.replace(/\$\{([^}]*)\}/gu, (_, refName: string) =>
+          requireHeaderSecret(refName, declaredSecrets),
+        ),
       ]),
     ),
   );

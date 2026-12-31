@@ -23,7 +23,7 @@ const configWith = (server: object) => ({
 });
 
 test("the schema and the parser accept headers on a hosted server", () => {
-  const headers = { Authorization: "Bearer ${API_TOKEN}", "X-Plain": "a $value" };
+  const headers = { Authorization: `Bearer \${API_TOKEN}`, "X-Plain": "a $value" };
   for (const transport of ["http", "sse"]) {
     const config = configWith({ transport, headers });
     assert.equal(validate(config), true, JSON.stringify(validate.errors));
@@ -34,42 +34,43 @@ test("the schema and the parser accept headers on a hosted server", () => {
 });
 
 const AT = "execution.mcpServers[0].headers";
-// `schema: false` marks a rule that compares two settings, which JSON Schema cannot state.
 const REFUSED = [
   {
     name: "headers on a stdio server",
     server: { transport: "stdio", command: "run", headers: { A: "x" } },
     path: AT,
     message: /^Expected no headers on a stdio server, /u,
-    schema: true,
+    refusedBySchema: true,
   },
-  ...["${OTHER}", "${API_TOKEN:-x}", "${API_TOKEN} ${HOME}", "${API_TOKEN", "${}"].map((value) => ({
-    name: `the reference in ${value}`,
-    server: { headers: { A: value } },
-    path: `${AT}.A`,
-    message: /^Expected each \$\{NAME\} to name a secret that envSecretRefs lists, /u,
-    schema: false,
-  })),
+  ...[`\${OTHER}`, `\${API_TOKEN:-x}`, `\${API_TOKEN} \${HOME}`, `\${API_TOKEN`, `\${}`].map(
+    (value) => ({
+      name: `the reference in ${value}`,
+      server: { headers: { A: value } },
+      path: `${AT}.A`,
+      message: /^Expected each \$\{NAME\} to name a secret that envSecretRefs lists, /u,
+      refusedBySchema: false,
+    }),
+  ),
   ...["", "a b", "A:", "A\n", "é"].map((header) => ({
     name: `the header name ${JSON.stringify(header)}`,
     server: { headers: { [header]: "x" } },
     path: AT,
     message: /^Expected a header name, /u,
-    schema: true,
+    refusedBySchema: true,
   })),
   ...["a\nb", "a\rb", "a\r\nB: c", "a\n"].map((value) => ({
     name: `the value ${JSON.stringify(value)}`,
     server: { headers: { A: value } },
     path: `${AT}.A`,
     message: /^Expected text on one line, /u,
-    schema: true,
+    refusedBySchema: true,
   })),
 ];
 
-for (const { name, server, path, message, schema } of REFUSED) {
+for (const { name, server, path, message, refusedBySchema } of REFUSED) {
   test(`refused: ${name}`, () => {
     const config = configWith(server);
-    assert.equal(validate(config), !schema);
+    assert.equal(validate(config), !refusedBySchema);
     const outcome = parseAutomationConfig({ raw: config });
     assert.ok(!outcome.ok);
     assert.deepEqual(

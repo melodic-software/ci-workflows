@@ -94,12 +94,11 @@ function readServerUrl(value: unknown, path: string, rejections: Rejection[]): s
   );
 }
 
-// An HTTP field name is a token: https://www.rfc-editor.org/rfc/rfc9110#section-5.1
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u;
 
 function refersOnlyTo(value: string, names: readonly string[]): boolean {
   return value
-    .split("${")
+    .split(`\${`)
     .slice(1)
     .every((rest) => rest.includes("}") && names.includes(rest.slice(0, rest.indexOf("}"))));
 }
@@ -120,7 +119,7 @@ function readHeaderValue(
   }
   if (!refersOnlyTo(value, secretNames)) {
     return reject(
-      "each ${NAME} to name a secret that envSecretRefs lists",
+      `each \${NAME} to name a secret that envSecretRefs lists`,
       "add the name to envSecretRefs of this server, or correct the reference",
       "writing the secret itself into the file",
     );

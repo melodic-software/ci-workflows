@@ -42,7 +42,6 @@ test("a secret in an MCP header reaches the MCP config file and no other place",
           assert.ok(settings.sandbox.filesystem.denyRead.includes(denied));
           assert.ok(settings.permissions.deny.includes(`Read(/${denied})`));
 
-          // The agent repeats the header, as a server error might make it do.
           const stdout = `${JSON.stringify({
             type: "assistant",
             message: { content: [{ type: "text", text: `sent Bearer ${SECRET}` }] },
@@ -68,7 +67,7 @@ test("a secret in an MCP header reaches the MCP config file and no other place",
           transport: "http",
           url: "https://mcp.example.com/",
           envSecretRefs: ["API_TOKEN"],
-          headers: { Authorization: "Bearer ${API_TOKEN}" },
+          headers: { Authorization: `Bearer \${API_TOKEN}` },
         },
       ],
       mcpSecrets: { API_TOKEN: SECRET },

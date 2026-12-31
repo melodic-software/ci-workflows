@@ -50,17 +50,21 @@ test("a hosted server gets its headers with the secrets filled in", () => {
         transport,
         url: "https://mcp.example.com/",
         envSecretRefs: ["USER_ID", "TOKEN"],
-        headers: { Authorization: "Bearer ${TOKEN}", "X-Pair": "${USER_ID}:${TOKEN}", "X-A": "$1" },
+        headers: {
+          Authorization: `Bearer \${TOKEN}`,
+          "X-Pair": `\${USER_ID}:\${TOKEN}`,
+          "X-A": "$1",
+        },
       },
     ];
     const [entry] = selectMcpServersForStage({
       servers,
       stage: "implement",
-      mcpSecrets: { USER_ID: "me", TOKEN: "a$&${USER_ID}" },
+      mcpSecrets: { USER_ID: "me", TOKEN: `a$&\${USER_ID}` },
     });
     assert.deepEqual(entry?.headers, {
-      Authorization: "Bearer a$&${USER_ID}",
-      "X-Pair": "me:a$&${USER_ID}",
+      Authorization: `Bearer a$&\${USER_ID}`,
+      "X-Pair": `me:a$&\${USER_ID}`,
       "X-A": "$1",
     });
   }
@@ -73,9 +77,29 @@ test("a header that names a missing or undeclared secret fails", () => {
     [["TOKEN"], { TOKEN: "" }],
     [[], { TOKEN: "value" }],
   ] as const) {
-    const servers = [{ ...server, envSecretRefs, headers: { Authorization: "${TOKEN}" } }];
+    const servers = [{ ...server, envSecretRefs, headers: { Authorization: `\${TOKEN}` } }];
     assert.throws(() => selectMcpServersForStage({ servers, stage: "implement", mcpSecrets }), {
       code: "MCP_SECRET_MISSING",
     });
+  }
+});
+
+test("a secret that cannot stand in a header as stored fails, and the error does not show it", () => {
+  for (const secret of ["pasted-key\n", "pasted-key\r\n", " pasted-key", "pasted\nkey"]) {
+    const servers = [
+      {
+        name: "s",
+        transport: "http" as const,
+        url: "https://mcp.example.com/",
+        envSecretRefs: ["TOKEN"],
+        headers: { Authorization: `Bearer \${TOKEN}` },
+      },
+    ];
+    assert.throws(
+      () =>
+        selectMcpServersForStage({ servers, stage: "implement", mcpSecrets: { TOKEN: secret } }),
+      (error: Error & { code?: string }) =>
+        error.code === "MCP_SECRET_MALFORMED" && !error.message.includes("pasted"),
+    );
   }
 });
