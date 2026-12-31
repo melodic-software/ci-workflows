@@ -1,9 +1,10 @@
 import type { SemanticClassifierOutcome } from "#shared/kernel/index.ts";
 
+import { type RefusedStage, recordRefusal } from "./review-wait.ts";
 import type { ReviewFindingRecord } from "./verdict-types.ts";
 
-export const SECURITY_HOLD_REASON =
-  "security-review held: this change counts as security-sensitive, the review stopped at a usage or credit limit, and Codex gave no clean security review of this commit or may have made a security finding on it. Re-run all jobs of this run once the limit has reset or credit is available.";
+export const SECURITY_WAIT_REASON =
+  "security-review waits: this change counts as security-sensitive, the review stopped at a usage or credit limit, and the Codex security review of this commit is not known to be clean.";
 
 export const SECURITY_REVIEW_OFF_REASON =
   "security-review held: this change counts as security-sensitive, the security review is switched off or was not planned, and this run read no clean Codex security review of this commit. Switch the review on and re-run all jobs of this run. If this change edits the workflow that calls the review, start the review by hand from the default branch instead.";
@@ -25,9 +26,19 @@ export function routeSemanticClassifierOutcome(params: {
   readonly released: boolean;
   readonly holdReasons: string[];
   readonly advisoryReasons: string[];
+  readonly degradedReasons: string[];
+  readonly refusedStages: RefusedStage[];
 }): { readonly holds: boolean } {
   const { outcome, released, holdReasons, advisoryReasons } = params;
   if (!outcome || outcome.status === "skip") return { holds: false };
+  if (outcome.status === "waiting") {
+    params.degradedReasons.push(outcome.reason);
+    recordRefusal(params.refusedStages, "merge-risk-classifier", {
+      verdict: outcome.status,
+      refusal: outcome.refusal,
+    });
+    return { holds: false };
+  }
   if (outcome.status === "hold" && !released) {
     holdReasons.push(outcome.reason);
     return { holds: true };

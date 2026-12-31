@@ -215,6 +215,7 @@ function tidyBriefing(input: EvaluateTidyResultInput, parsed: TidyAgentOutput): 
       ? ""
       : `, ${input.advisoryCloneCount} advisory clone hint(s)`;
   return renderPrBriefing({
+    noIssueReason: "periodic code tidying.",
     summaryLines: [parsed.summary],
     fixLines:
       parsed.files_tidied.length > 0
@@ -223,7 +224,7 @@ function tidyBriefing(input: EvaluateTidyResultInput, parsed: TidyAgentOutput): 
     verificationLines: [
       parsed.verification_command
         ? `Ran \`${parsed.verification_command}\` inside isolated execution (passed=${String(parsed.verification_passed)}).`
-        : "Verified inside isolated execution prior to patch export.",
+        : "No verification command was reported, so nothing is recorded as checked.",
     ],
     relatedNotes: [
       `Periodic Loop 3 tidying targeting \`${input.baseBranch || "main"}\` (${formatShortSha(input.headSha ?? "") || "HEAD"}${hints})`,

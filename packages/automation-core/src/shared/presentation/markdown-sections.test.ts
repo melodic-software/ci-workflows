@@ -99,6 +99,7 @@ test("every PR template section takes its bullets from the briefing", () => {
     resolvePrTemplateMarkdown(
       "## Summary\n\n## Changes\n\n## Verification\n\n## Related\n\n## Other\nkept",
       {
+        noIssueReason: "fixture run.",
         summaryLines: ["s1", "s2"],
         fixLines: ["f"],
         verificationLines: ["v"],

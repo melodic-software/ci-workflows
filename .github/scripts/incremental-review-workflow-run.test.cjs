@@ -587,6 +587,7 @@ test("publish-pr-verdict separates pass-only review-state upload from non-pass r
     ["pass", true, false],
     ["fail", false, true],
     ["hold", false, true],
+    ["waiting", false, true],
     ["", false, false],
   ]) {
     const ctx = {

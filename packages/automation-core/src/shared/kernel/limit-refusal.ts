@@ -5,7 +5,7 @@ export interface RunOutcome {
   readonly failureClass?: string | undefined;
   readonly laneClass?: string | undefined;
   readonly handoff?: boolean | undefined;
-  readonly resetsAt?: string | undefined;
+  readonly resetsAt?: string | null | undefined;
 }
 
 export interface LimitRefusal {
@@ -24,6 +24,12 @@ export function hasFailed(run: RunOutcome): boolean {
 export function earliestReset(runs: readonly RunOutcome[] = []): string | null {
   const times = runs.map((run) => Date.parse(run?.resetsAt ?? "")).filter(Number.isFinite);
   return times.length === 0 ? null : new Date(Math.min(...times)).toISOString();
+}
+
+export function describeWait({ resetsAt }: Pick<RunOutcome, "resetsAt">): string {
+  return resetsAt
+    ? `Waits for quota until ${resetsAt.replace(/\.\d+Z$/u, "Z")}`
+    : "Waits for quota, end unknown";
 }
 
 export function limitRefusal(runs: readonly RunOutcome[] = []): LimitRefusal | undefined {

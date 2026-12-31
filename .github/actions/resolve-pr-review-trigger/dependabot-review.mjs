@@ -104,8 +104,8 @@ async function isBelowDailyLimit({ request, repository, runs }) {
   return true;
 }
 
-/** @param {RunReader & { runId: number, now: number }} params */
-async function findSpentReview({ request, repository, workflowRun, runId, now }) {
+/** @param {RunReader & { runId: number, now: number, isRefused: boolean }} params */
+async function findSpentReview({ request, repository, workflowRun, runId, now, isRefused }) {
   const since = new Date(now - DAY_MS).toISOString().replace(/\.\d+Z$/u, "Z");
   const response = await request(
     `/repos/${repository}/actions/workflows/${REVIEW_WORKFLOW_FILE}/runs?event=workflow_run&actor=dependabot%5Bbot%5D&created=${encodeURIComponent(`>=${since}`)}&per_page=${PAGE_SIZE}`,
@@ -114,7 +114,9 @@ async function findSpentReview({ request, repository, workflowRun, runId, now })
   const { total_count: total, workflow_runs: runs } = await response.json();
   const earlier = runs.filter(({ id, actor }) => id < runId && actor?.id === DEPENDABOT_ID);
   const title = DEPENDABOT_REVIEW_TITLE + workflowRun.head_sha;
-  for (const run of earlier.filter((candidate) => candidate.display_title === title)) {
+  const ofSameCommit = earlier.filter((run) => run.display_title === title);
+  for (const run of ofSameCommit) {
+    if (isRefused && run.status === "completed") continue;
     if (await hasStartedReview({ request, repository, run })) return "already-started";
   }
   const others = earlier.filter((run) => run.display_title !== title);
@@ -152,9 +154,9 @@ export async function resolveDependabotReview({
     process.stdout.write(`No review of #${pr.number}: ${left || "it merges without one"}.\n`);
     return stop("dependabot-needs-no-review");
   }
-  if (readAiVerdicts(comments, pr.head.sha).length > 0) {
-    return stop("already-reviewed");
-  }
-  const spent = await findSpentReview({ request, repository, workflowRun, runId, now });
+  const verdicts = readAiVerdicts(comments, pr.head.sha);
+  const isRefused = verdicts.length > 0 && verdicts.every(({ outcome }) => outcome === "waiting");
+  if (verdicts.length > 0 && !isRefused) return stop("already-reviewed");
+  const spent = await findSpentReview({ request, repository, workflowRun, runId, now, isRefused });
   return spent ? stop(spent) : { ...decision, reason: "dependabot-review" };
 }

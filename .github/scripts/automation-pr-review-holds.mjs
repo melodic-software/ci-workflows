@@ -8,6 +8,7 @@ import {
   listStickyMarkers,
   parseStickyCardMeta,
 } from "#automation-core/presentation";
+import { describeWait } from "#automation-core/types";
 
 import {
   DEFAULT_NEEDS_HUMAN as NEEDS_HUMAN_LABEL,
@@ -229,7 +230,13 @@ export async function clearStaleHoldLabels({ livePr, env, loadedComments, reduce
   await releaseOwnHold({ ...target, headSha, ownerReleased: Boolean(reduced.ownerReleased) });
 }
 
-export const PIPELINE_OUTCOME = Object.freeze({ PASS: "pass", HOLD: "hold", FAIL: "fail" });
+export const PIPELINE_OUTCOME = Object.freeze({
+  PASS: "pass",
+  WAITING: "waiting",
+  HOLD: "hold",
+  FAIL: "fail",
+});
+const STAGE_STATUSES = new Set(Object.values(PIPELINE_OUTCOME));
 export const NO_REVIEW_HOLD = Object.freeze({ hold: null, holdError: "" });
 
 export function formatProvenanceSuffix(provenance) {
@@ -237,9 +244,7 @@ export function formatProvenanceSuffix(provenance) {
 }
 
 export function resolveReviewStageStatus(outcome) {
-  return outcome === PIPELINE_OUTCOME.PASS || outcome === PIPELINE_OUTCOME.HOLD
-    ? outcome
-    : PIPELINE_OUTCOME.FAIL;
+  return STAGE_STATUSES.has(outcome) ? outcome : PIPELINE_OUTCOME.FAIL;
 }
 
 async function tryApplyReviewHold(target) {
@@ -261,7 +266,18 @@ export async function holdForPerson(target, { env, reduced }) {
   return tryApplyReviewHold({ ...target, headSha: env.HEAD_SHA });
 }
 
-export function reportVerdictStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons }) {
+export function reportVerdictStop({ core, prNum, hold, holdError, isStatusRequired, ...verdict }) {
+  const { outcome, reasons, holdReasons, waiting } = verdict;
+  if (outcome === PIPELINE_OUTCOME.WAITING) {
+    const wait = `Review Pull Request, #${prNum}: ${describeWait(waiting)}`;
+    if (isStatusRequired) core.notice(wait);
+    else {
+      core.setFailed(
+        `${wait}. The review has not finished, and it is not confirmed that this branch requires the status 'Pull Request Review'. Do not merge: start the review again after the reset.`,
+      );
+    }
+    return;
+  }
   if (outcome === PIPELINE_OUTCOME.HOLD && hold && !holdError) {
     core.notice?.(`Review Pull Request holds #${prNum}: ${holdReasons.join("; ")}`);
     return;
