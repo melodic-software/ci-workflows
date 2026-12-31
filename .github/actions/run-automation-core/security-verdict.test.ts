@@ -60,6 +60,7 @@ interface Setup {
   readonly sameRepo?: boolean;
   readonly switches?: object;
   readonly sensitive?: string;
+  readonly statusRequired?: boolean;
 }
 
 async function verdict(file: string, setup: Setup = {}) {
@@ -461,6 +462,7 @@ async function publishAndDecide(setup: Setup) {
     CTX_RESULT: "success",
     HEAD_SHA: HEAD,
     PR_NUMBER: "42",
+    REVIEW_STATUS_REQUIRED: String(setup.statusRequired ?? true),
     COMMENT_PAYLOAD: path.join(tmp, "comment.json"),
     COMMENT_OUT: path.join(tmp, "comment.md"),
   };
@@ -553,6 +555,13 @@ test("a held review reaches the comment, the job result and the merge decision",
   assert.equal(failures.length, 1);
   assert.match(failures[0] ?? "", /stopped \(hold\): .*switched off/u);
   assert.equal(outputs["security-review-verdict"], "hold");
+});
+
+test("a waiting security review fails the job where the review status is not required", async () => {
+  const { failures, outputs } = await publishAndDecide({ statusRequired: false });
+  assert.equal(failures.length, 1);
+  assert.match(failures[0] ?? "", /Waits for quota, end unknown.*Do not merge/u);
+  assert.equal(outputs["pipeline-outcome"], "waiting");
 });
 
 test("a waiting review reaches the comment and the merge decision, and the job does not fail", async () => {

@@ -95,10 +95,10 @@ runs:
         github-token: ${{ inputs.github-token }}
         script: pr-review:collect-owner-release
 
-    # Why: only a full review writes the status, and without the required status only the label blocks the merge.
+    # Why: only a full review writes the status, and without the required status a pending one blocks no merge.
     - name: Check that the review status is required
       id: review-status
-      if: ${{ !cancelled() && steps.opts.outputs.approval-environment != '' && steps.opts.outputs.stage == 'all' && steps.opts.outputs.ctx-result == 'success' }}
+      if: ${{ !cancelled() && steps.opts.outputs.stage == 'all' && steps.opts.outputs.ctx-result == 'success' }}
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
@@ -107,12 +107,12 @@ runs:
         if bash "$GITHUB_ACTION_PATH/../pr-require-checks/check-contract/requires-review-status.sh" "$GITHUB_REPOSITORY" "$BASE_REF"; then
           echo "required=true" >>"$GITHUB_OUTPUT"
         else
-          echo "::warning::No merge queue with the required review status was found for this branch, so a hold uses the label 'needs-human'."
+          echo "::warning::No merge queue with the required review status was found for this branch, so a hold uses the label 'needs-human', and a review that waits for quota fails this job."
         fi
 
     - name: Find approval environment
       id: approval
-      if: ${{ !cancelled() && steps.review-status.outputs.required == 'true' }}
+      if: ${{ !cancelled() && steps.opts.outputs.approval-environment != '' && steps.review-status.outputs.required == 'true' }}
       continue-on-error: true
       uses: $/.github/actions/run-automation-script
       env:
@@ -216,6 +216,7 @@ runs:
         REVIEWED_BASE_REF: ${{ steps.opts.outputs.base-ref }}
         REDUCED_JSON: ${{ steps.reduce.outputs.result-json }}
         APPROVAL_ENVIRONMENT: ${{ steps.approval.outputs.approval-environment }}
+        REVIEW_STATUS_REQUIRED: ${{ steps.review-status.outputs.required }}
         COVERAGE_MODE: ${{ steps.opts.outputs.coverage-mode }}
         PARTITION_COUNT: ${{ steps.opts.outputs.partition-count }}
         RISK_TIER: ${{ steps.opts.outputs.merge-risk-tier }}

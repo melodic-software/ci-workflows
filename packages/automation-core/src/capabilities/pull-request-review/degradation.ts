@@ -220,13 +220,14 @@ function applyFallbackHierarchy(params: FallbackHierarchyParams): ResolvedReview
     decision.eligible && !laneInputs.disabledByFlag
       ? { resetsAt: earliestReset(laneInputs.legOutcomes) }
       : undefined;
-  if (decision.satisfied && params.laneResult.reportedVerdict !== ESCALATE) {
+  if (decision.satisfied) {
     const isClean =
       codexReviewFoundNothing(params.lane, params.codexFallback) &&
       !params.codexFallback?.securityFindingOnHead;
+    const isEscalated = params.laneResult.reportedVerdict === ESCALATE;
     return {
-      verdict: "pass",
-      provenance: decision.provenance,
+      verdict: isEscalated ? ESCALATE : "pass",
+      provenance: isEscalated ? "" : decision.provenance,
       ...(isClean ? {} : { refusal, switchedOff: refusal === undefined }),
     };
   }

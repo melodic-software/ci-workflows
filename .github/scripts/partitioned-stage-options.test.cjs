@@ -133,11 +133,12 @@ test("a primary run that a limit refused gets its fallback although its job succ
   for (const [failureClass, handoff, expected] of [
     ["rate-limit", "false", ["true", "limit-stop"]],
     ["credit-stop", "", ["true", "credit-stop"]],
+    ["schema-invalid", "false", ["false", ""]],
     ["", "false", ["false", ""]],
   ]) {
     const outputs = { "failure-class": failureClass, handoff };
     const contexts = { inputs, needs: { "run-primary": { result: "success", outputs } } };
-    assert.equal(String(render(job.if, contexts)), String(failureClass !== ""), failureClass);
+    assert.equal(String(render(job.if, contexts)), expected[0], failureClass);
     const planned = await selectPending({
       STAGE_FLAGS: inputs["stage-flags"],
       PRIOR_RESULT: render(plan.env.PRIOR_RESULT, contexts),

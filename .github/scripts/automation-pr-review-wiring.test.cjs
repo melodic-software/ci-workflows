@@ -489,16 +489,19 @@ test("fetchPrMetadataAndThreads scans a long body of repeated markers in linear 
   }
 });
 
-test("publishPrVerdict fails the step on hold and fail, and not on pass or waiting", async () => {
+test("publishPrVerdict fails the step on hold, on fail and on a wait that no required status shows", async () => {
   const prOps = await loadEsm("automation-pr-review-ops.mjs");
+  const WAIT = { waiting: { resetsAt: null, stages: ["code-review"] } };
   const cases = [
     ["pass", { holdReasons: [] }, []],
     ["hold", { verifyHold: true, holdReasons: ["spec held"] }, ["spec held"]],
     ["fail", { failureReasons: ["code failed"] }, ["code failed"]],
-    ["waiting", { waiting: { resetsAt: null, stages: ["code-review"] } }, []],
+    ["waiting", WAIT, [], "true"],
+    ["waiting", WAIT, ["Waits for quota, end unknown"], ""],
+    ["waiting", WAIT, ["Do not merge"], undefined],
     ["", {}, ["fail-closed policy gate"]],
   ];
-  for (const [outcome, extra, expectedReasons] of cases) {
+  for (const [outcome, extra, expectedReasons, required] of cases) {
     const failed = [];
     await prOps.publishPrVerdict({
       github: {},
@@ -513,10 +516,11 @@ test("publishPrVerdict fails the step on hold and fail, and not on pass or waiti
         PR_NUMBER: "42",
         HEAD_SHA: "a".repeat(40),
         CTX_RESULT: "success",
+        REVIEW_STATUS_REQUIRED: required,
         REDUCED_JSON: outcome === "" ? "" : JSON.stringify({ pipelineOutcome: outcome, ...extra }),
       },
     });
-    assert.equal(failed.length, ["pass", "waiting"].includes(outcome) ? 0 : 1, outcome);
+    assert.equal(failed.length, expectedReasons.length, outcome);
     for (const reason of expectedReasons) {
       assert.match(failed[0], new RegExp(reason, "u"), outcome);
     }
@@ -892,16 +896,24 @@ test("the approval request waits only for a written hold and is withdrawn by the
 });
 
 test("only a full review of a caller that names an environment asks for approval", () => {
-  const step = readAction("publish-pr-verdict").runs.steps.find(({ id }) => id === "review-status");
-  const asks = (stage, environment) =>
-    evaluate(step.if, {
-      steps: {
-        opts: { outputs: { stage, "approval-environment": environment, "ctx-result": "success" } },
-      },
-    });
-  assert.equal(asks("all", "merge-approval"), true);
-  assert.equal(asks("security-review", "merge-approval"), false);
-  assert.equal(asks("all", ""), false);
+  const { steps } = readAction("publish-pr-verdict").runs;
+  const stepOf = (wanted) => steps.find(({ id }) => id === wanted);
+  const asks = (stage, environment, status = "true") => {
+    const outputs = { stage, "approval-environment": environment, "ctx-result": "success" };
+    const isChecked = evaluate(stepOf("review-status").if, { steps: { opts: { outputs } } });
+    const required = isChecked ? status : "";
+    const known = { steps: { opts: { outputs }, "review-status": { outputs: { required } } } };
+    assert.equal(
+      evaluateTemplate(stepOf("publish").env.REVIEW_STATUS_REQUIRED, known),
+      required,
+      "the publish step learns whether the status is required",
+    );
+    return [isChecked, evaluate(stepOf("approval").if, known)];
+  };
+  assert.deepEqual(asks("all", "merge-approval"), [true, true]);
+  assert.deepEqual(asks("all", "merge-approval", ""), [true, false]);
+  assert.deepEqual(asks("security-review", "merge-approval"), [false, false]);
+  assert.deepEqual(asks("all", ""), [true, false]);
 });
 
 test("the answer of an approval request is recorded, a withdrawn request is not", () => {

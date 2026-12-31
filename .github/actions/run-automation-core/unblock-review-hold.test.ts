@@ -320,6 +320,7 @@ test("only our workflow's newest verdict on this head counts as a hold", async (
     ["hold on another head", [await verdictComment("hold", OTHER)], true],
     ["newer verdict", [hold, await verdictComment("fail")], true],
     ["newer hold", [await verdictComment("fail"), hold], false],
+    ["a review that waits for quota", [await verdictComment("waiting")], false],
     ["lanes bot", [{ ...hold, user: { ...BOT, login: "melodic-automation-lanes[bot]" } }], false],
     [
       "person named like the lanes bot",

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import * as fc from "fast-check";
 
 import { evaluateSemanticClassifierGate, reducePrPipelineVerdicts } from "../src/index.ts";
+import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN } from "../src/shared/code-hosting/index.ts";
 
 const HEAD = "a".repeat(40);
 const RESET = "2026-12-11T08:00:00.000Z";
@@ -29,7 +30,22 @@ interface Setup {
   readonly codeReset?: string;
   readonly securityReset?: string;
   readonly switchedOff?: boolean;
+  readonly isCodexClean?: boolean;
 }
+
+const cleanByCodex = {
+  commit_sha: HEAD,
+  status: "completed",
+  has_any_findings: false,
+  has_unresolved_findings: false,
+};
+const codexState = JSON.stringify({ code_review: cleanByCodex, security_review: cleanByCodex });
+const codexComment = {
+  id: 1,
+  user: { id: CODEX_BOT_USER_ID, login: CODEX_BOT_USER_LOGIN },
+  updated_at: "2026-12-15T00:00:00Z",
+  body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${codexState} -->`,
+};
 
 const refusedRuns = (resetsAt?: string) => [
   { leg: "primary", result: "failure", failureClass: "rate-limit", handoff: true, resetsAt },
@@ -109,7 +125,9 @@ function review(setup: Setup = {}) {
     codeVerdictsByPartition: code.verdicts,
     securityVerdictsByPartition: security.verdicts,
     codexFallback: {
-      comments: [],
+      comments: setup.isCodexClean ? [codexComment] : [],
+      expectedBotUserId: CODEX_BOT_USER_ID,
+      expectedBotLogin: CODEX_BOT_USER_LOGIN,
       codeLegOutcomes: code.runs,
       securityLegOutcomes: security.runs,
       codePartitionFailureClasses: code.classes,
@@ -211,6 +229,19 @@ test("a split review of which one part was refused keeps the result of the other
   assert.equal(escalated.pipelineOutcome, "hold");
   assert.deepEqual(escalated.waiting?.stages, ["code-review"]);
   assert.equal(escalated.releaseBlocked, true);
+});
+
+test("a finished Codex review covers the refused part, and the escalation of the other part stays", () => {
+  for (const setup of [
+    { code: ["escalate", "refused"] },
+    { security: ["escalate", "refused"], sensitive: true },
+  ] as const) {
+    const reduced = review({ ...setup, isCodexClean: true });
+    assert.equal(reduced.pipelineOutcome, "hold");
+    assert.equal(reduced.waiting, undefined);
+    assert.equal(reduced.releaseBlocked, false);
+    assert.deepEqual(reduced.degradedReasons, []);
+  }
 });
 
 test("a sensitive change without a security review waits and asks for no person", () => {

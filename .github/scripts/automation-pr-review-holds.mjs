@@ -255,10 +255,16 @@ export async function tryApplyReviewHold(target) {
   }
 }
 
-export function reportVerdictStop({ core, prNum, hold, holdError, ...verdict }) {
+export function reportVerdictStop({ core, prNum, hold, holdError, isStatusRequired, ...verdict }) {
   const { outcome, reasons, holdReasons, waiting } = verdict;
   if (outcome === PIPELINE_OUTCOME.WAITING) {
-    core.notice(`Review Pull Request, #${prNum}: ${describeWait(waiting)}`);
+    const wait = `Review Pull Request, #${prNum}: ${describeWait(waiting)}`;
+    if (isStatusRequired) core.notice(wait);
+    else {
+      core.setFailed(
+        `${wait}. The review has not finished, and it is not confirmed that this branch requires the status 'Pull Request Review'. Do not merge: start the review again after the reset.`,
+      );
+    }
     return;
   }
   if (outcome === PIPELINE_OUTCOME.HOLD && hold && !holdError) {

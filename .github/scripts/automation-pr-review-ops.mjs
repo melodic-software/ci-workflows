@@ -449,7 +449,8 @@ export async function publishPrVerdict({ github, context, core, env = process.en
     : null;
 
   if (reduced.shouldSetFailed || outcome !== PIPELINE_OUTCOME.PASS) {
-    reportVerdictStop({ ...verdict, core, prNum, hold, holdError });
+    const isStatusRequired = env.REVIEW_STATUS_REQUIRED === "true";
+    reportVerdictStop({ ...verdict, core, prNum, hold, holdError, isStatusRequired });
     return;
   }
   if (hasPullRequest) await clearStaleHoldLabels({ ...target, env, loadedComments, reduced });
