@@ -118,7 +118,7 @@ test(
     assert.equal(run.changed, "");
     const cacheDir = path.join(run.temp, "agent-python", "cache");
     const calls = fs.readFileSync(path.join(cacheDir, "uv.log"), "utf8");
-    assert.match(calls, /venv .*--python 3\.14\.11 .*agent-python\/venv-0$/mu);
+    assert.match(calls, /venv .*--managed-python --python 3\.14\.11 .*agent-python\/venv-0$/mu);
     assert.match(
       calls,
       /pip install .*--no-sources --default-index https:\/\/pypi\.org\/simple --only-binary=:all: --require-hashes/u,

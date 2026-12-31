@@ -60,7 +60,7 @@ while IFS=$'\t' read -r idx dir; do
   (
     cd "$home" &&
       "${isolated[@]}" "${uv_env[@]}" \
-        uv venv --quiet --no-config --no-project --python "$UV_PYTHON" "$venv_final"
+        uv venv --quiet --no-config --no-project --managed-python --python "$UV_PYTHON" "$venv_final"
   ) >"$home/log" 2>&1 || status=$?
   cat "$home/log"
   ((status != 124)) || fail_clean "uv venv took longer than $limit seconds for $dir/uv.lock. Run the job again."
