@@ -136,7 +136,7 @@ async function safeTransitionWorkStatus({ github, context, core, issueNumber, ta
   }
 }
 
-async function removeBuildLabel({ github, context, core, issueNumber }) {
+export async function removeBuildLabel({ github, context, core, issueNumber }) {
   try {
     await github.rest.issues.removeLabel({
       ...context.repo,
