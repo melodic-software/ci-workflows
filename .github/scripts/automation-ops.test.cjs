@@ -261,6 +261,7 @@ test("pr-plan-stages computes policySelfEdit from RUNNER_TEMP/pr-raw.tsv and fai
     mayArm: true,
   });
   assert.equal(planned({}, { MERGE_EN: "false" }).mayArm, false);
+  assert.equal(planned({}, { STAGE: "code-review" }).merges, false);
   const mergesAfter = (EVENT_NAME, DEPENDABOT_TIER = "not-dependabot") =>
     planned({}, { EVENT_NAME, DEPENDABOT_TIER }).merges;
   assert.equal(mergesAfter("workflow_run"), true);

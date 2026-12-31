@@ -80,7 +80,9 @@ test("review-pull-request.yml runs the merge job after a review by hand, and aft
     evaluate(doc.jobs["merge-pull-request"].if, {
       github: { event_name: eventName },
       needs: {
-        "resolve-pr-context": { outputs: { stage: "all", "run-auto-merge": "true", ...outputs } },
+        "resolve-pr-context": {
+          outputs: { "run-auto-merge": "true", "merge-enabled": "true", ...outputs },
+        },
         "publish-pipeline-verdict": {
           result: "success",
           outputs: {
@@ -99,7 +101,7 @@ test("review-pull-request.yml runs the merge job after a review by hand, and aft
   }
   assert.equal(mergeJobRuns("workflow_dispatch"), true);
   assert.equal(mergeJobRuns("workflow_dispatch", { "run-auto-merge": "false" }), false);
-  assert.equal(mergeJobRuns("workflow_dispatch", { stage: "code-review" }), false);
+  assert.equal(mergeJobRuns("workflow_run", { "merge-enabled": "false" }), true);
   assert.equal(
     doc.on.workflow_call.outputs["auto-merge-status"].value,
     `\${{ jobs.merge-pull-request.outputs.auto-merge-status || 'skipped' }}`,
