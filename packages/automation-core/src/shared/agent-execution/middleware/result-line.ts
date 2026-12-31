@@ -19,8 +19,8 @@ export const withResultLine: ExecutionMiddleware = async (ctx, next) => {
   ctx.transportRequest = Object.freeze({
     ...ctx.transportRequest,
     onStdoutLine: (line: string) => {
-      // Why: a line this long may be the last result, so an older one must not stand in for it.
-      if (Buffer.byteLength(line) > MAX_RESULT_LINE_BYTES) resultLine = undefined;
+      const mayBeLaterResult = Buffer.byteLength(line) > MAX_RESULT_LINE_BYTES;
+      if (mayBeLaterResult) resultLine = undefined;
       else if (isResultLine(line)) resultLine = line;
       onStdoutLine?.(line);
     },
