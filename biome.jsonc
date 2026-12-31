@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "$schema": "https://biomejs.dev/schemas/latest/schema.json",
   "root": true,
   "files": {
     "includes": [
@@ -8,7 +8,6 @@
       "!vendor/yaml.min.cjs"
     ]
   },
-  "javascript": { "formatter": { "expand": "never" } },
   "overrides": [
     {
       // Why: these folders decide and format only. An action or a script in .github reads and writes for them.
