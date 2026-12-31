@@ -20,6 +20,15 @@ test("a repository with Go, Markdown and YAML gets the linters that its checks r
   assert.ok(!tools.includes("ruff"));
 });
 
+test("an agent gets the tools of the checks that run in every repository", () => {
+  const tools = toolsFor({ languages: ["markdown"] });
+  const everywhere = ["actionlint", "biome", "editorconfig-checker", "gitleaks", "typos", "zizmor"];
+  assert.deepEqual(
+    everywhere.filter((tool) => !tools.includes(tool)),
+    [],
+  );
+});
+
 test("an agent gets every static analysis tool that runs on the files of its language", () => {
   const files = {
     shell: "run.sh",

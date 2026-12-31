@@ -49,6 +49,7 @@ const EVERY_REPOSITORY: readonly AgentTool[] = [
   "ast-grep",
   "typos",
   "editorconfig-checker",
+  "gitleaks",
   "actionlint",
   "zizmor",
   "check-jsonschema",
