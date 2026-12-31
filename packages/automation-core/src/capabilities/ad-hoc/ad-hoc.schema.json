@@ -71,7 +71,7 @@
     },
     "checks": {
       "type": "array",
-      "description": "Every check that the change or the task needs, also those that failed or could not run. Empty only when no check applies.",
+      "description": "Every check that the change or the task needs, also those that failed or could not run. A change needs at least one entry; without a change it may be empty.",
       "maxItems": 20,
       "items": {
         "type": "object",
