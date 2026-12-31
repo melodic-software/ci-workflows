@@ -87,7 +87,7 @@ export interface ExecutionContext {
   schemaValidationError?: string | undefined;
   webAccessProblem?: string | undefined;
   patchPath?: string | undefined;
-  workspaceViolations: string[];
+  policyViolations: string[];
   classifiedFailure?: ClassifiedExecutionFailure | undefined;
   runResult?: AgentExecutionResult | undefined;
   outcome?: AgentOutcome | undefined;

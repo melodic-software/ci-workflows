@@ -766,7 +766,7 @@ test("invoke-agent-adapter hands AUTOMATION_INVOKE_STANDARDS_DIR to the shell of
   });
 });
 
-test("partition-pr-diff forwards specVerify skipPaths, escalateOn, and hasLinkedIssueCriteria into riskInputOutFile", async () => {
+test("partition-pr-diff forwards escalateOn and hasLinkedIssueCriteria into riskInputOutFile", async () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "automation-risk-pregate-"));
   try {
     writeFileSync(
@@ -774,7 +774,7 @@ test("partition-pr-diff forwards specVerify skipPaths, escalateOn, and hasLinked
       JSON.stringify({
         schemaVersion: 1,
         stages: {
-          specVerify: { mode: "advisory", skipPaths: ["docs/**"] },
+          specVerify: { mode: "advisory" },
           "merge-risk": { escalateOn: ["security-path"] },
         },
       }),
@@ -784,10 +784,10 @@ test("partition-pr-diff forwards specVerify skipPaths, escalateOn, and hasLinked
     const numstatFile = path.join(tmp, "numstat.tsv");
     writeFileSync(
       rawFile,
-      `:100644 100644 ${"a".repeat(40)} ${"b".repeat(40)} M\0src/app.ts\0`,
+      `:100644 100644 ${"a".repeat(40)} ${"b".repeat(40)} M\0docs/guide.md\0`,
       "utf8",
     );
-    writeFileSync(numstatFile, "5\t2\t\0src/app.ts\0", "utf8");
+    writeFileSync(numstatFile, "5\t2\t\0docs/guide.md\0", "utf8");
 
     const score = async (name: string, pr: { prNumber: number; title: string; body: string }) => {
       const riskFile = path.join(tmp, `${name}.json`);
@@ -821,7 +821,6 @@ test("partition-pr-diff forwards specVerify skipPaths, escalateOn, and hasLinked
       body: "## Summary\nNo structured acceptance criteria.",
     });
     assert.equal(none.risk.hasLinkedIssueCriteria, false);
-    assert.deepEqual(none.risk.skipPaths, ["docs/**"]);
     assert.deepEqual(none.risk.escalateOn, ["security-path"]);
     assert.equal(none.skip, "true");
 

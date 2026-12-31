@@ -181,6 +181,20 @@ for (const [name, change] of Object.entries(CHANGES)) {
   });
 }
 
+test("a run whose web requests were not checked exports no patch", async (t) => {
+  const change = (repo: string) => write(repo, "edited.txt", "after\n");
+  for (const [permissionMode, exported] of [
+    ["auto", true],
+    ["default", false],
+  ] as const) {
+    const { patch, status } = await runStage(makeRootWithCheckout(t), WRITE_STAGE, change, {
+      startEvent: { type: "system", subtype: "init", permissionMode, tools: ["WebFetch"] },
+    });
+    assert.equal(patch !== "", exported, permissionMode);
+    assert.equal(status, exported ? "pass" : "fail", permissionMode);
+  }
+});
+
 test("work that the agent committed is in the patch and counts as a change", async (t) => {
   const change = (repo: string) => {
     write(repo, "edited.txt", "after\n");

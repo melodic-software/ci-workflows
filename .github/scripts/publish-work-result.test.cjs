@@ -19,35 +19,13 @@ const failureComment = {
 };
 
 const issueClient = ({
-  current,
-  options = [],
-  write = async () => ({}),
   comments = [failureComment],
   posted = [],
   removeLabel = async () => ({}),
 }) => ({
-  graphql: async (query) => {
-    if (!query.startsWith("query")) return write();
-    return {
-      repository: {
-        issue: {
-          id: "I_1",
-          issueFieldValues: {
-            nodes: current ? [{ name: current, field: { name: "Work status" } }] : [],
-          },
-        },
-        issueFields: {
-          nodes: [
-            {
-              id: "F_1",
-              name: "Work status",
-              options: options.map((name) => ({ id: `O_${name}`, name })),
-            },
-          ],
-        },
-      },
-    };
-  },
+  request: async (route, { status }) => ({
+    data: route.startsWith("GET") ? { state: "open" } : { status: { name: status } },
+  }),
   paginate: async () => comments,
   rest: {
     issues: {
@@ -60,10 +38,6 @@ const issueClient = ({
     },
   },
 });
-
-const failingWrite = async () => {
-  throw new Error("boom");
-};
 
 async function failedWorkAction(failureClass, client) {
   const { publishWork } = await loadPublish();
@@ -95,62 +69,11 @@ async function publishResult(github, result, env = {}) {
   });
 }
 
-test("a failed work run reports how its work-status escalation ended", async () => {
-  const actions = [];
-  for (const [failureClass, option] of [
-    ["max-turns", "needs-spec"],
-    ["infrastructure", "needs-owner-decision"],
-  ]) {
-    for (const client of [
-      { options: [option] },
-      { current: option },
-      { options: [option], write: failingWrite },
-      {},
-    ]) {
-      actions.push(await failedWorkAction(failureClass, client));
-    }
-  }
-  assert.deepEqual(actions, [
-    "escalated-needs-spec",
-    "escalated-already-needs-spec",
-    "escalated-work-status-error",
-    "escalated-work-status-missing",
-    "escalated-needs-owner-decision",
-    "escalated-already-needs-owner-decision",
-    "escalated-work-status-error",
-    "escalated-work-status-missing",
-  ]);
-});
-
 test("only the automation's own failure records count as earlier attempts", async () => {
   const action = await failedWorkAction("infrastructure", {
-    options: ["needs-owner-decision"],
     comments: [{ ...failureComment, user: { login: "someone", type: "User" } }],
   });
   assert.equal(action, "recorded-failure-cooldown");
-});
-
-test("a held work result reports how its work-status escalation ended", async () => {
-  const option = "needs-owner-decision";
-  const actions = [];
-  const posted = [];
-  for (const client of [
-    { options: [option] },
-    { current: option },
-    {},
-    { options: [option], write: failingWrite, posted },
-  ]) {
-    const { issueAction } = await publishResult(issueClient(client), { status: "needs-human" });
-    actions.push(issueAction);
-  }
-  assert.deepEqual(actions, [
-    "escalated-needs-owner-decision",
-    "escalated-already-needs-owner-decision",
-    "escalated-work-status-missing",
-    "escalated-work-status-error",
-  ]);
-  assert.equal(posted.length, 1);
-  assert.match(posted[0], /^Could not transition .* due to an API error\.$/mu);
 });
 
 const refuse = (status) => async () => {
@@ -159,7 +82,7 @@ const refuse = (status) => async () => {
 
 async function publishHeld(status, removeLabel) {
   const posted = [];
-  const client = issueClient({ options: ["needs-owner-decision"], posted, removeLabel });
+  const client = issueClient({ posted, removeLabel });
   await publishResult(client, { status, escalation_reason: "Two rules disagree" });
   return posted;
 }
@@ -302,7 +225,7 @@ test("attempt-1 max-turns with a pushed WIP checkpoint cools down for continuati
   const { publishWork } = await loadPublish();
   const posted = [];
   const attempt1 = await publishWork({
-    github: issueClient({ options: ["needs-spec"], comments: [], posted }),
+    github: issueClient({ comments: [], posted }),
     context,
     core,
     env: {
@@ -319,7 +242,6 @@ test("attempt-1 max-turns with a pushed WIP checkpoint cools down for continuati
 
   const attempt2 = await publishWork({
     github: issueClient({
-      options: ["needs-spec"],
       comments: [
         {
           body: "<!-- automation-work-failure class=max-turns attempt=1 -->",
@@ -339,7 +261,7 @@ test("attempt-1 max-turns with a pushed WIP checkpoint cools down for continuati
     },
   });
   assert.equal(attempt2.status, "needs-spec");
-  assert.equal(attempt2.issueAction, "escalated-needs-spec");
+  assert.equal(attempt2.issueAction, "escalated");
 
   const repoRoot = path.resolve(__dirname, "../..");
   const { parseLatestFailureMarker, getCandidateSkipReason } = await import(
@@ -436,7 +358,7 @@ for (const [name, upstream, count, problems, reported = ["p2", "artifact only"]]
       JSON.stringify({ status: "blocked", summary: "Blocked.", harness_problems: reported }),
     );
     await publishWork({
-      github: issueClient({ options: ["ready"], comments: [], posted: [] }),
+      github: issueClient({ comments: [] }),
       context: { repo: { owner: "melodic-software", repo: "ci-workflows" }, runId: 99 },
       core,
       env: {

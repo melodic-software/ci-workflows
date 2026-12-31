@@ -6,12 +6,13 @@ import test from "node:test";
 
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
+import { WEB_DENY_RULES } from "./harnesses/claude-code/tools.ts";
 import {
   findRunnerInstallRoot,
   missingRunnerRootProblem,
   RUNNER_ROOT_SECRET_ENTRIES,
   runnerRootDenyRead,
-} from "./harnesses/claude-code/runner-root.ts";
+} from "./harnesses/runner-files.ts";
 import { isolatedSandbox, makeInvocation } from "./harnesses.fixture.ts";
 import {
   createExecutionPipeline,
@@ -160,10 +161,12 @@ test("claude-code driver denies its own settings, manifest and runner root entri
       const expected = [
         path.join(harnessRoot, "home/.claude/manifest.json"),
         path.join(harnessRoot, "home/.claude/settings.json"),
+        "/etc/environment",
         ...RUNNER_ROOT_SECRET_ENTRIES.map((entry) => path.join(runnerRoot, entry)),
       ];
       assert.deepEqual(settings.sandbox.filesystem.denyRead, expected);
       assert.deepEqual(settings.permissions.deny, [
+        ...WEB_DENY_RULES,
         ...expected.map((file) => `Read(/${file})`),
         `Read(/${path.join(runnerRoot, "_diag")}/**)`,
       ]);

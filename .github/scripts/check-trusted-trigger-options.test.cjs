@@ -6,6 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -166,13 +167,13 @@ test("a person and the lanes App may start a build with the label, and nobody el
     "utf8",
   );
   const { jobs } = parseWorkflow(workflow);
-  const env = { OPTIONS_JSON: jobs["verify-trigger"].with["options-json"] };
-  const added = (id, name = "run:implement") =>
-    runMain({
-      event: { action: "labeled", sender: { id }, issue: { number: 12 }, label: { name } },
-      rerunner: id,
-      env,
+  const added = (id, name = "run:implement") => {
+    const event = { action: "labeled", sender: { id }, issue: { number: 12 }, label: { name } };
+    const OPTIONS_JSON = evaluate(jobs["verify-trigger"].with["options-json"], {
+      github: { event },
     });
+    return runMain({ event, rerunner: id, env: { OPTIONS_JSON } });
+  };
   assert.equal(await added(HUMAN), "ok");
   assert.equal(await added(LANES_APP), "ok");
   assert.equal(await added(999901), "untrusted-actor");

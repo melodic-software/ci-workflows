@@ -5,8 +5,8 @@ import {
 } from "#shared/kernel/index.ts";
 
 import { buildStageDiscloseLimits, formatLimitsNotice } from "../limits-notice.ts";
-import { findRunnerInstallRoot } from "./claude-code/runner-root.ts";
 import { type ResolvedMcpServerEntry, selectMcpServersForStage } from "./mcp-config.ts";
+import { findRunnerInstallRoot } from "./runner-files.ts";
 import type { PrepareHarnessInput } from "./types.ts";
 
 export const WORKSPACE_WRITE_EFFECTS: ReadonlySet<AllowedEffect> = new Set([

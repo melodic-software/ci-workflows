@@ -258,6 +258,11 @@ export interface GardeningConfig {
   readonly excludePaths: readonly string[];
 }
 
+export interface EvidenceConfig {
+  /** Days that the recordings of a pull request are kept. */
+  readonly retentionDays: number;
+}
+
 export interface ImplementationConfig {
   readonly inlineRefine: { readonly enabled: boolean };
 }
@@ -312,6 +317,7 @@ export interface ResolvedAutomationConfig {
   readonly discovery: DiscoveryConfig;
   readonly gardening?: GardeningConfig | undefined;
   readonly implementation: ImplementationConfig;
+  readonly evidence: EvidenceConfig;
   readonly simplification: SimplificationConfig;
   readonly telemetry: TelemetryConfig;
   readonly dependabot: DependabotConfig;

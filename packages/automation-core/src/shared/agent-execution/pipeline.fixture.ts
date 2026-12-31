@@ -16,7 +16,6 @@ function makeInvocation(workingDir: string, overrides?: Partial<AgentInvocation>
     allowedTools: ["read", "search"],
     sandbox: {
       workspaceDir: workingDir,
-      allowNetworkHosts: ["api.anthropic.com"],
       readOnlyPaths: [],
       mode: "external",
     },

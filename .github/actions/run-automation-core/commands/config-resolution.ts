@@ -246,6 +246,7 @@ export function buildResolvedConfigOutputs(params: {
       params.config.investigation.enabled && params.killSwitch === undefined,
     ),
     "investigation-branch-prefix": params.config.investigation.branchPrefix,
+    evidence: JSON.stringify(params.config.evidence),
     "discovery-cross-repo-read": String(params.config.discovery.crossRepoRead),
     "ad-hoc-allowed-prefetch-hosts": JSON.stringify(
       params.config.capabilities["ad-hoc-agent"]?.allowedPrefetchHosts ?? [],

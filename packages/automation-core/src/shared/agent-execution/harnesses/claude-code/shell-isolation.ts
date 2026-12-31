@@ -88,7 +88,11 @@ export function hiddenNames(credential: AgentCredential): readonly string[] {
   ];
 }
 
-export function envScrub(sandboxEnabled: boolean): Readonly<Record<string, string>> {
-  // Why: the scrub also mounts .github, scripts and the lock files read-only for the shell. With the sandbox on, its settings and the MCP configuration hide the credentials instead.
-  return { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: sandboxEnabled ? "0" : "1" };
+export function envScrub(
+  invocation: AgentInvocation,
+  sandboxEnabled: boolean,
+): Readonly<Record<string, string>> {
+  // Why: the scrub turns auto mode off and mounts .github, scripts and the lock files read-only for the shell. With the sandbox on, its settings and the MCP configuration hide the credentials instead.
+  const hasOpenShell = loadsShell(invocation) && !sandboxEnabled;
+  return { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: hasOpenShell ? "1" : "0" };
 }

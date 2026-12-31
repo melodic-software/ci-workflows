@@ -115,6 +115,7 @@ jobs:
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
       config-path: ${{ steps.opts.outputs.config-path }}
+      evidence: ${{ steps.config.outputs.evidence }}
       broker-url: ${{ steps.opts.outputs.broker-url }}
       broker-audience: ${{ steps.opts.outputs.broker-audience }}
       has-broker: ${{ steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}
@@ -276,7 +277,7 @@ jobs:
       stage: pull-request-unblocking
       role: ${{ needs.resolve-unblock.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-unblock.outputs.use-metered-api-keys }};partitions=1;provider=${{ needs.resolve-unblock.outputs.provider }}
-      options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/pull-request-unblocking/unblock-fix.schema.json","export-patch":true,"permission-mode":"auto","tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{1}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.resolve-unblock.outputs.head-sha)) }}
+      options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/pull-request-unblocking/unblock-fix.schema.json","export-patch":true,"tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch\nEdit\nWrite\nBash\nSkill\nAgent","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","checkout-ref":{1}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.resolve-unblock.outputs.head-sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}

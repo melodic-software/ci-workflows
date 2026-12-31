@@ -1,10 +1,8 @@
 import { DEFAULT_MAX_FAILURE_ATTEMPTS } from "#automation-core/capabilities/work-admission";
 import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
-export const WORK_STATUS_FIELD_NAME = "work status";
-export const HOLD_WORK_STATUS_OPTION = "needs-owner-decision";
-export const NEEDS_SPEC_WORK_STATUS_OPTION = "needs-spec";
-export const FIELD_API_VERSION = "2026-03-10";
+import { TODO_STATUS } from "../../scripts/issue-status.mjs";
+
 export const OUTCOME_COMMENT_MARKER = "<!-- automation-work-outcome -->";
 export const CHECKPOINT_COMMENT_MARKER = "<!-- automation-checkpoint:v1 -->";
 export const REJECTED_REASON_PREFIX = "Nothing was pushed: ";
@@ -58,28 +56,14 @@ export function buildRunUrl(context) {
   return `${serverUrl}/${owner}/${repo}/actions/runs/${runId}`;
 }
 
-function describeOutcomeAction(safeStatus, workStatusTransition) {
-  let actionLine = `Transitioned \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\`.`;
-  if (safeStatus === "already-fixed") {
-    actionLine = "Closing this issue as completed because the fix is already present.";
-  } else if (workStatusTransition?.reason === "already-needs-owner-decision") {
-    actionLine = `\`Work status\` is already \`${HOLD_WORK_STATUS_OPTION}\`; leaving this issue parked for owner review.`;
-  } else if (workStatusTransition?.reason === "transition-error") {
-    actionLine = `Could not transition \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` due to an API error.`;
-  } else if (workStatusTransition && !workStatusTransition.updated) {
-    actionLine = `Could not transition \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` because the repository field or option is unavailable.`;
-  }
-  return actionLine;
-}
+export const isBuildLabelLeft = (stop) => stop?.buildLabel === "failed";
 
-export const isBuildLabelLeft = (transition) => transition?.buildLabel === "failed";
-
-export function buildLabelLeftComment({ status, transition }) {
+export function buildLabelLeftComment({ status, stop }) {
   const marker = formatFailureMarker({
     failureClass: status,
     attempt: DEFAULT_MAX_FAILURE_ATTEMPTS,
   });
-  return `${marker}\n${describeBuildLabel(transition)}\n`;
+  return `${marker}\n${describeBuildLabel(stop)}\n`;
 }
 
 export function buildIssueOutcomeComment({
@@ -89,17 +73,19 @@ export function buildIssueOutcomeComment({
   escalationReason,
   verificationCommands,
   runUrl,
-  workStatusTransition,
+  stop,
 }) {
   const safeStatus = sanitizeCommentText(status) || "needs-human";
   const heading =
     safeStatus === "already-fixed"
       ? "### Automation Work: Already Fixed"
       : `### Automation Work: Escalated (${safeStatus})`;
-  const actionLines = [
-    describeOutcomeAction(safeStatus, workStatusTransition),
-    isBuildLabelLeft(workStatusTransition) ? "" : describeBuildLabel(workStatusTransition),
-  ].filter(Boolean);
+  const actionLines =
+    safeStatus === "already-fixed"
+      ? ["Closing this issue as completed because the fix is already present."]
+      : [...describeStop(stop), isBuildLabelLeft(stop) ? "" : describeBuildLabel(stop)].filter(
+          Boolean,
+        );
 
   const lines = [
     OUTCOME_COMMENT_MARKER,
@@ -189,8 +175,8 @@ export function buildFailureComment({
   nextAfter,
   slotId,
   runUrl,
-  targetWorkStatus,
-  workStatusTransition,
+  needsPerson,
+  stop,
   rejectedReason,
 }) {
   const marker = formatFailureMarker({
@@ -201,7 +187,7 @@ export function buildFailureComment({
   let heading = `### Automation Work: Failure (${failureClass})`;
   let detailLine = `Work implementation failed on attempt ${attempt} (${failureClass}). Cooling down until \`${nextAfter}\` before automatic retry.`;
   if (failureClass === "max-turns") {
-    if (targetWorkStatus) {
+    if (needsPerson) {
       heading = "### Automation Work: Exhausted maxTurns Budget (Needs Review)";
       detailLine =
         "Work implementation exhausted its `maxTurns` budget without producing a completed patch. Audit whether `maxTurns` is undersized for this task or split the issue into smaller work items before re-queuing.";
@@ -211,13 +197,11 @@ export function buildFailureComment({
     }
   } else if (failureClass === "rate-limit") {
     heading = "### Automation Work: Rate-Limited (Cooldown)";
-    detailLine = `Work implementation hit a provider rate limit. Leaving \`Work status\` unchanged and cooling down until \`${nextAfter}\` before retrying.`;
-  } else if (targetWorkStatus) {
+    detailLine = `Work implementation hit a provider rate limit. Cooling down until \`${nextAfter}\` before retrying.`;
+  } else if (needsPerson) {
     heading = `### Automation Work: Circuit Breaker Escalated (${failureClass})`;
     detailLine = `Work implementation failed on attempt ${attempt} (${failureClass}) with cooldown until \`${nextAfter}\`.`;
   }
-
-  const transitionLine = describeFailureTransition(targetWorkStatus, workStatusTransition);
 
   const lines = [
     marker,
@@ -231,31 +215,33 @@ export function buildFailureComment({
   if (runUrl) lines.push(`- **Run:** ${runUrl}`);
   lines.push("", detailLine);
   if (rejectedReason) lines.push("", `${REJECTED_REASON_PREFIX}${rejectedReason}`);
-  if (transitionLine) lines.push("", transitionLine, "", MANUAL_START_LINE);
+  for (const line of describeStop(stop)) lines.push("", line);
+  if (isBuildLabelLeft(stop)) {
+    lines.push("", `Could not remove the label \`${RUN_IMPLEMENT_LABEL}\`.`);
+  }
+  if (needsPerson) lines.push("", MANUAL_START_LINE);
   return `${lines.join("\n")}\n`;
 }
 
-function describeBuildLabel(transition) {
-  if (isBuildLabelLeft(transition)) {
+function describeBuildLabel(stop) {
+  if (isBuildLabelLeft(stop)) {
     return `Could not remove the label \`${RUN_IMPLEMENT_LABEL}\`. This issue is not built again by itself. To start it, ${MANUAL_START_STEPS}`;
   }
-  if (!transition?.buildLabel) return "";
+  if (!stop?.buildLabel) return "";
   return `This issue is not built again until somebody adds the label \`${RUN_IMPLEMENT_LABEL}\`.`;
 }
 
-function describeFailureTransition(targetWorkStatus, workStatusTransition) {
-  let transitionLine = "";
-  if (targetWorkStatus) {
-    if (workStatusTransition?.reason === `already-${targetWorkStatus}`) {
-      transitionLine = `\`Work status\` is already \`${targetWorkStatus}\`; leaving this issue parked.`;
-    } else if (workStatusTransition?.reason === "transition-error") {
-      transitionLine = `Could not transition \`Work status\` to \`${targetWorkStatus}\` due to an API error; the failure marker prevents automatic re-queuing.`;
-    } else if (workStatusTransition && !workStatusTransition.updated) {
-      transitionLine = `Could not transition \`Work status\` to \`${targetWorkStatus}\` because the repository field or option is unavailable.`;
-    } else {
-      transitionLine = `Transitioned \`Work status\` to \`${targetWorkStatus}\`.`;
-    }
-  }
-
-  return transitionLine;
+function describeStop({ status, assignment } = {}) {
+  const statusLine = {
+    set: `Set the status of this issue to \`${TODO_STATUS}\`.`,
+    unset: `Could not set the status of this issue to \`${TODO_STATUS}\`.`,
+    closed: "This issue is closed, so its status is unchanged.",
+  }[status];
+  const assignmentLine = {
+    assigned: `Assigned \`${assignment?.login}\`.`,
+    failed: `Could not assign \`${assignment?.login}\`.`,
+    nobody:
+      "Nobody is assigned: the list of trusted accounts does not give exactly one person to choose.",
+  }[assignment?.outcome];
+  return [statusLine, assignmentLine].filter(Boolean);
 }

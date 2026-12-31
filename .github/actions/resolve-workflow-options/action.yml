@@ -27,6 +27,12 @@ inputs:
     default: ""
 
 outputs:
+  commit:
+    description: Resolved `commit` option.
+    value: ${{ steps.resolve.outputs.commit }}
+  evidence:
+    description: Resolved `evidence` option.
+    value: ${{ steps.resolve.outputs.evidence }}
   resolved-json:
     description: Compact JSON object of all resolved option key-value strings.
     value: ${{ steps.resolve.outputs.resolved-json }}

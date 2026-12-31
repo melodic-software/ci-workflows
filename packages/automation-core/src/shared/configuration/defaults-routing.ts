@@ -23,7 +23,6 @@ const DEFAULT_SPEC_VERIFY_EXECUTION: StageExecutionConfig = Object.freeze({
   profile: Object.freeze({ capabilityTier: "frontier" }),
   effort: "medium",
   mode: "advisory",
-  skipPaths: Object.freeze(["docs/**", "**/*.md"]),
   maxTurns: 35,
   prompt: "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
   schema: "packages/automation-core/src/capabilities/pull-request-review/spec-verify.schema.json",

@@ -30,7 +30,6 @@ function makeInvocation(overrides?: Partial<AgentInvocation>): AgentInvocation {
     allowedTools: ["read"],
     sandbox: {
       workspaceDir: process.cwd(),
-      allowNetworkHosts: [],
       readOnlyPaths: [],
       mode: "external",
     },

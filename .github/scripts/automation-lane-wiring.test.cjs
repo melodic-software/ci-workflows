@@ -73,8 +73,8 @@ test("the architecture scan agent gets read-only tools, its own prompt and schem
   const inputs = { "options-json": render(scan["options-json"], contexts) };
   const capability = "packages/automation-core/src/capabilities/architecture-scanning";
   const expected = {
+    tools: "Read\nGrep\nGlob\nWebFetch\nWebSearch",
     "allowed-tools": "Read\nGrep\nGlob",
-    "disallowed-tools": "Bash\nEdit\nWrite\nWebFetch\nWebSearch",
     "prompt-file": `${capability}/architecture-scan.md`,
     "json-schema-file": `${capability}/architecture-scan.schema.json`,
     "export-patch": "false",

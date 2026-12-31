@@ -115,7 +115,6 @@ test("createExecutionPipeline refuses LANE_LOOPBACK_BASE_URL for subscription an
               allowedTools: ["read"],
               sandbox: {
                 workspaceDir: tmp,
-                allowNetworkHosts: [],
                 readOnlyPaths: [],
                 mode: "external",
               },

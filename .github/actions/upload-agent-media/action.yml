@@ -1,8 +1,9 @@
 name: Upload Agent Media
 description: >-
   Upload the videos and images that an agent left in
-  `.automation-context/media` as one artifact of the run, when `scan-upload`
-  finds no credential in them. It cannot read text in a picture. Runs after the
+  `.automation-context/media` as one artifact of the run, kept 7 days, when
+  `scan-upload` finds no credential in them. `publish-evidence` keeps a copy
+  with the pull request, if there is one. The scan cannot read text in a picture. Runs after the
   outputs of the stage were normalized, which sets `LANE_LEG_JOB_ID`, and before
   the patch export removes the folder. Never fails the job.
 

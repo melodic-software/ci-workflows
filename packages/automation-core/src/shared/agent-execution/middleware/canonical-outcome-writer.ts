@@ -61,7 +61,7 @@ function resolveFailureClassification(ctx: ExecutionContext): {
       }),
     };
   }
-  if (ctx.workspaceViolations.length > 0) {
+  if (ctx.policyViolations.length > 0) {
     return {
       status: "fail",
       classified: classifyExecutionFailure({

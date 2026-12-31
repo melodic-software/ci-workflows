@@ -29,6 +29,17 @@ ARTIFACT_KIND=pr ARTIFACT_TARGET=42 ARTIFACT_NAME=pr-review-verdict \
 [[ "$(cat "$calls")" == "pr-artifact publish 42 --name pr-review-verdict --body-file $body --type embedded_html --commit abc123 -R o/r" ]]
 
 : >"$calls"
+ARTIFACT_KIND=pr ARTIFACT_TARGET=42 ARTIFACT_NAME=evidence ARTIFACT_BODY_FILE="$body" \
+  ARTIFACT_UNASSOCIATED=true bash "$script_dir/publish.sh"
+[[ "$(cat "$calls")" == "pr-artifact publish 42 --name evidence --body-file $body --commit " ]]
+
+: >"$calls"
+status=0
+ARTIFACT_KIND=pr ARTIFACT_TARGET=42 ARTIFACT_NAME=evidence ARTIFACT_BODY_FILE="$body" \
+  ARTIFACT_UNASSOCIATED=true ARTIFACT_COMMIT=abc123 bash "$script_dir/publish.sh" 2>/dev/null || status=$?
+[[ "$status" == 2 && -z "$(cat "$calls")" ]]
+
+: >"$calls"
 ARTIFACT_KIND=issue ARTIFACT_TARGET=99 ARTIFACT_NAME=mutation-survivor-report \
   ARTIFACT_BODY_FILE="$body" ARTIFACT_TYPE=plan ARTIFACT_REPOSITORY=o/r \
   bash "$script_dir/publish.sh"

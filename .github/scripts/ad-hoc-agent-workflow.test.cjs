@@ -269,7 +269,9 @@ test("ad-hoc-agent.yml gates branch push and PR open on can-publish, enforces ex
   );
   assert.equal(publishStep.env.FINAL_REPORT, "true");
 
-  const uploadStep = publishJob.steps.find(
+  assert.match(publishStep.with["report-artifact"], /automation-ad-hoc-report-/u);
+  const opsFile = path.join(REPO_ROOT, ".github/actions/run-ad-hoc-agent-ops/action.yml");
+  const uploadStep = parseWorkflow(fs.readFileSync(opsFile, "utf8")).runs.steps.find(
     (s) => s.name === "Upload canonical ad-hoc report and evidence artifact",
   );
   assert.ok(uploadStep);
@@ -365,9 +367,6 @@ test("ad-hoc-agent.yml supports verify mode with readonly-verify profile, instal
   const renderedVerify = render("verify");
   assert.equal(renderedVerify["tool-profile"], "readonly-verify");
   assert.equal(renderedVerify["export-patch"], false);
-  assert.equal(renderedVerify["permission-mode"], "dontAsk");
-  for (const mode of ["draft-pr", "pr"])
-    assert.equal(render(mode)["permission-mode"], "auto", mode);
   assert.equal(renderedVerify["block-outside-reads"], true);
 
   assert.equal(
