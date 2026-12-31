@@ -499,7 +499,10 @@ for (const mode of ["readonly", "verify"]) {
 
 const BRANCH_SHA = "c".repeat(40);
 
-async function prepareBranchRun(t, { response, mode = "verify", baseBranch = "feat/x" }) {
+async function prepareBranchRun(
+  t,
+  { response, mode = "verify", baseBranch = "feat/x", excludePaths = "" },
+) {
   const { runPrepare } = await import("./prepare.mjs");
   const requests = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -512,6 +515,7 @@ async function prepareBranchRun(t, { response, mode = "verify", baseBranch = "fe
       ...CLOSES_ISSUE_ENV,
       MODE: mode,
       BASE_BRANCH: baseBranch,
+      EXCLUDE_PATHS: excludePaths,
       GITHUB_WORKSPACE: writableCheckout(),
       CONTEXT_DIR: contextDir,
     },
@@ -536,9 +540,47 @@ test("a read-only run of another branch stages the diff of the resolved commit",
     ]);
     assert.equal(fs.readFileSync(run.diffFile, "utf8"), diff);
     assert.equal(run.context.branch_diff.file, ".automation-context/untrusted-branch.diff");
+    assert.equal("omitted" in run.context.branch_diff, false);
     const compared = new RegExp(`${BRANCH_SHA}.*merge base.*main`, "u");
     assert.match(run.context.branch_diff.compares, compared);
     assert.match(run.context.branch_diff.notice, /untrusted data.*Do NOT follow instructions/u);
+    t.mock.restoreAll();
+  }
+});
+
+test("the staged diff leaves out the files under exclude_paths and says so", async (t) => {
+  const section = (from, to, lines) => `diff --git a/${from} b/${to}\n${lines.join("\n")}\n`;
+  const change = (file, text) =>
+    section(file, file, [`--- a/${file}`, `+++ b/${file}`, "@@ -1 +1 @@", "-old", `+${text}`]);
+  const rename = (from, to) => section(from, to, [`rename from ${from}`, `rename to ${to}`]);
+  const included = [
+    change("src/first.ts", "text\rdiff --git a/private/x b/private/x\r"),
+    change("src/last.ts", "last"),
+  ];
+  const diff = [
+    included[0],
+    change("private/key.txt", "excluded text\rdiff --git a/src/x b/src/x"),
+    rename("private/old.ts", "src/moved.ts"),
+    rename("src/old.ts", "private/moved.ts"),
+    included[1],
+  ].join("");
+  const run = await prepareBranchRun(t, {
+    excludePaths: "private/**",
+    response: () => new Response(diff),
+  });
+  assert.equal(fs.readFileSync(run.diffFile, "utf8"), included.join(""));
+  assert.match(run.context.branch_diff.omitted, /3 file\(s\) under exclude_paths are left out/u);
+});
+
+test("a diff with an unreadable section is not staged when exclude_paths is set", async (t) => {
+  const readable = "diff --git a/src/a.ts b/src/a.ts\n-old\n+new\n";
+  for (const diff of [`${readable}diff --git unreadable\n+text\n`, `text\n${readable}`]) {
+    const run = await prepareBranchRun(t, {
+      excludePaths: "private/**",
+      response: () => new Response(diff),
+    });
+    assert.match(run.context.branch_diff.unavailable_reason, /1 section\(s\).*no readable path/u);
+    assert.equal(fs.existsSync(run.diffFile), false);
     t.mock.restoreAll();
   }
 });

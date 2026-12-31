@@ -42,7 +42,9 @@ export {
   extractTouchedPathsFromPatch,
   findExcludedPatchPaths,
   inspectPatchPaths,
+  omitExcludedPatchBlocks,
   type ParsedPatchPaths,
+  type PatchWithoutExcludedPaths,
 } from "./ad-hoc-patch.ts";
 export {
   ALLOWED_PREFETCH_HOSTS,

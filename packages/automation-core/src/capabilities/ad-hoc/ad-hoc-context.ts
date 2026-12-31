@@ -98,6 +98,15 @@ export interface AdHocPrepareInput {
   readonly openPrCount?: number | undefined;
 }
 
+type AdHocBranchDiff =
+  | {
+      readonly compares: string;
+      readonly file: string;
+      readonly omitted?: string;
+      readonly notice: string;
+    }
+  | { readonly compares: string; readonly unavailable_reason: string };
+
 export interface AdHocContextEnvelope {
   readonly schema_version: 1;
   readonly capability: AdHocCapability;
@@ -121,6 +130,7 @@ export interface AdHocContextEnvelope {
     readonly min_sigma: number;
     readonly min_samples: number;
   };
+  readonly branch_diff?: AdHocBranchDiff;
 }
 
 export interface AdHocPrepareDecision {
