@@ -6,9 +6,9 @@ import { pathToFileURL } from "node:url";
 import { appendGithubOutputRaw } from "#automation-core/runtime";
 import { REPO_CODE_STATIC_ANALYSIS_TOOLS, STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 
+import { runArchitecturePayloadAction } from "./stage-architecture-payloads.mjs";
 import { stageOwnerStops } from "./stage-owner-stops.mjs";
 import { runPrPayloadAction } from "./stage-pr-payloads.mjs";
-import { runScanMutationPayloadAction } from "./stage-scan-mutation-payloads.mjs";
 
 const CHECKS = [
   "change-detection",
@@ -240,7 +240,7 @@ const STAGERS = new Map([
 ]);
 
 export function stageWorkflowPayload(kind, env = process.env) {
-  const output = runPrPayloadAction(kind, env) ?? runScanMutationPayloadAction(kind, env);
+  const output = runPrPayloadAction(kind, env) ?? runArchitecturePayloadAction(kind, env);
   if (kind === "diff-meta-base-sha") return output;
   if (output !== null) {
     appendGithubOutputRaw(output, env.GITHUB_OUTPUT);

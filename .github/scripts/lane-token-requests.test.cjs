@@ -10,7 +10,6 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(__dirname, "..", "workflows");
 const LANE_NAMES_THAT_DIFFER = {
-  "run-mutation-tests.yml": "automations",
   "scan-architecture.yml": "architecture",
 };
 

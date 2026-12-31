@@ -129,14 +129,6 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageExecutionConfig
     schema:
       "packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.schema.json",
   }),
-  "mutation-testing": Object.freeze({
-    enabled: true,
-    profile: Object.freeze({ capabilityTier: "balanced" }),
-    effort: "medium",
-    maxTurns: 30,
-    prompt: "packages/automation-core/src/capabilities/mutation-testing/mutation-test.md",
-    schema: "packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json",
-  }),
   "ad-hoc": Object.freeze({
     enabled: true,
     profile: Object.freeze({ capabilityTier: "balanced" }),

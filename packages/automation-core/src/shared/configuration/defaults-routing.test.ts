@@ -26,7 +26,6 @@ test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, opt-in pre-push clean
   assert.equal(DEFAULT_STAGE_ROUTING["code-review"]?.maxTurns, 35);
   assert.equal(DEFAULT_STAGE_ROUTING["security-review"]?.maxTurns, 40);
   assert.equal(DEFAULT_STAGE_ROUTING["merge-risk-classifier"]?.maxTurns, 20);
-  assert.equal(DEFAULT_STAGE_ROUTING["mutation-testing"]?.maxTurns, 30);
   assert.equal(DEFAULT_STAGE_ROUTING.exploration?.maxTurns, 40);
   assert.equal(DEFAULT_STAGE_ROUTING["code-simplification"]?.maxTurns, 45);
   assert.equal(DEFAULT_STAGE_ROUTING["code-tidying"]?.maxTurns, 35);
@@ -66,7 +65,6 @@ test("each default stage names its level", () => {
     "code-simplification": "balanced",
     "code-tidying": "balanced",
     "architecture-scanning": "strong",
-    "mutation-testing": "balanced",
     "ad-hoc": "balanced",
   });
   assert.equal(DEFAULT_STAGE_ROUTING["code-review"]?.effort, "medium");

@@ -93,7 +93,7 @@ function openManagedSettingsFd(
     }
     throw new SecurityGuardError(
       "MANAGED_SETTINGS_INVALID",
-      `${filePath} is missing: run the apply-claude-managed-settings action before runner isolation`,
+      `${filePath} is missing: write a root-owned managed settings file there before runner isolation`,
     );
   }
 }

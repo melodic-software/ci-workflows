@@ -2,7 +2,6 @@ const admission = () => import("../../scripts/automation-admission-ops.mjs");
 const architecture = () => import("../../scripts/automation-architecture-ops.mjs");
 const investigationFailure = () => import("../../scripts/automation-investigation-failure.mjs");
 const investigation = () => import("../../scripts/automation-investigation-ops.mjs");
-const mutation = () => import("../../scripts/automation-mutation-ops.mjs");
 const prReview = () => import("../../scripts/automation-pr-review-ops.mjs");
 const prReviewApproval = () => import("../../scripts/find-approval-environment.mjs");
 const prReviewOwnerRelease = () => import("../../scripts/collect-owner-release.mjs");
@@ -40,7 +39,6 @@ export const OPERATIONS = Object.freeze({
     (await investigation()).stageInvestigationContext(runtime),
   "investigation:stage-files": async (runtime) =>
     (await investigation()).stageInvestigationFiles(runtime),
-  "mutation:publish-report": async (runtime) => (await mutation()).publishMutationReport(runtime),
   "partitioned-stage:select-pending": async (runtime) =>
     (await partitionedLeg()).selectPendingPartitions(runtime),
   "pr-review:collect-owner-release": async (runtime) =>

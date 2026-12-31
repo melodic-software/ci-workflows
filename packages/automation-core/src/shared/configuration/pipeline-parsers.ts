@@ -4,7 +4,6 @@ import {
   parsePrContractChecksConfig,
 } from "./codeql-pr-contract-parsers.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
-import { MUTATION_KEYS, parseMutationTestingConfig } from "./extension-stage-parsers.ts";
 import { acceptsList, readEnumList, readOptionalStringArray } from "./list-readers.ts";
 import { parseRunChecksConfig } from "./run-checks-parsers.ts";
 import { parseStaticAnalysisChecksConfig } from "./static-analysis-parsers.ts";
@@ -13,7 +12,6 @@ import {
   acceptsObject,
   DEFAULT_THEN_APPLIES,
   type FieldReaders,
-  isPlainObject,
   KEBAB_CASE,
   NON_EMPTY_TEXT,
   parseSection,
@@ -37,8 +35,6 @@ const CHECKS_KEYS: ReadonlySet<string> = new Set([
   "prContract",
   "affectedTestCommand",
   "prePrCommand",
-  "mutation",
-  "mutationTesting",
   "ratchets",
   "customChecks",
   "statefulVerification",
@@ -54,7 +50,6 @@ const AGENT_TOOL_SPEC = {
   otherFix: "delete the entry if agent runs do not need it",
   notAFix: "switching a check on or off here, because this list only names what agent runs install",
 };
-const MUTATION_CHECK_KEYS: ReadonlySet<string> = new Set(MUTATION_KEYS);
 const CUSTOM_CHECK_KEYS: ReadonlySet<string> = new Set(["id", "command", "mode", "paths"]);
 const STATEFUL_VERIFICATION_KEYS: ReadonlySet<string> = new Set(["command", "mode", "seedFlag"]);
 const REVIEWERS_KEYS: ReadonlySet<string> = new Set(["trustedBots"]);
@@ -178,35 +173,6 @@ function parseStatefulVerification(
   return { command: command.trim(), mode, ...(seedFlag === undefined ? {} : { seedFlag }) };
 }
 
-function parseChecksMutationSections(
-  raw: Readonly<Record<string, unknown>>,
-  rejections: Rejection[],
-): Pick<ResolvedAutomationConfig["checks"], "mutation" | "mutationTesting"> {
-  for (const section of ["mutation", "mutationTesting"] as const) {
-    const settings = raw[section];
-    if (isPlainObject(settings)) {
-      rejectUnknownKeys(
-        settings,
-        MUTATION_CHECK_KEYS,
-        `checks.${section}`,
-        rejections,
-        "mutation property",
-      );
-    }
-  }
-  const mutation = parseMutationTestingConfig(raw.mutation, "checks.mutation", rejections);
-  const mutationTesting = parseMutationTestingConfig(
-    raw.mutationTesting,
-    "checks.mutationTesting",
-    rejections,
-    mutation,
-  );
-  return {
-    ...(mutation === undefined ? {} : { mutation }),
-    ...(mutationTesting === undefined ? {} : { mutationTesting }),
-  };
-}
-
 export function parseChecksConfig(
   raw: unknown,
   rejections: Rejection[],
@@ -229,7 +195,6 @@ export function parseChecksConfig(
   const prContract = parsePrContractChecksConfig(raw.prContract, rejections);
   const affectedTestCommand = readOptionalString(raw, "affectedTestCommand", "checks", rejections);
   const prePrCommand = readOptionalString(raw, "prePrCommand", "checks", rejections);
-  const mutations = parseChecksMutationSections(raw, rejections);
   const customChecks = parseCustomChecks(raw.customChecks, rejections);
   const statefulVerification = parseStatefulVerification(raw.statefulVerification, rejections);
 
@@ -242,7 +207,6 @@ export function parseChecksConfig(
     ...(prContract === undefined ? {} : { prContract }),
     ...(affectedTestCommand === undefined ? {} : { affectedTestCommand }),
     ...(prePrCommand === undefined ? {} : { prePrCommand }),
-    ...mutations,
     customChecks,
     ...(statefulVerification === undefined ? {} : { statefulVerification }),
   };
