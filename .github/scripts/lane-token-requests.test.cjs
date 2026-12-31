@@ -9,9 +9,7 @@ const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(__dirname, "..", "workflows");
-const LANE_NAMES_THAT_DIFFER = {
-  "scan-architecture.yml": "architecture",
-};
+const LANE_NAMES_THAT_DIFFER = { "scan-architecture.yml": "architecture" };
 
 const laneRequests = fs
   .readdirSync(WORKFLOWS_DIR)

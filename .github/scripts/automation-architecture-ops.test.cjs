@@ -101,9 +101,7 @@ test("automation-architecture-ops fetches open issues and publishes proposals", 
       },
     },
   };
-  const context = {
-    repo: { owner: "melodic-software", repo: "ci-workflows" },
-  };
+  const context = { repo: { owner: "melodic-software", repo: "ci-workflows" } };
 
   await fetchOpenArchitectureIssues({
     github: mockGithub,

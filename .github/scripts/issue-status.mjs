@@ -19,10 +19,7 @@ async function setOpenIssueStatus({ github, context, core, issueNumber, onlyFrom
     if (issue.state === "closed") return "closed";
     if (onlyFrom && (issue.status?.name ?? issue.status) !== onlyFrom) return "kept";
     // Why: the status goes alone: if GitHub cannot save it, it drops the other changes too.
-    const { data } = await github.request(`PATCH ${ISSUE_ROUTE}`, {
-      ...request,
-      status,
-    });
+    const { data } = await github.request(`PATCH ${ISSUE_ROUTE}`, { ...request, status });
     if ((data?.status?.name ?? data?.status) === status) return "set";
     warn("GitHub answered without it.");
   } catch (error) {
