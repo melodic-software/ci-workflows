@@ -270,7 +270,6 @@ export function buildResolvedConfigOutputs(params: {
       : "",
     "reviewers-trusted-bots": JSON.stringify(params.config.reviewers.trustedBots),
     "check-tools": JSON.stringify(params.config.checks.tools),
-    "checks-pre-pr-command": params.config.checks.prePrCommand ?? "",
     "setup-pre-sandbox-command": params.setup.preSandboxCommand,
     "setup-pre-sandbox-script-sha256": params.setup.scriptSha256,
     "setup-trusted-ref": params.setup.trustedRef,

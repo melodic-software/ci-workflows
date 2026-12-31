@@ -90,7 +90,7 @@ test("partitioned stage always selects both problem fields from the winning leg"
   }
 });
 
-test("unblock forwards verifier and agent JSON to distinct inputs", () => {
+test("unblock forwards the agent problem JSON", () => {
   const job = workflow("unblock-pull-request.yml").jobs["publish-unblock"];
   const options = job.steps.find(({ id }) => id === "publish").with["options-json"];
   const result = JSON.parse(
@@ -99,13 +99,11 @@ test("unblock forwards verifier and agent JSON to distinct inputs", () => {
         "unblock-pr": {
           outputs: { "harness-problems": "1", "harness-problems-json": '["agent"]' },
         },
-        "verify-unblock": { outputs: { "harness-problems-json": '["verifier"]' } },
         "push-unblock": { outputs: { "resolved-thread-count": "" } },
       },
     }),
   );
   assert.equal(result["harness-problems-json"], '["agent"]');
-  assert.equal(result["verify-harness-problems-json"], '["verifier"]');
   assert.equal(result["resolved-thread-count"], "");
 });
 

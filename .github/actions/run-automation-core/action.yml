@@ -208,9 +208,6 @@ outputs:
   check-tools:
     description: JSON array of configured check tools from `automation.json`.
     value: ${{ steps.run.outputs.check-tools }}
-  checks-pre-pr-command:
-    description: Configured `checks.prePrCommand` parity check command from `automation.json`, or empty.
-    value: ${{ steps.run.outputs.checks-pre-pr-command }}
   setup-pre-sandbox-command:
     description: Configured `setup.preSandboxCommand` repo-local pre-sandbox bootstrap command from trusted default-branch `automation.json`, or empty when unset or when the stage does not run setup.
     value: ${{ steps.run.outputs.setup-pre-sandbox-command }}

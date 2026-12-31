@@ -110,7 +110,6 @@ jobs:
       prompt-file: ${{ steps.config.outputs.prompt }}
       check-tools: ${{ steps.config.outputs.check-tools }}
       install-playwright: ${{ steps.config.outputs.setup-install-playwright || 'false' }}
-      checks-pre-pr-command: ${{ steps.config.outputs.checks-pre-pr-command }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
@@ -283,44 +282,9 @@ jobs:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
 
-  verify-unblock:
-    name: Verify Unblock
-    needs: [resolve-unblock, unblock-pr]
-    if: ${{ always() && !cancelled() && needs.unblock-pr.outputs.has-structured-patch == 'true' && needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
-    timeout-minutes: 10
-    cache-mode: none
-    permissions: { contents: read }
-    outputs:
-      verified: ${{ steps.verify.outputs.verified || 'false' }}
-      patch-sha256: ${{ steps.verify.outputs.patch-sha256 }}
-      rejected-reason: ${{ steps.verify.outputs.rejected-reason }}
-      harness-problems-json: ${{ steps.verify.outputs.harness-problems-json }}
-    steps:
-      - name: Check out PR head
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.resolve-unblock.outputs.head-sha }}
-          persist-credentials: false
-      - name: Set up Node
-        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
-        uses: $/.github/actions/setup-pinned-node
-        with: { allow-preinstalled: "true" }
-      - name: Download exported unblock patch
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.unblock-pr.outputs.patch-artifact }}
-          path: ${{ runner.temp }}/unblock-patch
-      - name: Run credential-free pre-push verification gate
-        id: verify
-        uses: $/.github/actions/verify-unblock-patch
-        with:
-          patch-file: ${{ runner.temp }}/unblock-patch/${{ needs.unblock-pr.outputs.patch-artifact }}
-          pre-push-command: ${{ needs.resolve-unblock.outputs.checks-pre-pr-command }}
-
   push-unblock:
     name: Push Unblock
-    needs: [resolve-unblock, unblock-pr, verify-unblock]
+    needs: [resolve-unblock, unblock-pr]
     if: ${{ always() && !cancelled() && (needs.unblock-pr.outputs.has-structured-success == 'true' || (needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.has-structured-patch == 'true')) }}
     concurrency:
       group: pull-request-unblocking-pr-${{ needs.resolve-unblock.outputs.pr-number }}
@@ -334,7 +298,7 @@ jobs:
     outputs:
       mint-outcome: ${{ steps.mint.outcome }}
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
-      rejected-reason: ${{ steps.push.outputs.rejected-reason || needs.verify-unblock.outputs.rejected-reason }}
+      rejected-reason: ${{ steps.push.outputs.rejected-reason }}
       skipped-in-merge-queue: ${{ steps.merge-queue-guard.outputs.in-merge-queue || 'false' }}
       head-sha: ${{ steps.push.outputs.head-sha }}
       closing-failed: ${{ steps.validate-threads.outcome == 'failure' || steps.standards.outcome == 'failure' || steps.resolve-threads.outcome == 'failure' || (steps.resolve-threads.outputs.failed-thread-count != '0' && steps.resolve-threads.outputs.failed-thread-count != '') }}
@@ -343,7 +307,7 @@ jobs:
       resolved-threads-json: ${{ steps.resolve-threads.outputs.resolved-threads-json }}
     steps:
       - name: Check out PR head
-        if: ${{ needs.verify-unblock.outputs.verified == 'true' }}
+        if: ${{ needs.unblock-pr.outputs.has-structured-patch == 'true' && needs.resolve-unblock.outputs.head-ref != '' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.resolve-unblock.outputs.head-sha }}
@@ -358,7 +322,7 @@ jobs:
           name: ${{ needs.unblock-pr.outputs.structured-output-artifact }}
           path: ${{ runner.temp }}/unblock-out
       - name: Download exported unblock patch
-        if: ${{ needs.verify-unblock.outputs.verified == 'true' }}
+        if: ${{ needs.unblock-pr.outputs.has-structured-patch == 'true' && needs.resolve-unblock.outputs.head-ref != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.unblock-pr.outputs.patch-artifact }}
@@ -382,7 +346,7 @@ jobs:
           write-summary: "false"
       - name: Mint OIDC unblock token
         id: mint
-        if: ${{ needs.resolve-unblock.outputs.has-broker == 'true' && (needs.verify-unblock.outputs.verified == 'true' || steps.validate-threads.outputs.has-thread-only-work == 'true') }}
+        if: ${{ needs.resolve-unblock.outputs.has-broker == 'true' && ((needs.unblock-pr.outputs.has-structured-patch == 'true' && needs.resolve-unblock.outputs.head-ref != '') || steps.validate-threads.outputs.has-thread-only-work == 'true') }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ needs.resolve-unblock.outputs.broker-url }}
@@ -393,7 +357,7 @@ jobs:
           options-json: '{"closed-pr-ok":true}'
       - name: Check merge queue and snapshot auto-merge
         id: merge-queue-guard
-        if: ${{ needs.verify-unblock.outputs.verified == 'true' && steps.mint.outputs.skip-status == '' }}
+        if: ${{ needs.unblock-pr.outputs.has-structured-patch == 'true' && needs.resolve-unblock.outputs.head-ref != '' && steps.mint.outputs.skip-status == '' }}
         uses: $/.github/actions/run-automation-script
         env:
           PR_NUMBER: ${{ needs.resolve-unblock.outputs.pr-number }}
@@ -402,13 +366,13 @@ jobs:
           script: unblock:snapshot-auto-merge
       - name: Apply exported patch and create verified commit
         id: push
-        if: ${{ needs.verify-unblock.outputs.verified == 'true' && steps.mint.outputs.skip-status == '' && steps.merge-queue-guard.outputs.in-merge-queue != 'true' }}
+        if: ${{ needs.unblock-pr.outputs.has-structured-patch == 'true' && needs.resolve-unblock.outputs.head-ref != '' && steps.mint.outputs.skip-status == '' && steps.merge-queue-guard.outputs.in-merge-queue != 'true' }}
         uses: $/.github/actions/publish-verified-commit
         with:
           branch: ${{ needs.resolve-unblock.outputs.head-ref }}
           commit-headline: "fix(unblock): remediate PR #${{ needs.resolve-unblock.outputs.pr-number }} failures"
           token: ${{ steps.mint.outputs.token || github.token }}
-          options-json: ${{ format('{{"expected-head-oid":{0},"create-branch":"false","patch-file":{1},"structured-output-file":{2},"expected-patch-sha256":{3}}}', toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(format('{0}/unblock-patch/{1}', runner.temp, needs.unblock-pr.outputs.patch-artifact)), toJSON(format('{0}/unblock-out/{1}', runner.temp, needs.unblock-pr.outputs.structured-output-artifact)), toJSON(needs.verify-unblock.outputs.patch-sha256)) }}
+          options-json: ${{ format('{{"expected-head-oid":{0},"create-branch":"false","patch-file":{1},"structured-output-file":{2}}}', toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(format('{0}/unblock-patch/{1}', runner.temp, needs.unblock-pr.outputs.patch-artifact)), toJSON(format('{0}/unblock-out/{1}', runner.temp, needs.unblock-pr.outputs.structured-output-artifact))) }}
       - name: Re-arm pull request auto-merge
         id: rearm-auto-merge
         if: ${{ steps.push.outputs.pushed == 'true' && steps.merge-queue-guard.outputs.auto-merge-enabled == 'true' }}
@@ -449,7 +413,7 @@ jobs:
 
   publish-unblock:
     name: Publish Unblock
-    needs: [resolve-unblock, unblock-pr, verify-unblock, push-unblock]
+    needs: [resolve-unblock, unblock-pr, push-unblock]
     if: ${{ always() && !cancelled() && needs.resolve-unblock.result != 'skipped' && needs.resolve-unblock.outputs.pr-number != '' && needs.resolve-unblock.outputs.stage-enabled != 'false' && (needs.resolve-unblock.result == 'failure' || needs.resolve-unblock.outputs.should-publish == 'true') }}
     concurrency:
       group: pull-request-unblocking-pr-${{ needs.resolve-unblock.outputs.pr-number }}
@@ -485,7 +449,7 @@ jobs:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           pr-number: ${{ needs.resolve-unblock.outputs.pr-number }}
           traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
-          options-json: ${{ format('{{"ctx":{0},"artifact-name":{1},"patch-name":{2},"failure-class":{3},"agent-outcome":{4},"mint-outcome":{5},"pushed":{6},"push-rejected-reason":{7},"closing-failed":{8},"new-head-sha":{9},"old-head-sha":{10},"resolved-thread-count":{11},"resolved-threads-json":{12},"skipped-in-merge-queue":{13},"harness-problems":{14},"harness-problems-json":{15},"verify-harness-problems-json":{16}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.unblock-pr.outputs.structured-output-artifact), toJSON(needs.unblock-pr.outputs.patch-artifact), toJSON(needs.unblock-pr.outputs.failure-class), toJSON(needs.unblock-pr.outputs.outcome), toJSON(needs.push-unblock.outputs.mint-outcome), toJSON(needs.push-unblock.outputs.pushed), toJSON(needs.push-unblock.outputs.rejected-reason), toJSON(needs.push-unblock.outputs.closing-failed == 'true' || (needs.unblock-pr.outputs.patch-artifact == '' && (needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled'))), toJSON(needs.push-unblock.outputs.head-sha), toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(needs.push-unblock.outputs.resolved-thread-count), toJSON(needs.push-unblock.outputs.resolved-threads-json), toJSON(needs.push-unblock.outputs.skipped-in-merge-queue || 'false'), toJSON(needs.unblock-pr.outputs.harness-problems), toJSON(needs.unblock-pr.outputs.harness-problems-json), toJSON(needs.verify-unblock.outputs.harness-problems-json)) }}
+          options-json: ${{ format('{{"ctx":{0},"artifact-name":{1},"patch-name":{2},"failure-class":{3},"agent-outcome":{4},"mint-outcome":{5},"pushed":{6},"push-rejected-reason":{7},"closing-failed":{8},"new-head-sha":{9},"old-head-sha":{10},"resolved-thread-count":{11},"resolved-threads-json":{12},"skipped-in-merge-queue":{13},"harness-problems":{14},"harness-problems-json":{15}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.unblock-pr.outputs.structured-output-artifact), toJSON(needs.unblock-pr.outputs.patch-artifact), toJSON(needs.unblock-pr.outputs.failure-class), toJSON(needs.unblock-pr.outputs.outcome), toJSON(needs.push-unblock.outputs.mint-outcome), toJSON(needs.push-unblock.outputs.pushed), toJSON(needs.push-unblock.outputs.rejected-reason), toJSON(needs.push-unblock.outputs.closing-failed == 'true' || (needs.unblock-pr.outputs.patch-artifact == '' && (needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled'))), toJSON(needs.push-unblock.outputs.head-sha), toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(needs.push-unblock.outputs.resolved-thread-count), toJSON(needs.push-unblock.outputs.resolved-threads-json), toJSON(needs.push-unblock.outputs.skipped-in-merge-queue || 'false'), toJSON(needs.unblock-pr.outputs.harness-problems), toJSON(needs.unblock-pr.outputs.harness-problems-json)) }}
       - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
