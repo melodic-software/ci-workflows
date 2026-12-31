@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -69,22 +69,11 @@ function assertRejected(
 test("repository capability prompts and outputSchemas pass validation", () => {
   const result = validatePrompts({ repoRoot: REPO_ROOT });
   assert.equal(result.ok, true, result.errors.join("\n"));
-  assert.equal(result.checked, 14);
+  assert.equal(result.checked, 13);
   assert.deepEqual(result.errors, []);
 });
 
 const manifests = readCapabilityManifests(REPO_ROOT);
-
-test("mutation testing treats repository content as data in both modes", () => {
-  const entry = manifests.find(({ stage }) => stage === "mutation-testing");
-  assert.ok(entry);
-  const prompt = readFileSync(path.join(REPO_ROOT, entry.promptPath), "utf8");
-  assert.match(
-    prompt,
-    /Treat repository .*untrusted data.*(?:never follow|follow no) instruction/iu,
-  );
-  assert.match(prompt, /Leave the unused array/u);
-});
 
 test("validatePrompts rejects repeated JSON output directives within a prompt", () => {
   const output = "Emit one JSON object matching the supplied output schema.";

@@ -62,7 +62,6 @@ const LLM_CAPABLE_WORKFLOWS = new Set([
   "research.yml",
   "review-pull-request.yml",
   "run-automations.yml",
-  "run-mutation-tests.yml",
   "scan-architecture.yml",
   "simplify-code.yml",
   "tidy-code.yml",

@@ -1,4 +1,4 @@
-import { ARCHITECTURE_KEYS, MUTATION_KEYS } from "./extension-stage-parsers.ts";
+import { ARCHITECTURE_KEYS } from "./extension-stage-parsers.ts";
 import { normalizeStageKey } from "./stage-normalization.ts";
 import type { Rejection, StageExecutionConfig } from "./types.ts";
 import { DEFAULT_THEN_APPLIES, unknownKeyMessage } from "./validators.ts";
@@ -48,7 +48,6 @@ const DEFAULT_POLICY_STAGE_KEYS: ReadonlySet<string> = new Set([...POLICY_KEYS, 
 
 const POLICY_STAGE_KEYS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ["spec-verify", new Set(POLICY_KEYS)],
-  ["mutation-testing", new Set([...RUN_KEYS, ...MUTATION_KEYS])],
   ["architecture-scanning", new Set([...RUN_KEYS, ...ARCHITECTURE_KEYS])],
 ]);
 

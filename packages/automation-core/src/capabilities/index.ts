@@ -28,7 +28,6 @@ export * from "./feedback-ingress/index.ts";
 export * from "./main-health/index.ts";
 export * from "./merge-risk-classifier/index.ts";
 export * from "./merge-risk-policy/index.ts";
-export * from "./mutation-testing/index.ts";
 export * from "./policy-cascade/index.ts";
 export * from "./preview-deploy/index.ts";
 export * from "./pull-request-merging/index.ts";

@@ -30,7 +30,6 @@ const EXPECTED_CAPABILITIES = [
   "main-health",
   "merge-risk-classifier",
   "merge-risk-policy",
-  "mutation-testing",
   "policy-cascade",
   "preview-deploy",
   "pull-request-merging",
