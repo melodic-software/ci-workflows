@@ -79,7 +79,7 @@ test("claude-code driver enforces sandbox settings and blockOutsideReads", () =>
     assert.equal(allowWrite.includes("/"), false);
     assert.ok(denyRead.length > 0);
     assert.deepEqual(denyWrite.slice(0, denyRead.length), denyRead);
-    assert.deepEqual(parsed.sandbox?.network?.allowedDomains, ["*"]);
+    assert.deepEqual(parsed.sandbox?.network?.allowedDomains, ["github.com", "api.github.com"]);
     assert.equal(parsed.permissions?.blockReadsOutsideWorkingDirectories, true);
   } finally {
     sandboxed.cleanup();

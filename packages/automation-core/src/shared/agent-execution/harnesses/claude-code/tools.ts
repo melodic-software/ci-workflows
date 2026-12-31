@@ -65,7 +65,7 @@ export function loadsShell(
 ): boolean {
   const denied = resolveClaudeTools(invocation.disallowedTools ?? []);
   return resolveClaudeLoadedTools(invocation).some(
-    (tool) => SHELL_TOOLS.includes(tool) && !denied.includes(tool),
+    (tool) => SHELL_TOOLS.includes(toolBaseName(tool)) && !denied.includes(toolBaseName(tool)),
   );
 }
 

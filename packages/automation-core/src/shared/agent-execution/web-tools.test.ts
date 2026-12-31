@@ -93,6 +93,7 @@ test("claude-code driver refuses web tools that auto mode would not check, and t
     { ...web, allowedTools: ["WebFetch(domain:example.com)"] },
     { toolProfile: "workspace-edit" as const, sandbox: isolatedSandbox("external") },
     { tools: ["PowerShell", "web"], sandbox: isolatedSandbox("external") },
+    { tools: ["Bash(git *)", "web"], sandbox: isolatedSandbox("external") },
   ]) {
     assert.throws(() => prepareClaude(overrides), refusedWith("WEB_TOOLS_NEED_AUTO_MODE"));
   }

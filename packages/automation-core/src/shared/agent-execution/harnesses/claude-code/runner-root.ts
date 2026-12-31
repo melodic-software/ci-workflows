@@ -116,6 +116,9 @@ export function assertRunnerTempReadBlocked(): void {
   );
 }
 
+// Why: outside auto mode nothing checks what a shell command sends.
+const GITHUB_HOSTS: readonly string[] = Object.freeze(["github.com", "api.github.com"]);
+
 export function buildClaudeSettingsDocument(params: {
   readonly sandboxEnabled: boolean;
   readonly denyRead: readonly string[];
@@ -143,7 +146,7 @@ export function buildClaudeSettingsDocument(params: {
             credentials: {
               envVars: params.secretEnvNames.map((name) => ({ name, mode: "deny" })),
             },
-            network: { allowedDomains: ["*"] },
+            network: { allowedDomains: params.permissionMode === "auto" ? ["*"] : GITHUB_HOSTS },
             filesystem: {
               allowWrite: params.writeLimits.allowed,
               denyRead: params.denyRead,

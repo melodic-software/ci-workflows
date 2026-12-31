@@ -255,7 +255,7 @@ function buildExecutionContext(params: {
       timeoutMs: effectiveTimeoutMs,
       ...(input.maxOutputBytes === undefined ? {} : { maxOutputBytes: input.maxOutputBytes }),
     }),
-    workspaceViolations: [],
+    policyViolations: [],
     extraProblems: [],
   };
 }

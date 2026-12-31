@@ -96,8 +96,7 @@ test("research that opened a page keeps its report, also after single failed req
 
 test("research without working web access fails, names the reason and leaves no report", async () => {
   for (const [reason, events] of [
-    [/permission mode default/u, [init({ permissionMode: "default" }), ...page("1"), end()]],
-    [/without WebFetch and WebSearch/u, [...page("1"), end()]],
+    [/without WebFetch and WebSearch/u, [end()]],
     [/without WebFetch/u, [init({ tools: ["Read", "WebSearch"] }), ...search("1"), end()]],
     [/opened no web page/u, [init(), end()]],
     [/opened no web page/u, [init(), ...search("1"), end()]],
@@ -123,8 +122,16 @@ test("another stage may open no page, but fails when it had web tools outside au
     assert.equal(run.status, "pass", run.problems);
     assert.equal(run.hasReport, true);
   }
-  const run = await runStage("readonly-inspect", [init({ permissionMode: "default" }), end()]);
-  assert.equal(run.status, "error");
-  assert.equal(run.hasReport, false);
-  assert.match(run.problems, /not checked: it ran in permission mode default/u);
+  for (const stage of ["readonly-inspect", "readonly-research"] as const) {
+    for (const [mode, events] of [
+      ["default", [init({ permissionMode: "default" }), end()]],
+      ["undefined", [...page("1"), end()]],
+    ] as const) {
+      const run = await runStage(stage, [...events]);
+      assert.equal(run.status, "fail", mode);
+      assert.equal(run.failureClass, "policy-denied", mode);
+      assert.equal(run.hasReport, false, mode);
+      assert.ok(run.problems.includes(`not checked: it ran in permission mode ${mode}`), mode);
+    }
+  }
 });

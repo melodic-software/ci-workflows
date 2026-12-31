@@ -93,9 +93,11 @@ async function runStage(
   change: (repo: string) => void,
   {
     invocation,
+    startEvent,
     ...input
   }: Partial<Omit<RunAgentPipelineInput, "invocation">> & {
     readonly invocation?: Partial<AgentInvocation>;
+    readonly startEvent?: Readonly<Record<string, unknown>>;
   } = {},
 ) {
   const repo = path.join(root, "repo");
@@ -107,12 +109,12 @@ async function runStage(
       return {
         exitCode: 0,
         stderr: "",
-        stdout: JSON.stringify({
-          type: "result",
-          subtype: "success",
-          num_turns: 1,
-          result: "done",
-        }),
+        stdout: [
+          ...(startEvent === undefined ? [] : [startEvent]),
+          { type: "result", subtype: "success", num_turns: 1, result: "done" },
+        ]
+          .map((event) => JSON.stringify(event))
+          .join("\n"),
       };
     },
   }).run({

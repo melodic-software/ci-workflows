@@ -45,16 +45,14 @@ function readToolBlocks(evidence: WebEvidence, event: Record<string, unknown>): 
   }
 }
 
-function findUncheckedMode({ mode, loaded }: WebEvidence): string | undefined {
-  return mode === "auto" || !WEB_TOOLS.some((tool) => loaded.includes(tool))
+function findUncheckedMode({ mode, loaded, calls }: WebEvidence): string | undefined {
+  const hadWeb = calls.size > 0 || WEB_TOOLS.some((tool) => loaded.includes(tool));
+  return mode === "auto" || !hadWeb
     ? undefined
     : `it ran in permission mode ${String(mode)} instead of auto`;
 }
 
-function findProblem(evidence: WebEvidence): string | undefined {
-  const { loaded, calls, opened, unchecked } = evidence;
-  const uncheckedMode = findUncheckedMode(evidence);
-  if (uncheckedMode !== undefined) return uncheckedMode;
+function findProblem({ loaded, calls, opened, unchecked }: WebEvidence): string | undefined {
   const missing = WEB_TOOLS.filter((tool) => !loaded.includes(tool));
   if (missing.length > 0) return `it started without ${missing.join(" and ")}`;
   if (opened.size === 0) return "it opened no web page";

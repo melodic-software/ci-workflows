@@ -2,7 +2,7 @@
 
 The owner decided that cloud agents may reach what local agents reach, whatever their model and harness; more hardening may follow. So every tool profile loads web search and fetch, and a sandboxed shell reaches every public host.
 
-- **Claude Code** runs these agents in auto mode, which checks each web request and shell command. The driver refuses web tools without that check, and a run that started in another mode fails.
+- **Claude Code** runs these agents in auto mode, which checks each web request and shell command. The driver refuses web tools without that check, and a run that started in another mode fails and hands over neither a report nor a patch. Outside auto mode, a shell reaches only GitHub.
 - **Codex** searches live, and its network proxy filters shell traffic. A permission profile hides its login file.
 - **Gemini CLI** has the web tools but no shell. The driver approves them ahead, because its plan mode refuses `web_fetch` without a person.
 
