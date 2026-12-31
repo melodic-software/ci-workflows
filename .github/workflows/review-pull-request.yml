@@ -217,6 +217,7 @@ jobs:
       auto-resolved-threads: ${{ steps.publish.outputs.auto-resolved-threads }}
       pipeline-outcome: ${{ steps.publish.outputs.pipeline-outcome }}
       approval-environment: ${{ steps.publish.outputs.approval-environment }}
+      review-status-required: ${{ steps.publish.outputs.review-status-required }}
       mint-skip-status: ${{ steps.mint.outputs.skip-status }}
       traceparent: ${{ steps.publish.outputs.traceparent }}
     steps:
@@ -317,7 +318,11 @@ jobs:
   merge-pull-request:
     name: Merge Pull Request
     needs: [resolve-pr-context, publish-pipeline-verdict]
-    if: ${{ needs.resolve-pr-context.outputs.stage == 'all' && !cancelled() && needs.resolve-pr-context.outputs.run-auto-merge == 'true' && github.event_name == 'workflow_dispatch' && needs.publish-pipeline-verdict.outputs.mint-skip-status != 'skipped-pr-closed' }}
+    if: >-
+      ${{ !cancelled() && needs.resolve-pr-context.outputs.run-auto-merge == 'true'
+      && (github.event_name == 'workflow_dispatch' || needs.publish-pipeline-verdict.outputs.review-status-required == 'true'
+      || needs.resolve-pr-context.outputs.merge-enabled == 'false')
+      && needs.publish-pipeline-verdict.outputs.mint-skip-status != 'skipped-pr-closed' }}
     permissions:
       contents: read
       id-token: write
