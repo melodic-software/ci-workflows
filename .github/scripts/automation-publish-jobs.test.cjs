@@ -309,7 +309,7 @@ for (const { file, publishName, marker, env } of [
   });
 }
 
-test("only the work selection asks for a second lane token", () => {
+test("every workflow job asks for at most one lane token", () => {
   const mintingJobs = fs
     .readdirSync(WORKFLOWS_DIR)
     .filter((file) => /\.ya?ml$/u.test(file))
@@ -322,10 +322,9 @@ test("only the work selection asks for a second lane token", () => {
     )
     .filter(({ mints }) => mints > 0);
   assert.ok(mintingJobs.length >= SPLITS.length * 2);
-  // Why: issue #2615 gives the selection a second token, because its first cannot write issues.
   assert.deepEqual(
     mintingJobs.filter(({ mints }) => mints > 1),
-    [{ job: "implement-work-item.yml:select-work-slot", mints: 2 }],
+    [],
   );
 });
 

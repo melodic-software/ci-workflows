@@ -115,7 +115,7 @@ const GATES = {
     jobs: { "explore-issue": ".outputs.run-explore == 'true'", "publish-investigation": ENABLED },
   },
   "implement-work-item.yml": {
-    steps: [...Array(3).fill(STAGE_ON), ...Array(6).fill(ISSUE_SELECTED)],
+    steps: [...Array(3).fill(STAGE_ON), ...Array(5).fill(ISSUE_SELECTED)],
     jobs: {
       "implement-issue": SELECTED,
       "push-work": SELECTED,

@@ -148,7 +148,7 @@ jobs:
           write-summary: "false"
           options-json: ${{ format('{{"entity-kind":"issue","entity-id":{0}}}', toJSON(steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id || github.run_id)) }}
 
-      - name: Mint OIDC selection read token
+      - name: Mint OIDC selection token
         id: mint
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
@@ -156,7 +156,7 @@ jobs:
           broker-url: ${{ steps.opts.outputs.broker-url }}
           broker-audience: ${{ steps.opts.outputs.broker-audience }}
           lane: implement-work-item
-          activity: resolve-issue
+          activity: open-pr
           allow-kill-switch-skip: "true"
 
       - name: Download standards
@@ -277,17 +277,6 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
-      - name: Mint OIDC work start token
-        id: start-mint
-        if: ${{ steps.allocate.outputs.selected-issue != '' && steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}
-        continue-on-error: true
-        uses: $/.github/actions/request-lane-token
-        with:
-          broker-url: ${{ steps.opts.outputs.broker-url }}
-          broker-audience: ${{ steps.opts.outputs.broker-audience }}
-          lane: implement-work-item
-          activity: open-pr
-
       - name: Set the issue to In progress and remove own assignments
         if: ${{ steps.allocate.outputs.selected-issue != '' }}
         continue-on-error: true
@@ -295,7 +284,7 @@ jobs:
         env:
           SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
         with:
-          github-token: ${{ steps.start-mint.outputs.token || github.token }}
+          github-token: ${{ steps.mint.outputs.token || github.token }}
           script: work:start-issue
 
       - name: Revoke selection lane token
@@ -305,14 +294,6 @@ jobs:
         uses: $/.github/actions/delete-lane-token
         with:
           token: ${{ steps.mint.outputs.token }}
-
-      - name: Revoke work start lane token
-        if: ${{ always() && steps.start-mint.outputs.token != '' }}
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: $/.github/actions/delete-lane-token
-        with:
-          token: ${{ steps.start-mint.outputs.token }}
 
   implement-issue:
     name: Implement Issue

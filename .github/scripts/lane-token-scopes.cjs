@@ -230,7 +230,7 @@ function readsOfStep(step, token) {
 }
 
 function permissionsOf(token, job) {
-  if (/steps\.(?:start-)?mint\.outputs\.token/u.test(token)) return LANES_APP_PERMISSIONS;
+  if (token.includes("steps.mint.outputs.token")) return LANES_APP_PERMISSIONS;
   return /^\$\{\{ *github\.token *\}\}$/u.test(token) ? job.permissions : null;
 }
 

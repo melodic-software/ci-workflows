@@ -112,15 +112,15 @@ for (const [name, patch] of [
   });
 }
 
-test("the selection ends by setting the status with a second token that can fail", () => {
+test("the selection ends by setting the status with its one token, which cannot change code", () => {
   const { steps } = jobs["select-work-slot"];
-  const [mint, start, ...revokes] = steps.slice(-4);
+  const mint = steps.find(({ id }) => id === "mint");
+  const [start, revoke] = steps.slice(-2);
   assert.equal(mint.with.activity, "open-pr");
-  assert.equal(mint["continue-on-error"], true);
   assert.equal(start.with.script, "work:start-issue");
   assert.equal(start["continue-on-error"], true);
-  assert.match(start.with["github-token"], /steps\.start-mint\.outputs\.token/u);
-  assert.equal(revokes.length, 2);
+  assert.match(start.with["github-token"], /steps\.mint\.outputs\.token/u);
+  assert.match(revoke.with.token, /steps\.mint\.outputs\.token/u);
   for (const [selected, runs] of [
     ["7", true],
     ["", false],
