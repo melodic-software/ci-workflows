@@ -7,6 +7,10 @@
       "reason": "The prompt of a capability, which its manifest names."
     },
     {
+      "glob": ".github/actions/prepare-investigation/instructions/**",
+      "reason": "The prompts of an investigation, which its action loads by name."
+    },
+    {
       "glob": "packages/automation-core/prompts/upstream/*.md",
       "reason": "Prompts pinned from agent-prompts."
     },

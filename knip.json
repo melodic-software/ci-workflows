@@ -24,6 +24,7 @@
         ".github/actions/report-dead-suppressions/report.cjs",
         ".github/actions/report-failure-issue/report.cjs",
         ".github/actions/report-harness-problem/report.cjs",
+        ".github/actions/report-investigation/post.mjs",
         ".github/actions/report-lane-outcome/report.cjs",
         ".github/actions/report-outside-line/report.cjs",
         ".github/actions/ruff/target-version.mjs",

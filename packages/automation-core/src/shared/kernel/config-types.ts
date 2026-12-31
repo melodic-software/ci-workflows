@@ -17,6 +17,8 @@ import type {
   AuthMode,
   EffortLevel,
   HarnessId,
+  InvestigationActivity,
+  InvestigationSource,
   ModelLevel,
   ProviderId,
   SecretProvider,
@@ -268,6 +270,8 @@ export interface WorkAdmissionConfig {
 export interface InvestigationConfig {
   readonly enabled: boolean;
   readonly branchPrefix: string;
+  readonly activities: readonly InvestigationActivity[];
+  readonly sources: readonly InvestigationSource[];
 }
 
 export interface DiscoveryConfig {

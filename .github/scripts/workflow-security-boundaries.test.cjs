@@ -53,6 +53,7 @@ const LLM_CAPABLE_WORKFLOWS = new Set([
   "ad-hoc-agent.yml",
   "explore.yml",
   "implement-work-item.yml",
+  "investigate.yml",
   "maintenance-run-review-evals.yml",
   "on-ad-hoc-agent.yml",
   "on-automation-event.yml",
@@ -71,6 +72,7 @@ const LLM_CAPABLE_WORKFLOWS = new Set([
 const LLM_STEP_JOBS = new Set([
   "_execute-agent.yml#run-agent",
   "_resolve-pr-context.yml#resolve-pr-context",
+  "investigate.yml#investigate",
   "maintenance-run-review-evals.yml#run-live-review-evals",
 ]);
 

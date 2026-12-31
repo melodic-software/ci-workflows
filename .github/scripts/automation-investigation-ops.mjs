@@ -117,6 +117,7 @@ export async function stageInvestigationContext({
     ...(env.INVESTIGATION_BRANCH ? { investigation_branch: env.INVESTIGATION_BRANCH } : {}),
     ...readIssueText(corePkg, issue, core, trustedList),
     ...(web && !web.botText ? {} : { labels: readLabelNames(issue.labels) }),
+    issue_type: web ? undefined : issue.type?.name,
     comments,
     comments_not_shown: rawComments.length - comments.length,
     ...(stagedArtifacts.length > 0 ? { staged_artifacts: stagedArtifacts } : {}),

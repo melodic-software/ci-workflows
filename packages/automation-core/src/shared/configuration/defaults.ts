@@ -1,3 +1,5 @@
+import { INVESTIGATION_ACTIVITIES, INVESTIGATION_SOURCES } from "#shared/kernel/index.ts";
+
 import { toolsForLanguages } from "./agent-tools.ts";
 import { DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING } from "./defaults-routing.ts";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "./extension-stage-parsers.ts";
@@ -62,7 +64,12 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   pipeline: { executionMode: "parallel", stageOrder: DEFAULT_PR_PIPELINE_STAGE_ORDER },
   capabilities: {},
   workAdmission: { enabled: true, lowWater: 1, highWater: 3, bypassTags: [], scopeMemoryPaths: [] },
-  investigation: { enabled: true, branchPrefix: "investigation/item-" },
+  investigation: {
+    enabled: true,
+    branchPrefix: "investigation/item-",
+    activities: INVESTIGATION_ACTIVITIES,
+    sources: INVESTIGATION_SOURCES,
+  },
   discovery: { crossRepoRead: false },
   implementation: { inlineRefine: { enabled: false } },
   simplification: {

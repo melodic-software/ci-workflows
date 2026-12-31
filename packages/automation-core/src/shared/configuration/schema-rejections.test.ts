@@ -99,6 +99,16 @@ const REJECTED: readonly (readonly [string, object, string])[] = [
     "investigation.enabled",
   ],
   [
+    "an unknown investigation activity",
+    { ...VERSION_1, investigation: { activities: ["exploring"] } },
+    "investigation.activities[0]",
+  ],
+  [
+    "an unknown investigation source",
+    { ...VERSION_1, investigation: { sources: ["code"] } },
+    "investigation.sources[0]",
+  ],
+  [
     "an implementation that is not an object",
     { ...VERSION_1, implementation: true },
     "implementation",

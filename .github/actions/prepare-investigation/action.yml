@@ -1,0 +1,81 @@
+name: Prepare Investigation
+description: >-
+  Turn the staged context of an issue and the settings of its repository into
+  the input folder of one investigation: `input.json` with the open questions,
+  the instructions of the allowed activities and the schema of the result. If
+  there is nothing to do, write no folder and name the reason.
+
+inputs:
+  trigger-reason:
+    description: Reason output of check-trusted-trigger; only `ok` starts an investigation.
+    required: true
+  context-file:
+    description: Path of the `context.json` that `investigation:stage-context` wrote.
+    required: true
+  enabled:
+    description: "`true` when the settings allow investigations."
+    required: true
+  config-json:
+    description: Resolved `automation.json`, the `result-json` output of `resolve-config`.
+    required: true
+  max-turns:
+    description: Largest number of turns of the agent.
+    required: true
+  timeout-minutes:
+    description: Time limit of the job of the agent.
+    required: true
+  metered-api-keys-enabled:
+    description: "`true` when the organization allows paid API keys."
+    required: false
+    default: "false"
+  repository:
+    description: Another repository to investigate, `owner/name`; empty for the one of the issue.
+    required: false
+    default: ""
+  commit:
+    description: Full SHA to investigate instead of the current state; needed with `repository`.
+    required: false
+    default: ""
+  output-dir:
+    description: Folder to write.
+    required: true
+
+outputs:
+  start:
+    description: "`true` when the agent has something to do."
+    value: ${{ steps.prepare.outputs.start }}
+  reason:
+    description: Why the agent does not start; empty when it does.
+    value: ${{ steps.prepare.outputs.reason }}
+  repository:
+    description: Repository to check out for the agent.
+    value: ${{ steps.prepare.outputs.repository }}
+  commit:
+    description: Commit to check out for the agent.
+    value: ${{ steps.prepare.outputs.commit }}
+  login:
+    description: The one login to pass on, `subscription` or `api-key`.
+    value: ${{ steps.prepare.outputs.login }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Write the input
+      id: prepare
+      shell: bash
+      env:
+        TRIGGER_REASON: ${{ inputs.trigger-reason }}
+        CONTEXT_FILE: ${{ inputs.context-file }}
+        IS_ENABLED: ${{ inputs.enabled }}
+        CONFIG_JSON: ${{ inputs.config-json }}
+        MAX_TURNS: ${{ inputs.max-turns }}
+        TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+        METERED_API_KEYS_ENABLED: ${{ inputs.metered-api-keys-enabled }}
+        OTHER_REPOSITORY: ${{ inputs.repository }}
+        OTHER_COMMIT: ${{ inputs.commit }}
+        INPUT_DIR: ${{ inputs.output-dir }}
+      run: node "$GITHUB_ACTION_PATH/prepare.ts"

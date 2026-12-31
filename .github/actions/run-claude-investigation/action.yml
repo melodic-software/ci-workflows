@@ -1,0 +1,83 @@
+name: Run Claude Investigation
+description: >-
+  Run one investigation with anthropics/claude-code-action, and hand its result
+  over as a plain JSON file. The only place that knows this program. The agent
+  works in the checkout of the job, with the tools that the input folder allows.
+  Its shell runs in the sandbox of Claude Code: it cannot read the login, write
+  outside the checkout, or reach the network when the web is not allowed. Pass
+  exactly one login, and a job token that can only read.
+
+inputs:
+  input-dir:
+    description: Input folder that prepare-investigation wrote.
+    required: true
+  output-dir:
+    description: Folder for `result.json`, written only when the agent delivered a result.
+    required: true
+  model:
+    description: Model of the agent.
+    required: true
+  effort:
+    description: Effort level of the agent.
+    required: true
+  claude-code-oauth-token:
+    description: Subscription login; empty when the API key is used.
+    required: false
+    default: ""
+  anthropic-api-key:
+    description: Paid API key; empty when the subscription is used.
+    required: false
+    default: ""
+  github-token:
+    description: Token that can only read. The agent can see it.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Install the sandbox
+      uses: $/.github/actions/install-subprocess-isolation
+      with:
+        remove-sudo: "true"
+
+    - name: Install Claude Code
+      id: claude
+      uses: $/.github/actions/install-claude-code
+      with:
+        cli-version: 2.1.345
+
+    - name: Choose tools and limits
+      id: launch
+      shell: bash
+      env:
+        CLAUDE_CODE: ${{ steps.claude.outputs.cli-path }}
+        INPUT_DIR: ${{ inputs.input-dir }}
+        MODEL: ${{ inputs.model }}
+        EFFORT: ${{ inputs.effort }}
+      run: node "$GITHUB_ACTION_PATH/launch.ts"
+
+    - name: Run the agent
+      id: agent
+      uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+      with:
+        prompt: ${{ steps.launch.outputs.prompt }}
+        settings: ${{ steps.launch.outputs.settings }}
+        claude_args: ${{ steps.launch.outputs.arguments }}
+        claude_code_oauth_token: ${{ inputs.claude-code-oauth-token }}
+        anthropic_api_key: ${{ inputs.anthropic-api-key }}
+        github_token: ${{ inputs.github-token }}
+        path_to_claude_code_executable: ${{ steps.launch.outputs.program }}
+
+    - name: Save the result
+      shell: bash
+      env:
+        MESSAGES: ${{ steps.agent.outputs.execution_file }}
+        OUTPUT_DIR: ${{ inputs.output-dir }}
+      run: |
+        mkdir -p "$OUTPUT_DIR"
+        jq -e '[.[] | select(.type == "result")] | last | .structured_output | objects' "$MESSAGES" >"$OUTPUT_DIR/result.json"

@@ -1,8 +1,17 @@
+import {
+  INVESTIGATION_ACTIVITIES,
+  INVESTIGATION_SOURCES,
+  type InvestigationActivity,
+  type InvestigationSource,
+} from "#shared/kernel/index.ts";
+
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
-import { readOptionalStringArray } from "./list-readers.ts";
+import { readEnumList, readOptionalStringArray } from "./list-readers.ts";
 import type { GardeningConfig, Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
   acceptsObject,
+  DEFAULT_THEN_APPLIES,
+  type EnumSpec,
   readObject,
   readOptionalBoolean,
   readOptionalInteger,
@@ -13,7 +22,21 @@ import {
 const INVESTIGATION_KEYS: ReadonlySet<string> = new Set([
   "enabled",
   "branchPrefix",
+  "activities",
+  "sources",
 ] satisfies (keyof ResolvedAutomationConfig["investigation"])[]);
+
+const INVESTIGATION_ACTIVITY: EnumSpec<InvestigationActivity> = {
+  allowed: INVESTIGATION_ACTIVITIES,
+  label: "investigation activity",
+  notAFix: DEFAULT_THEN_APPLIES,
+};
+
+const INVESTIGATION_SOURCE: EnumSpec<InvestigationSource> = {
+  allowed: INVESTIGATION_SOURCES,
+  label: "investigation source",
+  notAFix: DEFAULT_THEN_APPLIES,
+};
 
 const DISCOVERY_KEYS: ReadonlySet<string> = new Set([
   "crossRepoRead",
@@ -54,6 +77,16 @@ export function parseInvestigationConfig(
     branchPrefix:
       readShapedText(raw.branchPrefix, "investigation.branchPrefix", BRANCH_PREFIX, rejections) ??
       defaults.branchPrefix,
+    activities:
+      readEnumList(
+        raw.activities,
+        "investigation.activities",
+        INVESTIGATION_ACTIVITY,
+        rejections,
+      ) ?? defaults.activities,
+    sources:
+      readEnumList(raw.sources, "investigation.sources", INVESTIGATION_SOURCE, rejections) ??
+      defaults.sources,
   };
 }
 
