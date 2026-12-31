@@ -46,6 +46,7 @@ type AgentTool = (typeof AGENT_TOOLS)[number];
 
 const EVERY_REPOSITORY: readonly AgentTool[] = [
   "biome",
+  "ast-grep",
   "typos",
   "editorconfig-checker",
   "actionlint",
@@ -55,12 +56,12 @@ const EVERY_REPOSITORY: readonly AgentTool[] = [
 ];
 
 const BY_LANGUAGE: Readonly<Record<Language, readonly AgentTool[]>> = {
-  shell: ["shellcheck", "shfmt", "ast-grep"],
-  javascript: ["knip", "ast-grep"],
-  typescript: ["knip", "ast-grep"],
-  python: ["ruff", "ty", "ast-grep"],
-  dotnet: ["ast-grep"],
-  go: ["golangci-lint", "ast-grep"],
+  shell: ["shellcheck", "shfmt"],
+  javascript: ["knip"],
+  typescript: ["knip"],
+  python: ["ruff", "ty", "complexipy"],
+  dotnet: [],
+  go: ["golangci-lint"],
   powershell: [],
   markdown: ["markdownlint-cli2"],
   yaml: ["yamllint"],
