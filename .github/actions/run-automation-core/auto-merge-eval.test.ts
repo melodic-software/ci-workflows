@@ -207,6 +207,8 @@ test("evaluate-auto-merge leaves a pull request alone that is already armed, que
     return [outputs["auto-merge-status"], outputs["mutation-input-json"]];
   };
   assert.deepEqual(await status(makePr(armed)), ["already-armed", ""]);
+  assert.equal((await status(makePr(armed), { mergeEnabled: false }))[0], "disarm");
+  assert.equal((await status(makePr(armed), { pipelineOutcome: "hold" }))[0], "disarm");
   assert.deepEqual(await status(makeQueuedPr()), ["already-queued", ""]);
   const labels = { pageInfo: { hasNextPage: false }, nodes: [{ name: "do-not-merge" }] };
   assert.deepEqual(await status(makePr({ labels })), ["held", ""]);
