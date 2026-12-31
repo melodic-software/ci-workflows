@@ -8,6 +8,7 @@ import {
   prefetchFilenameForUrl,
 } from "#automation-core/capabilities/ad-hoc";
 
+import { stageBranchDiff } from "./prepare-branch-diff.mjs";
 import { prepareCapabilityInstructions } from "./prepare-prompts.mjs";
 
 export async function stageContextFiles({
@@ -24,7 +25,7 @@ export async function stageContextFiles({
     capability: decision.context.capability,
     mode: decision.context.mode,
   });
-  const stagedContext = stagedInstructions
+  const instructedContext = stagedInstructions
     ? {
         ...decision.context,
         capability_instructions_file: stagedInstructions.contextPath,
@@ -32,6 +33,10 @@ export async function stageContextFiles({
       }
     : decision.context;
   mkdirSync(params.contextDir, { recursive: true });
+  const branchDiff = await stageBranchDiff({ context: instructedContext, params });
+  const stagedContext = branchDiff
+    ? { ...instructedContext, branch_diff: branchDiff }
+    : instructedContext;
   if (stagedInstructions) {
     writeFileSync(
       path.join(params.contextDir, stagedInstructions.fileName),

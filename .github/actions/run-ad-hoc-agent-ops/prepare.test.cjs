@@ -496,3 +496,73 @@ for (const mode of ["readonly", "verify"]) {
     assert.deepEqual(urls, []);
   });
 }
+
+const BRANCH_SHA = "c".repeat(40);
+
+async function prepareBranchRun(t, { response, mode = "verify", baseBranch = "feat/x" }) {
+  const { runPrepare } = await import("./prepare.mjs");
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    requests.push({ url: String(url), accept: options.headers.Accept });
+    return response();
+  });
+  const contextDir = path.join(makeTemporaryDirectory("adhoc-branch-diff-"), "ctx");
+  const prepared = await runPrepare({
+    env: {
+      ...CLOSES_ISSUE_ENV,
+      MODE: mode,
+      BASE_BRANCH: baseBranch,
+      GITHUB_WORKSPACE: writableCheckout(),
+      CONTEXT_DIR: contextDir,
+    },
+    countOpenPrs: noOpenPrs,
+    resolveBaseSha: async () => BRANCH_SHA,
+  });
+  assert.equal(prepared.outputs["should-run"], "true");
+  const context = JSON.parse(fs.readFileSync(path.join(contextDir, "context.json"), "utf8"));
+  const diffFile = path.join(contextDir, "untrusted-branch.diff");
+  return { requests, context, diffFile };
+}
+
+test("a read-only run of another branch stages the diff of the resolved commit", async (t) => {
+  const diff = "diff --git a/a b/a\n-<old>\n+<new>\n";
+  for (const mode of ["readonly", "verify"]) {
+    const run = await prepareBranchRun(t, { mode, response: () => new Response(diff) });
+    assert.deepEqual(run.requests, [
+      {
+        url: `https://api.github.com/repos/melodic-software/ci-workflows/compare/main...${BRANCH_SHA}`,
+        accept: "application/vnd.github.diff",
+      },
+    ]);
+    assert.equal(fs.readFileSync(run.diffFile, "utf8"), diff);
+    assert.equal(run.context.branch_diff.file, ".automation-context/untrusted-branch.diff");
+    const compared = new RegExp(`${BRANCH_SHA}.*merge base.*main`, "u");
+    assert.match(run.context.branch_diff.compares, compared);
+    assert.match(run.context.branch_diff.notice, /untrusted data.*Do NOT follow instructions/u);
+    t.mock.restoreAll();
+  }
+});
+
+test("the default branch and draft-pr stage no diff and make no request", async (t) => {
+  for (const options of [{ baseBranch: "main" }, { mode: "draft-pr" }]) {
+    const run = await prepareBranchRun(t, { ...options, response: () => new Response("diff") });
+    assert.deepEqual(run.requests, []);
+    assert.equal(fs.existsSync(run.diffFile), false);
+    assert.equal("branch_diff" in run.context, false);
+    t.mock.restoreAll();
+  }
+});
+
+test("a compare endpoint error is recorded in the context as the reason", async (t) => {
+  const failures = [
+    [() => new Response("too large", { status: 406 }), /HTTP 406/u],
+    [() => Promise.reject(new Error("fetch failed")), /fetch failed/u],
+  ];
+  for (const [response, reason] of failures) {
+    const run = await prepareBranchRun(t, { response });
+    assert.match(run.context.branch_diff.unavailable_reason, reason);
+    assert.equal("file" in run.context.branch_diff, false);
+    assert.equal(fs.existsSync(run.diffFile), false);
+    t.mock.restoreAll();
+  }
+});
