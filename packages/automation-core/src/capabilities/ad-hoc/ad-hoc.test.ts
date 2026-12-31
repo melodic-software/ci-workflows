@@ -448,6 +448,31 @@ test("closes_issue accepts an issue number and is refused when a merge could not
   );
 });
 
+test("the text of the agent stays as written where it names no issue", () => {
+  const command = "npm run lint:fix -- src/fix";
+  const summary = "Closes the file in src/fix/close.ts";
+  const context = { capability: "custom", mode: "draft-pr" } as const;
+  const { gaps, output } = evaluateAdHocResult({
+    ...context,
+    agentOutcome: "success",
+    hasNonEmptyPatch: true,
+    rawOutput: {
+      ...context,
+      status: "changes-proposed",
+      summary,
+      changes: [],
+      findings: [],
+      files_changed: ["src/fix/close.ts"],
+      checks: [{ command, result: "passed", detail: "" }],
+      remaining_work: [],
+      harness_problems: [],
+    },
+  });
+  const lines = renderAdHocPrBody({ ...context, gaps, output }).split("\n");
+  assert.ok(lines.includes(`- \`${command}\`: passed`));
+  assert.ok(lines.includes(summary));
+});
+
 const ISSUE_URL = "https://github.com/acme/demo/issues/9";
 for (const text of [
   "Closes #9",

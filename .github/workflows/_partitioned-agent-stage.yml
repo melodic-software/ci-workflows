@@ -60,8 +60,13 @@ on:
         description: Classified failure class from the winning unit, or empty.
         value: ${{ jobs.run-fallback.outputs.failure-class || jobs.run-primary.outputs.failure-class }}
       structured-output-artifact:
-        description: Structured output artifact name from the winning unit when single-partition.
-        value: ${{ jobs.run-fallback.outputs.structured-output-artifact || jobs.run-primary.outputs.structured-output-artifact }}
+        description: Structured output artifact name from the winning unit when single-partition. With `retry-failed=true`, a patch comes only with the output of its own unit, so the name is empty when that unit wrote none.
+        value: >-
+          ${{ (!contains(format(';{0};', inputs.stage-flags), ';retry-failed=true;') || jobs.run-fallback.outputs.patch-artifact || jobs.run-fallback.outputs.outcome == 'success' || !jobs.run-primary.outputs.patch-artifact)
+          && jobs.run-fallback.outputs.structured-output-artifact
+          || (!contains(format(';{0};', inputs.stage-flags), ';retry-failed=true;') || !jobs.run-fallback.outputs.patch-artifact)
+          && jobs.run-primary.outputs.structured-output-artifact
+          || '' }}
       patch-artifact:
         description: Exported patch artifact name from the winning unit when `export-patch` is true.
         value: ${{ jobs.run-fallback.outputs.patch-artifact || (jobs.run-fallback.outputs.outcome != 'success' && jobs.run-primary.outputs.patch-artifact || '') }}

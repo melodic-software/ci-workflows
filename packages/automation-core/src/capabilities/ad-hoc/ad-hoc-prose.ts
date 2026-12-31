@@ -1,4 +1,5 @@
 import {
+  escapeTags,
   sanitizeInlineText,
   sanitizeProseBlock,
   sanitizeProseLine,
@@ -15,8 +16,12 @@ function detachIssues(text: string): string {
   );
 }
 
-export function safeProse(text: string): string {
+function safeLine(text: string): string {
   return sanitizeProseLine(detachIssues(sanitizeInlineText(text)));
+}
+
+export function safeProse(text: string): string {
+  return escapeTags(safeLine(text));
 }
 
 export function safeProseBlock(text: string): string {
@@ -24,7 +29,7 @@ export function safeProseBlock(text: string): string {
 }
 
 export function safeCodeSpan(text: string): string {
-  return safeProse(text).replaceAll("`", "'");
+  return safeLine(text).replaceAll("`", "'");
 }
 
 export function shortenText(text: string, maxLength: number, notice: string): string {

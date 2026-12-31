@@ -296,6 +296,42 @@ test("a stopped agent of a draft keeps its fallback although its job ends green"
   }
 });
 
+test("a draft takes its report only from the agent that supplied the patch", () => {
+  const caller = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["run-ad-hoc-agent"];
+  const { outputs } = parseWorkflow(
+    fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/_partitioned-agent-stage.yml"), "utf8"),
+  ).on.workflow_call;
+  const agent = (outcome, patch, report) => ({
+    outputs: { outcome, "patch-artifact": patch, "structured-output-artifact": report },
+  });
+  const stopped = agent("failure", "primary.patch", "primary.json");
+  const silent = agent("failure", "primary.patch", "");
+  const skipped = { outputs: {} };
+  for (const [mode, primary, fallback, patch, report] of [
+    ["draft-pr", stopped, agent("success", "fallback.patch", ""), "fallback.patch", ""],
+    ["draft-pr", stopped, agent("failure", "fallback.patch", ""), "fallback.patch", ""],
+    ["draft-pr", stopped, agent("success", "fallback.patch", "f.json"), "fallback.patch", "f.json"],
+    ["draft-pr", stopped, agent("failure", "", "f.json"), "primary.patch", "primary.json"],
+    ["draft-pr", silent, agent("failure", "", "f.json"), "primary.patch", ""],
+    ["draft-pr", stopped, agent("success", "", "f.json"), "", "f.json"],
+    ["draft-pr", stopped, skipped, "primary.patch", "primary.json"],
+    ["pr", stopped, agent("success", "fallback.patch", ""), "fallback.patch", "primary.json"],
+  ]) {
+    const prepared = { mode, provider: "claude", "use-metered-api-keys": "false" };
+    const contexts = {
+      inputs: {
+        "stage-flags": evaluateTemplate(caller.with["stage-flags"], {
+          needs: { "resolve-ad-hoc": { outputs: prepared } },
+        }),
+      },
+      jobs: { "run-primary": primary, "run-fallback": fallback },
+    };
+    const label = JSON.stringify({ mode, primary, fallback });
+    assert.equal(evaluate(outputs["patch-artifact"].value, contexts), patch, label);
+    assert.equal(evaluate(outputs["structured-output-artifact"].value, contexts), report, label);
+  }
+});
+
 test("validation errors cannot pass raw caller text into a refusal", () => {
   const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
   const steps = {

@@ -61,7 +61,7 @@ function sanitizeBlockLine(line: string): string {
   return item === undefined ? text : `${indent}${item} ${text}`;
 }
 
-function escapeTags(text: string): string {
+export function escapeTags(text: string): string {
   const spans = findMarkdownRanges(text.replaceAll(TAG_OPEN, OBJECT_REPLACEMENT_CHARACTER))
     .filter(({ kind }) => kind === "span")
     .map(({ start, end }) => ({ start, end, code: text.slice(start, end) }))

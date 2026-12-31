@@ -234,6 +234,43 @@ test("modes without a pull request report failed checks and never publish", () =
   assert.equal(evaluate("readonly", TURN_LIMIT).outcome, "failed");
 });
 
+test("a tag in one entry hides nothing after it, and code keeps its tags", () => {
+  const entry = "Move <details> out of `Map<string>`";
+  const shown = "Move &lt;details> out of `Map<string>`";
+  const command = "grep '<details>' README.md";
+  const { body, reportMarkdown } = evaluate("draft-pr", {
+    rawOutput: {
+      ...REPORT,
+      changes: [entry],
+      checks: [
+        { ...PASSED, command, detail: entry },
+        { ...FAILED, detail: entry },
+        { ...NOT_RUN, detail: entry },
+      ],
+      remaining_work: [entry],
+    },
+  });
+  for (const markdown of [body, reportMarkdown]) {
+    for (const line of [
+      `- Left to do: ${shown}`,
+      `- Checks failed: \`npm test\`: ${shown}`,
+      `- Checks not run: \`knip\`, because ${shown}`,
+      `- ${shown}`,
+      `- \`${command}\`: passed (${shown})`,
+    ]) {
+      assert.ok(markdown.split("\n").includes(line), `${line}\n\n${markdown}`);
+    }
+  }
+});
+
+test("a stray backtick in the title of a finding does not bring back a tag in its detail", () => {
+  const finding = { severity: "low", path: "a.ts", title: "A stray `", detail: "`<details>`" };
+  const { reportMarkdown } = evaluate("draft-pr", {
+    rawOutput: { ...REPORT, findings: [finding] },
+  });
+  assert.doesNotMatch(reportMarkdown, /<details>/u);
+});
+
 const REAL_SUMMARY = `Closes #2611
 
 ## Summary

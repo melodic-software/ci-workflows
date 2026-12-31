@@ -1,4 +1,4 @@
-import { GITHUB_COMMENT_LIMIT } from "#shared/presentation/index.ts";
+import { escapeTags, GITHUB_COMMENT_LIMIT } from "#shared/presentation/index.ts";
 
 import type { AdHocCapability, AdHocMode } from "./ad-hoc-context.ts";
 import type { AdHocGaps } from "./ad-hoc-gaps.ts";
@@ -62,7 +62,7 @@ function formatBenchmarkSection(
 
 function formatFinding({ severity, title, path, detail }: AdHocFinding): string {
   const loc = path ? ` (\`${safeCodeSpan(path)}\`)` : "";
-  return `**[${severity}]** ${safeProse(title)}${loc}: ${safeProse(detail)}`;
+  return escapeTags(`**[${severity}]** ${safeProse(title)}${loc}: ${safeProse(detail)}`);
 }
 
 function formatSection(heading: string, lines: readonly string[]): string[] {
