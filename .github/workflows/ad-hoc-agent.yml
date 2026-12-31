@@ -139,6 +139,7 @@ jobs:
       context-repo-ids: ${{ steps.prepare.outputs.context-repo-ids }}
       context-artifact: ${{ steps.prepare.outputs.artifact-name }}
       closes-issue: ${{ steps.prepare.outputs.closes-issue }}
+      evidence: ${{ steps.config.outputs.evidence }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
       allowed-harnesses: ${{ steps.config.outputs.allowed-harnesses }}
@@ -346,6 +347,7 @@ jobs:
     outputs:
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
       branch: ${{ steps.push.outputs.branch }}
+      head-sha: ${{ steps.push.outputs.head-sha }}
       pr-title: ${{ steps.evaluate.outputs.pr-title }}
       skip-status: ${{ steps.mint.outputs.skip-status }}
     steps:
@@ -471,15 +473,11 @@ jobs:
         with:
           operation: ${{ steps.mint.outputs.token != '' && 'publish' || 'evaluate' }}
           github-token: ${{ steps.mint.outputs.token }}
-      - name: Upload canonical ad-hoc report and evidence artifact
-        if: ${{ !cancelled() && steps.publish.outputs.report-dir != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ format('automation-ad-hoc-report-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt) }}
-          path: ${{ steps.publish.outputs.report-dir }}
-          retention-days: 7
-          if-no-files-found: error
-          overwrite: false
+          report-artifact: ${{ format('automation-ad-hoc-report-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt) }}
+          structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
+          commit: ${{ needs.push-ad-hoc-draft.outputs.head-sha }}
+          evidence: ${{ needs.resolve-ad-hoc.outputs.evidence }}
+
       - name: Publish ad-hoc trace telemetry
         id: emit-telemetry
         if: ${{ always() && !cancelled() }}

@@ -159,6 +159,17 @@ runs:
         body-file: ${{ runner.temp }}/unblock-comment.md
         github-token: ${{ inputs.github-token }}
 
+    - name: Keep the recording with the pull request
+      if: ${{ !cancelled() && (steps.opts.outputs.patch-name == '' || steps.opts.outputs.pushed == 'true') }}
+      continue-on-error: true
+      uses: $/.github/actions/publish-evidence
+      with:
+        pr-number: ${{ inputs.pr-number }}
+        structured-output-artifact: ${{ steps.opts.outputs.artifact-name }}
+        commit: ${{ steps.opts.outputs.new-head-sha || steps.opts.outputs.old-head-sha }}
+        settings: ${{ steps.opts.outputs.evidence }}
+        github-token: ${{ inputs.github-token }}
+
     - name: Write unblock step summary
       if: ${{ !cancelled() }}
       uses: $/.github/actions/run-automation-core

@@ -269,7 +269,9 @@ test("ad-hoc-agent.yml gates branch push and PR open on can-publish, enforces ex
   );
   assert.equal(publishStep.env.FINAL_REPORT, "true");
 
-  const uploadStep = publishJob.steps.find(
+  assert.match(publishStep.with["report-artifact"], /automation-ad-hoc-report-/u);
+  const opsFile = path.join(REPO_ROOT, ".github/actions/run-ad-hoc-agent-ops/action.yml");
+  const uploadStep = parseWorkflow(fs.readFileSync(opsFile, "utf8")).runs.steps.find(
     (s) => s.name === "Upload canonical ad-hoc report and evidence artifact",
   );
   assert.ok(uploadStep);

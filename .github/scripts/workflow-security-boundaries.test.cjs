@@ -10,6 +10,7 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(REPO_ROOT, ".github", "workflows");
 const MAX_ARTIFACT_RETENTION_DAYS = 30;
+const MAX_EVIDENCE_RETENTION_DAYS = 90;
 
 const expr = (body) => `\${{ ${body} }}`;
 
@@ -22,6 +23,7 @@ const ALLOWLISTED_RETENTION_EXPRESSIONS = new Map([
     ".github/actions/publish-stage-telemetry/action.yml",
     expr("steps.stage.outputs.retention-days"),
   ],
+  [".github/actions/publish-evidence/action.yml", expr("steps.stage.outputs.retention-days")],
 ]);
 
 const LLM_SECRET_NAMES = Object.freeze([
@@ -120,6 +122,12 @@ function isValidRetentionDays(label, value, doc) {
   if (label === ".github/actions/publish-stage-telemetry/action.yml") {
     const stageStep = flattenSteps(doc?.runs?.steps).find((step) => step?.id === "stage");
     return isBoundedRetentionInteger(stageStep?.env?.RETENTION_DAYS);
+  }
+  if (label === ".github/actions/publish-evidence/action.yml") {
+    const schemaFile = path.join(REPO_ROOT, "schemas", "v1", "automation.schema.json");
+    const { minimum, maximum } = JSON.parse(fs.readFileSync(schemaFile, "utf8")).properties.evidence
+      .properties.retentionDays;
+    return minimum >= 1 && maximum <= MAX_EVIDENCE_RETENTION_DAYS;
   }
   return false;
 }
