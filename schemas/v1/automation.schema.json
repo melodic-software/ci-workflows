@@ -125,7 +125,7 @@
         "prePrCommand": {
           "type": "string",
           "pattern": "\\S",
-          "description": "Local pre-PR parity check command so local sessions and the credential-free unblock verification job run the same deterministic validation before pushing. Runs on a bare checkout with an allowlisted environment within the pre-push gate timeout (default 180s), so it should only depend on repo-tracked tools/scripts or self-contained checks."
+          "description": "Local pre-PR check command. No workflow runs it."
         },
         "ratchets": {
           "$ref": "./ratchet-overrides.schema.json",

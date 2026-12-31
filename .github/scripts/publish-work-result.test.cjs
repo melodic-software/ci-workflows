@@ -369,10 +369,9 @@ for (const [name, upstream, count, problems, reported = ["p2", "artifact only"]]
   });
 }
 
-for (const [name, upstream, incoming, verifier, expected] of [
-  ["a formatted upstream entry", ["[tool-error/Read] X"], ["X"], false, 1],
-  ["a formatted verifier entry", ["X"], ["[tool-error/Read] X"], true, 1],
-  ["a new verifier entry", ["X"], ["Y"], true, 2],
+for (const [name, upstream, incoming, expected] of [
+  ["a formatted upstream entry", ["[tool-error/Read] X"], ["X"], 1],
+  ["a new entry", ["X"], ["Y"], 2],
 ]) {
   test(`mergeHarnessProblems counts ${name} against its plain copy`, async () => {
     const { mergeHarnessProblems } = await import("./automation-harness-problems.mjs");
@@ -380,7 +379,7 @@ for (const [name, upstream, incoming, verifier, expected] of [
       HARNESS_PROBLEMS: String(upstream.length),
       HARNESS_PROBLEMS_JSON: JSON.stringify(upstream),
     };
-    const merged = mergeHarnessProblems(env, incoming, { verifier });
+    const merged = mergeHarnessProblems(env, incoming);
     assert.equal(merged.count, expected);
     assert.equal(merged.problems.length, expected);
   });
