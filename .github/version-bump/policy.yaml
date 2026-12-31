@@ -7,7 +7,7 @@ prNotes:
   - Merging reaches every caller of the reusable workflows at @main, and each caller of an action on its next pin move.
 
 afterBump:
-  - [node, .github/scripts/renew-python-locks.mjs]
+  - [bash, .github/scripts/renew-python-locks.sh]
 
 exceptions:
   - tool: actionlint

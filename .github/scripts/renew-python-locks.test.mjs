@@ -4,12 +4,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { lockOf } from "./renew-python-locks.mjs";
 import temporaryDirectories from "./temporary-directories.cjs";
 import workflowYaml from "./workflow-yaml.cjs";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../..");
 const read = (file) => fs.readFileSync(path.join(REPO_ROOT, file), "utf8");
+const lockOf = ({ file, source }) =>
+  path.posix.join(path.posix.dirname(file), `${source.package}-requirements.txt`);
+const SCRIPT = ".github/scripts/renew-python-locks.sh";
 const POLICY = workflowYaml.parseWorkflow(read(".github/version-bump/policy.yaml"));
 
 const TOOLS_WITHOUT_LOCK = {
@@ -49,7 +51,7 @@ test("each Python tool has a lock with the pinned version and a hash for each pa
 });
 
 test("a raised Python version renews the lock of that tool and no other", () => {
-  assert.deepEqual(POLICY.afterBump, [["node", ".github/scripts/renew-python-locks.mjs"]]);
+  assert.deepEqual(POLICY.afterBump, [["bash", SCRIPT]]);
   const root = temporaryDirectories.makeTemporaryDirectory("renew-python-locks-");
   const uv = '#!/bin/sh\nwhile [ "$1" != --output-file ]; do shift; done\ncat >"$2"\n';
   fs.mkdirSync(path.join(root, "bin"));
@@ -64,15 +66,20 @@ test("a raised Python version renews the lock of that tool and no other", () => 
   const withoutLock = PYTHON_TOOLS.find(({ source }) => TOOLS_WITHOUT_LOCK[source.package]);
   const notPython = POLICY.tools["biome-static-analysis"];
   const ready = [raised, withoutLock, notPython].map((tool) => ({ version: "99.0.0", tool }));
-  execFileSync(process.execPath, [path.join(REPO_ROOT, ".github/scripts/renew-python-locks.mjs")], {
-    cwd: root,
-    env: {
-      PATH: `${path.join(root, "bin")}:${process.env.PATH}`,
-      VERSION_BUMP_READY: JSON.stringify(ready),
-    },
-  });
+  const renew = () =>
+    execFileSync("bash", [path.join(REPO_ROOT, SCRIPT)], {
+      cwd: root,
+      env: {
+        PATH: `${path.join(root, "bin")}:${process.env.PATH}`,
+        VERSION_BUMP_READY: JSON.stringify(ready),
+      },
+    });
+  renew();
   const lockIn = (tool) => fs.readFileSync(path.join(root, lockOf(tool)), "utf8");
   assert.equal(lockIn(raised), `${raised.source.package}==99.0.0\n`);
   assert.equal(lockIn(untouched), "old\n");
   assert.equal(fs.existsSync(path.join(root, lockOf(withoutLock))), false);
+
+  fs.writeFileSync(path.join(root, "bin/uv"), "#!/bin/sh\nexit 3\n");
+  assert.throws(renew, { status: 3 });
 });

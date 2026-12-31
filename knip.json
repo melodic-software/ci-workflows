@@ -39,7 +39,7 @@
       ],
       "project": [".github/{actions,scripts}/**/*.{js,cjs,mjs,ts,mts}"],
       "ignore": [".github/scripts/standards-engines/**"],
-      "ignoreBinaries": ["gitleaks", "uv", "uvx"]
+      "ignoreBinaries": ["gitleaks", "uvx"]
     },
     "packages/automation-core": {
       "entry": ["scripts/build-consumer-bundle.mjs", "scripts/run-upstream-prompt-sync-step.mjs"],
