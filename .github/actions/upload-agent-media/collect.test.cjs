@@ -10,6 +10,10 @@ const { parseWorkflow } = require("#scripts/workflow-yaml");
 const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs");
 
 const MEDIA = ".automation-context/media";
+const PNG = Buffer.from("89504e470d0a1a0a0000000d", "hex");
+const JPEG = Buffer.from("ffd8ffe000104a4649460001", "hex");
+const WEBM = Buffer.from("1a45dfa39f4286810142f781", "hex");
+const MP4 = Buffer.from("000000206674797069736f6d", "hex");
 
 function listFiles(folder) {
   return fs
@@ -50,21 +54,57 @@ function putMedia(checkout, files) {
 test("videos and images are collected, other files are not", () => {
   const { files } = collect((checkout) =>
     putMedia(checkout, {
-      "first/a b.webm": "video",
-      "second/a b.webm": "video",
-      ".named-after-a-hidden-path/video.webm": "video",
-      "shot.png": "image",
-      "notes.txt": "text",
+      "first/a b.webm": WEBM,
+      "second/a b.webm": WEBM,
+      ".named-after-a-hidden-path/video.webm": WEBM,
+      "clip.mp4": MP4,
+      "photo.jpeg": JPEG,
+      "photo.jpg": JPEG,
+      "shot.png": PNG,
+      "notes.txt": PNG,
     }),
   );
   assert.deepEqual(files, [
     ".named-after-a-hidden-path/video.webm",
+    "clip.mp4",
     "first/a b.webm",
+    "photo.jpeg",
+    "photo.jpg",
     "second/a b.webm",
     "shot.png",
   ]);
   const action = parseWorkflow(fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"));
   assert.equal(action.runs.steps.at(-1).with["include-hidden-files"], true);
+});
+
+test("text with the name of an image or a video is not collected, and the log says so", () => {
+  const disguised = { "text.png": "text", "short.webm": "", "late.mp4": `text${MP4}` };
+  const mixed = collect((checkout) => putMedia(checkout, { ...disguised, "shot.png": PNG }));
+  assert.deepEqual(mixed.files, ["shot.png"]);
+  assert.match(mixed.stderr, /::warning::3 of the agent's/u);
+  assert.deepEqual(collect((checkout) => putMedia(checkout, disguised)).files, []);
+});
+
+test("only media that the credential scan found clean is uploaded", () => {
+  const { steps } = parseWorkflow(fs.readFileSync(path.join(__dirname, "action.yml"), "utf8")).runs;
+  const [collected, scanned, uploaded] = steps;
+  assert.equal(scanned.uses, "$/.github/actions/scan-upload");
+  assert.equal(scanned.with.path, uploaded.with.path);
+  assert.equal(uploaded.with.path, `\${{ steps.${collected.id}.outputs.path }}`);
+  assert.equal(uploaded.if, `\${{ steps.${scanned.id}.outputs.clean == 'true' }}`);
+
+  const token = `ghp_${"a1B2".repeat(9)}`;
+  const scan = (content) => {
+    const folder = makeTemporaryDirectory("agent-media-scan-");
+    fs.writeFileSync(path.join(folder, "shot.png"), content);
+    const output = path.join(folder, "..", `${path.basename(folder)}-output`);
+    spawnSync("node", [path.join(__dirname, "../scan-upload/scan.cjs")], {
+      env: { PATH: process.env.PATH, SCAN_PATHS: folder, GITHUB_OUTPUT: output },
+    });
+    return fs.existsSync(output) && fs.readFileSync(output, "utf8");
+  };
+  assert.equal(scan(PNG), "clean=true\n");
+  assert.equal(scan(Buffer.concat([PNG, Buffer.from(token)])), false);
 });
 
 test("a run without media uploads nothing", () => {
@@ -74,7 +114,7 @@ test("a run without media uploads nothing", () => {
 
 test("a link never publishes a file from outside the media folder", () => {
   const linkedFiles = collect((checkout, root) => {
-    putMedia(checkout, { "shot.png": "image" });
+    putMedia(checkout, { "shot.png": PNG });
     fs.symlinkSync(path.join(root, "secret.png"), path.join(checkout, MEDIA, "soft.png"));
     fs.linkSync(path.join(root, "secret.png"), path.join(checkout, MEDIA, "hard.png"));
     fs.symlinkSync(root, path.join(checkout, MEDIA, "folder"));
@@ -105,7 +145,7 @@ test("media over the limit is not uploaded, and the log says so", () => {
   assert.match(stderr, /::warning::.*1 MiB.*limit/u);
 });
 
-test("the agent job uploads media after the credential scan and before the patch export removes the folder", () => {
+test("the agent job uploads media of a run with Playwright after the credential scan and before the patch export removes the folder", () => {
   const workflow = fs.readFileSync(
     path.join(__dirname, "../../workflows/_execute-agent.yml"),
     "utf8",
@@ -114,5 +154,7 @@ test("the agent job uploads media after the credential scan and before the patch
   const at = steps.findIndex(({ uses }) => uses === "$/.github/actions/upload-agent-media");
   assert.ok(steps.findIndex(({ id }) => id === "normalize") < at);
   assert.ok(at < steps.findIndex(({ id }) => id === "export-patch"));
+  const setup = steps.find(({ uses }) => uses === "$/.github/actions/setup-agent-runner");
+  assert.ok(steps[at].if.includes(`steps.${setup.id}.outputs.playwright == 'true'`));
   assert.match(steps[at].if, /steps\.normalize\.outputs\.execution-file-clean == 'true'/u);
 });

@@ -10,10 +10,11 @@ const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs")
 
 const FAKES = {
   sudo: 'exec "$@"',
-  npm: "mkdir -p node_modules/.bin && touch node_modules/.bin/playwright",
+  npm: `eval "$NPM_FAULT"
+mkdir -p node_modules/.bin && touch node_modules/.bin/playwright`,
   node: `shift
 printf '%s\\t%s\\t%s\\n' "$PLAYWRIGHT_BROWSERS_PATH" "$NODE_PATH" "$*" >>"$CALLS"
-[[ $1 != install ]] || { mkdir -p "$PLAYWRIGHT_BROWSERS_PATH/shell" && touch "$PLAYWRIGHT_BROWSERS_PATH/shell/chrome-headless-shell"; }`,
+[[ $1 != install ]] || { mkdir -p "$PLAYWRIGHT_BROWSERS_PATH/shell" && touch "$PLAYWRIGHT_BROWSERS_PATH/shell/$BROWSER"; }`,
   ldd: 'printf "%s\\n" "$LIBRARIES"',
 };
 
@@ -27,22 +28,30 @@ function stage(libraries, env = {}) {
   const calls = path.join(root, "calls");
   const browsers = path.join(root, "browsers");
   const pathFile = path.join(root, "github-path");
-  const base = { PATH: `${bin}:${process.env.PATH}`, CALLS: calls, LIBRARIES: libraries };
-  const run = () =>
+  const outputFile = path.join(root, "github-output");
+  const base = {
+    PATH: `${bin}:${process.env.PATH}`,
+    CALLS: calls,
+    LIBRARIES: libraries,
+    BROWSER: "chrome-headless-shell",
+  };
+  const run = (extra = {}) =>
     spawnSync("bash", [path.join(__dirname, "stage-runtimes.sh")], {
       encoding: "utf8",
       env: {
         ...base,
         RUNNER_OS: "Linux",
         GITHUB_PATH: pathFile,
+        GITHUB_OUTPUT: outputFile,
         PLAYWRIGHT_BROWSERS_DIR: browsers,
         INSTALL_PLAYWRIGHT: "true",
         ...env,
+        ...extra,
       },
     });
   const readCalls = () =>
     fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").trim().split("\n") : [];
-  return { base, browsers, pathFile, readCalls, run };
+  return { base, bin, browsers, outputFile, pathFile, readCalls, run };
 }
 
 test("an agent that gets only PATH can run Playwright with the headless browser", () => {
@@ -52,6 +61,7 @@ test("an agent that gets only PATH can run Playwright with the headless browser"
   const install = `${staged.browsers}\t\tinstall --only-shell chromium`;
   assert.deepEqual(staged.readCalls(), [install], "no system packages when no library is missing");
 
+  assert.equal(fs.readFileSync(staged.outputFile, "utf8"), "playwright=true\n");
   const toolBin = fs.readFileSync(staged.pathFile, "utf8").trim();
   const agentPath = `${toolBin}:${staged.base.PATH}`;
   const agent = spawnSync("playwright", ["test", "a b"], {
@@ -70,6 +80,39 @@ test("missing system libraries are installed", () => {
   const result = staged.run();
   assert.equal(result.status, 0, result.stderr);
   assert.match(staged.readCalls().at(-1), /\tinstall-deps chromium-headless-shell$/u);
+});
+
+test("system libraries are installed when the browser file has another name", () => {
+  const staged = stage("", { BROWSER: "headless_shell" });
+  const result = staged.run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(staged.readCalls().at(-1), /\tinstall-deps chromium-headless-shell$/u);
+});
+
+for (const [fault, env] of [
+  ["fails", { NPM_FAULT: "exit 1" }],
+  ["hangs", { NPM_FAULT: "exec sleep 30", PLAYWRIGHT_TIME_LIMIT: "1" }],
+]) {
+  test(`the run goes on without a browser when the download ${fault}`, () => {
+    const staged = stage("", env);
+    const result = staged.run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /::warning::Playwright was not installed/u);
+    assert.equal(fs.existsSync(staged.pathFile), false);
+    assert.equal(fs.existsSync(staged.outputFile), false);
+  });
+}
+
+test("a failed download of PowerShell stops the run", () => {
+  const staged = stage("", { INSTALL_PWSH: "true" });
+  for (const tool of ["bash", "dirname", "mktemp", "rm", "uname"]) {
+    const { stdout } = spawnSync("bash", ["-c", `command -v ${tool}`], { encoding: "utf8" });
+    fs.symlinkSync(stdout.trim(), path.join(staged.bin, tool));
+  }
+  fs.writeFileSync(path.join(staged.bin, "curl"), "#!/bin/sh\nexit 22\n", { mode: 0o755 });
+  const result = staged.run({ PATH: staged.bin });
+  assert.equal(result.status, 22, result.stderr);
+  assert.deepEqual(staged.readCalls(), []);
 });
 
 test("nothing is installed when Playwright is switched off", () => {

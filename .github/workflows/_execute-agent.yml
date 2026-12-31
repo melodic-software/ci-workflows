@@ -154,6 +154,7 @@ jobs:
           defaults-json: '{"credential-kind":"primary","permission-mode":"dontAsk","block-outside-reads":false,"sandbox":"true","otel-receiver":"true","cli-version":"latest","timeout-minutes":"45","trusted-prompts-only":true,"export-patch":false,"soft-fail":"false","config-path":"automation.json","install-pwsh":"false","install-playwright":"false","pre-sandbox-command":"","pre-sandbox-script-sha256":"","pre-sandbox-trusted-ref":""}'
 
       - name: Prepare agent runner environment
+        id: runner
         uses: $/.github/actions/setup-agent-runner
         with:
           timeout-minutes: ${{ steps.opts.outputs.timeout-minutes }}
@@ -418,7 +419,7 @@ jobs:
           script: agent-stage-normalize-outputs.sh
 
       - name: Upload the videos and images of the agent
-        if: ${{ !cancelled() && steps.normalize.outputs.execution-file-clean == 'true' }}
+        if: ${{ !cancelled() && steps.runner.outputs.playwright == 'true' && steps.normalize.outputs.execution-file-clean == 'true' }}
         uses: $/.github/actions/upload-agent-media
 
       - name: Export workspace patch

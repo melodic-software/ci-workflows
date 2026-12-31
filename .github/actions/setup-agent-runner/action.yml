@@ -17,13 +17,18 @@ inputs:
     required: false
     default: "false"
   install-playwright:
-    description: Put the `playwright` command and its headless Chromium on `PATH` on Linux runners before sudo is removed.
+    description: Put the `playwright` command and its headless Chromium on `PATH` on Linux runners before sudo is removed. A failure only warns.
     required: false
     default: "false"
   options-json:
     description: Optional resolved options JSON carrying `install-pwsh` and `install-playwright` flags.
     required: false
     default: "{}"
+
+outputs:
+  playwright:
+    description: "`true` when the `playwright` command was installed."
+    value: ${{ steps.runtimes.outputs.playwright }}
 
 runs:
   using: composite
@@ -44,6 +49,7 @@ runs:
         allow-preinstalled: ${{ inputs.allow-preinstalled }}
 
     - name: Stage privileged host runtimes
+      id: runtimes
       if: ${{ runner.os == 'Linux' }}
       shell: bash
       env:
