@@ -142,7 +142,9 @@ export function recordPublishFailure({ reportDir, evaluation, env, error }) {
     outcome: "failed",
     shouldPublishPr: false,
     publishBlockedReason: failedReason,
-    publishNextStep: "Open the pull request from the pushed branch, or start the run again.",
+    publishNextStep: partialPr?.number
+      ? `Check pull request #${partialPr.number}, which may be closed, then start the run again.`
+      : "Open the pull request from the pushed branch, or start the run again.",
     ...partialFields,
   };
   writeFileSync(path.join(reportDir, RESULT_FILE), `${JSON.stringify(failedResult, null, 2)}\n`);

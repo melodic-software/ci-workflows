@@ -135,7 +135,11 @@ export function resolveOutcomeAndPublish(
       output.status === "changes-proposed" || unverifiedClean ? "findings-reported" : output.status;
     return unpublished(outcome);
   }
-  if (output.status === "clean") return unpublished("clean");
+  if (output.status === "clean") {
+    return input.hasNonEmptyPatch
+      ? blocked("clean", "the agent reported clean but exported a change", APPLY_BY_HAND)
+      : unpublished("clean");
+  }
   if (output.status !== "changes-proposed") {
     return blocked(
       output.status,

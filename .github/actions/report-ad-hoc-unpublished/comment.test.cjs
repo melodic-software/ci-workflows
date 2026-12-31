@@ -77,6 +77,7 @@ const REASONS = [
   [{ env: { PUSHED: "false", PUSH_RESULT: "failure" } }, /push job failed/u],
   [{ env: { PUSHED: "false" } }, /was not pushed/u],
   [{ env: { MINT_SKIP_STATUS: "skipped-kill-switch" } }, /token mint was skipped/u],
+  [{ output: { ...VERIFIED, status: "clean" } }, /reported clean but exported a change/u],
   [{ publishError: new Error("HTTP 502") }, /PR creation failed: HTTP 502/u],
 ];
 
@@ -117,7 +118,10 @@ test("a run that failed after it opened a pull request names both", async () => 
   const labelError = Object.assign(new Error("no label"), { pr: { number: 3 } });
   const { posted, isGreen } = await report(await storeResult({ publishError: labelError }));
   assert.equal(isGreen, false);
-  assert.match(posted[0].body, /failed after it opened #3\.[\s\S]*no label/u);
+  assert.match(
+    posted[0].body,
+    /failed after it opened #3\.[\s\S]*no label[\s\S]*Check pull request #3/u,
+  );
 });
 
 test("a run with nothing to change stays green and says so", async () => {
