@@ -27,6 +27,7 @@ export interface ResolvedReviewStage {
   readonly verdict: string;
   readonly provenance: string;
   readonly refusal?: LimitRefusal | undefined;
+  readonly refusalCoveredByCodex?: LimitRefusal | undefined;
   readonly switchedOff?: boolean | undefined;
 }
 
@@ -193,7 +194,7 @@ function evaluateFallbackTier3Degradation(
     };
   }
   params.failureReasons.push(...params.laneFailureReasons);
-  if (decision.eligible && !decision.satisfied && decision.reason) {
+  if (decision.eligible && decision.reason) {
     params.failureReasons.push(decision.reason);
   }
   return { verdict: params.laneResult.verdict, provenance: "" };
@@ -228,7 +229,7 @@ function applyFallbackHierarchy(params: FallbackHierarchyParams): ResolvedReview
     return {
       verdict: isEscalated ? ESCALATE : "pass",
       provenance: isEscalated ? "" : decision.provenance,
-      ...(isClean ? {} : { refusal, switchedOff: refusal === undefined }),
+      ...(isClean ? {} : { refusalCoveredByCodex: refusal, switchedOff: refusal === undefined }),
     };
   }
   return evaluateFallbackTier3Degradation(params, decision, refusal);

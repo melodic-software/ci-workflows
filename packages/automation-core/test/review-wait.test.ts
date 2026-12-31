@@ -30,21 +30,23 @@ interface Setup {
   readonly codeReset?: string;
   readonly securityReset?: string;
   readonly switchedOff?: boolean;
-  readonly isCodexClean?: boolean;
+  readonly codex?: "clean" | "resolved";
 }
 
-const cleanByCodex = {
-  commit_sha: HEAD,
-  status: "completed",
-  has_any_findings: false,
-  has_unresolved_findings: false,
-};
-const codexState = JSON.stringify({ code_review: cleanByCodex, security_review: cleanByCodex });
-const codexComment = {
-  id: 1,
-  user: { id: CODEX_BOT_USER_ID, login: CODEX_BOT_USER_LOGIN },
-  updated_at: "2026-12-15T00:00:00Z",
-  body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${codexState} -->`,
+const codexComment = (state: "clean" | "resolved") => {
+  const review = {
+    commit_sha: HEAD,
+    status: "completed",
+    has_any_findings: state === "resolved",
+    has_unresolved_findings: false,
+  };
+  const states = JSON.stringify({ code_review: review, security_review: review });
+  return {
+    id: 1,
+    user: { id: CODEX_BOT_USER_ID, login: CODEX_BOT_USER_LOGIN },
+    updated_at: "2026-12-15T00:00:00Z",
+    body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${states} -->`,
+  };
 };
 
 const refusedRuns = (resetsAt?: string) => [
@@ -125,7 +127,7 @@ function review(setup: Setup = {}) {
     codeVerdictsByPartition: code.verdicts,
     securityVerdictsByPartition: security.verdicts,
     codexFallback: {
-      comments: setup.isCodexClean ? [codexComment] : [],
+      comments: setup.codex ? [codexComment(setup.codex)] : [],
       expectedBotUserId: CODEX_BOT_USER_ID,
       expectedBotLogin: CODEX_BOT_USER_LOGIN,
       codeLegOutcomes: code.runs,
@@ -233,10 +235,12 @@ test("a split review of which one part was refused keeps the result of the other
 
 test("a finished Codex review covers the refused part, and the escalation of the other part stays", () => {
   for (const setup of [
-    { code: ["escalate", "refused"] },
-    { security: ["escalate", "refused"], sensitive: true },
+    { code: ["escalate", "refused"], codex: "clean" },
+    { code: ["escalate", "refused"], codex: "resolved" },
+    { security: ["escalate", "refused"], codex: "clean", sensitive: true },
+    { security: ["escalate", "refused"], codex: "resolved" },
   ] as const) {
-    const reduced = review({ ...setup, isCodexClean: true });
+    const reduced = review(setup);
     assert.equal(reduced.pipelineOutcome, "hold");
     assert.equal(reduced.waiting, undefined);
     assert.equal(reduced.releaseBlocked, false);

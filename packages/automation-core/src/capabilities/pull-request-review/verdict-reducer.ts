@@ -160,7 +160,7 @@ function resolveSecurityStage(params: ReviewStagesParams): ResolvedReviewStage {
     return { ...initial, verdict: "hold" };
   }
   const degradedReasons: string[] = [];
-  const { verdict, provenance, refusal, switchedOff } = resolvePartitionedReviewStage({
+  const { verdict, provenance, switchedOff, ...refused } = resolvePartitionedReviewStage({
     ...sharedStageParams(params),
     lane: "security-review",
     verdictsByPartition: params.securityVerdictsByPartition,
@@ -172,7 +172,9 @@ function resolveSecurityStage(params: ReviewStagesParams): ResolvedReviewStage {
     return { ...initial, verdict: "hold" };
   }
   params.degradedReasons.push(...degradedReasons);
-  if (params.securitySensitive && refusal && verdict === "pass") {
+  const refusal =
+    refused.refusal ?? (params.securitySensitive ? refused.refusalCoveredByCodex : undefined);
+  if (refusal && verdict === "pass") {
     params.degradedReasons.push(SECURITY_WAIT_REASON);
     return waitingStage(refusal);
   }
