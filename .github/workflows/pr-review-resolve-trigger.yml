@@ -14,7 +14,7 @@ on:
         type: string
         default: ""
       require-checks-for-ready:
-        description: "Set to `true` when the caller also subscribes to `workflow_run: [completed]` for `PR Require Checks` so `ready_for_review` requires passing checks and skips already-reviewed heads."
+        description: "Set to `true` when the caller also subscribes to `workflow_run: [completed]` for `PR Require Checks` so a draft marked ready, a released hold label and a new base branch start a review only after passing checks, and an already reviewed head gets none."
         required: false
         type: string
         default: "false"

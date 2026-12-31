@@ -1,9 +1,8 @@
 name: Install Agent Packages
 description: >-
-  Install what the lock files of the checkout name, before an agent starts whose
-  sandbox reaches no package registry. One script per package manager, each run
-  only when the repository has the file that asks for it. No code from the
-  checkout or from a package runs here.
+  Install what the lock files of the checkout name, before an agent starts. One
+  script per package manager, each run only when the repository has the file
+  that asks for it. No code from the checkout or from a package runs here.
 
 runs:
   using: composite
