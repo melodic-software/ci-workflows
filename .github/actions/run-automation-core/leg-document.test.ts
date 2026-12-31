@@ -169,9 +169,9 @@ async function verdictOf(
 }
 
 const LANES = [
-  ["code-review", "p01-primary", REVIEWED, "codeVerdict", "fail", "skip"],
-  ["security-review", "p01-primary", REVIEWED, "securityVerdict", "fail", "skip"],
-  ["spec-verify", "spec-verify-primary", SPEC, "specStatus", "hold", "hold"],
+  ["code-review", "p01-primary", REVIEWED, "codeVerdict", "fail", "waiting"],
+  ["security-review", "p01-primary", REVIEWED, "securityVerdict", "fail", "waiting"],
+  ["spec-verify", "spec-verify-primary", SPEC, "specStatus", "hold", "waiting"],
 ] as const;
 
 for (const [stage, leg, document, field, failed, limited] of LANES) {
@@ -186,20 +186,20 @@ for (const [stage, leg, document, field, failed, limited] of LANES) {
         { leg, document: { ...document, verdict: "pass" }, result },
       ]);
       assert.equal(reduced[field], outcome);
-      assert.equal(reduced.pipelineOutcome, outcome === "skip" ? "pass" : outcome);
+      assert.equal(reduced.pipelineOutcome, outcome);
     });
   }
 }
 
-test("security-review is hold after a leg that hit a limit on a sensitive change", async (t) => {
+test("security-review is waiting after a leg that hit a limit on a sensitive change", async (t) => {
   const reduced = await verdictOf(
     t,
     "security-review",
     [{ leg: "p01-primary", document: { ...REVIEWED, verdict: "pass" }, result: LIMIT }],
     { securitySensitive: true },
   );
-  assert.equal(reduced.securityVerdict, "hold");
-  assert.equal(reduced.pipelineOutcome, "hold");
+  assert.equal(reduced.securityVerdict, "waiting");
+  assert.equal(reduced.pipelineOutcome, "waiting");
 });
 
 test("a fork's review fails after a leg that hit a limit", async (t) => {

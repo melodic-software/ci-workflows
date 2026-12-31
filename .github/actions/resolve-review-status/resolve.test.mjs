@@ -118,6 +118,7 @@ const report = ({
   approvals = [],
   environment = REVIEWED,
   mergeGroup = null,
+  comments = [],
   hasPassedReview = () => false,
 }) => {
   const answers = [
@@ -126,7 +127,7 @@ const report = ({
     [/\/pulls\/\d+\/commits/u, commits],
     [/\/pulls\/\d+\/files/u, files],
     [/\/pulls\/\d+$/u, pr],
-    [/\/comments/u, []],
+    [/\/comments/u, comments],
     [/\/actions\/runs\/77\/approvals$/u, approvals],
     [/\/environments\/merge-approval$/u, environment],
   ];
@@ -167,6 +168,43 @@ describe("the status on the head commit", () => {
       });
     });
   }
+
+  const RESET = "2026-12-11T08:00:00.000Z";
+  const verdictComment = (meta, { user = LANES, sha = HEAD } = {}) => ({
+    user,
+    body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${sha} ${meta} -->`,
+  });
+  const waitComment = (resetsAt, more) =>
+    verdictComment(`outcome=waiting code=waiting resets_at=${resetsAt}`, more);
+  const UNTIL = "Waits for quota until 2026-12-11T08:00:00Z";
+  const UNKNOWN = "Waits for quota, end unknown";
+  for (const [name, comments, description] of [
+    ["names the time of the verdict comment", [waitComment(RESET)], UNTIL],
+    [
+      "names the time of the newest verdict comment",
+      [waitComment("2026-12-09T08:00:00.000Z"), waitComment(RESET)],
+      UNTIL,
+    ],
+    ["has no time without a comment", [], UNKNOWN],
+    ["has no time when the comment names none", [verdictComment("outcome=waiting")], UNKNOWN],
+    ["ignores text that is no time", [waitComment("soon")], UNKNOWN],
+    ["ignores the comment of someone else", [waitComment(RESET, { user: HUMAN })], UNKNOWN],
+    ["ignores the comment on another commit", [waitComment(RESET, { sha: GROUP })], UNKNOWN],
+  ]) {
+    test(`stays pending while the review waits for quota and ${name}`, async () => {
+      const waiting = { prNumber: NUMBER, sha: HEAD, state: "pending", description };
+      const scenario = { reviewOutcome: "waiting", comments };
+      assert.deepEqual(await report(scenario), waiting);
+      const approvalEnvironment = "merge-approval";
+      assert.deepEqual(await report({ ...scenario, approvalEnvironment }), waiting);
+      assert.deepEqual(await report(labeled(scenario)), waiting);
+    });
+  }
+
+  test("does not become a success by an exemption while the review waits for quota", async () => {
+    const statuses = [status(LANES, "pending", CONTEXT, UNKNOWN)];
+    assert.equal(await report({ ...sync(), statuses }), null);
+  });
 
   for (const [name, scenario] of [
     ["a review that passed before the label", { statuses: [status(LANES, "success")] }],

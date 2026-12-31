@@ -274,7 +274,7 @@ outputs:
     description: Environment in which a held pull request waits for approval, or empty when the `needs-human` label holds it.
     value: ${{ steps.js.outputs.approval-environment }}
   pipeline-outcome:
-    description: Aggregated PR pipeline outcome (`pass`, `hold`, or `fail`).
+    description: Aggregated PR pipeline outcome (`pass`, `waiting`, `hold`, or `fail`).
     value: ${{ steps.js.outputs.pipeline-outcome }}
   resolved-thread-count:
     description: Count of allowlisted review threads resolved by unblock.

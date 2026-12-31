@@ -91,7 +91,14 @@ export interface SemanticClassifierCalibrationSummary {
 
 const VALID_AXES = new Set<string>([...SEMANTIC_CALIBRATION_AXES, "none"]);
 const VALID_MODES = new Set<string>(["off", "advisory", "enforcing"]);
-const VALID_VERDICT_STATUSES = new Set<string>(["skip", "pass", "advisory-hold", "hold"]);
+const VALID_VERDICT_STATUSES = new Set<string>([
+  "skip",
+  "waiting",
+  "pass",
+  "advisory-hold",
+  "hold",
+]);
+const UNEVALUATED_STATUSES = new Set<string>(["skip", "waiting"]);
 const VALID_RESOLUTIONS = new Set<string>(SEMANTIC_CLASSIFIER_PR_RESOLUTIONS);
 
 const NEGATIVE_RESOLUTIONS = new Set<SemanticClassifierPrResolution>([
@@ -263,7 +270,7 @@ export function computeSemanticClassifierCalibration(
   let skippedTotal = 0;
 
   for (const sample of samples) {
-    if (sample.mode === "off" || sample.verdictStatus === "skip") {
+    if (sample.mode === "off" || UNEVALUATED_STATUSES.has(sample.verdictStatus)) {
       skippedTotal += 1;
       continue;
     }

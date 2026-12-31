@@ -12,9 +12,9 @@ const ROOT = path.resolve(import.meta.dirname, "../../..");
 const load = createRequire(import.meta.url);
 const { evaluate } = load(path.join(ROOT, ".github/scripts/actions-expression.cjs"));
 const { parseWorkflow } = load(path.join(ROOT, ".github/scripts/workflow-yaml.cjs"));
-const stageOutputs = parseWorkflow(
-  readFileSync(path.join(ROOT, ".github/workflows/_partitioned-agent-stage.yml"), "utf8"),
-).on.workflow_call.outputs;
+const readWorkflow = (name: string) =>
+  parseWorkflow(readFileSync(path.join(ROOT, ".github/workflows", name), "utf8"));
+const stageOutputs = readWorkflow("_partitioned-agent-stage.yml").on.workflow_call.outputs;
 
 const HEAD = "a".repeat(40);
 const TOKENS = {
@@ -167,6 +167,7 @@ async function review(stage: Stage, primaryEvents: Events, fallbackEvents: Event
     fallbackReason: await fallbackReasonAfter(primary, primaryResult),
     classes: [primary["failure-class"], fallback["failure-class"]],
     outcome: reduced.pipelineOutcome,
+    waiting: reduced.waiting,
     degraded: reduced.degradedReasons.join("\n"),
   };
 }
@@ -176,7 +177,8 @@ for (const stage of ["code-review", "security-review"] as const) {
     const reviewed = await review(stage, OUTAGE_OF_2026_12_06, OUTAGE_OF_2026_12_06);
     assert.deepEqual(reviewed.classes, ["rate-limit", "rate-limit"]);
     assert.equal(reviewed.fallbackReason, "limit-stop");
-    assert.equal(reviewed.outcome, "pass");
+    assert.equal(reviewed.outcome, "waiting");
+    assert.deepEqual(reviewed.waiting, { resetsAt: RESET, stages: [stage] });
     assert.match(reviewed.degraded, new RegExp(`limit resets at ${RESET}`, "u"));
   });
 }
@@ -188,12 +190,13 @@ test("the time of two refusals is the earlier one, and one that names no time do
     [undefined, RESET, RESET],
     [RESET, undefined, RESET],
   ] as const) {
-    const { degraded } = await review(
+    const { degraded, waiting } = await review(
       "code-review",
       [START, rejected(first), RETRY],
       [START, rejected(second), RETRY],
     );
     assert.match(degraded, new RegExp(`limit resets at ${expected}`, "u"));
+    assert.equal(waiting.resetsAt, expected);
   }
 });
 
@@ -201,6 +204,8 @@ test("a refusal that names no time stays a limit without a time", async () => {
   const unnamed = [START, WARNING, rejected(), LIMIT_END];
   const reviewed = await review("code-review", unnamed, unnamed);
   assert.deepEqual(reviewed.classes, ["rate-limit", "rate-limit"]);
+  assert.equal(reviewed.outcome, "waiting");
+  assert.deepEqual(reviewed.waiting, { resetsAt: null, stages: ["code-review"] });
   assert.match(reviewed.degraded, /rate-limited/u);
   assert.doesNotMatch(reviewed.degraded, /resets at/u);
 });
@@ -241,6 +246,52 @@ for (const [name, end, failureClass, fallbackReason] of [
     const reviewed = await review("code-review", events, events);
     assert.equal(reviewed.fallbackReason, fallbackReason);
     assert.equal(reviewed.outcome, "fail");
+    assert.equal(reviewed.waiting, undefined);
     assert.doesNotMatch(reviewed.degraded, /limit/u);
+  });
+}
+
+for (const [name, fallback, policySelfEdit, outcome, stages] of [
+  ["a refused merge risk check waits", "rate-limit", false, "waiting", ["merge-risk-classifier"]],
+  ["a refused check of changed review rules is held", "rate-limit", true, "hold", undefined],
+  ["a merge risk check that crashed is held", "shell-failed", false, "hold", undefined],
+] as const) {
+  test(`${name}, as the workflow passes it on`, async () => {
+    const { jobs } = readWorkflow("review-pull-request.yml");
+    const publish = jobs["publish-pipeline-verdict"].steps.find(
+      (step: { id?: string }) => step.id === "publish",
+    );
+    const rows = `primary,failure,rate-limit,rate-limit,true,${RESET};fallback,failure,${fallback},${fallback},`;
+    const needs = { "assess-merge-risk": { outputs: { "partition-outcomes": rows } } };
+    const { resolveWorkflowOptions } = await import(
+      String(path.join(ROOT, ".github/actions/resolve-workflow-options/resolve.ts"))
+    );
+    const options = resolveWorkflowOptions({
+      optionsJson: evaluate(publish.with["options-json"], { needs }),
+    });
+    const payloadFile = path.join(makeTemporaryDirectory("classifier-refusal-"), "payload.json");
+    const { runPrPayloadAction } = await import(
+      String(path.join(ROOT, ".github/scripts/stage-pr-payloads.mjs"))
+    );
+    runPrPayloadAction("pr-reduce-payload", {
+      HEAD_SHA: HEAD,
+      CTX_RESULT: "success",
+      STAGE: "all",
+      SPEC_SKIP: "true",
+      SEC_SENSITIVE: "false",
+      CLASSIFIER_LEGS: options["classifier-legs"],
+      SEMANTIC_CLASSIFIER_JSON: JSON.stringify({ run: true, mode: "enforcing", policySelfEdit }),
+      PARTITION_SUMMARY_JSON: JSON.stringify({ coverage_mode: "full", partitions: [] }),
+      IS_SAME_REPO: "true",
+      REDUCE_PAYLOAD: payloadFile,
+    });
+    const { outputs } = await executeCommandAsync({
+      command: "reduce-pr-verdicts",
+      workspaceDir: ROOT,
+      payloadFile,
+    });
+    const reduced = JSON.parse(outputs["result-json"] ?? "{}");
+    assert.equal(reduced.pipelineOutcome, outcome);
+    assert.deepEqual(reduced.waiting?.stages, stages);
   });
 }

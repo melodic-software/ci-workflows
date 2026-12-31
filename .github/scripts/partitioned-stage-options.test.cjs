@@ -126,6 +126,29 @@ test("the planner treats the primary leg as missing whenever run-primary is gate
   assert.deepEqual(planned, [fallbackOnly, fallbackOnly, fallbackOnly]);
 });
 
+test("a primary run that a limit refused gets its fallback although its job succeeded", async () => {
+  const job = readWorkflow("_partitioned-agent-stage.yml").jobs["select-fallback-partitions"];
+  const plan = job.steps.find((step) => step.id === "plan");
+  const inputs = { "stage-flags": "primary=true;metered=false;partitions=1;provider=claude" };
+  for (const [failureClass, handoff, expected] of [
+    ["rate-limit", "false", ["true", "limit-stop"]],
+    ["credit-stop", "", ["true", "credit-stop"]],
+    ["schema-invalid", "false", ["false", ""]],
+    ["", "false", ["false", ""]],
+  ]) {
+    const outputs = { "failure-class": failureClass, handoff };
+    const contexts = { inputs, needs: { "run-primary": { result: "success", outputs } } };
+    assert.equal(String(render(job.if, contexts)), expected[0], failureClass);
+    const planned = await selectPending({
+      STAGE_FLAGS: inputs["stage-flags"],
+      PRIOR_RESULT: render(plan.env.PRIOR_RESULT, contexts),
+      PRIOR_HANDOFF: render(plan.env.PRIOR_HANDOFF, contexts),
+      PRIOR_FAILURE_CLASS: render(plan.env.PRIOR_FAILURE_CLASS, contexts),
+    });
+    assert.deepEqual([planned.run, planned["fallback-reason"]], expected, failureClass);
+  }
+});
+
 test("a fallback names a limit only when a limit stopped the primary run", async () => {
   for (const [reason, failureClass, fallbackReason] of [
     ["limit-stop", "rate-limit", "limit-stop"],

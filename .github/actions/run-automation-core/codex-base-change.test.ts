@@ -180,13 +180,13 @@ for (const event of ["base_ref_changed", "automatic_base_change_succeeded"]) {
     };
     const first = await runReview(t, world);
     assert.deepEqual(first.posted, REQUESTS);
-    assert.deepEqual([first.code, first.security], ["skip", "skip"]);
+    assert.deepEqual([first.code, first.security], ["waiting", "waiting"]);
     assert.equal(first.reasons.length, 2);
     for (const reason of first.reasons) assert.match(reason, OLDER);
 
     const rerun = await runReview(t, { ...world, comments: first.comments });
     assert.deepEqual(rerun.posted, []);
-    assert.deepEqual([rerun.code, rerun.security], ["skip", "skip"]);
+    assert.deepEqual([rerun.code, rerun.security], ["waiting", "waiting"]);
   });
 }
 
@@ -209,7 +209,7 @@ test("a result from before the base change doesn't count because the other revie
     events: [[changed(30)]],
   });
   assert.deepEqual(codeOnly.posted, [SECURITY_REQUEST]);
-  assert.deepEqual([codeOnly.code, codeOnly.security], ["pass", "skip"]);
+  assert.deepEqual([codeOnly.code, codeOnly.security], ["pass", "waiting"]);
 
   const securityOnly = await runReview(t, {
     comments: [codexSummary(20)],
@@ -217,7 +217,7 @@ test("a result from before the base change doesn't count because the other revie
     answers: [codexSummary(52, { minute: 20 }, { minute: 52 })],
   });
   assert.deepEqual(securityOnly.posted, REQUESTS);
-  assert.deepEqual([securityOnly.code, securityOnly.security], ["skip", "pass"]);
+  assert.deepEqual([securityOnly.code, securityOnly.security], ["waiting", "pass"]);
 });
 
 test("a request that Codex hasn't answered yet isn't sent again", async (t) => {
@@ -229,7 +229,7 @@ test("a request that Codex hasn't answered yet isn't sent again", async (t) => {
       events: [[changed(30)]],
     });
     assert.deepEqual(run.posted, []);
-    assert.deepEqual([run.code, run.security], ["skip", "skip"]);
+    assert.deepEqual([run.code, run.security], ["waiting", "waiting"]);
   }
 });
 
@@ -255,7 +255,7 @@ test("a review that is still running isn't requested again", async (t) => {
       events: [[changed(30)]],
     });
     assert.deepEqual(run.posted, []);
-    assert.deepEqual([run.code, run.security], ["skip", "pass"]);
+    assert.deepEqual([run.code, run.security], ["waiting", "pass"]);
   }
 });
 
@@ -275,7 +275,7 @@ for (const [name, newer] of [
       events: [[changed(30)]],
     });
     assert.deepEqual(run.posted, REQUESTS);
-    assert.deepEqual([run.code, run.security], ["skip", "skip"]);
+    assert.deepEqual([run.code, run.security], ["waiting", "waiting"]);
   });
 }
 
@@ -300,7 +300,7 @@ test("a base change during the wait counts", async (t) => {
   });
   assert.equal(run.eventReads, 2);
   assert.equal(run.baseChangedAt, at(53));
-  assert.deepEqual([run.code, run.security], ["skip", "skip"]);
+  assert.deepEqual([run.code, run.security], ["waiting", "waiting"]);
 });
 
 test("a base change counts when the wait ends early", async (t) => {
@@ -308,7 +308,7 @@ test("a base change counts when the wait ends early", async (t) => {
   const before = await runReview(t, world);
   assert.equal(before.security, "pass");
   const after = await runReview(t, { ...world, lateEvents: [changed(30)] });
-  assert.equal(after.security, "skip");
+  assert.equal(after.security, "waiting");
 });
 
 test("the latest of several base changes counts, on every page", async (t) => {
@@ -318,7 +318,7 @@ test("the latest of several base changes counts, on every page", async (t) => {
   ];
   const run = await runReview(t, { comments: [codexSummary(20)], events });
   assert.equal(run.baseChangedAt, at(30));
-  assert.deepEqual([run.code, run.security], ["skip", "skip"]);
+  assert.deepEqual([run.code, run.security], ["waiting", "waiting"]);
   const reversed = await runReview(t, {
     comments: [codexSummary(20)],
     events: [...events].reverse(),
@@ -328,8 +328,8 @@ test("the latest of several base changes counts, on every page", async (t) => {
 
 for (const [name, code, security, verdicts] of [
   ["both reviews", true, true, ["fail", "fail"]],
-  ["the code review", true, false, ["fail", "skip"]],
-  ["the security review", false, true, ["skip", "fail"]],
+  ["the code review", true, false, ["fail", "waiting"]],
+  ["the security review", false, true, ["waiting", "fail"]],
 ] as const) {
   test(`an older open finding in ${name} still fails, without a new request`, async (t) => {
     const run = await runReview(t, {
@@ -349,12 +349,12 @@ test("with an open finding, a request from before the base change still counts",
     events: [[changed(30)]],
     answers: [codexSummary(55), codexSummary(55)],
   });
-  assert.deepEqual([run.code, run.security], ["skip", "fail"]);
+  assert.deepEqual([run.code, run.security], ["waiting", "fail"]);
   assert.deepEqual(run.posted, []);
 });
 
 for (const [minute, verdict] of [
-  [20, "skip"],
+  [20, "waiting"],
   [35, "pass"],
 ] as const) {
   test(`a security receipt at minute ${minute} gives ${verdict} for a base change at minute 30`, async (t) => {
@@ -379,7 +379,7 @@ for (const [name, world] of [
     const run = await runReview(t, { comments: [codexSummary(20)], ...world });
     assert.equal(run.baseChangedAt, null);
     assert.deepEqual(run.posted, []);
-    assert.deepEqual([run.code, run.security], ["skip", "skip"]);
+    assert.deepEqual([run.code, run.security], ["waiting", "waiting"]);
   });
 }
 
