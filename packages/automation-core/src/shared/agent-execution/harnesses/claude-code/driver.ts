@@ -31,11 +31,10 @@ import {
 import {
   assertRunnerTempReadBlocked,
   buildClaudeSettingsDocument,
-  findRunnerInstallRoot,
   MACHINE_ENVIRONMENT_FILE,
-  missingRunnerRootProblem,
   READ_BLOCKED_ROOTS,
   resolveExternalPluginCandidates,
+  resolveRunnerRoot,
   resolveSandboxReadOnlyPaths,
   runnerRootDenyRead,
   underReadBlockedRoot,
@@ -84,26 +83,6 @@ function appendAddDirs(
   }
   for (const dir of pluginDirs ?? []) addDir(dir);
   for (const dir of dirs) args.push("--add-dir", dir);
-}
-
-function resolveRunnerRootForDriver(
-  input: PrepareHarnessInput,
-  onActions: boolean,
-): string | undefined {
-  if (input.runnerInstallRoot !== undefined || !onActions) {
-    return input.runnerInstallRoot;
-  }
-  const runnerRoot = findRunnerInstallRoot();
-  const problem = missingRunnerRootProblem(runnerRoot);
-  if (problem !== undefined) {
-    throw new SecurityGuardError("RUNNER_ROOT_NOT_FOUND", `claude-code driver ${problem}`);
-  }
-  if (runnerRoot === undefined && process.platform === "linux") {
-    process.stderr.write(
-      "::warning::claude-code driver found no Runner.Worker ancestor; Claude Code is not denied the runner install root's registration files\n",
-    );
-  }
-  return runnerRoot;
 }
 
 function assertHarnessTempReadBlocked(
@@ -221,7 +200,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
     }
 
     const onActions = process.env.GITHUB_ACTIONS === "true";
-    const runnerRoot = resolveRunnerRootForDriver(input, onActions);
+    const runnerRoot = resolveRunnerRoot("claude-code", input.runnerInstallRoot);
     const layout = createIsolatedHomeLayout(input.tempRootDir ?? harnessTempBase());
     try {
       assertHarnessTempReadBlocked(

@@ -131,6 +131,21 @@ export function missingRunnerRootProblem(
   return "found no Runner.Worker ancestor on a self-hosted Linux runner outside a container, so sandboxed commands could read the runner's registration files";
 }
 
+export function resolveRunnerRoot(harness: string, given: string | undefined): string | undefined {
+  if (given !== undefined || process.env.GITHUB_ACTIONS !== "true") return given;
+  const runnerRoot = findRunnerInstallRoot();
+  const problem = missingRunnerRootProblem(runnerRoot);
+  if (problem !== undefined) {
+    throw new SecurityGuardError("RUNNER_ROOT_NOT_FOUND", `${harness} driver ${problem}`);
+  }
+  if (runnerRoot === undefined && process.platform === "linux") {
+    process.stderr.write(
+      `::warning::${harness} driver found no Runner.Worker ancestor; the agent is not denied the runner install root's registration files\n`,
+    );
+  }
+  return runnerRoot;
+}
+
 function readDenyRules(paths: readonly string[]): string[] {
   return paths.flatMap((file) =>
     RUNNER_ROOT_SECRET_DIRS.includes(path.basename(file))

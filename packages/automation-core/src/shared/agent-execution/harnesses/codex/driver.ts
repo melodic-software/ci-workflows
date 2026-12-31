@@ -11,8 +11,8 @@ import {
   TOOL_PROFILE_PERMISSIONS,
 } from "../../tool-policy.ts";
 import {
-  findRunnerInstallRoot,
   MACHINE_ENVIRONMENT_FILE,
+  resolveRunnerRoot,
   runnerRootDenyRead,
 } from "../claude-code/runner-root.ts";
 import {
@@ -330,7 +330,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
           hiddenFiles: [
             ...(loginFile === undefined ? [] : [loginFile]),
             MACHINE_ENVIRONMENT_FILE,
-            ...runnerRootDenyRead(input.runnerInstallRoot ?? findRunnerInstallRoot()),
+            ...runnerRootDenyRead(resolveRunnerRoot("codex", input.runnerInstallRoot)),
           ],
           shellVariables: {
             ...deadlineVariable,
