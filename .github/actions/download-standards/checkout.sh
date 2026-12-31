@@ -13,7 +13,7 @@ dest="$root/$sha"
 if [[ ! -d $dest ]]; then
   work="$(mktemp -d "$root/fetch.XXXXXX")"
   git -c init.defaultBranch=standards init -q "$work"
-  standards_retry "git fetch of standards $sha" git -C "$work" fetch -q --depth 1 --no-tags "$url" "$sha"
+  standards_retry 60 "git fetch of standards $sha" git -C "$work" fetch -q --depth 1 --no-tags "$url" "$sha"
   git -C "$work" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
   [[ "$(git -C "$work" rev-parse HEAD)" == "$sha" ]] || standards_fail "the fetched commit is not $sha"
   if ! mv -T -- "$work" "$dest" 2>/dev/null; then
