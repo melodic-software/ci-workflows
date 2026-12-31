@@ -68,7 +68,10 @@ test("a change that the scan withheld ends as failed and says so, whatever the a
     });
     assert.equal(requests.length, 0);
     assert.equal(outputs.outcome, "failed");
-    assert.match(result.publishBlockedReason, /content scan .* was not stored/u);
+    assert.match(
+      result.publishBlockedReason,
+      /content scan .*secret.*link, submodule.*could not run.* was not stored/u,
+    );
   }
 });
 
