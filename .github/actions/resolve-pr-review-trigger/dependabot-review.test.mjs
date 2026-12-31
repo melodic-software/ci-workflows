@@ -233,6 +233,30 @@ test("one head commit gets one review, also when that review failed", async () =
   }
 });
 
+test("a review that a limit refused does not use up the review of its commit, a finished one does", async () => {
+  const verdict = (outcome) => ({
+    user: { login: "melodic-automation-lanes[bot]" },
+    body: VERDICT.replace("outcome=fail code=fail", `outcome=${outcome} code=${outcome}`),
+  });
+  const jobs = [{ name: "Review Pull Request / Code Review", conclusion: "failure" }];
+  const ended = [{ ...reviewRun(HEAD), status: "completed" }];
+  const running = [{ ...reviewRun(HEAD), status: "in_progress" }];
+  for (const [outcomes, runs, reason] of [
+    [["waiting"], ended, "dependabot-review"],
+    [["waiting"], [...ended, ...running], "already-started"],
+    [["pass"], ended, "already-reviewed"],
+    [["fail"], ended, "already-reviewed"],
+    [["hold"], ended, "already-reviewed"],
+    [["waiting", "pass"], ended, "already-reviewed"],
+    [[], ended, "already-started"],
+  ]) {
+    const comments = outcomes.map(verdict);
+    assert.equal(await reasonOf({ comments, runs, jobs }), reason, outcomes.join());
+  }
+  const others = otherRuns(DAILY_HEAD_LIMIT);
+  assert.equal(await reasonOf({ comments: [verdict("waiting")], runs: others }), "daily-limit");
+});
+
 test("an earlier run that ended without a review does not use up the review of its commit", async () => {
   const runs = [{ ...reviewRun(HEAD), status: "completed" }];
   const skipped = { name: "Review Pull Request", conclusion: "skipped" };
