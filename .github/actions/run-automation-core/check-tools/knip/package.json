@@ -1,0 +1,7 @@
+{
+  "name": "check-tool-knip",
+  "private": true,
+  "dependencies": {
+    "knip": "6.58.0"
+  }
+}

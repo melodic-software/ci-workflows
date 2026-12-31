@@ -60,7 +60,6 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".github/actions/typos/action.yml",
     ".github/actions/ruff/action.yml",
     ".github/actions/editorconfig-checker/action.yml",
-    ".github/actions/check-jsonschema/install.sh",
     ".github/actions/check-jsonschema/requirements.txt",
     ".github/scripts/review-contract-code-paths.mjs",
     ".github/scripts/review-contract-shell-paths.mjs",

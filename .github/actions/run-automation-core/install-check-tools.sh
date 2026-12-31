@@ -13,7 +13,9 @@ installer="$actions_root/_shared/install-release.sh"
 runtime_root="${RUNNER_TEMP:-/tmp}/ci-workflows"
 bin_dir="$runtime_root/bin"
 cache_root="${RUNNER_TEMP:-/tmp}/ci-workflows-release-cache"
-pytest_version="9.2.0"
+lock_root="$action_dir/check-tools"
+jsonschema_lock="$actions_root/check-jsonschema/requirements.txt"
+locked_installer="$actions_root/_shared/install-locked.sh"
 
 read_action_default() {
   local file="$1"
@@ -42,6 +44,10 @@ read_pinned_assignment() {
       exit
     }
   ' "$file"
+}
+
+read_locked_version() {
+  awk -F '==| ' -v pkg="$2" '$1 == pkg { print $2; exit }' "$1"
 }
 
 read_pinned_js_constant() {
@@ -108,7 +114,7 @@ tool_satisfies_floor() {
       have="$( (cd "$probe_dir" && pyright --version) 2>/dev/null | awk 'NR == 1 { print $NF }' || true)"
       ;;
     pytest)
-      want="$pytest_version"
+      want="$(read_locked_version "$lock_root/pytest/requirements.txt" pytest)"
       have="$( (cd "$probe_dir" && pytest --version) 2>/dev/null | awk 'NR == 1 { print $2 }' || true)"
       ;;
     biome)
@@ -150,7 +156,7 @@ tool_satisfies_floor() {
     ruff | ty | yamllint | tombi | complexipy | gdtoolkit | sqruff | check-jsonschema | editorconfig-checker)
       case "$tool" in
         ruff | editorconfig-checker) want="$(read_action_default "$actions_root/$tool/action.yml" version)" ;;
-        check-jsonschema) want="$(awk -F '==| ' '$1 == "check-jsonschema" { print $2 }' "$actions_root/check-jsonschema/requirements.txt")" ;;
+        check-jsonschema) want="$(read_locked_version "$jsonschema_lock" check-jsonschema)" ;;
         sqruff) want="$(read_pinned_assignment "$actions_root/check-static-analysis/install-sqruff.sh" "^version=")" ;;
         *) want="$(pinned_uv_version "$tool")" ;;
       esac
@@ -234,28 +240,10 @@ install_release_tool() {
     ASSET_CACHE_DIR="$cache_root/$tool" bash "$installer"
 }
 
-install_uv_tool() {
-  local tool="$1" pkg="$2" version="$3"
-  [[ -n "$version" ]] || return 1
-  install -d -m 0755 -- "$bin_dir"
-  local work
-  work="$(mktemp -d "$runtime_root/install-${tool}.XXXXXXXX")"
-  trap 'rm -rf -- "${work:-}"' RETURN
-  if command -v uv >/dev/null 2>&1; then
-    (cd "$work" && UV_TOOL_BIN_DIR="$bin_dir" UV_TOOL_DIR="$runtime_root/uv-tools" uv tool install --quiet "${pkg}==${version}")
-    append_github_path "$bin_dir"
-    return 0
-  fi
-  if command -v python3 >/dev/null 2>&1; then
-    local venv_dir="$runtime_root/venv-${tool}-${version}"
-    (cd "$work" && PYTHONSAFEPATH=1 python3 -I -m venv "$venv_dir" &&
-      PYTHONSAFEPATH=1 "$venv_dir/bin/python" -I -m pip install --quiet --disable-pip-version-check "${pkg}==${version}")
-    if [[ -x "$venv_dir/bin/$tool" ]]; then
-      append_github_path "$venv_dir/bin"
-      return 0
-    fi
-  fi
-  return 1
+install_python_tool() {
+  local requirements="$1" tool="$2"
+  bash "$locked_installer" python "$requirements" "$runtime_root/venv-$tool" "$bin_dir" "${@:2}"
+  append_github_path "$bin_dir"
 }
 
 pinned_uv_version() {
@@ -277,37 +265,18 @@ install_zip_tool() {
 }
 
 install_npm_tool() {
-  local tool="$1" action_name="$2" pkg="$3" version="${4:-}"
-  if [[ -z "$version" ]]; then
-    local action_file="$actions_root/$action_name/action.yml"
-    version="$(read_action_default "$action_file" version)"
-  fi
-  [[ -n "$version" ]] || return 1
-  local prefix="$runtime_root/npm-${tool}-${version}"
-  local tool_bin="$prefix/node_modules/.bin"
-  if [[ -x "$tool_bin/$tool" ]]; then
-    append_github_path "$tool_bin"
-    return 0
-  fi
-  command -v npm >/dev/null 2>&1 || return 1
-  install -d -m 0755 -- "$prefix"
-  (cd "$prefix" && npm install --no-save --no-audit --no-fund --ignore-scripts --prefix "$prefix" "${pkg}@${version}" >/dev/null)
-  [[ -x "$tool_bin/$tool" ]] || return 1
-  append_github_path "$tool_bin"
+  local tool="$1"
+  local lock_dir="${2:-$lock_root/$tool}"
+  local prefix="$runtime_root/npm-$tool"
+  bash "$locked_installer" npm "$lock_dir" "$prefix"
+  [[ -x "$prefix/node_modules/.bin/$tool" ]] || return 1
+  append_github_path "$prefix/node_modules/.bin"
 }
 
 install_markdownlint_tool() {
-  local version
-  version="$(bash "$actions_root/markdownlint/version.sh")"
-  install_npm_tool "markdownlint-cli2" "" "markdownlint-cli2" "$version"
-}
-
-install_pinned_npm_tool() {
-  local tool="$1" pkg="$2" file="$3" constant="$4"
-  local version
-  version="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/$file" "$constant")"
-  [[ -n "$version" ]] || return 1
-  install_npm_tool "$tool" "" "$pkg" "$version"
+  local standards
+  standards="$(bash "$actions_root/download-standards/checkout.sh")"
+  install_npm_tool markdownlint-cli2 "$standards"
 }
 
 install_golangci_tool() {
@@ -350,6 +319,10 @@ ensure_optional_tool() {
   )
   local rc=$?
   set -e
+  if ((rc == 65)); then
+    echo "::error::check tool '${tool}': a downloaded package does not match its committed hash, so the installation stops." >&2
+    exit 1
+  fi
   if ((rc != 0)); then
     echo "Warning: failed to install optional check tool '${tool}'; continuing without it." >&2
     local sink_dir="${RUNNER_TEMP:-}"
@@ -376,18 +349,15 @@ for tool in $cleaned; do
     golangci-lint) ensure_optional_tool golangci-lint install_golangci_tool ;;
     hadolint) ensure_optional_tool hadolint install_hadolint_tool ;;
     osv-scanner) ensure_optional_tool osv-scanner install_osv_tool ;;
-    ruff) ensure_optional_tool ruff install_uv_tool ruff ruff "$(read_action_default "$actions_root/ruff/action.yml" version)" ;;
-    check-jsonschema) ensure_optional_tool check-jsonschema bash "$actions_root/check-jsonschema/install.sh" ;;
-    pytest) ensure_optional_tool pytest install_uv_tool "pytest" "pytest" "$pytest_version" ;;
-    ty | yamllint | tombi | complexipy) ensure_optional_tool "$tool" install_uv_tool "$tool" "$tool" "$(pinned_uv_version "$tool")" ;;
-    gdtoolkit) ensure_optional_tool gdtoolkit install_uv_tool gdlint gdtoolkit "$(pinned_uv_version gdtoolkit)" ;;
+    ruff | pytest | ty | yamllint | tombi | complexipy)
+      ensure_optional_tool "$tool" install_python_tool "$lock_root/$tool/requirements.txt" "$tool"
+      ;;
+    check-jsonschema) ensure_optional_tool check-jsonschema install_python_tool "$jsonschema_lock" check-jsonschema ;;
+    gdtoolkit) ensure_optional_tool gdtoolkit install_python_tool "$lock_root/gdtoolkit/requirements.txt" gdlint gdformat gdparse gdradon ;;
     sqruff) ensure_optional_tool sqruff bash "$actions_root/check-static-analysis/install-sqruff.sh" ;;
     zip) ensure_optional_tool zip install_zip_tool ;;
     markdownlint-cli2) ensure_optional_tool markdownlint-cli2 install_markdownlint_tool ;;
-    pyright) ensure_optional_tool pyright install_npm_tool "pyright" "pyright" "pyright" ;;
-    biome) ensure_optional_tool biome install_pinned_npm_tool "biome" "@biomejs/biome" "biome.mjs" "PINNED_BIOME_VERSION" ;;
-    ast-grep) ensure_optional_tool ast-grep install_pinned_npm_tool "ast-grep" "@ast-grep/cli" "ast-grep.mjs" "PINNED_AST_GREP_VERSION" ;;
-    knip) ensure_optional_tool knip install_pinned_npm_tool "knip" "knip" "knip.mjs" "PINNED_KNIP_VERSION" ;;
+    pyright | biome | ast-grep | knip) ensure_optional_tool "$tool" install_npm_tool "$tool" ;;
     *) echo "Warning: ignoring unallowlisted check tool '${tool}'." >&2 ;;
   esac
 done

@@ -91,6 +91,23 @@ updates:
         patterns:
           - "*"
 
+  # Why: no version-bump policy entry pins pytest, so Dependabot renews its lock.
+  - package-ecosystem: uv
+    directory: /.github/actions/run-automation-core/check-tools/pytest
+    labels: ["dependencies"]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+    cooldown:
+      default-days: 7
+      semver-major-days: 7
+    groups:
+      check-tool-pytest:
+        patterns:
+          - "*"
+
   - package-ecosystem: dotnet-sdk
     directory: /
     labels: ["dependencies"]

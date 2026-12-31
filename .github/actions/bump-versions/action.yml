@@ -79,6 +79,11 @@ runs:
         INSTALL_OSSLSIGNCODE: "false"
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/install-tools.sh"
+    - name: Set up uv for the afterBump hooks
+      if: ${{ inputs.command == 'prepare' }}
+      uses: $/.github/actions/setup-uv
+      with:
+        python-version: ${{ inputs.python-version }}
     - name: Run the version-bump engine
       id: run
       shell: bash

@@ -1,0 +1,7 @@
+{
+  "name": "check-tool-ast-grep",
+  "private": true,
+  "dependencies": {
+    "@ast-grep/cli": "0.51.4"
+  }
+}

@@ -6,6 +6,10 @@ npmRegistryKeys:
 prNotes:
   - Merging reaches every caller of the reusable workflows at @main, and each caller of an action on its next pin move.
 
+# Why: the agents' check tools install from committed lock data, which moves with the pin.
+afterBump:
+  - [node, .github/scripts/renew-check-tool-locks.mjs]
+
 exceptions:
   - tool: actionlint
     reason: The kjanat/actionlint fork's version numbers overlap upstream's, so attestation.json beside the action names the release tag's commit (sourceDigest), which pr-require-checks verifies with the asset's build attestation. The engine has no source for a tag's commit, so version, sha256, both SHA256_ARM64 values and sourceDigest move together by hand.

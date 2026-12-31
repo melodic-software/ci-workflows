@@ -39,12 +39,19 @@ const listFilesOfCheckTools = (name) => (rootDir) =>
     .tools.map((tool) => `.github/actions/${tool}/${name}`)
     .filter((file) => isFile(path.join(rootDir, file)));
 const STATIC_ANALYSIS_TOOLS = ".github/actions/check-static-analysis/tools";
+const CHECK_TOOL_LOCKS = `${CORE_ACTION}/check-tools`;
+const listCheckToolLocks = (rootDir) =>
+  fs
+    .globSync(`${CHECK_TOOL_LOCKS}/*/*`, { cwd: rootDir })
+    .map((file) => file.split(path.sep).join("/"))
+    .sort();
 const COMPUTED_SHELL_PATHS = new Map([
   [
     `${CORE_ACTION}/install-check-tools.sh`,
     new Map([
       ["/$tool/action.yml", listFilesOfCheckTools("action.yml")],
-      ["/$action_name/action.yml", [".github/actions/pyright/action.yml"]],
+      ["/$tool", listCheckToolLocks],
+      ["/$tool/requirements.txt", listCheckToolLocks],
       [
         "/check-static-analysis/tools/$file",
         ["ast-grep", "biome", "complexipy", "gdscript", "knip", "tombi", "ty", "yamllint"].map(

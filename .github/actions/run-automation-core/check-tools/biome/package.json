@@ -1,0 +1,7 @@
+{
+  "name": "check-tool-biome",
+  "private": true,
+  "dependencies": {
+    "@biomejs/biome": "2.6.12"
+  }
+}

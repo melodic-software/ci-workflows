@@ -499,13 +499,12 @@ test("install-check-tools.sh installs uv tool binaries into RUNNER_TEMP/ci-workf
     "rm",
     "mkdir",
     "cat",
+    "ln",
   ]);
-  const record = path.join(root, "uv-env");
-  fs.writeFileSync(
-    path.join(fakeBin, "uv"),
-    `#!/bin/sh\nprintf '%s\\n' "$UV_TOOL_BIN_DIR" "$4" >>"${record}"\ncase "$4" in gdtoolkit*) printf '#!/bin/sh\\necho ${TOOL_PINS.gdscript.version}\\n' >"$UV_TOOL_BIN_DIR/gdlint" && chmod +x "$UV_TOOL_BIN_DIR/gdlint" ;; esac\n`,
-    { mode: 0o755 },
-  );
+  const record = path.join(root, "uv-calls");
+  fs.writeFileSync(path.join(fakeBin, "uv"), `#!/bin/sh\nprintf '%s\\n' "$*" >>"${record}"\n`, {
+    mode: 0o755,
+  });
   const githubPath = path.join(root, "github-path");
   const githubEnv = path.join(root, "github-env");
   fs.writeFileSync(githubPath, "");
@@ -522,12 +521,25 @@ test("install-check-tools.sh installs uv tool binaries into RUNNER_TEMP/ci-workf
   );
   assert.equal(install.status, 0, install.stderr);
   const binDir = path.join(root, "ci-workflows", "bin");
-  assert.deepEqual(fs.readFileSync(record, "utf8").trim().split("\n"), [
-    binDir,
-    `ruff==${TOOL_PINS.ruff.version}`,
-    binDir,
-    `gdtoolkit==${TOOL_PINS.gdscript.version}`,
-  ]);
+  for (const [tool, binary] of [
+    ["ruff", "ruff"],
+    ["gdtoolkit", "gdlint"],
+  ]) {
+    assert.match(
+      fs.readFileSync(record, "utf8"),
+      new RegExp(`--require-hashes --requirement .+/check-tools/${tool}/requirements\\.txt`, "u"),
+    );
+    assert.equal(
+      fs.readlinkSync(path.join(binDir, binary)),
+      path.join(
+        root,
+        "ci-workflows",
+        `venv-${tool === "gdtoolkit" ? "gdlint" : tool}`,
+        "bin",
+        binary,
+      ),
+    );
+  }
   assert.match(
     fs.readFileSync(githubPath, "utf8"),
     new RegExp(binDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
@@ -642,21 +654,16 @@ test("install-check-tools.sh installs pinned @biomejs/biome into RUNNER_TEMP and
   const root = makeTemporaryDirectory("automation-tools-biome-");
   const fakeBin = path.join(root, "bin");
   fs.mkdirSync(fakeBin);
-  linkHostTools(fakeBin, ["bash", "awk", "grep", "dirname", "install", "mkdir", "chmod"]);
+  linkHostTools(fakeBin, ["bash", "awk", "grep", "dirname", "install", "mkdir", "chmod", "cp"]);
   const npmArgsLog = path.join(root, "npm-args");
   fs.writeFileSync(
     path.join(fakeBin, "npm"),
     [
       "#!/bin/sh",
       `printf '%s\\n' "$@" >"${npmArgsLog}"`,
-      'prefix=""',
-      'while [ "$#" -gt 0 ]; do',
-      '  if [ "$1" = "--prefix" ]; then shift; prefix="$1"; fi',
-      "  shift",
-      "done",
-      'mkdir -p "$prefix/node_modules/.bin"',
-      `printf '#!/bin/sh\\necho "Version: ${pinned}"\\n' >"$prefix/node_modules/.bin/biome"`,
-      'chmod +x "$prefix/node_modules/.bin/biome"',
+      "mkdir -p node_modules/.bin",
+      `printf '#!/bin/sh\\necho "Version: ${pinned}"\\n' >node_modules/.bin/biome`,
+      "chmod +x node_modules/.bin/biome",
       "",
     ].join("\n"),
     { mode: 0o755 },
@@ -676,15 +683,9 @@ test("install-check-tools.sh installs pinned @biomejs/biome into RUNNER_TEMP and
   assert.equal(installed.status, 0, installed.stderr);
   assert.doesNotMatch(installed.stderr, /unallowlisted|failed to install/u);
   const recordedArgs = fs.readFileSync(npmArgsLog, "utf8").trim().split("\n");
-  assert.ok(recordedArgs.includes(`@biomejs/biome@${pinned}`));
+  assert.equal(recordedArgs[0], "ci");
   assert.ok(recordedArgs.includes("--ignore-scripts"));
-  const expectedBin = path.join(
-    root,
-    "ci-workflows",
-    `npm-biome-${pinned}`,
-    "node_modules",
-    ".bin",
-  );
+  const expectedBin = path.join(root, "ci-workflows", "npm-biome", "node_modules", ".bin");
   assert.match(
     fs.readFileSync(githubPath, "utf8"),
     new RegExp(expectedBin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
