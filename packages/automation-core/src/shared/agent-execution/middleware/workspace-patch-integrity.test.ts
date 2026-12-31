@@ -233,11 +233,7 @@ const withSandboxedShell = (root: string) => ({
   invocation: {
     tools: ["Bash"],
     allowedTools: ["Bash"],
-    sandbox: {
-      workspaceDir: path.join(root, "repo"),
-      readOnlyPaths: [],
-      mode: "bwrap" as const,
-    },
+    sandbox: { workspaceDir: path.join(root, "repo"), readOnlyPaths: [], mode: "bwrap" as const },
   },
 });
 const listHarnessHomes = (root: string) =>

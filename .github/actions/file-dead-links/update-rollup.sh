@@ -9,7 +9,6 @@ MORE="${MORE:-0}"
 RUN_URL="${RUN_URL:-}"
 MARKER="${MARKER:-<!-- link-check-dead-pointer rollup -->}"
 DEMOTION_PATH="${DEMOTION_PATH:-}"
-WORK_STATUS_FIELD_NAME="${WORK_STATUS_FIELD_NAME:-Work status}"
 
 [[ "$MORE" =~ ^[0-9]+$ ]] || MORE=0
 
@@ -89,22 +88,6 @@ while ((${#body} > 60000 && keep > 0)); do
   body="$(render_body "$keep")"
 done
 
-resolve_work_status_field_id() {
-  local owner="${GITHUB_REPOSITORY%%/*}"
-  local repo_name="${GITHUB_REPOSITORY#*/}"
-  gh api graphql \
-    -f owner="$owner" \
-    -f name="$repo_name" \
-    -f query='query($owner: String!, $name: String!) {
-      repository(owner: $owner, name: $name) {
-        issueFields(first: 50) {
-          nodes { ... on IssueFieldSingleSelect { fullDatabaseId name } }
-        }
-      }
-    }' 2>/dev/null |
-    jq -r --arg fieldName "$WORK_STATUS_FIELD_NAME" '.data.repository.issueFields.nodes[] | select(.name == $fieldName) | .fullDatabaseId' 2>/dev/null || true
-}
-
 if [[ -z "$number" ]]; then
   number="$(gh api -X POST "repos/$GITHUB_REPOSITORY/issues" -f type=Task \
     -f title="Dead links found by the online link check" -f body="$body" --jq .number)"
@@ -113,17 +96,6 @@ if [[ -z "$number" ]]; then
     exit 1
   fi
   gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$number/labels" -f "labels[]=recurring" >/dev/null 2>&1 || true
-  if [[ -n "$WORK_STATUS_FIELD_NAME" ]]; then
-    field_id="$(resolve_work_status_field_id | head -n 1)"
-    if [[ "$field_id" =~ ^[1-9][0-9]*$ ]]; then
-      if ! jq -n --argjson field_id "$field_id" '{issue_field_values: [{field_id: $field_id, value: "needs-triage"}]}' |
-        gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$number/issue-field-values" \
-          -H 'X-GitHub-Api-Version: 2026-03-10' --input - >/dev/null; then
-        echo "::error::file-dead-links: the dead-link issue #$number was opened, but $WORK_STATUS_FIELD_NAME could not be set. The gh error above names the cause. Fix: set $WORK_STATUS_FIELD_NAME to needs-triage on that issue by hand. Not a fix: re-running the job, because it sets the field only when it opens the issue."
-        exit 1
-      fi
-    fi
-  fi
   write_summary "Opened the rollup #$number with $count dead links."
 elif [[ "$state" == "open" ]]; then
   gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -f body="$body" >/dev/null

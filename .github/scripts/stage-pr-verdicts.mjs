@@ -29,8 +29,15 @@ function parseStageLegs(raw) {
     .split(";")
     .filter(Boolean)
     .map((row) => {
-      const [leg, result, failureClass, laneClass, handoff] = row.split(",");
-      return { leg, result, failureClass, laneClass, handoff: handoff === "true" };
+      const [leg, result, failureClass, laneClass, handoff, resetsAt] = row.split(",");
+      return {
+        leg,
+        result,
+        failureClass,
+        laneClass,
+        handoff: handoff === "true",
+        ...(resetsAt && { resetsAt }),
+      };
     });
 }
 

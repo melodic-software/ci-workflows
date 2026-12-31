@@ -46,12 +46,7 @@ const RECORDS = {
     job: "repo-code",
     concurrencyDomains: ["js-ts", "python", "go", "csharp", "shell", "yaml"],
   },
-  ty: {
-    files: /\.pyi?$/u,
-    judges: "files",
-    job: "repo-code",
-    needsUv: "always",
-  },
+  ty: { files: /\.pyi?$/u, judges: "files", job: "repo-code", needsUv: "always" },
   hadolint: {
     files: /(?:^|\/)(?:Dockerfile(?:\.[^/]+)?|[^/]+\.[Dd]ockerfile)$/u,
     judges: "files",
@@ -65,12 +60,7 @@ const RECORDS = {
     needsUv: "unless-pinned",
     concurrencyDomains: ["yaml"],
   },
-  tombi: {
-    files: /\.toml$/u,
-    judges: "files",
-    job: "repo-code",
-    needsUv: "unless-pinned",
-  },
+  tombi: { files: /\.toml$/u, judges: "files", job: "repo-code", needsUv: "unless-pinned" },
   gdscript: { files: /\.gd$/u, judges: "files", job: "repo-code", needsUv: "unless-pinned" },
   sqruff: { files: /\.sql$/u, judges: "files", job: "repo-code" },
   jq: { files: /\.jq$/u, judges: "files", job: "repo-code", concurrencyDomains: ["jq"] },

@@ -430,6 +430,9 @@ outputs:
   dedup-reason:
     description: Machine-readable triage deduplication reason.
     value: ${{ steps.run.outputs.dedup-reason }}
+  restore-todo:
+    description: "`true` when the last triage of this unchanged text found it ready to be ordered."
+    value: ${{ steps.run.outputs.restore-todo }}
   deterministic-feature:
     description: "`true` when deterministic preclassification matched Feature."
     value: ${{ steps.run.outputs.deterministic-feature }}
@@ -509,7 +512,7 @@ outputs:
     description: Closed handoff reason (`credit-stop`, `limit-stop`, or `auth`), or empty.
     value: ${{ steps.run.outputs.handoff-reason }}
   credential-resets:
-    description: ISO 8601 UTC reset timestamp when available, or empty.
+    description: ISO 8601 UTC time at which the limit that refused the run resets, or empty when no limit refused it or none was named.
     value: ${{ steps.run.outputs.credential-resets }}
   turns-used:
     description: Turn count reported by `invoke-agent-adapter`.
@@ -589,60 +592,6 @@ outputs:
   sealed-envelope-written:
     description: "`true` when stripped security disclosures were sealed to an envelope file."
     value: ${{ steps.run.outputs.sealed-envelope-written }}
-  mutation-setup-command:
-    description: Configured consumer mutation partition setup command, or empty.
-    value: ${{ steps.run.outputs.mutation-setup-command }}
-  mutation-covering-command:
-    description: Configured consumer covering test command, or empty.
-    value: ${{ steps.run.outputs.mutation-covering-command }}
-  eligible-file-count:
-    description: Count of changed files eligible for diff-scoped mutation testing.
-    value: ${{ steps.run.outputs.eligible-file-count }}
-  mutation-has-gate:
-    description: Always `false`; mutation testing is advisory with zero numeric `%` gate.
-    value: ${{ steps.run.outputs.mutation-has-gate }}
-  generation-digest:
-    description: Root SHA-256 chain digest committing validated diff mutants.
-    value: ${{ steps.run.outputs.generation-digest }}
-  valid-mutant-count:
-    description: Count of validated diff-scoped mutants admitted for partition execution.
-    value: ${{ steps.run.outputs.valid-mutant-count }}
-  rejected-mutant-count:
-    description: Count of candidate mutants rejected by scope, safety, or uniqueness checks.
-    value: ${{ steps.run.outputs.rejected-mutant-count }}
-  partitions-dir:
-    description: Directory containing per-partition mutation manifests and generation chain JSON.
-    value: ${{ steps.run.outputs.partitions-dir }}
-  partition-receipt-file:
-    description: Path to SHA-256 execution receipt JSON for one mutation partition.
-    value: ${{ steps.run.outputs.partition-receipt-file }}
-  partition-chain-digest:
-    description: SHA-256 chain digest linking partition execution outcomes to generation.
-    value: ${{ steps.run.outputs.partition-chain-digest }}
-  partition-git-diff-clean:
-    description: "`true` when `git diff --quiet HEAD` remained clean before and after partition execution."
-    value: ${{ steps.run.outputs.partition-git-diff-clean }}
-  evaluated-count:
-    description: Count of mutants evaluated in one partition.
-    value: ${{ steps.run.outputs.evaluated-count }}
-  killed-count:
-    description: Count of killed mutants.
-    value: ${{ steps.run.outputs.killed-count }}
-  survived-count:
-    description: Count of surviving mutants.
-    value: ${{ steps.run.outputs.survived-count }}
-  diff-survivors-count:
-    description: Count of diff-scoped surviving mutants classified.
-    value: ${{ steps.run.outputs.diff-survivors-count }}
-  has-actionable-gaps:
-    description: "`true` when one or more surviving diff mutants represent actionable test gaps."
-    value: ${{ steps.run.outputs.has-actionable-gaps }}
-  chain-valid:
-    description: "`true` when the end-to-end SHA-256 mutation chain and clean-diff invariants verified cleanly."
-    value: ${{ steps.run.outputs.chain-valid }}
-  chain-final-digest:
-    description: Final SHA-256 chain digest anchoring survivor classification.
-    value: ${{ steps.run.outputs.chain-final-digest }}
   merge-stage-enabled:
     description: Batch-prefixed `stage-enabled` output for step id `merge`.
     value: ${{ steps.run.outputs.merge-stage-enabled }}

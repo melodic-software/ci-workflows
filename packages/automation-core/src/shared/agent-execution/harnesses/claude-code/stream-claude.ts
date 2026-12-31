@@ -85,8 +85,9 @@ function handleClaudeRateLimit(state: MutableParseState, obj: Record<string, unk
     rawResetsAt: info.resetsAt ?? info.resets_at,
   });
   state.events.push(rateEvent);
-  state.resetsAt = rateEvent.rateLimit?.resetsAt ?? state.resetsAt;
   state.limitRejected = info.status === "rejected" && !info.isUsingOverage;
+  // Why: an earlier event may name the time of another limit, so a refusal never takes it over.
+  state.resetsAt = rateEvent.rateLimit?.resetsAt ?? (state.limitRejected ? null : state.resetsAt);
 }
 
 function recordResultProblems(state: MutableParseState, obj: Record<string, unknown>): void {

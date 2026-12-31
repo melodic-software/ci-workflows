@@ -36,7 +36,6 @@ export {
 export {
   AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
   DEGRADED_DETERMINISTIC_PROVENANCE,
-  isQuotaOnlyLegFailure,
   type ResolveStageDegradationParams,
   resolveStageDegradation,
   resolveStageWithCodexFallback,

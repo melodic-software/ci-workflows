@@ -109,7 +109,7 @@ test("a comment about a label that stays says how to start the issue", async () 
   const [stop] = await publishHeld("needs-human", refuse(502));
   assert.match(
     stop,
-    /Could not remove the label `run:implement`\. This issue is not built again by itself\. To start it, run the workflow `On Automation Event` by hand with `work-implement`/u,
+    /Could not remove the label `run:implement`\. This issue is not built again by itself\. To start it, remove the label `run:implement` and add it again\./u,
   );
 });
 
@@ -134,7 +134,7 @@ test("a result that needs a person takes the label back", async () => {
 });
 
 for (const failureClass of ["max-turns", "infrastructure"]) {
-  test(`a final failure (${failureClass}) takes the label back and names the manual start`, async () => {
+  test(`a final failure (${failureClass}) takes the label back and names it as the way to retry`, async () => {
     const removed = [];
     const posted = [];
     await failedWorkAction(failureClass, {
@@ -142,10 +142,7 @@ for (const failureClass of ["max-turns", "infrastructure"]) {
       removeLabel: async ({ name }) => removed.push(name),
     });
     assert.deepEqual(removed, ["run:implement"]);
-    assert.match(
-      posted[0],
-      /does not start this issue again\. To try once more, run the workflow/u,
-    );
+    assert.match(posted[0], /To try once more, add the label `run:implement` again\./u);
     assert.doesNotMatch(posted[0], /until somebody adds the label/u);
   });
 }
@@ -159,10 +156,7 @@ for (const [failureClass, env, expected] of [
     const { publishWork } = await loadPublish();
     const removed = [];
     const { issueAction } = await publishWork({
-      github: issueClient({
-        comments: [],
-        removeLabel: async (request) => removed.push(request),
-      }),
+      github: issueClient({ comments: [], removeLabel: async (request) => removed.push(request) }),
       context,
       core,
       env: { SELECTED_ISSUE: "7", RESOLVE_FAILURE_CLASS: failureClass, ...env },

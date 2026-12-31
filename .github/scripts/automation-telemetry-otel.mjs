@@ -16,7 +16,7 @@ const OTEL_ARTIFACT_PREFIX = "automation-otel-";
 const NON_LLM_OTEL_ARTIFACT_PREFIXES = ["automation-otel-review-", "automation-otel-telemetry-"];
 
 export const AI_WORKFLOW_STAGE_PATTERN =
-  /(?:review|unblock|implement|triage|explore|research|simplify|tidy|architecture|mutation|ad-hoc|eval|agent)/iu;
+  /(?:review|unblock|implement|triage|explore|research|simplify|tidy|architecture|ad-hoc|eval|agent)/iu;
 
 function isSameRepoArtifact(artifact) {
   const runMeta = artifact?.workflow_run;

@@ -293,11 +293,7 @@ test("geminiDriver fails closed on readonly violations, bypassPermissions, incom
         stage: "ad-hoc-draft",
         toolProfile: undefined,
         allowedTools: ["read", "shell"],
-        sandbox: {
-          workspaceDir: process.cwd(),
-          readOnlyPaths: [],
-          mode: "bwrap",
-        },
+        sandbox: { workspaceDir: process.cwd(), readOnlyPaths: [], mode: "bwrap" },
       },
       { allowedEffects: ["read-only", "branch-push"] },
       "HARNESS_CAPABILITY_UNSUPPORTED",

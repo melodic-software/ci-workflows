@@ -10,6 +10,7 @@ import {
   getProviderMetadata,
   type PipelineExecutionReport,
   type RunAgentPipelineInput,
+  refusalResetsAt,
   resolveAdapterHandoff,
   resolveStageAdapterConfig,
 } from "#automation-core/agent-execution";
@@ -131,11 +132,7 @@ function readSandboxPolicy(payload: InvokePayload, workingDir: string): SandboxP
       ...(checkToolsDir !== "" && path.isAbsolute(checkToolsDir) ? [checkToolsDir] : []),
     ]),
   ];
-  return {
-    workspaceDir: workingDir,
-    readOnlyPaths,
-    mode: isExternal ? "external" : "bwrap",
-  };
+  return { workspaceDir: workingDir, readOnlyPaths, mode: isExternal ? "external" : "bwrap" };
 }
 
 function readInvocation(
@@ -360,7 +357,12 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
     failureClass: runResult.failureClass,
     handoff,
     handoffReason,
-    resetsAt: outcome.resetsAt ?? "",
+    resetsAt:
+      refusalResetsAt({
+        failureClass: runResult.failureClass,
+        limitRejected: report.limitRejected,
+        resetsAt: outcome.resetsAt,
+      }) ?? "",
     turnsUsed: outcome.turnsUsed,
     modelsUsed: nonEmptyList(outcome.modelsUsed ?? [])?.join(",") ?? model,
     credential: secretName,
