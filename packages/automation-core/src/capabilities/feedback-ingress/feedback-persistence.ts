@@ -114,11 +114,15 @@ async function rollbackAttachments(
   }
 }
 
-async function persistDraftAttachments(ctx: PersistSubmissionContext): Promise<{
+interface StoredAttachmentsResult {
   readonly ok: boolean;
   readonly stored: readonly StoredFeedbackAttachment[];
   readonly error: string;
-}> {
+}
+
+async function persistDraftAttachments(
+  ctx: PersistSubmissionContext,
+): Promise<StoredAttachmentsResult> {
   const { attachmentStore: store, record, attachments } = ctx;
   if (attachments.length === 0) return { ok: true, stored: [], error: "" };
   if (!store) {

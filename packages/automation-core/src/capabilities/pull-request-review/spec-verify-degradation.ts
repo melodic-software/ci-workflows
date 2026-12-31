@@ -1,8 +1,6 @@
-import {
-  hasNonQuotaLegFailure,
-  isQuotaOnlyLegFailure,
-  resolveStageDegradation,
-} from "./degradation.ts";
+import { limitRefusal } from "#shared/kernel/index.ts";
+
+import { hasNonQuotaLegFailure, resolveStageDegradation } from "./degradation.ts";
 import { assertSoundSpecVerifyArtifact } from "./soundness-guards.ts";
 import type { DegradationContextInput, SpecArtifactPayload } from "./verdict-types.ts";
 
@@ -60,7 +58,7 @@ export function reduceSpecVerifyStage(params: {
       automationDisabled: Boolean(params.degradation?.automationDisabled),
       stageReviewDisabled: false,
       providerDisabled: Boolean(params.degradation?.specProviderDisabled),
-      quotaExhausted: isQuotaOnlyLegFailure(params.degradation?.specLegOutcomes),
+      refusal: limitRefusal(params.degradation?.specLegOutcomes),
       codexHasUnresolvedFindings: false,
       hasNonMissingFailure: hasNonQuotaLegFailure(params.degradation?.specLegOutcomes),
     });

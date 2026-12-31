@@ -1,8 +1,7 @@
 name: Scan Upload
 description: >
   Before an actions/upload-artifact step: run the local leak-scan.mjs scanLeak
-  over every file the upload is about to send, with the same `path` input. Uses
-  `gate-path` when set, else the local leak-scan.mjs beside scan.cjs. A
+  over every file the upload is about to send, with the same `path` input. A
   credential, a hidden assignment, a link, a compressed file, a glob or an
   unreadable scanner fails the step and sets no `clean` output; the upload's
   `if:` must require clean == 'true', so a hit withholds it even under always()
@@ -14,14 +13,6 @@ inputs:
   path:
     description: The upload step's `path` input, verbatim.
     required: true
-  gate-path:
-    description: >
-      Optional scanner module the caller trusts, such as one in a checkout of
-      its default branch (never one the pull request or a model step could
-      have written). Empty (the default) runs the local leak-scan.mjs beside
-      scan.cjs. Any caller-supplied scanner must import only node: builtins.
-    required: false
-    default: ""
   hide-trace-ids:
     description: >
       `true` reads a file's R2 key pair block again with its 32-hex
@@ -43,6 +34,5 @@ runs:
       shell: bash
       env:
         SCAN_PATHS: ${{ inputs.path }}
-        SCAN_GATE: ${{ inputs.gate-path }}
         SCAN_TELEMETRY: ${{ inputs.hide-trace-ids }}
       run: node "$GITHUB_ACTION_PATH/scan.cjs"

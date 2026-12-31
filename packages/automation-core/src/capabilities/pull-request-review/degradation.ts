@@ -1,10 +1,15 @@
 import {
-  CODEX_ELIGIBLE_FAILURE_CLASSES,
+  earliestReset,
+  failureClassOf,
+  hasFailed,
+  LIMIT_FAILURE_CLASSES,
+  type LimitRefusal,
+} from "#shared/kernel/index.ts";
+
+import {
   type CodexFallbackStageDecision,
   codexReviewFoundNothing,
   evaluateCodexFallbackForStage,
-  isFailedLeg,
-  legFailureToken,
 } from "./codex-fallback.ts";
 import { describeCodexRejection } from "./codex-rejection.ts";
 import type {
@@ -34,30 +39,9 @@ export interface ResolveStageDegradationParams {
   readonly automationDisabled: boolean;
   readonly stageReviewDisabled: boolean;
   readonly providerDisabled: boolean;
-  readonly quotaExhausted: boolean;
+  readonly refusal: LimitRefusal | undefined;
   readonly codexHasUnresolvedFindings: boolean;
   readonly hasNonMissingFailure: boolean;
-}
-
-export function isQuotaOnlyLegFailure(
-  legOutcomes: readonly StageLegOutcomeInput[] | undefined,
-): boolean {
-  if (!Array.isArray(legOutcomes) || legOutcomes.length === 0) return false;
-  if (
-    legOutcomes.some(
-      (leg) => leg && leg.result === "success" && !leg.handoff && legFailureToken(leg) === "",
-    )
-  ) {
-    return false;
-  }
-  const executed = legOutcomes.filter(
-    (leg) =>
-      leg &&
-      leg.result !== "skipped" &&
-      (isFailedLeg(leg) || Boolean(leg.handoff) || legFailureToken(leg) !== ""),
-  );
-  if (executed.length === 0) return false;
-  return executed.every((leg) => CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)));
 }
 
 export function hasNonQuotaLegFailure(
@@ -65,7 +49,7 @@ export function hasNonQuotaLegFailure(
 ): boolean {
   if (!Array.isArray(legOutcomes)) return false;
   return legOutcomes.some(
-    (leg) => leg && isFailedLeg(leg) && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)),
+    (leg) => leg && hasFailed(leg) && !LIMIT_FAILURE_CLASSES.has(failureClassOf(leg)),
   );
 }
 
@@ -78,7 +62,7 @@ export function resolveStageDegradation(
     automationDisabled,
     stageReviewDisabled,
     providerDisabled,
-    quotaExhausted,
+    refusal,
     codexHasUnresolvedFindings,
     hasNonMissingFailure,
   } = params;
@@ -111,11 +95,12 @@ export function resolveStageDegradation(
     });
   }
 
-  if (quotaExhausted) {
+  if (refusal) {
+    const until = refusal.resetsAt === null ? "" : `; limit resets at ${refusal.resetsAt}`;
     return Object.freeze({
       degraded: true,
       provenance: DEGRADED_DETERMINISTIC_PROVENANCE,
-      reason: `${lane} skipped (AI providers rate-limited/credit-stopped and fallback unavailable)`,
+      reason: `${lane} skipped (AI providers rate-limited/credit-stopped and fallback unavailable${until})`,
     });
   }
 
@@ -186,7 +171,7 @@ function evaluateFallbackTier3Degradation(
     automationDisabled: laneInputs.automationDisabled,
     stageReviewDisabled: laneInputs.stageReviewDisabled,
     providerDisabled: laneInputs.providerDisabled,
-    quotaExhausted,
+    refusal: quotaExhausted ? { resetsAt: earliestReset(laneInputs.legOutcomes) } : undefined,
     codexHasUnresolvedFindings: decision.hasUnresolvedFindings,
     hasNonMissingFailure: !decision.eligible,
   });

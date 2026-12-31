@@ -15,7 +15,6 @@ const THOROUGH_STAGES: ReadonlySet<string> = new Set([
   "architecture-scanning",
   "work-implementation",
   "pull-request-unblocking",
-  "mutation-testing",
 ]);
 
 export function getStagePacingNotice(stage?: string | undefined): string {

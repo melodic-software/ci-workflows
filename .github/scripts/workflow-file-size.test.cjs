@@ -51,7 +51,6 @@ const LEGACY_SCRIPT_LINE_LIMITS = Object.freeze({
   ".github/scripts/automation-red-main-ops.mjs": 752,
   ".github/scripts/automation-work-ops.mjs": 489,
   ".github/scripts/automation-work-queue.mjs": 768,
-  ".github/scripts/automation-work-triage-ops.mjs": 424,
   ".github/scripts/caller-breaks.cjs": 571,
   ".github/scripts/check-private-callers.cjs": 675,
   ".github/scripts/partitioned-leg-ops.mjs": 438,
