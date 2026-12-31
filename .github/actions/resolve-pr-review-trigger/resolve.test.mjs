@@ -582,7 +582,7 @@ test("allowWorkflowRun: false fails closed on workflow_run without calling the A
   assert.equal(called, false);
 });
 
-test("ready_for_review proceeds only when requireChecksForReady is true, checks passed, and head is unreviewed", async () => {
+test("a draft marked ready, a released hold and a new base start a review only on passed checks", async () => {
   const readyOptions = {
     eventName: "pull_request",
     requireChecksForReady: true,
@@ -650,6 +650,25 @@ test("ready_for_review proceeds only when requireChecksForReady is true, checks 
   );
   assert.equal(failedChecks.proceed, false);
   assert.equal(failedChecks.reason, "checks-not-successful");
+
+  const otherStarts = [
+    { action: "unlabeled", label: { name: "needs-human" } },
+    { action: "edited", changes: { base: { ref: { from: "feat/below" } } } },
+  ];
+  for (const start of otherStarts) {
+    const startedBy = (conclusion) =>
+      resolveReviewTrigger(
+        {
+          ...readyOptions,
+          hasPassedReview: () => false,
+          payload: { ...readyOptions.payload, ...start },
+        },
+        makeRequest({ checksRuns: [{ head_sha: SHA_A, conclusion }] }),
+      );
+    const refused = await startedBy("failure");
+    assert.equal(refused.reason, "checks-not-successful", start.action);
+    assert.equal((await startedBy("success")).proceed, true, start.action);
+  }
 
   const passedChecks = await resolveReviewTrigger(
     readyOptions,

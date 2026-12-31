@@ -43,7 +43,10 @@ const MODULES_WITH_KNOWN_LOCATION_USES = new Set([
   ".github/actions/report-lane-outcome/classify.cjs",
   `${SCRIPTS_DIR}/review-contract-code-paths.mjs`,
 ]);
-const SCRIPTS_THAT_RUN_FROM_A_COPY = new Set([".github/actions/install-agent-packages/dotnet.sh"]);
+const SCRIPTS_THAT_RUN_FROM_A_COPY = new Set([
+  ".github/actions/install-agent-packages/dotnet.sh",
+  ".github/actions/install-agent-packages/go-command.sh",
+]);
 
 const VARIABLES_OF_OTHER_FOLDERS = new Set(["RUNNER_TEMP", "STANDARDS_CHECKOUT"]);
 

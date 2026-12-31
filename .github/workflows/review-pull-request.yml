@@ -92,6 +92,9 @@ on:
       approval-environment:
         description: Environment in which the held pull request waits for approval, or empty when no approval is asked.
         value: ${{ jobs.publish-pipeline-verdict.outputs.approval-environment }}
+      merge-after-approval:
+        description: "`true` when an approval of a held pull request may start its merge: the merge stage is on, the pull request does not edit the review policy, and its branch is in this repository."
+        value: ${{ jobs.resolve-pr-context.outputs.run-auto-merge == 'true' && jobs.resolve-pr-context.outputs.merge-enabled == 'true' && jobs.resolve-pr-context.outputs.is-same-repo == 'true' }}
       auto-merge-status:
         description: Native auto-merge reconciliation outcome.
         value: ${{ jobs.merge-pull-request.outputs.auto-merge-status || 'skipped' }}
@@ -217,6 +220,7 @@ jobs:
       auto-resolved-threads: ${{ steps.publish.outputs.auto-resolved-threads }}
       pipeline-outcome: ${{ steps.publish.outputs.pipeline-outcome }}
       approval-environment: ${{ steps.publish.outputs.approval-environment }}
+      review-status-required: ${{ steps.publish.outputs.review-status-required }}
       mint-skip-status: ${{ steps.mint.outputs.skip-status }}
       traceparent: ${{ steps.publish.outputs.traceparent }}
     steps:
@@ -317,7 +321,11 @@ jobs:
   merge-pull-request:
     name: Merge Pull Request
     needs: [resolve-pr-context, publish-pipeline-verdict]
-    if: ${{ needs.resolve-pr-context.outputs.stage == 'all' && !cancelled() && needs.resolve-pr-context.outputs.run-auto-merge == 'true' && github.event_name == 'workflow_dispatch' && needs.publish-pipeline-verdict.outputs.mint-skip-status != 'skipped-pr-closed' }}
+    if: >-
+      ${{ !cancelled() && needs.resolve-pr-context.outputs.run-auto-merge == 'true'
+      && (github.event_name == 'workflow_dispatch' || needs.publish-pipeline-verdict.outputs.review-status-required == 'true'
+      || needs.resolve-pr-context.outputs.merge-enabled == 'false')
+      && needs.publish-pipeline-verdict.outputs.mint-skip-status != 'skipped-pr-closed' }}
     permissions:
       contents: read
       id-token: write

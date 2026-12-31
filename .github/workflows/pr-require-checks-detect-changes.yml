@@ -43,3 +43,4 @@ jobs:
         with:
           filters: ${{ inputs.filters }}
           defaults: ${{ inputs.defaults }}
+          merge-queue-selective-ci: ${{ vars.MERGE_QUEUE_SELECTIVE_CI_ENABLED }}
