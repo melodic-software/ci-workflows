@@ -13,6 +13,11 @@ on:
         required: false
         type: string
         default: ""
+      run-auto-merge:
+        description: "`true` when the merge stage may merge this pull request, so that an approval starts its merge."
+        required: false
+        type: string
+        default: "false"
       head-sha:
         description: 40-hex head commit that was reviewed; defaults to the commit of the `workflow_run` or `pull_request` event.
         required: false
@@ -132,6 +137,8 @@ jobs:
       id-token: write
       pull-requests: read
       statuses: read
+    outputs:
+      state: ${{ steps.status.outputs.state }}
     steps:
       - name: Resolve review status
         id: status
@@ -175,3 +182,17 @@ jobs:
         uses: $/.github/actions/delete-lane-token
         with:
           token: ${{ steps.mint.outputs.token }}
+
+  merge-approved:
+    name: Merge Pull Request
+    needs: [report-review-status, record-approval]
+    if: ${{ !cancelled() && inputs.run-auto-merge == 'true' && needs.record-approval.outputs.state == 'success' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/merge-pull-request.yml
+    with:
+      pr-number: ${{ needs.report-review-status.outputs.pr-number }}
+      head-sha: ${{ needs.report-review-status.outputs.sha }}
+      pipeline-outcome: pass
+      options-json: ${{ format('{{"base-ref":{0},"config-path":"automation.json","broker-url":{1},"broker-audience":{2}}}', toJSON(github.event.repository.default_branch), toJSON(vars.LANES_BROKER_URL || ''), toJSON(vars.LANES_BROKER_AUDIENCE || '')) }}

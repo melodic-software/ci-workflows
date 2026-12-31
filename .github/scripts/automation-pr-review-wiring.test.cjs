@@ -916,6 +916,34 @@ test("only a full review of a caller that names an environment asks for approval
   assert.deepEqual(asks("all", ""), [true, false]);
 });
 
+test("an approval starts the merge only where the merge stage may merge", () => {
+  const { jobs } = readWorkflow("pr-review-report-status.yml");
+  const merge = jobs["merge-approved"];
+  const starts = (allowed, state) =>
+    evaluate(merge.if, {
+      inputs: { "run-auto-merge": allowed },
+      needs: { "record-approval": { outputs: { state } } },
+    });
+  assert.equal(starts("true", "success"), true);
+  assert.equal(starts("false", "success"), false);
+  assert.equal(starts("true", "failure"), false);
+  assert.equal(starts("true", ""), false);
+  assert.equal(
+    evaluateTemplate(jobs["record-approval"].outputs.state, {
+      steps: { status: { outputs: { state: "success" } } },
+    }),
+    "success",
+  );
+  assert.equal(merge.uses, "$/.github/workflows/merge-pull-request.yml");
+  assert.equal(merge.with["pipeline-outcome"], "pass");
+
+  const review = readWorkflow("review-pull-request.yml").on.workflow_call.outputs;
+  const jobsWith = (allowed) => ({
+    jobs: { "resolve-pr-context": { outputs: { "run-auto-merge": allowed } } },
+  });
+  assert.equal(evaluateTemplate(review["run-auto-merge"].value, jobsWith("true")), "true");
+});
+
 test("the answer of an approval request is recorded, a withdrawn request is not", () => {
   const record = readWorkflow("pr-review-report-status.yml").jobs["record-approval"];
   const recorded = (result) => evaluate(record.if, { needs: { "approve-merge": { result } } });
