@@ -266,7 +266,10 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   assert.equal((await closedBy(STRANGER)).reason, "untrusted-actor");
   const appClose = await closedBy({ id: ACTORS.lanesApp.id, type: "Bot" });
   assert.deepEqual([appClose.proceed, appClose.reason], ["false", "bot-actor"]);
-  const listedApp = { BOT_SENDER_IDS: String(ACTORS.lanesApp.id) };
+  const listedApp = {
+    BOT_SENDER_IDS: String(ACTORS.lanesApp.id),
+    routes: runRoute(ACTORS.lanesApp.id),
+  };
   const listedAppClose = await closedBy({ id: ACTORS.lanesApp.id, type: "Bot" }, listedApp);
   assert.equal(listedAppClose.proceed, "true");
   const listedAppOtherLabel = await runIssueCase({
@@ -278,7 +281,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
     APP_LABEL: "run:implement",
     ...listedApp,
   });
-  assert.equal(listedAppOtherLabel.reason, "unmatched-trigger");
+  assert.equal(listedAppOtherLabel.reason, "bot-actor");
   const merger = { id: 77, type: "Bot" };
   assert.equal((await closedBy(merger)).reason, "untrusted-actor");
   assert.equal((await closedBy(merger, { BOT_SENDER_IDS: "77" })).proceed, "true");
