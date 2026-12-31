@@ -1,7 +1,13 @@
 import { stripBiDiControlChars } from "#shared/presentation/index.ts";
+import { harnessProblemTexts } from "#shared/telemetry/index.ts";
 
 import { type AdHocCapability, type AdHocMode, isAdHocPrMode } from "./ad-hoc-context.ts";
-import { findExcludedPatchPaths, inspectPatchPaths } from "./ad-hoc-patch.ts";
+import {
+  type AdHocOutcome,
+  type AdHocPushStatus,
+  type EvaluateAdHocResultInput,
+  resolveOutcomeAndPublish,
+} from "./ad-hoc-outcome.ts";
 import {
   type AdHocFinding,
   type AdHocStructuredOutput,
@@ -10,7 +16,14 @@ import {
   renderAdHocReportMarkdown,
 } from "./ad-hoc-report.ts";
 
-export type { AdHocFinding, AdHocStructuredOutput, BenchmarkGateEvaluation, PerfBenchmarkMetrics };
+export type {
+  AdHocFinding,
+  AdHocPushStatus,
+  AdHocStructuredOutput,
+  BenchmarkGateEvaluation,
+  EvaluateAdHocResultInput,
+  PerfBenchmarkMetrics,
+};
 
 export const PERF_HILL_CLIMB_MIN_IMPROVEMENT_PCT = 10;
 export const PERF_HILL_CLIMB_MIN_SIGMA = 3;
@@ -21,28 +34,13 @@ const MAX_PROBLEM_CHARS = 300;
 const VALID_STATUSES = new Set(["changes-proposed", "clean", "findings-reported", "skipped"]);
 const VALID_SEVERITIES = new Set(["high", "medium", "low", "info"]);
 
-export type AdHocPushStatus =
-  "not-applicable" | "pushed" | "not-pushed" | "failed" | "skipped" | "pr-mint-skipped";
-
-export interface EvaluateAdHocResultInput {
-  readonly capability: AdHocCapability;
-  readonly mode: AdHocMode;
-  readonly hold?: boolean | undefined;
-  readonly rawOutput: unknown;
-  readonly hasNonEmptyPatch: boolean;
-  readonly patchText?: string | undefined;
-  readonly excludePaths?: readonly string[] | undefined;
-  readonly agentOutcome: string;
-  readonly openPrLimitReached?: boolean | undefined;
-  readonly pushStatus?: AdHocPushStatus | undefined;
-}
-
 export interface AdHocEvaluation {
-  readonly outcome: "changes-proposed" | "clean" | "findings-reported" | "skipped" | "failed";
+  readonly outcome: AdHocOutcome;
   readonly shouldPublishPr: boolean;
   readonly isDraftPr: boolean;
   readonly applyHoldLabel: boolean;
   readonly publishBlockedReason: string;
+  readonly publishNextStep: string;
   readonly benchmarkGate: BenchmarkGateEvaluation;
   readonly harnessProblems: readonly string[];
   readonly output: AdHocStructuredOutput | null;
@@ -64,13 +62,12 @@ function readNumber(value: unknown): number {
 
 export function extractHarnessProblems(rawOutput: unknown): readonly string[] {
   if (!isPlainRecord(rawOutput)) return [];
-  const candidates = [rawOutput.harness_problems, rawOutput.harnessProblems].flatMap((entry) =>
-    Array.isArray(entry) ? entry : [],
+  const candidates = [rawOutput.harness_problems, rawOutput.harnessProblems].flatMap(
+    harnessProblemTexts,
   );
   const seen = new Set<string>();
   const problems: string[] = [];
   for (const item of candidates) {
-    if (typeof item !== "string") continue;
     const cleaned = sanitizeLine(item, MAX_PROBLEM_CHARS);
     if (cleaned === "" || seen.has(cleaned)) continue;
     seen.add(cleaned);
@@ -236,123 +233,13 @@ function parseStructuredOutput(
   };
 }
 
-function resolveDraftPublishOutcome(
-  input: EvaluateAdHocResultInput,
-  output: AdHocStructuredOutput,
-  benchmarkGate: BenchmarkGateEvaluation,
-): {
-  readonly outcome: AdHocEvaluation["outcome"];
-  readonly shouldPublishPr: boolean;
-  readonly publishBlockedReason: string;
-} {
-  if (input.openPrLimitReached) {
-    return {
-      outcome: "skipped",
-      shouldPublishPr: false,
-      publishBlockedReason: "open PR cap reached for capability",
-    };
-  }
-  if (!input.hasNonEmptyPatch) {
-    return {
-      outcome: "clean",
-      shouldPublishPr: false,
-      publishBlockedReason: "exported patch is empty",
-    };
-  }
-  if (!output.verification_command || !output.verification_passed) {
-    return {
-      outcome: "failed",
-      shouldPublishPr: false,
-      publishBlockedReason: "a verification_command and verification_passed=true are required",
-    };
-  }
-  if (!benchmarkGate.passed) {
-    return { outcome: "clean", shouldPublishPr: false, publishBlockedReason: benchmarkGate.reason };
-  }
-  const excludePaths = input.excludePaths ?? [];
-  if (excludePaths.length > 0 && inspectPatchPaths(input.patchText ?? "").unparsedBlocks > 0) {
-    return {
-      outcome: "failed",
-      shouldPublishPr: false,
-      publishBlockedReason:
-        "exported patch contains unparsable diff header(s); exclude_paths failed closed",
-    };
-  }
-  const excludedHits = findExcludedPatchPaths(input.patchText ?? "", excludePaths);
-  if (excludedHits.length > 0) {
-    return {
-      outcome: "failed",
-      shouldPublishPr: false,
-      publishBlockedReason: `exported patch modifies excluded path(s): ${excludedHits.join(", ")}`,
-    };
-  }
-  if (input.pushStatus === "failed") {
-    return {
-      outcome: "failed",
-      shouldPublishPr: false,
-      publishBlockedReason: "branch push job failed or patch was rejected",
-    };
-  }
-  if (input.pushStatus === "pr-mint-skipped") {
-    return {
-      outcome: "skipped",
-      shouldPublishPr: false,
-      publishBlockedReason:
-        "verified branch was pushed, but draft PR token mint was skipped or unavailable",
-    };
-  }
-  if (input.pushStatus === "not-pushed" || input.pushStatus === "skipped") {
-    return {
-      outcome: "skipped",
-      shouldPublishPr: false,
-      publishBlockedReason:
-        "verified branch was not pushed (broker disabled or kill switch active)",
-    };
-  }
-  return { outcome: "changes-proposed", shouldPublishPr: true, publishBlockedReason: "" };
-}
-
-function resolveOutcomeAndPublish(
-  input: EvaluateAdHocResultInput,
-  output: AdHocStructuredOutput | null,
-  benchmarkGate: BenchmarkGateEvaluation,
-): {
-  readonly outcome: AdHocEvaluation["outcome"];
-  readonly shouldPublishPr: boolean;
-  readonly publishBlockedReason: string;
-} {
-  if (input.agentOutcome !== "success" || !output) {
-    const reason =
-      input.agentOutcome === "success"
-        ? "invalid or missing structured output"
-        : `agent stage outcome was ${input.agentOutcome || "unknown"}`;
-    return { outcome: "failed", shouldPublishPr: false, publishBlockedReason: reason };
-  }
-  if (!isAdHocPrMode(input.mode)) {
-    const unverifiedClean =
-      input.mode === "verify" &&
-      output.status === "clean" &&
-      (!output.verification_passed || output.verification_command.trim() === "");
-    const outcome =
-      output.status === "changes-proposed" || unverifiedClean ? "findings-reported" : output.status;
-    return { outcome, shouldPublishPr: false, publishBlockedReason: "" };
-  }
-  if (output.status !== "changes-proposed") {
-    return { outcome: output.status, shouldPublishPr: false, publishBlockedReason: "" };
-  }
-  return resolveDraftPublishOutcome(input, output, benchmarkGate);
-}
-
 export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvaluation {
   const hold = Boolean(input.hold);
   const output = parseStructuredOutput(input.rawOutput, input.capability, input.mode);
   const harnessProblems = output?.harness_problems ?? extractHarnessProblems(input.rawOutput);
   const benchmarkGate = evaluatePerfBenchmarkGate(input.capability, input.mode, output);
-  const { outcome, shouldPublishPr, publishBlockedReason } = resolveOutcomeAndPublish(
-    input,
-    output,
-    benchmarkGate,
-  );
+  const { outcome, shouldPublishPr, publishBlockedReason, publishNextStep } =
+    resolveOutcomeAndPublish(input, output, benchmarkGate);
   const isDraftPr = input.mode === "draft-pr";
   const applyHoldLabel = input.mode === "pr" && hold;
 
@@ -366,6 +253,7 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
     isDraftPr,
     applyHoldLabel,
     publishBlockedReason,
+    publishNextStep,
     benchmarkGate,
     harnessProblems,
     output,
@@ -388,6 +276,7 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
     isDraftPr,
     applyHoldLabel,
     publishBlockedReason,
+    publishNextStep,
     benchmarkGate,
     harnessProblems,
     output,

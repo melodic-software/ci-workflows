@@ -1,4 +1,4 @@
-import type { StageReport } from "#shared/kernel/index.ts";
+import type { HarnessProblemEntry, StageReport } from "#shared/kernel/index.ts";
 import {
   formatShortSha,
   renderPrBriefing,
@@ -42,7 +42,7 @@ export interface TidyAgentOutput {
   readonly verification_passed: boolean;
   readonly summary: string;
   readonly advisory_clones_addressed?: number | undefined;
-  readonly harness_problems?: readonly string[] | undefined;
+  readonly harness_problems?: readonly HarnessProblemEntry[] | undefined;
 }
 
 export interface EvaluateTidyResultInput {

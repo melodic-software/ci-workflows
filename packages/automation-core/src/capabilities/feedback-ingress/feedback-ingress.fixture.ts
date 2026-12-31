@@ -72,7 +72,7 @@ async function createHandlerFixture() {
   const ghSink = new GitHubIssueSink({
     repository: "acme/demo",
     token: "ghs_test",
-    defaultLabels: ["feedback", "agent-ready"],
+    defaultLabels: ["feedback", "agent-ready", "run:implement"],
     fetchImpl: mockGhFetch,
   });
 

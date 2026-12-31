@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { SecurityGuardError } from "#automation-core/types";
 
@@ -14,6 +15,7 @@ import {
   parsePositiveInteger,
   parseStrictBoolean,
   readInvokePayload,
+  resolveJudgeProvenance,
 } from "./commands/adapter-payload.ts";
 import { parseToolProfile, resolveToolConstraints } from "./commands/provider-fallback.ts";
 import { makeTemporaryDirectory, withEnv } from "./test-helpers.ts";
@@ -822,4 +824,27 @@ test("invoke-agent-adapter bounds the harness problems in its result JSON", asyn
     problems.slice(0, 10).map((problem) => problem.slice(0, 300)),
   );
   assert.equal(outputs["harness-problems"], "10");
+});
+
+test("the rubric hash covers a definition that the output schema refers to", () => {
+  const dir = makeTemporaryDirectory("rubric-hash-");
+  const sharedPath = fileURLToPath(
+    new URL("harness-problems.schema.json", import.meta.resolve("#automation-core/telemetry")),
+  );
+  const { $schema: _dialect, ...definition } = JSON.parse(fs.readFileSync(sharedPath, "utf8"));
+  const hashOf = (problems: object) => {
+    const jsonSchemaPath = path.join(dir, "output.schema.json");
+    fs.writeFileSync(jsonSchemaPath, JSON.stringify({ properties: { problems } }));
+    return resolveJudgeProvenance({
+      stage: "code-review",
+      harness: "claude-code",
+      model: "m",
+      promptPath: "",
+      jsonSchemaPath,
+    })?.rubricHash;
+  };
+  const referred = hashOf({ $ref: path.relative(dir, sharedPath) });
+  assert.match(referred ?? "", /^[0-9a-f]{64}$/u);
+  assert.equal(referred, hashOf(definition));
+  assert.notEqual(referred, hashOf({ ...definition, maxItems: 1 }));
 });

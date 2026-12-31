@@ -171,7 +171,7 @@ jobs:
       stage: spec-verify
       role: ${{ needs.resolve-pr-context.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-pr-context.outputs.use-metered-api-keys || 'false' }};partitions=1;provider=${{ needs.resolve-pr-context.outputs.spec-provider || 'claude' }}
-      options-json: ${{ format('{{"ctx":{0},"prompt-file":{1},"json-schema-file":"packages/automation-core/src/capabilities/pull-request-review/spec-verify.schema.json","trusted-prompts-only":true,"model":{2},"model-level":{10},"effort":{3},"max-turns":{4},"timeout-minutes":{11},"permission-mode":"dontAsk","tools":"Read\nGrep\nGlob\nBash","allowed-tools":"Read\nGrep\nGlob\nBash","disallowed-tools":"Edit\nWrite\nWebFetch\nWebSearch","block-outside-reads":true,"checkout-ref":{5},"provider":{6},"harness":{7},"soft-fail":{8},"tools-to-install":{9}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(needs.resolve-pr-context.outputs.spec-prompt), toJSON(needs.resolve-pr-context.outputs.spec-model), toJSON(needs.resolve-pr-context.outputs.spec-effort), toJSON(needs.resolve-pr-context.outputs.spec-max-turns), toJSON(needs.resolve-pr-context.outputs.head-sha), toJSON(needs.resolve-pr-context.outputs.spec-provider), toJSON(needs.resolve-pr-context.outputs.spec-harness), toJSON(needs.resolve-pr-context.outputs.spec-verify-mode == 'advisory' && 'true' || 'false'), toJSON(needs.resolve-pr-context.outputs.spec-check-tools || '[]'), toJSON(fromJSON(needs.resolve-pr-context.outputs.stage-budgets-json || '{}').spec.modelLevel), toJSON(fromJSON(needs.resolve-pr-context.outputs.stage-budgets-json || '{}').spec.timeoutMinutes)) }}
+      options-json: ${{ format('{{"ctx":{0},"prompt-file":{1},"json-schema-file":"packages/automation-core/src/capabilities/pull-request-review/spec-verify.schema.json","trusted-prompts-only":true,"model":{2},"model-level":{10},"effort":{3},"max-turns":{4},"timeout-minutes":{11},"tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch\nBash","allowed-tools":"Read\nGrep\nGlob\nBash","block-outside-reads":true,"checkout-ref":{5},"provider":{6},"harness":{7},"soft-fail":{8},"tools-to-install":{9}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(needs.resolve-pr-context.outputs.spec-prompt), toJSON(needs.resolve-pr-context.outputs.spec-model), toJSON(needs.resolve-pr-context.outputs.spec-effort), toJSON(needs.resolve-pr-context.outputs.spec-max-turns), toJSON(needs.resolve-pr-context.outputs.head-sha), toJSON(needs.resolve-pr-context.outputs.spec-provider), toJSON(needs.resolve-pr-context.outputs.spec-harness), toJSON(needs.resolve-pr-context.outputs.spec-verify-mode == 'advisory' && 'true' || 'false'), toJSON(needs.resolve-pr-context.outputs.spec-check-tools || '[]'), toJSON(fromJSON(needs.resolve-pr-context.outputs.stage-budgets-json || '{}').spec.modelLevel), toJSON(fromJSON(needs.resolve-pr-context.outputs.stage-budgets-json || '{}').spec.timeoutMinutes)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -189,7 +189,7 @@ jobs:
       stage: merge-risk-classifier
       role: ${{ needs.resolve-pr-context.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-pr-context.outputs.use-metered-api-keys || 'false' }};partitions=1;provider=${{ needs.resolve-pr-context.outputs.classifier-provider || 'claude' }}
-      options-json: ${{ format('{{"ctx":{0},"prompt-file":{1},"json-schema-file":"packages/automation-core/src/capabilities/merge-risk-classifier/merge-risk-classifier.schema.json","trusted-prompts-only":true,"model":{2},"model-level":{9},"effort":{3},"max-turns":{4},"timeout-minutes":{10},"permission-mode":"dontAsk","tools":"Read\nGrep\nGlob","allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Edit\nWrite\nBash\nWebFetch\nWebSearch","block-outside-reads":true,"checkout-ref":{5},"provider":{6},"harness":{7},"soft-fail":{8}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').prompt), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').model), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').effort), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').maxTurns), toJSON(needs.resolve-pr-context.outputs.head-sha), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').provider), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').harness), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').mode != 'enforcing' && 'true' || 'false'), toJSON(fromJSON(needs.resolve-pr-context.outputs.stage-budgets-json || '{}').classifier.modelLevel), toJSON(fromJSON(needs.resolve-pr-context.outputs.stage-budgets-json || '{}').classifier.timeoutMinutes)) }}
+      options-json: ${{ format('{{"ctx":{0},"prompt-file":{1},"json-schema-file":"packages/automation-core/src/capabilities/merge-risk-classifier/merge-risk-classifier.schema.json","trusted-prompts-only":true,"model":{2},"model-level":{9},"effort":{3},"max-turns":{4},"timeout-minutes":{10},"block-outside-reads":true,"checkout-ref":{5},"provider":{6},"harness":{7},"soft-fail":{8}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').prompt), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').model), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').effort), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').maxTurns), toJSON(needs.resolve-pr-context.outputs.head-sha), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').provider), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').harness), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').mode != 'enforcing' && 'true' || 'false'), toJSON(fromJSON(needs.resolve-pr-context.outputs.stage-budgets-json || '{}').classifier.modelLevel), toJSON(fromJSON(needs.resolve-pr-context.outputs.stage-budgets-json || '{}').classifier.timeoutMinutes)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -250,6 +250,69 @@ jobs:
         uses: $/.github/actions/delete-lane-token
         with:
           token: ${{ steps.mint.outputs.token }}
+
+  collect-harness-problems:
+    name: Collect Harness Problems
+    needs: [resolve-pr-context, review-code, review-security, verify-spec, assess-merge-risk]
+    if: >-
+      ${{ !cancelled()
+      && needs.resolve-pr-context.outputs.harness-problem-issues != ''
+      && needs.resolve-pr-context.outputs.is-same-repo == 'true'
+      && (needs.review-code.outputs.has-harness-problem-reports == 'true'
+        || needs.review-security.outputs.has-harness-problem-reports == 'true'
+        || needs.verify-spec.outputs.has-harness-problem-reports == 'true'
+        || needs.assess-merge-risk.outputs.has-harness-problem-reports == 'true') }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    continue-on-error: true
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      problems: ${{ steps.collect.outputs.problems }}
+    steps:
+      - name: Download the reports of every review stage
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: automation-harness-problems-*.json
+          path: ${{ runner.temp }}/harness-problems
+          merge-multiple: true
+
+      - name: List each affected subject once
+        id: collect
+        continue-on-error: true
+        uses: $/.github/actions/collect-harness-problems
+        with:
+          reports-dir: ${{ runner.temp }}/harness-problems
+
+  report-harness-problem:
+    name: Report Harness Problem
+    needs: [resolve-pr-context, collect-harness-problems]
+    if: ${{ !cancelled() && needs.collect-harness-problems.outputs.problems != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        problem: ${{ fromJSON(needs.collect-harness-problems.outputs.problems) }}
+    concurrency:
+      group: harness-problem-${{ matrix.problem.fingerprint }}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    continue-on-error: true
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - name: Record the report and open an issue once it recurs
+        continue-on-error: true
+        uses: $/.github/actions/report-harness-problem
+        with:
+          problem: ${{ toJSON(matrix.problem) }}
+          settings: ${{ needs.resolve-pr-context.outputs.harness-problem-issues }}
 
   merge-pull-request:
     name: Merge Pull Request

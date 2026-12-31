@@ -246,6 +246,7 @@ export function buildResolvedConfigOutputs(params: {
       params.config.investigation.enabled && params.killSwitch === undefined,
     ),
     "investigation-branch-prefix": params.config.investigation.branchPrefix,
+    evidence: JSON.stringify(params.config.evidence),
     "discovery-cross-repo-read": String(params.config.discovery.crossRepoRead),
     "ad-hoc-allowed-prefetch-hosts": JSON.stringify(
       params.config.capabilities["ad-hoc-agent"]?.allowedPrefetchHosts ?? [],
@@ -265,9 +266,11 @@ export function buildResolvedConfigOutputs(params: {
     ),
     "telemetry-otel": String(params.config.telemetry.otel),
     "telemetry-sink": params.config.telemetry.sink,
+    "harness-problem-issues": params.config.telemetry.harnessProblemIssues.enabled
+      ? JSON.stringify(params.config.telemetry.harnessProblemIssues)
+      : "",
     "reviewers-trusted-bots": JSON.stringify(params.config.reviewers.trustedBots),
     "check-tools": JSON.stringify(params.config.checks.tools),
-    "checks-pre-pr-command": params.config.checks.prePrCommand ?? "",
     "setup-pre-sandbox-command": params.setup.preSandboxCommand,
     "setup-pre-sandbox-script-sha256": params.setup.scriptSha256,
     "setup-trusted-ref": params.setup.trustedRef,

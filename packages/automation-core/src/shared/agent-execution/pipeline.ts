@@ -15,6 +15,7 @@ import {
   SecurityGuardError,
   type WorkItemRef,
 } from "#shared/kernel/index.ts";
+import { readOutputSchema } from "#shared/runtime/index.ts";
 
 import { DEFAULT_COMMAND_TIMEOUT_MS } from "./constants.ts";
 import { DEFAULT_HARNESS_REGISTRY, type HarnessRegistry } from "./harnesses/registry.ts";
@@ -128,7 +129,7 @@ function loadJsonSchema(
   if (schemaPath === undefined || schemaPath.trim() === "" || !fs.existsSync(schemaPath)) {
     return undefined;
   }
-  return JSON.parse(fs.readFileSync(schemaPath, "utf8")) as Readonly<Record<string, unknown>>;
+  return readOutputSchema(schemaPath);
 }
 
 function loadPromptText(input: RunAgentPipelineInput): string {
@@ -254,7 +255,7 @@ function buildExecutionContext(params: {
       timeoutMs: effectiveTimeoutMs,
       ...(input.maxOutputBytes === undefined ? {} : { maxOutputBytes: input.maxOutputBytes }),
     }),
-    workspaceViolations: [],
+    policyViolations: [],
     extraProblems: [],
   };
 }
@@ -283,9 +284,10 @@ function buildPipelineReport(
 function createTerminalExecutor(
   input: RunAgentPipelineInput,
   transport: ExecutionTransport,
+  prepared: PreparedHarnessInvocation,
 ): (execCtx: ExecutionContext) => Promise<void> {
   const shouldLock = input.lockFileCommands ?? Boolean(input.verifyIsolation);
-  return async (execCtx) => {
+  const execute = async (execCtx: ExecutionContext) => {
     if (!shouldLock) {
       execCtx.transportResponse = await transport.execute(execCtx.transportRequest);
       return;
@@ -305,6 +307,14 @@ function createTerminalExecutor(
         return transport.execute(Object.freeze({ ...execCtx.transportRequest, ...wrapped }));
       },
     );
+  };
+  return async (execCtx) => {
+    const restoreCheckout = prepared.prepareCheckout?.();
+    try {
+      await execute(execCtx);
+    } finally {
+      restoreCheckout?.();
+    }
   };
 }
 
@@ -367,7 +377,7 @@ export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
       });
       const chain = composeMiddlewares(
         input.middlewares ?? defaults?.middlewares ?? DEFAULT_EXECUTION_MIDDLEWARES,
-        createTerminalExecutor(input, transport),
+        createTerminalExecutor(input, transport, prepared),
       );
 
       try {

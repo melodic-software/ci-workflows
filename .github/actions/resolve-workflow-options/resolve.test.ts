@@ -243,6 +243,30 @@ test("strict-keys rejects unknown options-json keys", () => {
   );
 });
 
+for (const group of ["ctx", "defaults"]) {
+  test(`strict-keys refuses a supported key inside ${group}`, () => {
+    assert.throws(
+      () =>
+        resolveWorkflowOptions({
+          optionsJson: JSON.stringify({ [group]: { "closes-issue": "7" } }),
+          strictKeysJson: JSON.stringify(["closes-issue"]),
+        }),
+      new RegExp(`unsupported key\\(s\\): ${group}\\.`, "u"),
+    );
+  });
+}
+
+test("strict-keys names a key in the wrong spelling and lists the supported keys", () => {
+  assert.throws(
+    () =>
+      resolveWorkflowOptions({
+        optionsJson: JSON.stringify({ closes_issue: "7" }),
+        strictKeysJson: JSON.stringify(["model", "closes-issue"]),
+      }),
+    /unsupported key\(s\): closes_issue\. Supported keys: closes-issue, model/u,
+  );
+});
+
 test("multiline option values serialize with safe heredoc delimiters in GITHUB_OUTPUT", () => {
   const dir = makeTemporaryDirectory("rwo-test-");
   const outFile = path.join(dir, "output");
@@ -283,14 +307,13 @@ const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 const readWorkflow = (name: string) =>
   fs.readFileSync(path.join(REPO_ROOT, ".github/workflows", name), "utf8");
 
-const ALL_14_AGENT_WORKFLOWS = [
+const AGENT_WORKFLOWS = [
   "admit-work-items.yml",
   "explore.yml",
   "implement-work-item.yml",
   "merge-pull-request.yml",
   "research.yml",
   "review-pull-request.yml",
-  "run-mutation-tests.yml",
   "scan-architecture.yml",
   "simplify-code.yml",
   "tidy-code.yml",
@@ -303,21 +326,19 @@ const ALL_14_AGENT_WORKFLOWS = [
 const DECOMPOSED_MONOLITHS = [
   "review-pull-request.yml",
   "unblock-pull-request.yml",
-  "run-mutation-tests.yml",
   "_execute-agent.yml",
   "implement-work-item.yml",
   "simplify-code.yml",
   "tidy-code.yml",
 ];
 
-const NEW_CHILD_WORKFLOWS = ["_resolve-pr-context.yml", "_build-mutation-partitions.yml"];
+const NEW_CHILD_WORKFLOWS = ["_resolve-pr-context.yml"];
 
 const OIDC_PUBLISH_ACTIONS = [
   "publish-pr-verdict",
   "publish-work-item",
   "publish-unblock-result",
   "publish-investigation",
-  "publish-mutation-report",
 ];
 
 function inputNames(yamlText: string): string[] {
@@ -332,8 +353,8 @@ const RESOLVING_CHILDREN = new Map([
   ["_partitioned-agent-stage.yml", "_execute-agent.yml"],
 ]);
 
-test("all 14 agent workflows declare options-json and unpack via resolve-workflow-options", () => {
-  for (const name of ALL_14_AGENT_WORKFLOWS) {
+test("every agent workflow declares options-json and unpacks via resolve-workflow-options", () => {
+  for (const name of AGENT_WORKFLOWS) {
     const text = readWorkflow(name);
     const inputs = inputNames(text);
     assert.ok(
@@ -352,7 +373,7 @@ test("all 14 agent workflows declare options-json and unpack via resolve-workflo
   }
 });
 
-test("all 7 decomposed monoliths and child workflows stay <= 500 lines and child workflows stay <= 7 inputs", () => {
+test("the decomposed monoliths and child workflows stay <= 500 lines and child workflows stay <= 7 inputs", () => {
   for (const name of [...DECOMPOSED_MONOLITHS, ...NEW_CHILD_WORKFLOWS]) {
     const text = readWorkflow(name);
     const lineCount = text.split(/\r?\n/u).length;

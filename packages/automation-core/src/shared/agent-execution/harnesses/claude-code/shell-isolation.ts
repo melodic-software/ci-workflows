@@ -1,8 +1,9 @@
 import path from "node:path";
 
-import type { AgentCredential } from "#shared/kernel/index.ts";
+import type { AgentCredential, AgentInvocation } from "#shared/kernel/index.ts";
 
 import { STRIPPED_PROVIDER_ENV_KEYS } from "../../constants.ts";
+import { loadsShell } from "./tools.ts";
 
 const STARTUP_FILES: readonly string[] = Object.freeze(
   [
@@ -46,6 +47,32 @@ export function writeLimits(harnessRoot: string): {
   };
 }
 
+export function shareStandards(
+  invocation: AgentInvocation,
+  sandboxEnabled: boolean,
+): { readonly readOnlyPaths: readonly string[]; readonly env: Readonly<Record<string, string>> } {
+  const { standardsDir } = invocation;
+  // Why: only the sandbox keeps a shell command from writing to the checkout.
+  if (standardsDir === undefined || !sandboxEnabled || !loadsShell(invocation)) {
+    return { readOnlyPaths: [], env: {} };
+  }
+  return { readOnlyPaths: [standardsDir], env: { STANDARDS_DIR: standardsDir } };
+}
+
+const PACKAGE_DIRS: readonly string[] = Object.freeze(["agent-dotnet", "agent-go", "agent-python"]);
+
+export function sharePackages(
+  invocation: AgentInvocation,
+  sandboxEnabled: boolean,
+  runnerTemp: string = process.env.RUNNER_TEMP ?? "",
+): { readonly readOnlyPaths: readonly string[] } {
+  const confined = invocation.blockOutsideReads && sandboxEnabled && loadsShell(invocation);
+  if (!confined || !path.isAbsolute(runnerTemp)) {
+    return { readOnlyPaths: [] };
+  }
+  return { readOnlyPaths: PACKAGE_DIRS.map((name) => path.join(runnerTemp, name)) };
+}
+
 export function hiddenNames(credential: AgentCredential): readonly string[] {
   return [
     ...new Set(
@@ -58,7 +85,11 @@ export function hiddenNames(credential: AgentCredential): readonly string[] {
   ];
 }
 
-export function envScrub(sandboxEnabled: boolean): Readonly<Record<string, string>> {
-  // Why: the scrub also mounts .github, scripts and the lock files read-only for the shell. With the sandbox on, its settings and the MCP configuration hide the credentials instead.
-  return { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: sandboxEnabled ? "0" : "1" };
+export function envScrub(
+  invocation: AgentInvocation,
+  sandboxEnabled: boolean,
+): Readonly<Record<string, string>> {
+  // Why: the scrub turns auto mode off and mounts .github, scripts and the lock files read-only for the shell. With the sandbox on, its settings and the MCP configuration hide the credentials instead.
+  const hasOpenShell = loadsShell(invocation) && !sandboxEnabled;
+  return { CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: hasOpenShell ? "1" : "0" };
 }

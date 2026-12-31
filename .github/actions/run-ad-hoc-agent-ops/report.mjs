@@ -142,6 +142,9 @@ export function recordPublishFailure({ reportDir, evaluation, env, error }) {
     outcome: "failed",
     shouldPublishPr: false,
     publishBlockedReason: failedReason,
+    publishNextStep: partialPr?.number
+      ? `Check pull request #${partialPr.number}, which may be closed, then start the run again.`
+      : "Open the pull request from the pushed branch, or start the run again.",
     ...partialFields,
   };
   writeFileSync(path.join(reportDir, RESULT_FILE), `${JSON.stringify(failedResult, null, 2)}\n`);
@@ -168,7 +171,7 @@ export function evaluateReport({ env, capability, mode, hold }) {
   ).trim();
 
   const rawOutput = readStructuredOutput(env.STRUCTURED_OUTPUT_PATH ?? "");
-  const evaluation = evaluateAdHocResult({
+  const result = evaluateAdHocResult({
     capability,
     mode,
     hold,
@@ -181,6 +184,8 @@ export function evaluateReport({ env, capability, mode, hold }) {
     pushStatus: resolvePushStatus(env, mode),
   });
 
+  const branch = env.PUSHED === "true" ? (env.TARGET_BRANCH ?? "") : "";
+  const evaluation = { ...result, resultJson: { ...result.resultJson, branch } };
   writeReportArtifacts({ reportDir, evaluation, patchFile, env });
   const title = evaluation.shouldPublishPr ? validatedPrTitle(rawOutput.pr_title, env) : "";
   const baseOutputs = buildBaseOutputs(evaluation, reportDir, title);

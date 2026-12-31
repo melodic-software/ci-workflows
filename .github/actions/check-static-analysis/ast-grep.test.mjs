@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
-import { changeFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { changeFixtureRepo, writeStandards } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const RULE_FILE = "components/ast-grep/rules/calls.yaml";
@@ -24,7 +24,7 @@ metadata:
 
 function check({ before = "", after, rules = RULES, mode = "enforcing", baseRef = "main" }) {
   const standardsDir = makeTemporaryDirectory("sa-ast-grep-");
-  writeFiles(standardsDir, {
+  writeStandards(standardsDir, {
     "components/ast-grep/sgconfig.yaml": "ruleDirs: [rules]\n",
     [RULE_FILE]: rules,
   });

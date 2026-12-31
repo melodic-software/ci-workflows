@@ -22,6 +22,9 @@
     "yamllint",
     "tombi",
     "gdtoolkit",
-    "sqruff"
+    "sqruff",
+    "complexipy",
+    "check-jsonschema",
+    "editorconfig-checker"
   ]
 }

@@ -62,7 +62,7 @@
     },
     "setup": {
       "$ref": "./setup.schema.json",
-      "description": "Runner bootstrap for the stages `ad-hoc`, `ad-hoc-draft` and `work-implementation` only; every other stage ignores it. Files that `preSandboxCommand` writes in the repository must be gitignored."
+      "description": "Runner bootstrap settings; `setup.schema.json` says which stages use them. Files that `preSandboxCommand` writes in the repository must be gitignored."
     },
     "checks": {
       "type": "object",
@@ -89,7 +89,7 @@
           }
         },
         "tools": {
-          "description": "The tools that agent lanes install. A list does not switch a check on; `runChecks` does.",
+          "description": "The tools that agent lanes install. Without a list, they follow from `languages`. A list does not switch a check on; `runChecks` does.",
           "type": "array",
           "uniqueItems": true,
           "items": {
@@ -115,7 +115,10 @@
               "yamllint",
               "tombi",
               "gdtoolkit",
-              "sqruff"
+              "sqruff",
+              "complexipy",
+              "check-jsonschema",
+              "editorconfig-checker"
             ]
           }
         },
@@ -131,6 +134,7 @@
                 "osv-scanner": { "$ref": "#/$defs/repositoryScopedToolConfig" },
                 "biome": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "ruff": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "complexipy": { "$ref": "#/$defs/staticAnalysisToolConfig" },
                 "golangci": { "$ref": "#/$defs/repositoryScopedToolConfig" },
                 "knip": { "$ref": "#/$defs/repositoryScopedToolConfig" },
                 "ast-grep": { "$ref": "#/$defs/staticAnalysisToolConfig" },
@@ -150,15 +154,13 @@
         },
         "runChecks": { "$ref": "#/$defs/runChecksConfig" },
         "codeql": { "$ref": "#/$defs/codeqlConfig" },
-        "prContract": { "$ref": "#/$defs/prContractConfig" },
+        "prContract": { "$ref": "./pr-contract.schema.json" },
         "affectedTestCommand": { "type": "string", "pattern": "\\S" },
         "prePrCommand": {
           "type": "string",
           "pattern": "\\S",
-          "description": "Local pre-PR parity check command so local sessions and the credential-free unblock verification job run the same deterministic validation before pushing. Runs on a bare checkout with an allowlisted environment within the pre-push gate timeout (default 180s), so it should only depend on repo-tracked tools/scripts or self-contained checks."
+          "description": "Local pre-PR check command. No workflow runs it."
         },
-        "mutation": { "$ref": "./mutation-testing.schema.json" },
-        "mutationTesting": { "$ref": "./mutation-testing.schema.json" },
         "ratchets": {
           "$ref": "./ratchet-overrides.schema.json",
           "description": "Overrides for `components/policy-ratchets/policy.json` in `melodic-software/standards`; list only values that differ. In mode `auto` a finding blocks only when it is worse than on the base branch, in `enforcing` also when it is not, and in `advisory` never."
@@ -242,8 +244,6 @@
       "properties": {
         "specVerify": { "$ref": "#/$defs/specVerifyStage" },
         "spec-verify": { "$ref": "#/$defs/specVerifyStage" },
-        "mutationTesting": { "$ref": "#/$defs/mutationTestingStage" },
-        "mutation-testing": { "$ref": "#/$defs/mutationTestingStage" },
         "scanArchitecture": { "$ref": "#/$defs/scanArchitectureStage" },
         "architecture-scanning": { "$ref": "#/$defs/scanArchitectureStage" },
         "mergeRisk": { "$ref": "#/$defs/stagePolicy" },
@@ -311,6 +311,19 @@
       }
     },
     "gardening": { "$ref": "./gardening.schema.json" },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How long the videos and images of agents are kept with their pull request.",
+      "properties": {
+        "retentionDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 90,
+          "description": "Days that the files are kept. GitHub can shorten this to the limit of the repository."
+        }
+      }
+    },
     "implementation": {
       "type": "object",
       "additionalProperties": false,
@@ -341,18 +354,7 @@
         "intervalHours": { "type": "integer", "minimum": 1, "maximum": 720 }
       }
     },
-    "telemetry": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "otel": { "type": "boolean" },
-        "stepSummary": { "type": "boolean" },
-        "sink": {
-          "enum": ["step-summary", "jsonl-artifact", "otlp-http"],
-          "default": "jsonl-artifact"
-        }
-      }
-    },
+    "telemetry": { "$ref": "./telemetry.schema.json" },
     "dependabot": {
       "type": "object",
       "additionalProperties": false,
@@ -417,7 +419,6 @@
         "exploration",
         "research",
         "architecture",
-        "mutation-testing",
         "simplification",
         "tidying",
         "telemetry",
@@ -501,7 +502,7 @@
       "items": { "type": "string", "pattern": "\\S" }
     },
     "skipPaths": {
-      "description": "Globs of repository paths. `**` crosses folders and `*` does not. On `diff-partitioning`, read from the base branch, `code-review` and `security-review` are not shown the matching files, except files that can change what agents or workflows do, files moved in from a path that does not match, and every file of a Dependabot pull request. The central merge job merges the pull request although nobody read these files, so name only paths that hold data. A link, an executable file, a submodule, and a file moved or copied out still hold it. On `spec-verify`, the stage does not run when every changed file matches. Other stages ignore this list.",
+      "description": "Globs of repository paths. `**` crosses folders and `*` does not. On `diff-partitioning`, read from the base branch, `code-review` and `security-review` are not shown the matching files, except files that can change what agents or workflows do, files moved in from a path that does not match, and every file of a Dependabot pull request. The central merge job merges the pull request although nobody read these files, so name only paths that hold data. A link, an executable file, a submodule, and a file moved or copied out still hold it. Other stages ignore this list.",
       "type": "array",
       "uniqueItems": true,
       "items": { "type": "string", "pattern": "\\S" }
@@ -521,8 +522,6 @@
         "merge-risk-classifier",
         "mergeRisk",
         "mergeRiskClassifier",
-        "mutation-testing",
-        "mutationTesting",
         "pull-request-merging",
         "pull-request-review",
         "pull-request-unblocking",
@@ -638,53 +637,6 @@
       "type": "object",
       "$ref": "#/$defs/stageExecutionConfigBase",
       "unevaluatedProperties": false
-    },
-    "mutationTestingStage": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": { "type": "boolean" },
-        "harness": { "$ref": "#/$defs/harnessId" },
-        "provider": { "$ref": "#/$defs/kebabCase" },
-        "profile": { "$ref": "#/$defs/stageProfile" },
-        "command": {
-          "type": "array",
-          "minItems": 1,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "model": {
-          "type": "string",
-          "pattern": "\\S",
-          "description": "Explicit model ID replacing the stage's model level."
-        },
-        "effort": { "$ref": "#/$defs/effort" },
-        "escalationEffort": { "$ref": "#/$defs/escalationEffort" },
-        "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
-        "timeoutMinutes": { "type": "integer", "minimum": 1, "maximum": 75 },
-        "prompt": { "type": "string", "pattern": "\\S" },
-        "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
-        "escalateOn": { "$ref": "#/$defs/escalateOn" },
-        "skipPaths": { "$ref": "#/$defs/skipPaths" },
-        "setupCommand": { "type": "string", "pattern": "\\S" },
-        "coveringTestCommand": { "type": "string", "pattern": "\\S" },
-        "mutateGlobs": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "excludePaths": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "partitionRules": {
-          "type": "array",
-          "items": { "$ref": "./mutation-testing.schema.json#/$defs/mutationPartitionRule" }
-        },
-        "maxMutants": { "type": "integer", "minimum": 1, "maximum": 500 },
-        "maxMutantsPerPartition": { "type": "integer", "minimum": 1, "maximum": 100 },
-        "timeoutMs": { "type": "integer", "minimum": 1000, "maximum": 1800000 }
-      }
     },
     "scanArchitectureStage": {
       "type": "object",
@@ -866,7 +818,6 @@
         "machineSpecificPathsExclude": { "type": "string" },
         "eolRenormalize": { "$ref": "#/$defs/checkSwitch" },
         "commentHygiene": { "$ref": "#/$defs/checkSwitch" },
-        "commentHygieneExclude": { "type": "string" },
         "commentLint": { "$ref": "#/$defs/checkSwitch" },
         "commentLintScope": {
           "enum": ["diff", "repo"],
@@ -898,6 +849,8 @@
         "biomeIncludePlugins": { "type": "boolean" },
         "ruff": { "type": "boolean" },
         "ruffMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "complexipy": { "type": "boolean" },
+        "complexipyMode": { "enum": ["auto", "enforcing", "advisory"] },
         "golangci": { "type": "boolean" },
         "golangciMode": { "enum": ["auto", "enforcing", "advisory"] },
         "knip": { "type": "boolean" },
@@ -950,48 +903,6 @@
         "maxAgeDays": {
           "type": "number",
           "exclusiveMinimum": 0
-        }
-      }
-    },
-    "prContractConfig": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "draft": { "enum": ["allow", "refuse"] },
-        "exemptAuthors": {
-          "type": "array",
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "enforceHoldLabel": { "type": "boolean" },
-        "allowForks": { "type": "boolean" },
-        "holdLabel": {
-          "type": "string",
-          "pattern": "\\S",
-          "description": "The label that blocks a merge while a pull request carries it. The default is `needs-human`."
-        },
-        "titleMode": {
-          "enum": ["enforce", "off"],
-          "description": "`off` leaves the pull request title unchecked. The default is `enforce`."
-        },
-        "types": {
-          "description": "Allowed Conventional Commits title types. Without it, uses `pr_title_pattern` or `subject_pattern` in `docs/conventions/source-control.yaml` (`Conventional Commits` selects the org convention), then `melodic-software/standards`.",
-          "type": "array",
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "requireScope": { "type": "boolean" },
-        "doNotMergeLabel": {
-          "type": "string",
-          "pattern": "\\S",
-          "description": "Blocking label that fails the contract while present on a pull request."
-        },
-        "linkageMode": {
-          "enum": ["advisory", "enforce", "off"],
-          "description": "How the check treats a body without the required sections or issue reference: `advisory` (the default) comments, `enforce` also fails, `off` does not read the body."
-        },
-        "rateLimitWaitSeconds": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 3600
         }
       }
     }

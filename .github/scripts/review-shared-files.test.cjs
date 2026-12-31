@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { evaluate } = require("./actions-expression.cjs");
+const { evaluate, evaluateTemplate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -19,11 +19,19 @@ const agentSteps = readYaml("workflows/_execute-agent.yml").jobs["run-agent"].st
 const download = agentSteps.find(({ uses }) => uses === ACTION);
 const tell = agentSteps.find((step) => step.with?.script === SCRIPT);
 
-test("every stage of the pull request review gets the shared files", () => {
-  const stages = Object.values(readYaml("workflows/review-pull-request.yml").jobs)
-    .filter(({ uses }) => uses?.endsWith("/_partitioned-agent-stage.yml"))
-    .map((job) => job.with.stage);
-  assert.ok(stages.length > 0);
+test("every stage gets the shared files with its checkout, with or without a shell", () => {
+  const jobs = fs
+    .globSync("workflows/*.yml", { cwd: path.join(__dirname, "..") })
+    .flatMap((file) => Object.values(readYaml(file).jobs ?? {}))
+    .filter(({ uses }) => uses?.endsWith("/_partitioned-agent-stage.yml"));
+  const stages = ["verify", "draft-pr"].flatMap((mode) =>
+    jobs.map((job) =>
+      evaluateTemplate(job.with.stage, { needs: { "resolve-ad-hoc": { outputs: { mode } } } }),
+    ),
+  );
+  for (const stage of ["ad-hoc", "ad-hoc-draft", "work-implementation", "code-review"]) {
+    assert.ok(stages.includes(stage), stage);
+  }
   const runsFor = (stage, outcome) =>
     evaluate(download.if, { inputs: { stage }, steps: { checkout: { outcome } } });
   for (const stage of stages) {
@@ -37,7 +45,7 @@ test("a target chosen by the pull request cannot reach the trusted context folde
   assert.ok(cleared > agentSteps.indexOf(download));
 });
 
-test("a failure around the shared files does not stop the review", () => {
+test("a failure around the shared files does not stop the agent", () => {
   const context = readYaml("actions/collect-pr-review-context/action.yml").runs.steps;
   const compare = context.find(({ uses }) => uses === ACTION);
   for (const step of [download, compare, tell]) assert.equal(step["continue-on-error"], true);
@@ -46,7 +54,7 @@ test("a failure around the shared files does not stop the review", () => {
 function tellAgent(outcome, found) {
   const steps = { "shared-files": { outcome, outputs: { found } } };
   if (!evaluate(tell.if, { steps })) return null;
-  const checkout = makeTemporaryDirectory("review-shared-files-");
+  const checkout = makeTemporaryDirectory("agent-shared-files-");
   execFileSync("bash", [DISPATCH], {
     cwd: checkout,
     env: {

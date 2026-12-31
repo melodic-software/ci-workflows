@@ -27,4 +27,4 @@ Review one PR diff (or partition) for correctness, architecture boundaries, main
 6. Anchor findings to exact `path` and `line` visible in the diff; omit speculative or style nits. State the defect in `message` and a concrete fix in `suggestion`; empty or placeholder text such as `n/a` fails the review.
 7. Set `head_sha` to the 40-hex SHA and copy `coverage_mode` and `partition_id` from `manifest.json`.
 8. Set `verdict: "changes-requested"` only on `error` findings (confirmed bug or vulnerability, broken contract, or deleted test); use `verdict: "pass"` otherwise. Schema severities override `org-review.md`.
-9. Report harness issues via `report_harness_problem` (mid-run, if available) and `harness_problems`; return only one JSON object matching the schema.
+9. Report harness issues via `report_harness_problem` (mid-run, if available) and `harness_problems`, with the affected file, command, host or tool as `subject`; return only one JSON object matching the schema.

@@ -5,7 +5,7 @@ import { evaluateStaticAnalysisRatchet, parseGolangciJsonFindings } from "#autom
 import { STATIC_ANALYSIS_TOOL_REGISTRY } from "#automation-core/types";
 
 import { assumeAlreadyPresent, warn } from "./baseline.mjs";
-import { SKIP_DIRS_PATTERN, withBaseTree } from "./git-snapshots.mjs";
+import { withBaseTree } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
 import { isPinnedVersion, readActionVersion, resolvePinnedTool } from "./pinned-tool.mjs";
 import { requireInStandardsIfSet } from "./standards-config.mjs";
@@ -69,13 +69,15 @@ function repositoryPath(moduleDir, file) {
   return path.posix.join(moduleDir, file);
 }
 
+const COMPLEXITY_LINTERS = ["gocyclo", "gocognit"];
+
 function withMeasure(finding) {
-  if (finding.code !== "gocyclo") return finding;
+  if (!COMPLEXITY_LINTERS.includes(finding.code)) return finding;
   const [, value, subject] =
-    /^cyclomatic complexity (\d+) of func (.+) is high/u.exec(finding.message) ?? [];
+    /^(?:cyclomatic|cognitive) complexity (\d+) of func (.+) is high/u.exec(finding.message) ?? [];
   if (subject === undefined) {
     throw new Error(
-      `golangci: cannot read the function and its complexity from the gocyclo finding "${finding.message}", so it cannot be compared with the base branch. Fix: match the text of golangci-lint ${GOLANGCI_LINT.version} in withMeasure (ci-workflows, check-static-analysis/tools/golangci.mjs). Not a fix: skipping gocyclo findings`,
+      `golangci: cannot read the function and its complexity from the ${finding.code} finding "${finding.message}", so it cannot be compared with the base branch. Fix: match the text of golangci-lint ${GOLANGCI_LINT.version} in withMeasure (ci-workflows, check-static-analysis/tools/golangci.mjs). Not a fix: skipping ${finding.code} findings`,
     );
   }
   return { ...finding, measure: { subject: subject.replaceAll("`", ""), value: Number(value) } };
@@ -109,7 +111,7 @@ function runGolangciInModule({ repoRoot, moduleDir, packages, configPath, binary
 }
 
 function isGoInput(file) {
-  return !SKIP_DIRS_PATTERN.test(file) && STATIC_ANALYSIS_TOOL_REGISTRY.golangci.files.test(file);
+  return STATIC_ANALYSIS_TOOL_REGISTRY.golangci.files.test(file);
 }
 
 function listPackageDirs(moduleCwd, env) {
@@ -167,8 +169,7 @@ function scanBaseModules(ctx, { findings, moduleDirs, scannedDirs, scan, selectB
     findings,
     baseFindings,
     (item) =>
-      SKIP_DIRS_PATTERN.test(item.file) ||
-      (!isTypecheck(item) && uncompiledDirs.has(moduleOf(item))),
+      snapshot.isSkipped(item.file) || (!isTypecheck(item) && uncompiledDirs.has(moduleOf(item))),
   );
 }
 
@@ -185,7 +186,9 @@ export function checkGolangci(ctx) {
     });
   }
 
-  const changedGo = snapshot.changedAll?.filter(isGoInput);
+  const changedGo = snapshot.changedAll?.filter(
+    (file) => !snapshot.isSkipped(file) && isGoInput(file),
+  );
   const changedModuleDirs = new Set(changedGo?.map((file) => nearestModuleDir(file, moduleDirs)));
   const scannedDirs =
     mode === "auto" && maxFindings === undefined && changedGo

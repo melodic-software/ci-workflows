@@ -27,6 +27,12 @@ inputs:
     default: ""
 
 outputs:
+  commit:
+    description: Resolved `commit` option.
+    value: ${{ steps.resolve.outputs.commit }}
+  evidence:
+    description: Resolved `evidence` option.
+    value: ${{ steps.resolve.outputs.evidence }}
   resolved-json:
     description: Compact JSON object of all resolved option key-value strings.
     value: ${{ steps.resolve.outputs.resolved-json }}
@@ -562,9 +568,6 @@ outputs:
   use-metered-api-keys:
     description: Resolved `use-metered-api-keys` option.
     value: ${{ steps.resolve.outputs.use-metered-api-keys }}
-  verify-harness-problems-json:
-    description: Harness problems from credential-free unblock verification.
-    value: ${{ steps.resolve.outputs.verify-harness-problems-json }}
   verify-hold:
     description: Resolved `verify-hold` option.
     value: ${{ steps.resolve.outputs.verify-hold }}

@@ -55,7 +55,7 @@ function runShellTest(rootDir: string, file: string): Promise<ShellTestResult> {
       });
     const child = spawn("bash", [file], {
       cwd: rootDir,
-      env: { ...process.env, ...gitFixtures.NO_GIT_CONFIG },
+      env: { ...process.env, ...gitFixtures.NO_GIT_CONFIG, STANDARDS_DIR: "" },
       stdio: ["ignore", "pipe", "pipe"],
     });
     child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));

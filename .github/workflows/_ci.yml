@@ -41,6 +41,7 @@ jobs:
             CI / Test Contracts / Test Shell & Evals
             CI / Test Contracts / Test Composite Actions
             CI / Test Contracts / Test Scripts
+            CI / Test Contracts / Test Agent Isolation
             CI / Test Contracts / Check Callers
             CI / Test Contracts / Install Claude Code
             CI / Test Contracts / Test Lua
@@ -205,6 +206,9 @@ jobs:
 
   pr-run-checks:
     name: PR Run Checks
+    strategy:
+      matrix:
+        group: [""]
     needs: detect-changes
     if: ${{ !cancelled() && needs.detect-changes.outputs.run-url == '' }}
     permissions:
@@ -247,11 +251,15 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: blob:none
       - name: Guard managed files
         uses: $/.github/actions/check-managed-files
 
   test-contracts:
     name: Test Contracts
+    strategy:
+      matrix:
+        group: [""]
     needs: detect-changes
     if: ${{ !cancelled() && needs.detect-changes.outputs.run-url == '' && !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,lua,') }}
     permissions:
@@ -262,6 +270,9 @@ jobs:
 
   pr-run-checks-go:
     name: PR Run Checks Go
+    strategy:
+      matrix:
+        group: [""]
     needs: detect-changes
     if: ${{ !cancelled() && needs.detect-changes.outputs.run-url == '' && !contains(needs.detect-changes.outputs.skipped, ',go,') }}
     permissions:

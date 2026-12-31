@@ -20,7 +20,7 @@ const run = (command, ...args) =>
   spawnSync(command, args, {
     cwd: makeTemporaryDirectory("test-git-settings-"),
     encoding: "utf8",
-    env: { ...process.env, GIT_CONFIG_GLOBAL: UNUSABLE },
+    env: { ...process.env, GIT_CONFIG_GLOBAL: UNUSABLE, STANDARDS_DIR: __dirname },
   });
 
 test("a test that reaches the user's Git settings cannot commit", () => {
@@ -52,5 +52,18 @@ test("shell and JavaScript tests get the same settings", () => {
     assert.equal(stderr, "");
     const [GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM] = JSON.parse(stdout);
     assert.deepEqual({ GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM }, NO_GIT_CONFIG);
+  }
+});
+
+test("tests do not see the standards checkout of the caller, where no test may download to", () => {
+  const settings = path.join(__dirname, "use-test-git-settings.mjs");
+  for (const command of [
+    ["bash", RUNNER, "printenv", "STANDARDS_DIR"],
+    ["bash", "-c", 'source "$1" && printenv STANDARDS_DIR', "bash", RUNNER],
+    [process.execPath, "--import", settings, "-p", "process.env.STANDARDS_DIR ?? ''"],
+  ]) {
+    const { stdout, stderr } = run(...command);
+    assert.equal(stderr, "");
+    assert.equal(stdout.trim(), "", command.join(" "));
   }
 });

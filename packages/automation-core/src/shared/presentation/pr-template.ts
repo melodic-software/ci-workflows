@@ -1,5 +1,6 @@
 import { parseMarkdownSections } from "./markdown-sections.ts";
 import { type PrBriefingInput, renderPrBriefing } from "./pr-briefing.ts";
+import { sanitizeProseLine } from "./prose-line.ts";
 import {
   OBJECT_REPLACEMENT_CHARACTER,
   sanitizeInlineText,
@@ -59,7 +60,7 @@ export function normalizePrBody(body: string): string {
 }
 
 function toBullets(lines: readonly string[]): readonly string[] {
-  return lines.map((line) => `- ${sanitizeInlineText(line)}`);
+  return lines.map((line) => `- ${sanitizeProseLine(line, { keepsCode: true })}`);
 }
 
 function fillTemplateSection(
@@ -105,5 +106,5 @@ export function resolvePrTemplateMarkdown(
       chunks.push(`## ${heading}\n${content}`);
     }
   }
-  return normalizePrBody(chunks.join("\n\n"));
+  return boundPrBody(chunks.join("\n\n").trim());
 }

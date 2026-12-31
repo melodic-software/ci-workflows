@@ -20,8 +20,8 @@ inputs:
     description: >-
       Optional JSON object carrying non-secret kebab-case commit options
       (commit-body, expected-head-oid, base-sha, create-branch, reset-to-base,
-      max-attempts, patch-file, structured-output-file, stage-dir, stage-subdir,
-      expected-patch-sha256). Secrets such as token must be passed as dedicated
+      max-attempts, patch-file, structured-output-file, stage-dir, stage-subdir).
+      Secrets such as token must be passed as dedicated
       inputs.
     required: false
     default: "{}"
@@ -75,7 +75,6 @@ runs:
         STRUCTURED_OUTPUT_FILE: ""
         STAGE_DIR: ""
         STAGE_SUBDIR: ""
-        EXPECTED_PATCH_SHA256: ""
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: node "$GITHUB_ACTION_PATH/run.mjs"

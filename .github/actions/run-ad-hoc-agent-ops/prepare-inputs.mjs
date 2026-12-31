@@ -54,6 +54,7 @@ export function readPrepareParams(env) {
     runAttempt: envStr(env, "GITHUB_RUN_ATTEMPT") || envStr(env, "RUN_ATTEMPT", "1"),
     taskInstructions: env.TASK_INSTRUCTIONS,
     issueArtifactRef: env.ISSUE_ARTIFACT_REF,
+    closesIssue: String(resolveOptionField(env, "CLOSES_ISSUE", ["closes-issue"]) ?? ""),
     excludePaths: env.EXCLUDE_PATHS,
     contextRepos: resolveOptionField(env, "CONTEXT_REPOS", [
       "context-repos",

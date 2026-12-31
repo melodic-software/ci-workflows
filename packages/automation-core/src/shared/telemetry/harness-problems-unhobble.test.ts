@@ -78,6 +78,7 @@ test("read-only harness-problem MCP handler records structured entries and refus
   });
   assert.ok(callRes?.result);
   assert.equal((callRes.result as { isError: boolean }).isError, false);
+  assert.match(JSON.stringify(callRes.result), /names no subject/u);
   const lines = fs.readFileSync(sinkFile, "utf8").trim().split("\n");
   assert.equal(lines.length, 1);
   const firstLine = lines[0];
@@ -221,12 +222,7 @@ for (const stage of ["code-review", "architecture-scanning"] as const) {
         model: "claude-opus-4-6",
         maxTurns: 10,
         allowedTools: ["Read"],
-        sandbox: {
-          workspaceDir: workDir,
-          allowNetworkHosts: [],
-          readOnlyPaths: [],
-          mode: "external",
-        },
+        sandbox: { workspaceDir: workDir, readOnlyPaths: [], mode: "external" },
         traceparent: `00-${"1".repeat(32)}-${"2".repeat(16)}-01`,
         credential: {
           provider: "env",
@@ -320,7 +316,7 @@ test("claude-code driver attaches MCP config + allowed tool for read-only runs a
       model: "claude-sonnet-4-6",
       maxTurns: 10,
       allowedTools: ["Read"],
-      sandbox: { workspaceDir: dir, allowNetworkHosts: [], readOnlyPaths: [], mode: "external" },
+      sandbox: { workspaceDir: dir, readOnlyPaths: [], mode: "external" },
       traceparent: `00-${"1".repeat(32)}-${"2".repeat(16)}-01`,
       credential: baseCred,
     },
@@ -347,7 +343,7 @@ test("claude-code driver attaches MCP config + allowed tool for read-only runs a
       maxTurns: 5,
       tools: [],
       allowedTools: [],
-      sandbox: { workspaceDir: dir, allowNetworkHosts: [], readOnlyPaths: [], mode: "external" },
+      sandbox: { workspaceDir: dir, readOnlyPaths: [], mode: "external" },
       traceparent: `00-${"1".repeat(32)}-${"2".repeat(16)}-01`,
       credential: baseCred,
     },

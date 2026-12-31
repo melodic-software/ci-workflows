@@ -59,18 +59,25 @@ function productionOptions(lane) {
 
 const toolList = (text) => (text ?? "").split("\n").filter(Boolean);
 
+// Why: the cases come from public pull requests, so an agent with web tools could look up the answer.
+const WEB_TOOLS = ["WebFetch", "WebSearch"];
+
 for (const lane of LANES) {
-  test(`${lane} settings match the production workflows`, () => {
+  test(`${lane} settings match the production workflows, except for the web tools`, () => {
     const production = productionOptions(lane);
     const settings = laneSettings(lane, "ci-workflows");
-    assert.deepEqual(settings.tools, toolList(production.tools));
+    const loaded = settings.tools.length > 0 ? settings.tools : settings.allowedTools;
+    assert.deepEqual([...loaded, ...WEB_TOOLS], toolList(production.tools));
     assert.deepEqual(settings.allowedTools, toolList(production["allowed-tools"]));
-    assert.deepEqual(settings.disallowedTools, toolList(production["disallowed-tools"]));
+    assert.deepEqual(
+      new Set(settings.disallowedTools),
+      new Set(["Bash", "Edit", "Write", ...WEB_TOOLS]),
+    );
     assert.equal(settings.timeoutMs, Number(production["timeout-minutes"]) * 60_000);
     assert.equal(settings.schemaPath, path.join(BUNDLED_ROOT, production["json-schema-file"]));
   });
 
-  test(`${lane} runs with the fixed options the eval copies`, () => {
+  test(`${lane} runs with the fixed options the eval copies, except that nothing needs auto mode`, () => {
     const production = productionOptions(lane);
     assert.deepEqual(
       Object.fromEntries(
@@ -84,7 +91,7 @@ for (const lane of LANES) {
         ].map((key) => [key, production[key]]),
       ),
       {
-        "permission-mode": "dontAsk",
+        "permission-mode": "auto",
         sandbox: "true",
         "block-outside-reads": "true",
         "trusted-prompts-only": "true",

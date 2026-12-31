@@ -76,7 +76,7 @@ export function normalizeLegOutcomes(raw: unknown): readonly StageLegOutcomeInpu
       leg,
       ...pickFields(rec, "string", ["result", "failureClass", "laneClass"]),
       ...pickFields(rec, "boolean", ["handoff"]),
-      ...pickFields(rec, "string", ["handoffReason"]),
+      ...pickFields(rec, "string", ["handoffReason", "resetsAt"]),
     };
   });
 }

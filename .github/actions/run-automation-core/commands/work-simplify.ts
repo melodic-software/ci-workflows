@@ -62,6 +62,9 @@ function handleAllocateWipSlots(ctx: CommandExecutionContext): CommandResult {
       ? { holdLabels: toNonEmptyStrings(payload.holdLabels) }
       : {}),
   });
+  for (const [workItemId, reason] of Object.entries(allocation.skipped)) {
+    process.stderr.write(`Skipping work item #${workItemId}: ${reason}.\n`);
+  }
   const first = allocation.allocations[0];
   const occupiedCount = allocation.finalOccupiedSlotIds.size;
   const saturated = occupiedCount >= maxOpenWorkPullRequests;

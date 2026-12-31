@@ -17,6 +17,7 @@ import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
 import workflowCommands from "#scripts/workflow-commands";
 
 import { hasTrustedArtifactProvenance } from "../../scripts/automation-work-ops.mjs";
+import { resolveClosesIssue } from "./closes-issue.mjs";
 import { stageContextFiles } from "./prepare-context.mjs";
 import { readPrepareParams } from "./prepare-inputs.mjs";
 import { fetchAllowlistedDocUrl, resolveContextRepoIds } from "./prepare-prefetch.mjs";
@@ -146,6 +147,11 @@ function selectMatchingIssueArtifact(list, ref) {
 function resolveTrustedIssueArtifactNumber({ ref, token, targetRepo, execImpl = execFileSync }) {
   const list = listIssueArtifactEntries({ ref, token, targetRepo, execImpl });
   const matched = selectMatchingIssueArtifact(list, ref);
+  if (!matched && ref.artifactNumber === null && !ref.artifactName) {
+    throw new Error(
+      `${targetRepo}#${ref.issueNumber} has no Issue Artifact. issue_artifact_ref reads an artifact, not the text of the issue. Fix: name the issue in task_instructions, or use an artifact that a trusted run made. To close the issue, use closes_issue.`,
+    );
+  }
   if (!matched) {
     throw new Error(
       `Issue artifact ${ref.artifactName ? `named "${ref.artifactName}"` : `#${ref.artifactNumber ?? "latest"}`} not found on ${targetRepo}#${ref.issueNumber}`,
@@ -286,6 +292,7 @@ export async function runPrepare({
 
   const { context } = preliminary;
   const prMode = isAdHocPrMode(context.mode);
+  const closesIssue = await resolveClosesIssue(params);
   const admission = await checkModeAdmission({
     params,
     context,
@@ -350,6 +357,7 @@ export async function runPrepare({
     "context-repo-ids": repoIds.join(","),
     "context-dir": finalDecision.shouldRun ? params.contextDir : "",
     "artifact-name": artifactName,
+    "closes-issue": closesIssue,
   };
   if (params.githubOutput) {
     writeGithubOutputs(outputs, params.githubOutput);
