@@ -2,22 +2,28 @@ import { stripBiDiControlChars } from "#shared/presentation/index.ts";
 import { harnessProblemTexts } from "#shared/telemetry/index.ts";
 
 import { type AdHocCapability, type AdHocMode, isAdHocPrMode } from "./ad-hoc-context.ts";
+import type { AdHocGaps } from "./ad-hoc-gaps.ts";
 import {
+  AD_HOC_RESULT_SCHEMA_VERSION,
   type AdHocOutcome,
   type AdHocPushStatus,
   type EvaluateAdHocResultInput,
   resolveOutcomeAndPublish,
 } from "./ad-hoc-outcome.ts";
-import {
-  type AdHocFinding,
-  type AdHocStructuredOutput,
-  type BenchmarkGateEvaluation,
-  type PerfBenchmarkMetrics,
-  renderAdHocReportMarkdown,
-} from "./ad-hoc-report.ts";
+import type {
+  AdHocCheck,
+  AdHocFinding,
+  AdHocStructuredOutput,
+  BenchmarkGateEvaluation,
+  PerfBenchmarkMetrics,
+} from "./ad-hoc-output.ts";
+import { shortenText } from "./ad-hoc-prose.ts";
+import { renderAdHocReportMarkdown } from "./ad-hoc-report.ts";
 
 export type {
+  AdHocCheck,
   AdHocFinding,
+  AdHocOutcome,
   AdHocPushStatus,
   AdHocStructuredOutput,
   BenchmarkGateEvaluation,
@@ -31,8 +37,10 @@ export const PERF_HILL_CLIMB_MIN_SAMPLES = 5;
 const IMPROVEMENT_PCT_TOLERANCE = 0.5;
 const MAX_HARNESS_PROBLEMS = 10;
 const MAX_PROBLEM_CHARS = 300;
+const SHORTENED = " (shortened)";
 const VALID_STATUSES = new Set(["changes-proposed", "clean", "findings-reported", "skipped"]);
 const VALID_SEVERITIES = new Set(["high", "medium", "low", "info"]);
+const VALID_CHECK_RESULTS = new Set(["passed", "failed", "not-run"]);
 
 export interface AdHocEvaluation {
   readonly outcome: AdHocOutcome;
@@ -41,6 +49,7 @@ export interface AdHocEvaluation {
   readonly applyHoldLabel: boolean;
   readonly publishBlockedReason: string;
   readonly publishNextStep: string;
+  readonly gaps: AdHocGaps;
   readonly benchmarkGate: BenchmarkGateEvaluation;
   readonly harnessProblems: readonly string[];
   readonly output: AdHocStructuredOutput | null;
@@ -52,8 +61,12 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function sanitizeLine(value: string, maxChars: number): string {
-  return stripBiDiControlChars(value).replace(/\s+/gu, " ").trim().slice(0, maxChars);
+function readLine(value: unknown): string {
+  return typeof value === "string" ? stripBiDiControlChars(value).replace(/\s+/gu, " ").trim() : "";
+}
+
+function readLines(value: unknown): readonly string[] {
+  return Array.isArray(value) ? value.map(readLine).filter((line) => line !== "") : [];
 }
 
 function readNumber(value: unknown): number {
@@ -68,7 +81,7 @@ export function extractHarnessProblems(rawOutput: unknown): readonly string[] {
   const seen = new Set<string>();
   const problems: string[] = [];
   for (const item of candidates) {
-    const cleaned = sanitizeLine(item, MAX_PROBLEM_CHARS);
+    const cleaned = shortenText(readLine(item), MAX_PROBLEM_CHARS, SHORTENED);
     if (cleaned === "" || seen.has(cleaned)) continue;
     seen.add(cleaned);
     problems.push(cleaned);
@@ -143,9 +156,6 @@ export function evaluatePerfBenchmarkGate(
     return { required: false, passed: true, computedImprovementPct: null, reason: "" };
   }
   if (!output) return failGate("missing structured output for perf-hill-climb benchmark gate");
-  if (!output.verification_passed) {
-    return failGate("perf-hill-climb requires verification_passed=true before opening a PR");
-  }
   if (!output.benchmark) {
     return failGate("perf-hill-climb requires benchmark measurements in structured output");
   }
@@ -155,13 +165,10 @@ export function evaluatePerfBenchmarkGate(
 function parseSingleFinding(entry: unknown): AdHocFinding | null {
   if (!isPlainRecord(entry) || typeof entry.severity !== "string") return null;
   if (!VALID_SEVERITIES.has(entry.severity)) return null;
-  const title = typeof entry.title === "string" ? sanitizeLine(entry.title, 200) : "";
-  const detail = typeof entry.detail === "string" ? sanitizeLine(entry.detail, 600) : "";
+  const title = readLine(entry.title);
+  const detail = readLine(entry.detail);
   if (!title || !detail) return null;
-  const pathValue =
-    typeof entry.path === "string" && entry.path.trim() !== ""
-      ? sanitizeLine(entry.path, 256)
-      : undefined;
+  const pathValue = readLine(entry.path);
   return {
     severity: entry.severity as AdHocFinding["severity"],
     ...(pathValue ? { path: pathValue } : {}),
@@ -183,7 +190,7 @@ function parseFindings(rawFindings: unknown): readonly AdHocFinding[] {
 function parseBenchmark(rawBench: unknown): PerfBenchmarkMetrics | undefined {
   if (!isPlainRecord(rawBench)) return undefined;
   return {
-    command: typeof rawBench.command === "string" ? sanitizeLine(rawBench.command, 300) : "",
+    command: readLine(rawBench.command),
     samples: readNumber(rawBench.samples),
     baseline_median_ms: readNumber(rawBench.baseline_median_ms),
     candidate_median_ms: readNumber(rawBench.candidate_median_ms),
@@ -198,11 +205,17 @@ function parseBenchmark(rawBench: unknown): PerfBenchmarkMetrics | undefined {
   };
 }
 
-function parseFilesChanged(rawFiles: unknown): readonly string[] {
-  if (!Array.isArray(rawFiles)) return [];
-  return rawFiles
-    .filter((f): f is string => typeof f === "string" && f.trim() !== "")
-    .map((f) => sanitizeLine(f, 256));
+function parseCheck(entry: unknown): AdHocCheck {
+  const { command, result, detail } = isPlainRecord(entry) ? entry : {};
+  const name = readLine(command);
+  if (name === "" || typeof result !== "string" || !VALID_CHECK_RESULTS.has(result)) {
+    return {
+      command: name || "unnamed check",
+      result: "not-run",
+      detail: "the report of the agent gives no readable result",
+    };
+  }
+  return { command: name, result: result as AdHocCheck["result"], detail: readLine(detail) };
 }
 
 function parseStructuredOutput(
@@ -213,7 +226,7 @@ function parseStructuredOutput(
   if (!isPlainRecord(raw) || typeof raw.status !== "string" || !VALID_STATUSES.has(raw.status)) {
     return null;
   }
-  const summary = typeof raw.summary === "string" ? sanitizeLine(raw.summary, 1200) : "";
+  const summary = typeof raw.summary === "string" ? stripBiDiControlChars(raw.summary).trim() : "";
   if (summary === "") return null;
   const benchmark = parseBenchmark(raw.benchmark);
   return {
@@ -221,13 +234,11 @@ function parseStructuredOutput(
     capability: fallbackCapability,
     mode: fallbackMode,
     summary,
+    changes: readLines(raw.changes),
     findings: parseFindings(raw.findings),
-    files_changed: parseFilesChanged(raw.files_changed),
-    verification_command:
-      typeof raw.verification_command === "string"
-        ? sanitizeLine(raw.verification_command, 300)
-        : "",
-    verification_passed: typeof raw.verification_passed === "boolean" && raw.verification_passed,
+    files_changed: readLines(raw.files_changed),
+    checks: Array.isArray(raw.checks) ? raw.checks.map(parseCheck) : [],
+    remaining_work: readLines(raw.remaining_work),
     ...(benchmark ? { benchmark } : {}),
     harness_problems: extractHarnessProblems(raw),
   };
@@ -238,13 +249,13 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
   const output = parseStructuredOutput(input.rawOutput, input.capability, input.mode);
   const harnessProblems = output?.harness_problems ?? extractHarnessProblems(input.rawOutput);
   const benchmarkGate = evaluatePerfBenchmarkGate(input.capability, input.mode, output);
-  const { outcome, shouldPublishPr, publishBlockedReason, publishNextStep } =
+  const { outcome, shouldPublishPr, publishBlockedReason, publishNextStep, gaps } =
     resolveOutcomeAndPublish(input, output, benchmarkGate);
   const isDraftPr = input.mode === "draft-pr";
   const applyHoldLabel = input.mode === "pr" && hold;
 
   const resultJson: Readonly<Record<string, unknown>> = {
-    schemaVersion: 1,
+    schemaVersion: AD_HOC_RESULT_SCHEMA_VERSION,
     capability: input.capability,
     mode: input.mode,
     hold,
@@ -254,6 +265,7 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
     applyHoldLabel,
     publishBlockedReason,
     publishNextStep,
+    gaps,
     benchmarkGate,
     harnessProblems,
     output,
@@ -265,6 +277,7 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
     outcome,
     shouldPublishPr,
     publishBlockedReason,
+    gaps,
     output,
     benchmarkGate,
     harnessProblems,
@@ -277,6 +290,7 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
     applyHoldLabel,
     publishBlockedReason,
     publishNextStep,
+    gaps,
     benchmarkGate,
     harnessProblems,
     output,

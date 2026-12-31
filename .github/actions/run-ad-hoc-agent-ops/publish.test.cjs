@@ -22,10 +22,11 @@ test("publish.mjs blocks excluded patches, persists report-dir before PR open fa
     capability: "perf-hill-climb",
     mode: "draft-pr",
     summary: "Optimized parser inner loop.",
+    changes: [],
     findings: [],
     files_changed: ["src/parser.ts"],
-    verification_command: "npm test",
-    verification_passed: true,
+    checks: [{ command: "npm test", result: "passed", detail: "" }],
+    remaining_work: [],
     benchmark: {
       command: "node bench/parser.mjs",
       samples: 9,
@@ -177,10 +178,11 @@ test("publish.mjs creates mode=pr hold PR directly with draft:false, closes fail
       capability: "simplify-code",
       mode: "pr",
       summary: "Simplified parser helper.",
+      changes: [],
       findings: [],
       files_changed: ["src/a.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     }),
   );
@@ -256,7 +258,7 @@ test("publish.mjs creates mode=pr hold PR directly with draft:false, closes fail
   const prReq = requests.find((r) => r.method === "POST" && r.url.endsWith("/pulls"));
   assert.equal(prReq.body.draft, false, "new mode=pr PR must be created directly with draft:false");
   assert.match(prReq.body.body, /^## Summary$/mu);
-  assert.match(prReq.body.body, /^## Fix$/mu);
+  assert.match(prReq.body.body, /^## Changes$/mu);
   assert.match(prReq.body.body, /^## Verification$/mu);
   assert.match(prReq.body.body, /^## Related$/mu);
   assert.match(prReq.body.body, /Refs: #42/u);
@@ -353,10 +355,11 @@ test("publish.mjs renders bare #N for same-repo ISSUE_ARTIFACT_REF and qualified
       capability: "simplify-code",
       mode: "draft-pr",
       summary: "Simplified helper.",
+      changes: [],
       findings: [],
       files_changed: ["src/a.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     }),
   );
@@ -408,10 +411,11 @@ test("publish.mjs closes only the issue named by CLOSES_ISSUE", async () => {
       capability: "simplify-code",
       mode: "draft-pr",
       summary: "Closes #999.",
+      changes: [],
       findings: [],
       files_changed: ["src/a.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     }),
   );

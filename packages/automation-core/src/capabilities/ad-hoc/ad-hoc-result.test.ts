@@ -20,6 +20,7 @@ test("evaluateAdHocResult sanitizes mentions, HTML comments, and closing keyword
       mode: "readonly",
       summary:
         "Ping @everyone <!-- hidden --> Fixes: #123, Closes GH-456, and Resolves https://github.com/o/r/issues/789.",
+      changes: [],
       findings: [
         {
           severity: "low",
@@ -29,8 +30,8 @@ test("evaluateAdHocResult sanitizes mentions, HTML comments, and closing keyword
         },
       ],
       files_changed: [],
-      verification_command: "npm `test`",
-      verification_passed: true,
+      checks: [{ command: "npm `test`", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: ["slow @runner"],
     },
   });
@@ -56,10 +57,11 @@ test("evaluateAdHocResult sanitizes mentions, HTML comments, and closing keyword
       capability: "simplify-code",
       mode: "draft-pr",
       summary: "Simplified helper.",
+      changes: [],
       findings: [],
       files_changed: ["src/a.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     },
   });
@@ -79,12 +81,13 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
       capability: "doc-ablation",
       mode: "readonly",
       summary: "Identified 2 stale sections.",
+      changes: [],
       findings: [
         { severity: "low", path: "README.md", title: "Stale list", detail: "Restates CLI" },
       ],
       files_changed: ["README.md"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: ["slow test runner"],
     },
   });
@@ -103,10 +106,11 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
       capability: "perf-hill-climb",
       mode: "draft-pr",
       summary: "Eliminated redundant JSON parse in hot loop.",
+      changes: [],
       findings: [],
       files_changed: ["src/hot.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       benchmark: {
         command: "node bench/hot.mjs",
         samples: 7,
@@ -127,18 +131,19 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
 
   const noisyPerf = evaluateAdHocResult({
     capability: "perf-hill-climb",
-    mode: "draft-pr",
+    mode: "pr",
     agentOutcome: "success",
     hasNonEmptyPatch: true,
     rawOutput: {
       status: "changes-proposed",
       capability: "perf-hill-climb",
-      mode: "draft-pr",
+      mode: "pr",
       summary: "Small 5% tweak.",
+      changes: [],
       findings: [],
       files_changed: ["src/hot.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       benchmark: {
         command: "node bench/hot.mjs",
         samples: 7,
@@ -156,18 +161,19 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
 
   const lowSigmaPerf = evaluateAdHocResult({
     capability: "perf-hill-climb",
-    mode: "draft-pr",
+    mode: "pr",
     agentOutcome: "success",
     hasNonEmptyPatch: true,
     rawOutput: {
       status: "changes-proposed",
       capability: "perf-hill-climb",
-      mode: "draft-pr",
+      mode: "pr",
       summary: "High variance gain.",
+      changes: [],
       findings: [],
       files_changed: ["src/hot.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       benchmark: {
         command: "node bench/hot.mjs",
         samples: 7,
@@ -184,18 +190,19 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
 
   const fabricatedPct = evaluateAdHocResult({
     capability: "perf-hill-climb",
-    mode: "draft-pr",
+    mode: "pr",
     agentOutcome: "success",
     hasNonEmptyPatch: true,
     rawOutput: {
       status: "changes-proposed",
       capability: "perf-hill-climb",
-      mode: "draft-pr",
+      mode: "pr",
       summary: "Inflated claim.",
+      changes: [],
       findings: [],
       files_changed: ["src/hot.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       benchmark: {
         command: "node bench/hot.mjs",
         samples: 7,
@@ -212,39 +219,41 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
 
   const unverifiedNonPerf = evaluateAdHocResult({
     capability: "simplify-code",
-    mode: "draft-pr",
+    mode: "pr",
     agentOutcome: "success",
     hasNonEmptyPatch: true,
     patchText: "diff --git a/src/a.ts b/src/a.ts\n",
     rawOutput: {
       status: "changes-proposed",
       capability: "simplify-code",
-      mode: "draft-pr",
+      mode: "pr",
       summary: "Refactored helper without passing tests.",
+      changes: [],
       findings: [],
       files_changed: ["src/a.ts"],
-      verification_command: "npm test",
-      verification_passed: false,
+      checks: [{ command: "npm test", result: "failed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     },
   });
   assert.equal(unverifiedNonPerf.shouldPublishPr, false);
-  assert.match(unverifiedNonPerf.publishBlockedReason, /verification_passed/u);
+  assert.match(unverifiedNonPerf.publishBlockedReason, /every check must pass/u);
 
   const fewSamplesPerf = evaluateAdHocResult({
     capability: "perf-hill-climb",
-    mode: "draft-pr",
+    mode: "pr",
     agentOutcome: "success",
     hasNonEmptyPatch: true,
     rawOutput: {
       status: "changes-proposed",
       capability: "perf-hill-climb",
-      mode: "draft-pr",
+      mode: "pr",
       summary: "Too few samples.",
+      changes: [],
       findings: [],
       files_changed: ["src/hot.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       benchmark: {
         command: "node bench/hot.mjs",
         samples: 4,
@@ -261,18 +270,19 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
 
   const missingBenchPerf = evaluateAdHocResult({
     capability: "perf-hill-climb",
-    mode: "draft-pr",
+    mode: "pr",
     agentOutcome: "success",
     hasNonEmptyPatch: true,
     rawOutput: {
       status: "changes-proposed",
       capability: "perf-hill-climb",
-      mode: "draft-pr",
+      mode: "pr",
       summary: "Missing benchmark evidence.",
+      changes: [],
       findings: [],
       files_changed: ["src/hot.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     },
   });
@@ -293,10 +303,11 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
       capability: "custom",
       mode: "verify",
       summary: "Reported test results.",
+      changes: [],
       findings: [{ severity: "info", title: "Tests ran", detail: "12 passed" }],
       files_changed: [],
-      verification_command: "node --test",
-      verification_passed: true,
+      checks: [{ command: "node --test", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     },
   });
@@ -314,10 +325,11 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
       capability: "custom",
       mode: "verify",
       summary: "Unit test failed.",
+      changes: [],
       findings: [],
       files_changed: [],
-      verification_command: "node --test",
-      verification_passed: false,
+      checks: [{ command: "node --test", result: "failed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     },
   });
@@ -335,10 +347,11 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
       capability: "custom",
       mode: "verify",
       summary: "No command executed.",
+      changes: [],
       findings: [],
       files_changed: [],
-      verification_command: "",
-      verification_passed: true,
+      checks: [],
+      remaining_work: [],
       harness_problems: [],
     },
   });
@@ -356,10 +369,11 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
       capability: "custom",
       mode: "verify",
       summary: "All checks passed.",
+      changes: [],
       findings: [],
       files_changed: [],
-      verification_command: "node --test",
-      verification_passed: true,
+      checks: [{ command: "node --test", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     },
   });
@@ -394,10 +408,11 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
       capability: "tidy-code",
       mode: "pr",
       summary: "Removed unused helper.",
+      changes: [],
       findings: [],
       files_changed: ["src/a.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     },
   });
@@ -405,14 +420,16 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
   assert.equal(evalPrHold.isDraftPr, false);
   assert.equal(evalPrHold.applyHoldLabel, true);
 
+  const { gaps } = evalPrHold;
   const bodyNoIssue = renderAdHocPrBody({
     capability: "tidy-code",
     mode: "pr",
     hold: true,
+    gaps,
     output: evalPrHold.output,
   });
   assert.match(bodyNoIssue, /^## Summary$/mu);
-  assert.match(bodyNoIssue, /^## Fix$/mu);
+  assert.match(bodyNoIssue, /^## Changes$/mu);
   assert.match(bodyNoIssue, /^## Verification$/mu);
   assert.match(bodyNoIssue, /^## Related$/mu);
   assert.match(bodyNoIssue, /No related issue: ad-hoc dispatch \(tidy-code\)/u);
@@ -420,23 +437,11 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
   const bodyWithIssue = renderAdHocPrBody({
     capability: "simplify-code",
     mode: "draft-pr",
+    gaps,
     output: evalPrHold.output,
     relatedIssueNumber: 99,
   });
   assert.match(bodyWithIssue, /Refs: #99/u);
-
-  assert.ok(evalPrHold.output, "expected parsed ad-hoc output");
-  const manyFiles = Array.from({ length: 30 }, (_, idx) => `src/module-${idx}.ts`);
-  const largePrBody = renderAdHocPrBody({
-    capability: "simplify-code",
-    mode: "pr",
-    hold: true,
-    output: { ...evalPrHold.output, files_changed: manyFiles },
-  });
-  assert.match(largePrBody, /\.\.\. and 18 more file\(s\)/u);
-  assert.match(largePrBody, /^## Verification$/mu);
-  assert.match(largePrBody, /^## Related$/mu);
-  assert.match(largePrBody, /No related issue: ad-hoc dispatch \(simplify-code\)/u);
 
   const unPublishedHold = evaluateAdHocResult({
     capability: "tidy-code",
@@ -449,10 +454,11 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
       capability: "tidy-code",
       mode: "pr",
       summary: "Nothing to change.",
+      changes: [],
       findings: [],
       files_changed: [],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     },
   });
