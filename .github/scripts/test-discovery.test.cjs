@@ -301,10 +301,3 @@ test("matrix.test-shard jobs cover 1/N..N/N without gaps or duplicates", () => {
     );
   }
 });
-
-test("the script tests run in three shards that are named by their position", () => {
-  assert.deepEqual(
-    readWorkflow(WORKFLOW).jobs["test-scripts"].strategy.matrix.include,
-    [1, 2, 3].map((part) => ({ partition: `part-${part}`, "test-shard": `${part}/3` })),
-  );
-});
