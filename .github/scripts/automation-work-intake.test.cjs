@@ -402,6 +402,39 @@ test("listActiveWork counts active implement-work-item runs when called from adm
   assert.equal(activeWork[0].issueNumber, 42);
 });
 
+test("a running On Work Implement run counts as an active implementation", async () => {
+  const { listActiveWork } = await import("./automation-work-queue.mjs");
+  const implementRun = (id) => ({
+    id,
+    workflow_id: 200,
+    name: "On Work Implement",
+    path: ".github/workflows/on-work-implement.yml",
+    run_attempt: 1,
+  });
+  const countFrom = async (workflowId, runId) => {
+    const active = await listActiveWork({
+      github: {
+        rest: {
+          actions: {
+            getWorkflowRun: async () => ({ data: { workflow_id: workflowId } }),
+            listWorkflowRunsForRepo: async () => ({
+              data: { workflow_runs: [implementRun(400), implementRun(600)] },
+            }),
+            listWorkflowRunArtifacts: async ({ run_id }) => ({
+              data: { artifacts: [{ name: `automation-work-context-${run_id}-1` }] },
+            }),
+          },
+        },
+      },
+      context: { repo: { owner: "acme", repo: "demo" }, runId },
+      core: { info() {} },
+    });
+    return active.map(({ issueNumber }) => issueNumber);
+  };
+  assert.deepEqual(await countFrom(100, 500), [400, 600]);
+  assert.deepEqual(await countFrom(200, 500), [400]);
+});
+
 test("stageWorkContext stages sanitized parent_issue summary when implementing a child sub-issue", async () => {
   const { stageWorkContext } = await import("./automation-work-ops.mjs");
   const dir = makeTemporaryDirectory("work-child-ctx-");
