@@ -310,10 +310,11 @@ async function checkoutPartition(git, env, { repo, workingDir, sources }) {
   return fs.existsSync(manifest) ? readJson(manifest) : null;
 }
 
-async function prepareForCommands(git, { caseDir, workingDir, standardsDir }) {
+async function prepareForCommands(git, { caseId, caseDir, workingDir, standardsDir }) {
   const tracked = (await git(["ls-files", "-z"], { cwd: workingDir })).toString("utf8");
   const env = await orFail("fetch-failed", "preparing the checkout", () =>
     prepareCheckout({
+      caseId,
       workingDir,
       runnerTemp: path.join(caseDir, "temp"),
       trackedFiles: tracked.split("\0").filter(Boolean),
@@ -345,7 +346,7 @@ async function stageInto(caseDir, caseDef, { lane, git, standardsRoot, overrides
     const prepared =
       lane === SPEC_LANE &&
       (await prepareForCommands(git, {
-        ...{ caseDir, workingDir },
+        ...{ caseId: caseDef.id, caseDir, workingDir },
         standardsDir: await checkOutOwnStandards(env, caseDir),
       }));
     partitions.push({ partitionId, workingDir, coverage, manifest, ...prepared });

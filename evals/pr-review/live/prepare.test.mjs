@@ -6,7 +6,7 @@ import test from "node:test";
 import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 import workflowYaml from "#scripts/workflow-yaml";
 
-import { planPreparation } from "./prepare.mjs";
+import { planPreparation, toLogLines } from "./prepare.mjs";
 
 const ALWAYS = ["agent-stage-exclude-context.sh", "install.sh tools", "install.sh git-hooks"];
 
@@ -17,6 +17,20 @@ test("a checkout gets only the packages and files that it asks for", () => {
   assert.deepEqual(scriptsOf(["README.md"]), ALWAYS);
   assert.deepEqual(scriptsOf(["package-lock.json"]), ALWAYS.toSpliced(2, 0, "npm.sh"));
   assert.deepEqual(scriptsOf(["go.sum"]), ALWAYS.toSpliced(2, 0, "go.sh"));
+});
+
+test("each line of a preparation names its case and cannot give the runner a command", () => {
+  const output = "added 3 packages\na ##[add-mask]x\r::error::forged\r\n\n::warning::no gh\n";
+  assert.equal(
+    toLogLines("tools-226", output),
+    [
+      "tools-226 | added 3 packages",
+      String.raw`tools-226 | a ##\[add-mask]x`,
+      "tools-226 | ::error::forged",
+      "tools-226 | ::warning::no gh",
+      "",
+    ].join("\n"),
+  );
 });
 
 test("the steps run in the order of the real verification", () => {

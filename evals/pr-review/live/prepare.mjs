@@ -40,17 +40,21 @@ function envAfter(pathFile, envFile, pathBefore) {
   };
 }
 
-async function runScript([script, ...args], options) {
+export const toLogLines = (caseId, output) =>
+  output
+    .split(/\r\n|\r|\n/u)
+    .filter(Boolean)
+    .map((line) => `${caseId} | ${line.replaceAll("##[", String.raw`##\[`)}\n`)
+    .join("");
+
+async function runScript([script, ...args], caseId, options) {
   try {
     const { stdout } = await promisify(execFile)(
       "bash",
       [path.join(BUNDLED_ROOT, script), ...args],
       options,
     );
-    const source = path.basename(options.cwd);
-    for (const line of stdout.split("\n").filter(Boolean)) {
-      process.stdout.write(`${source} | ${line}\n`);
-    }
+    process.stdout.write(toLogLines(caseId, stdout));
   } catch (error) {
     const output = `${error.stdout}${error.stderr}`.trim().slice(-MAX_REASON_LENGTH);
     throw new Error(`${path.basename(script)} failed: ${output || error.message}`, {
@@ -59,7 +63,13 @@ async function runScript([script, ...args], options) {
   }
 }
 
-export async function prepareCheckout({ workingDir, runnerTemp, trackedFiles, standardsDir }) {
+export async function prepareCheckout({
+  caseId,
+  workingDir,
+  runnerTemp,
+  trackedFiles,
+  standardsDir,
+}) {
   fs.mkdirSync(runnerTemp, { recursive: true });
   const [pathFile, envFile, outputFile] = ["path", "env", "output"].map((name) => {
     const file = path.join(runnerTemp, `github-${name}`);
@@ -79,7 +89,11 @@ export async function prepareCheckout({ workingDir, runnerTemp, trackedFiles, st
   };
   for (const step of planPreparation(trackedFiles)) {
     const { PATH: pathNow } = envAfter(pathFile, envFile, PATH);
-    await runScript(step, { cwd: workingDir, timeout: TIMEOUT_MS, env: { ...env, PATH: pathNow } });
+    await runScript(step, caseId, {
+      cwd: workingDir,
+      timeout: TIMEOUT_MS,
+      env: { ...env, PATH: pathNow },
+    });
   }
   return {
     RUNNER_TEMP: runnerTemp,

@@ -238,7 +238,9 @@ test("an installer that is stopped halfway is a problem, whatever it had reporte
 });
 
 test("a tool that has no build for the machine is a notice and no problem, and another missing one stays a problem", () => {
-  const withoutBuild = "selene\tselene has no pinned build for Linux arm64\n";
+  const reason = " has no pinned build for Linux ";
+  assert.ok(read(STANDARDS_ROOT, CLOUD, "setup.sh").includes(reason));
+  const withoutBuild = `selene\tselene${reason}arm64\n`;
   const { stdout, summaries } = runInstallerThatReports(withoutBuild, 1);
   assert.match(stdout, /^::notice::The agent runs without selene: /mu);
   assert.doesNotMatch(stdout, /^::warning::/mu);
