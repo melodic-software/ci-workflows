@@ -122,7 +122,7 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
       {
         title: "Split oversized parser module",
         summary: "Each part of the parser can change without reading the other parts.",
-        rationale: "## Goal\n\nHigh fan-in module keeps growing.",
+        rationale: " ##\tGoal\n\nHigh fan-in module keeps growing.",
         targetPaths: ["src/parser.ts"],
         evidence: ["src/parser.ts:1-380"],
         acceptanceCriteria: ["Modules remain < 200 LOC."],

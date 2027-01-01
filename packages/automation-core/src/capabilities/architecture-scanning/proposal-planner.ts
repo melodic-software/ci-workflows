@@ -85,7 +85,8 @@ export function computeProposalFingerprint(proposal: ArchitectureProposalCandida
 const asBullet = (item: string): string => `- ${item}`;
 const asCheckbox = (item: string): string => `- [ ] ${item}`;
 const asCode = (item: string): string => `- \`${item}\``;
-const boldHeadings = (text: string): string => text.replace(/^#{1,6} +(.+)$/gmu, "**$1**");
+const boldHeadings = (text: string): string =>
+  text.replace(/^[ \t]*#{1,6}[ \t]+(.+)$/gmu, "**$1**");
 
 function renderList(items: readonly string[], render: (item: string) => string): string {
   return items
