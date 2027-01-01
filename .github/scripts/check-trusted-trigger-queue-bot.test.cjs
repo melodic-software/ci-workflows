@@ -85,7 +85,6 @@ async function reasonFor({ actorId = MERGE_QUEUE_BOT_ID, ...input }) {
       requireKind: "human",
       lanesAppId: null,
       appLabel: "",
-      appField: null,
       runId: RUN_ID,
       ...input,
       runAttempt,
