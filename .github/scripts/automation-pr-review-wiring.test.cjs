@@ -865,6 +865,28 @@ test("review-pull-request wires timeout-minutes, model-level, classifier-provide
   assert.ok(adapterStep?.env?.AUTOMATION_INVOKE_MODEL_LEVEL);
 });
 
+test("PR_REVIEW_STATUS_DISABLED leaves out the status, but a new hold still withdraws a pass", () => {
+  const { jobs } = readWorkflow("pr-review-report-status.yml");
+  const lanes = { AUTOMATION_LANES_ENABLED: "true", AUTOMATION_LANES_REPO_ENABLED: "true" };
+  const runs = (vars, event = {}) =>
+    evaluate(jobs["report-review-status"].if, {
+      vars: { ...lanes, ...vars },
+      github: { event_name: "pull_request", event },
+    });
+  assert.equal(runs({}), true);
+  assert.equal(runs({ PR_REVIEW_STATUS_DISABLED: "false" }), true);
+  assert.equal(runs({ PR_REVIEW_STATUS_DISABLED: "true" }), false);
+  const hold = { label: { name: "needs-human" } };
+  assert.equal(runs({ PR_REVIEW_STATUS_DISABLED: "true" }, hold), true);
+  assert.equal(
+    runs({ PR_REVIEW_STATUS_DISABLED: "true", WORKFLOWS_DISABLED: "true" }, hold),
+    false,
+  );
+
+  const skipped = { "report-review-status": { result: "skipped", outputs: {} } };
+  assert.equal(evaluate(jobs["approve-merge"].if, { needs: skipped }), false);
+});
+
 test("the approval request waits only for a written hold and is withdrawn by the next review", () => {
   const { jobs } = readWorkflow("pr-review-report-status.yml");
   const approve = jobs["approve-merge"];
