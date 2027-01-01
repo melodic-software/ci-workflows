@@ -15,6 +15,7 @@ import { CHECK_DEFAULTS_FIXTURE } from "./check-defaults-fixture.ts";
 import {
   formatGithubOutput,
   REPO_CODE_CHECKS,
+  type ResolvedRunChecks,
   type ResolveRunChecksParams,
   resolveRunChecks,
   STANDARDS_READING_CHECKS,
@@ -500,20 +501,31 @@ test("optional repo-code checks auto-detect from repo files and honor automation
   });
 });
 
-function checkSwitchFor(
-  check: string,
+function resolveInRepository(
   files: Readonly<Record<string, string>>,
   untracked: Readonly<Record<string, string>> = {},
-): string | undefined {
-  let enabled: string | undefined;
+  baseRef = "",
+): ResolvedRunChecks {
+  let resolved: ResolvedRunChecks | undefined;
   withTempRepo({ ...files, ...untracked }, (dir) => {
     const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "ignore" });
     git("init", "--quiet");
     git("add", "--", ...Object.keys(files));
-    enabled = resolveRunChecksOptions({ rootDir: dir })[check];
+    if (baseRef !== "") {
+      const author = ["-c", "user.name=Fixture", "-c", "user.email=fixture@noreply.github.com"];
+      git(...author, "commit", "--no-gpg-sign", "--quiet", "--message", "base");
+      git("update-ref", `refs/remotes/origin/${baseRef}`, "HEAD");
+    }
+    resolved = resolveRunChecks({ checkDefaults: CHECK_DEFAULTS_FIXTURE, rootDir: dir, baseRef });
   });
-  return enabled;
+  assert.ok(resolved);
+  return resolved;
 }
+
+const checkSwitchFor = (
+  check: string,
+  ...repository: Parameters<typeof resolveInRepository>
+): string | undefined => resolveInRepository(...repository).outputs[check];
 
 test("a tracked PowerShell file switches psscriptanalyzer on, and automation.json can switch it off", () => {
   const optOut = JSON.stringify({ checks: { runChecks: { psscriptanalyzer: false } } });
@@ -554,11 +566,12 @@ test("a setting for shfmt is used without reading standards", () => {
   process.env.STANDARDS_DIR = notAFolder;
   try {
     for (const shfmt of [true, false]) {
-      const setting = JSON.stringify({ checks: { runChecks: { shfmt } } });
-      assert.equal(
-        checkSwitchFor("shfmt", { LICENSE: "MIT\n", "automation.json": setting }),
-        String(shfmt),
-      );
+      const setting = JSON.stringify({ checks: { runChecks: { shfmt, tsc: false } } });
+      const files = { LICENSE: "MIT\n", "automation.json": setting };
+      for (const baseRef of ["", "main"]) {
+        const { outputs, baseWarning } = resolveInRepository(files, {}, baseRef);
+        assert.deepEqual([outputs.shfmt, baseWarning], [String(shfmt), ""], baseRef);
+      }
     }
     assert.throws(() => checkSwitchFor("shfmt", { LICENSE: "MIT\n" }));
   } finally {

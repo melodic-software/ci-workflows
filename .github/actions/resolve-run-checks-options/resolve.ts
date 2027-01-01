@@ -64,9 +64,9 @@ export function resolveRunChecks(params: ResolveRunChecksParams): ResolvedRunChe
       ? coerceString(options["config-path"], 'options-json "config-path"')
       : (params.configPath ?? "")
     ).trim() || "automation.json";
-  const isDetected = createCheckDetector(rootDir);
+  const isDetectedHere = createCheckDetector(rootDir);
   const defaults = extractAutomationLayer({ checks: params.checkDefaults });
-  const settingsFrom: SettingsFromLayer = (automation) =>
+  const settingsFrom: SettingsFromLayer = (automation, isDetected = isDetectedHere) =>
     resolveSettings({ options, automation, defaults }, isDetected, params);
 
   const document = loadAutomationDocument(rootDir, configPath);
