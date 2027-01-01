@@ -7,7 +7,6 @@ import {
   resolveOccupiedState,
 } from "#automation-core/capabilities/work-admission";
 import { DEFAULT_AUTOMATION_CONFIG } from "#automation-core/config";
-import { asWorkItemId } from "#automation-core/types";
 import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
@@ -32,7 +31,7 @@ import {
   readLabelNames,
   UNREAD_COMMENTS,
 } from "./automation-work-markers.mjs";
-import { reportSkippedOrder } from "./automation-work-stopped-orders.mjs";
+import { skipOrder } from "./automation-work-stopped-orders.mjs";
 
 export { getCandidateSkipReason, parseLatestFailureMarker };
 
@@ -544,15 +543,6 @@ async function readHoldCode({
 }
 
 export const isIssueHeld = async (options) => (await readHoldCode(options)) !== "";
-
-async function skipOrder({ stoppedOrders, claimedIds, policyConfig, ...order }, issueNumber, code) {
-  const { statusField } = policyConfig;
-  const isClaimed = claimedIds.has(asWorkItemId(String(issueNumber)));
-  if (!isClaimed && (await reportSkippedOrder({ ...order, issueNumber, code, statusField }))) {
-    stoppedOrders.push(`#${issueNumber} (${code})`);
-  }
-  return [];
-}
 
 export async function loadExplicitIssue({ github, repo, number }) {
   const { data } = await withBoundedRetry(() =>

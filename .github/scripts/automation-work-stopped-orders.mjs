@@ -1,3 +1,4 @@
+import { asWorkItemId } from "#automation-core/types";
 import { SKIP_REASONS } from "#automation-core/work-tracking";
 
 import { readBotCommentsOnOrder } from "../actions/publish-work-result/park-issue.mjs";
@@ -7,14 +8,7 @@ import {
   isOrderReportedStopped,
 } from "../actions/publish-work-result/work-status.mjs";
 
-export async function reportSkippedOrder({
-  github,
-  context,
-  core,
-  issueNumber,
-  code,
-  statusField,
-}) {
+async function reportSkippedOrder({ github, context, core, issueNumber, code, statusField }) {
   const reason = SKIP_REASONS[code];
   if (reason.kind === "waits") return false;
   try {
@@ -30,4 +24,17 @@ export async function reportSkippedOrder({
     );
   }
   return true;
+}
+
+export async function skipOrder(
+  { stoppedOrders, claimedIds, policyConfig, ...order },
+  issueNumber,
+  code,
+) {
+  const { statusField } = policyConfig;
+  const isClaimed = claimedIds.has(asWorkItemId(String(issueNumber)));
+  if (!isClaimed && (await reportSkippedOrder({ ...order, issueNumber, code, statusField }))) {
+    stoppedOrders.push(`#${issueNumber} (${code})`);
+  }
+  return [];
 }

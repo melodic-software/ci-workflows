@@ -238,7 +238,7 @@ test("a refused comment leaves a warning, and the run still ends red", async () 
 
 test("every reason has a kind, and every stopped reason a next step in its comment", async () => {
   const { SKIP_REASONS } = await import("#automation-core/work-tracking");
-  const { reportSkippedOrder } = await import("./automation-work-stopped-orders.mjs");
+  const { skipOrder } = await import("./automation-work-stopped-orders.mjs");
   for (const [code, { kind, why, nextStep }] of Object.entries(SKIP_REASONS)) {
     const posted = [];
     const github = {
@@ -247,9 +247,12 @@ test("every reason has a kind, and every stopped reason a next step in its comme
     };
     const context = { repo: { owner: "acme", repo: "demo" }, runId: 1 };
     const statusField = "Stage";
-    const order = { github, context, issueNumber: 7, code, statusField };
-    const isStopped = await reportSkippedOrder(order);
-    assert.equal(isStopped, kind === "stopped", code);
+    const stoppedOrders = [];
+    const policyConfig = { statusField };
+    const order = { github, context, stoppedOrders, claimedIds: new Set(), policyConfig };
+    await skipOrder(order, 7, code);
+    const isStopped = kind === "stopped";
+    assert.deepEqual(stoppedOrders, isStopped ? [`#7 (${code})`] : [], code);
     assert.equal(posted.length, isStopped ? 1 : 0, code);
     if (!isStopped) continue;
     const shownStep = nextStep.replace("{status-field}", statusField);
