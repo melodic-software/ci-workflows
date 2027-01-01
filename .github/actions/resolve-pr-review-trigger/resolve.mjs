@@ -183,7 +183,6 @@ async function gateNewReview({ decision, options, request }) {
   const reviewed = await isAlreadyReviewed({
     request,
     repository,
-    prNumber: decision.prNumber,
     headSha: decision.headSha,
     runId,
   });

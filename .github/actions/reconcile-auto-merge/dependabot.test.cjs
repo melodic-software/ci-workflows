@@ -3,6 +3,8 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+
+const { withReviewStatuses } = require("../_review-verdict/review-status-fixture.mjs");
 const test = require("node:test");
 
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
@@ -130,10 +132,11 @@ function makePr({
   };
 }
 
-function makeGithub({ pr, commits, comments = [], actionsOverride, onGraphql }) {
+function makeGithub({ pr, commits, statuses = [], actionsOverride, onGraphql }) {
   const graphqlCalls = [];
   const github = {
     graphqlCalls,
+    request: withReviewStatuses(() => statuses),
     async graphql(query, variables) {
       graphqlCalls.push({ query, variables });
       if (onGraphql) return onGraphql(query, variables);
@@ -171,11 +174,6 @@ function makeGithub({ pr, commits, comments = [], actionsOverride, onGraphql }) 
         },
         async listCommits() {
           return { data: commits };
-        },
-      },
-      issues: {
-        async listComments() {
-          return { data: comments };
         },
       },
       repos: {

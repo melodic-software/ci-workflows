@@ -4,6 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { sha256Hex } from "#automation-core/runtime";
+
+import {
+  reviewStatus,
+  withReviewStatuses,
+} from "../actions/_review-verdict/review-status-fixture.mjs";
 import { executeCommandAsync } from "../actions/run-automation-core/cli.ts";
 import { collectOwnerReleaseEvidence } from "./collect-owner-release.mjs";
 import { runPrPayloadAction } from "./stage-pr-payloads.mjs";
@@ -74,7 +80,12 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
     const evidenceFile = path.join(tmpDir, "owner-release-evidence.json");
     const reducePayloadFile = path.join(tmpDir, "reduce-payload.json");
 
+    const offered = reviewStatus(
+      "Waits for a person: see the review, then remove needs-human to release it",
+      { writtenAt: "2026-12-25T18:00:00Z" },
+    );
     const mockGithub = {
+      request: withReviewStatuses(() => [offered]),
       rest: {
         pulls: { listReviews: async () => ({ data: [] }) },
         issues: {
@@ -105,7 +116,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
           {
             id: 1,
             user: { id: 999, login: "melodic-automation-lanes[bot]", type: "Bot" },
-            body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${HEAD_SHA} outcome=hold release=offered -->`,
+            body: "<!-- automation-review-pull-request -->\nheld",
             created_at: "2026-12-25T10:00:00Z",
             updated_at: "2026-12-25T18:00:00Z",
           },
@@ -156,6 +167,10 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
 
     const passStickyGithub = {
       ...mockGithub,
+      request: withReviewStatuses(() => [
+        reviewStatus("Review outcome: pass", { writtenAt: "2026-12-25T18:12:00Z" }),
+        offered,
+      ]),
       paginate: async (fn) => {
         if (fn === mockGithub.rest.pulls.listReviews) return [];
         if (fn === mockGithub.rest.issues.listEvents) {
@@ -177,7 +192,7 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
           {
             id: 1,
             user: { id: 999, login: "melodic-automation-lanes[bot]", type: "Bot" },
-            body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${HEAD_SHA} outcome=pass release=accepted -->`,
+            body: "<!-- automation-review-pull-request -->\npassed",
             created_at: "2026-12-25T10:00:00Z",
             updated_at: "2026-12-25T18:12:00Z",
           },
@@ -286,42 +301,52 @@ test("end-to-end owner-release collection -> stage-pr-payloads -> reduce-pr-verd
   }
 });
 
-test("only the trusted verdict header establishes the hold timestamp", async () => {
+test("the newest hold of the commit status establishes the hold", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "owner-release-questions-"));
-  const heldComment = (verdicts, { sha = HEAD_SHA, type = "Bot", outcome = "hold" } = {}) => ({
-    user: { id: 999, login: "melodic-automation-lanes[bot]", type },
-    body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${sha} outcome=${outcome} ${verdicts} -->`,
-    created_at: "2026-12-25T10:00:00Z",
-    updated_at: "2026-12-25T10:00:00Z",
-  });
-  const collect = async (comments) => {
+  const heldAt = "2026-12-25T10:00:00Z";
+  const hold = reviewStatus("Waits for a person: see the review", { runId: 77, writtenAt: heldAt });
+  const body = "<!-- automation-review-pull-request -->\nheld";
+  const comment = {
+    user: { id: 999, login: "melodic-automation-lanes[bot]", type: "Bot" },
+    body: `${body}\n\n<!-- automation-review-hold -->\n<!-- automation-review-hold:v1 sha=${HEAD_SHA} label_event=1 -->`,
+    created_at: heldAt,
+  };
+  const removal = {
+    event: "unlabeled",
+    label: { name: "needs-human" },
+    actor: { id: 101, login: "owner" },
+    created_at: "2026-12-25T18:10:00Z",
+  };
+  const collect = async (statuses, comments = [comment]) => {
     const evidenceFile = path.join(tmpDir, "evidence.json");
-    const read = async () => ({ data: [] });
-    const github = {
-      rest: { pulls: { listReviews: read }, issues: { listComments: read, listEvents: read } },
-      paginate: async (fn) => (fn === github.rest.issues.listComments ? comments : []),
-    };
-    github.rest.issues.listComments = async () => ({ data: comments });
+    const answer = (items) => async () => ({ data: items });
     await collectOwnerReleaseEvidence({
-      github,
+      github: {
+        request: withReviewStatuses((sha) => (sha === HEAD_SHA ? statuses : [])),
+        rest: {
+          pulls: { listReviews: answer([]) },
+          issues: { listComments: answer(comments), listEvents: answer([removal]) },
+        },
+      },
       context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
       env: { PR_NUMBER: "1", HEAD_SHA, OWNER_RELEASE_OUT: evidenceFile },
     });
-    return JSON.parse(fs.readFileSync(evidenceFile, "utf8")).holdCreatedAt;
+    return JSON.parse(fs.readFileSync(evidenceFile, "utf8"));
   };
-  const asksSecurity = "code=pass security=escalate";
   try {
-    const other = heldComment(asksSecurity, { sha: "b".repeat(40) });
-    other.body += `\n<!-- automation-review-hold:v1 sha=${HEAD_SHA} label_event=1 -->`;
-    assert.equal(await collect([other]), undefined);
-    const valid = heldComment(asksSecurity);
-    assert.equal(await collect([valid]), valid.updated_at);
-    assert.equal(await collect([heldComment(asksSecurity, { type: "User" })]), undefined);
-    const passed = heldComment(asksSecurity, { outcome: "pass" });
-    passed.body += "\noutcome=hold";
-    assert.equal(await collect([passed]), undefined);
-    assert.equal(await collect([heldComment(`sha=${HEAD_SHA}`)]), undefined);
-    assert.equal(await collect([]), undefined);
+    const held = { runId: 77, commentDigest: sha256Hex(body) };
+    assert.deepEqual(await collect([hold]), { reviews: [], holdCreatedAt: heldAt, held });
+    assert.deepEqual(await collect([hold], []), { reviews: [], holdCreatedAt: heldAt });
+    const text = "Waits for a person: see the review, then remove needs-human to release it";
+    const { labelRemoval } = await collect([reviewStatus(text)]);
+    assert.equal(labelRemoval.heldSha, HEAD_SHA);
+    for (const statuses of [
+      [],
+      [reviewStatus("Review outcome: pass"), hold],
+      [reviewStatus(hold.description, { login: "someone" })],
+    ]) {
+      assert.deepEqual(await collect(statuses), { reviews: [] });
+    }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

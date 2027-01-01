@@ -155,10 +155,6 @@ const RETARGETED = {
 };
 const UNSEEN = [{ filename: "src/a.ts", reason: "git treats it as binary" }];
 const switchedOff = { verdict: "skip", provenance: "" };
-const verdictComment = {
-  user: { login: "github-actions[bot]" },
-  body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=pass code=pass security=pass code_findings=0 security_findings=0 -->`,
-};
 for (const [label, options] of [
   [
     "a review against another base branch, then a retarget",
@@ -184,7 +180,7 @@ for (const [label, options] of [
     "a green hand-started review that ended on hold",
     { review: HAND_STARTED, stateKind: "review-nonpass-state" },
   ],
-  ["a verdict comment without a run", { review: null, comments: [verdictComment] }],
+  ["no review run", { review: null }],
   ["a check with the verdict's name that is no job of the run", { jobs: [] }],
   [
     "a pull request that edits its own review workflow",
@@ -270,7 +266,6 @@ test("a review file that GitHub refuses to give leaves the pull request open wit
     pulls: [update],
     files: [WORKFLOW_FILE],
     message: commitMessage("6.0.0", "7.0.0", "major"),
-    comments: [verdictComment],
     review: { event: "pull_request_target", head_branch: update.head.ref },
   };
   assert.deepEqual((await judge(t, majorUpdate)).mutations, MERGED);

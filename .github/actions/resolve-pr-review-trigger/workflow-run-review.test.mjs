@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 
+import { reviewStatus } from "../_review-verdict/review-status-fixture.mjs";
 import { main, resolveReviewTrigger } from "./resolve.mjs";
 import { isAlreadyReviewed } from "./workflow-run-review.mjs";
 
@@ -32,10 +33,9 @@ const TRUSTED_IDS = new Set([
   LANES_BOT.databaseId,
 ]);
 const EXEMPT_DOCS = JSON.stringify({ exemptPathsPattern: "docs/.+" });
-const VERDICT = `<!-- automation-review-pull-request -->
-<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=pass code=pass code_findings=0 security=pass security_findings=0 -->`;
-const FAIL_VERDICT = `<!-- automation-review-pull-request -->
-<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=fail code=fail code_findings=1 security=pass security_findings=0 -->`;
+const PASSED = reviewStatus("Review outcome: pass");
+const FAILED = reviewStatus("Review outcome: fail");
+const REFUSED = reviewStatus("NOT reviewed: AI review is down until 2026-12-23T08:00:00Z.");
 const VERDICT_JOB = {
   name: "Review Pull Request / Publish Pipeline Verdict",
   conclusion: "success",
@@ -92,7 +92,7 @@ function pagedResponse(items, url) {
   return Response.json(items.slice((page - 1) * perPage, page * perPage));
 }
 
-function createFakeRequest({ pulls, fullPr, comments, exemptions, files, runs, jobs, routes }) {
+function createFakeRequest({ pulls, fullPr, statuses, exemptions, files, runs, jobs, routes }) {
   const handlers = [
     [
       (p) => p.includes("/contents/"),
@@ -104,7 +104,7 @@ function createFakeRequest({ pulls, fullPr, comments, exemptions, files, runs, j
       },
     ],
     [(p) => p.endsWith("/files"), (url) => pagedResponse(files, url)],
-    [(p) => p.endsWith("/comments"), (url) => pagedResponse(comments, url)],
+    [(p) => p.endsWith("/statuses"), (url) => pagedResponse(statuses, url)],
     [(p) => p.endsWith("/runs"), () => Response.json({ workflow_runs: runs })],
     [(p) => p.endsWith("/jobs"), () => Response.json({ jobs })],
     [(p) => p.endsWith("/pulls"), () => Response.json(pulls)],
@@ -122,7 +122,7 @@ function createFakeRequest({ pulls, fullPr, comments, exemptions, files, runs, j
 async function resolve({
   pulls = [makePr()],
   fullPr,
-  comments = [],
+  statuses = [],
   exemptions,
   files = [],
   runs = [],
@@ -137,7 +137,7 @@ async function resolve({
   const request = createFakeRequest({
     pulls,
     fullPr,
-    comments,
+    statuses,
     exemptions,
     files,
     runs,
@@ -171,7 +171,7 @@ test("successful pull_request workflow_run proceeds with prNumber, headSha, prAu
   });
   assert.deepEqual(routes, [
     `/repos/${REPO}/pulls?state=open&head=melodic-software:feat/event-driven`,
-    `/repos/${REPO}/issues/42/comments?per_page=100&page=1`,
+    `/repos/${REPO}/commits/${HEAD}/statuses?per_page=100&page=1`,
     `/repos/${REPO}/actions/workflows/on-pull-request-review.yml/runs?per_page=100`,
   ]);
 });
@@ -311,7 +311,7 @@ test("enforces draft, hold-label, same-repo, and release-bot checks on matched P
   ]) {
     const { decision, routes } = await resolve(scenario);
     assert.deepEqual(decision, { proceed: false, reason }, label);
-    assert.equal(routes.length, 1, `${label} should not list comments`);
+    assert.equal(routes.length, 1, `${label} should not list statuses`);
   }
 });
 
@@ -417,44 +417,25 @@ test("fetches full PR with changed_files for standards-sync-bot exclusion and fa
   assert.equal(humanRerun.decision.reason, "workflow-run-checks-passed");
 });
 
-test("deduplicates real melodic-automation-lanes[bot] verdict comments including paginated comments", async () => {
-  const direct = await resolve({
-    comments: [{ user: { login: "melodic-automation-lanes[bot]" }, body: VERDICT }],
-  });
-  assert.deepEqual(direct.decision, { proceed: false, reason: "already-reviewed" });
-  assert.equal(direct.routes.length, 3);
-  assert.equal(
-    direct.routes.some((route) => route.includes("/jobs")),
-    false,
-  );
-
-  const pagedComments = [
-    ...Array.from({ length: 100 }, (_, i) => ({
-      user: { login: "kyle-sexton" },
-      body: `note ${i}`,
-    })),
-    { user: { login: "melodic-automation-lanes[bot]" }, body: VERDICT },
-  ];
-  const paged = await resolve({ comments: pagedComments });
+test("a commit with a review result is not reviewed again, also behind 100 other statuses", async () => {
+  for (const status of [PASSED, FAILED, reviewStatus("Waits for a person: see the review")]) {
+    const { decision, routes } = await resolve({ statuses: [status] });
+    assert.deepEqual(decision, { proceed: false, reason: "already-reviewed" });
+    assert.equal(routes.length, 3);
+    assert.equal(
+      routes.some((route) => route.includes("/jobs")),
+      false,
+    );
+  }
+  const other = reviewStatus("Waits for a person: label needs-human");
+  const paged = await resolve({ statuses: [...Array(100).fill(other), PASSED] });
   assert.deepEqual(paged.decision, { proceed: false, reason: "already-reviewed" });
 
-  const staleSha = await resolve({
-    comments: [
-      {
-        user: { login: "melodic-automation-lanes[bot]" },
-        body: VERDICT.replace(HEAD, "f".repeat(40)),
-      },
-    ],
-  });
-  assert.equal(staleSha.decision.proceed, true);
-
-  const untrustedVerdict = await resolve({
-    comments: [{ user: { login: "someone" }, body: VERDICT }],
-  });
-  assert.equal(untrustedVerdict.decision.proceed, true);
+  const untrusted = reviewStatus("Review outcome: pass", { login: "someone" });
+  assert.equal((await resolve({ statuses: [untrusted] })).decision.proceed, true);
 });
 
-test("deduplicates clean-pass and in-progress review runs without any verdict comment", async () => {
+test("deduplicates clean-pass and in-progress review runs without any review status", async () => {
   const workflowRunCleanPass = await resolve({
     runs: [makeReviewRun({ display_title: `Review ${HEAD}` })],
     jobs: [VERDICT_JOB],
@@ -497,11 +478,11 @@ test("deduplicates clean-pass and in-progress review runs without any verdict co
   });
   assert.equal(skippedRun.decision.proceed, true);
 
-  const failedWithoutComment = await resolve({
+  const failedWithoutStatus = await resolve({
     runs: [makeReviewRun({ conclusion: "failure" })],
     jobs: [{ name: "Review Pull Request / Publish Pipeline Verdict", conclusion: "failure" }],
   });
-  assert.equal(failedWithoutComment.decision.proceed, true);
+  assert.equal(failedWithoutStatus.decision.proceed, true);
 
   const currentOrLaterRun = await resolve({
     runs: [makeReviewRun({ id: RUN_ID }), makeReviewRun({ id: RUN_ID + 1 })],
@@ -528,99 +509,75 @@ test("a run that called another workflow under the review's job names is no revi
   }
 });
 
-test("rejects forged github-actions[bot] comments without a real review run and accepts confirmed ones", async () => {
-  const forged = await resolve({
-    comments: [{ user: { login: "github-actions[bot]" }, body: VERDICT }],
-    runs: [],
-  });
-  assert.equal(forged.decision.proceed, true);
-
-  const confirmedPass = await resolve({
-    comments: [{ user: { login: "github-actions[bot]" }, body: VERDICT }],
-    runs: [makeReviewRun()],
-    jobs: [VERDICT_JOB],
-  });
-  assert.deepEqual(confirmedPass.decision, { proceed: false, reason: "already-reviewed" });
-
-  const confirmedFail = await resolve({
-    comments: [{ user: { login: "github-actions[bot]" }, body: FAIL_VERDICT }],
+test("counts a failed review run only when the commit statuses may not be read", async () => {
+  const failedRun = {
     runs: [makeReviewRun({ conclusion: "failure" })],
     jobs: [{ name: "Review Pull Request / Publish Pipeline Verdict", conclusion: "failure" }],
+  };
+  const forged = await resolve({
+    ...failedRun,
+    statuses: [reviewStatus("Review outcome: fail", { login: "github-actions[bot]" })],
   });
-  assert.deepEqual(confirmedFail.decision, { proceed: false, reason: "already-reviewed" });
-});
-
-test("does not treat degraded or pre-AI verdict comments as already reviewed", async () => {
-  const degradedVerdicts = [
-    `<!-- automation-review-pull-request -->
-<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=pass code=pass code_provenance=degraded-deterministic security=pass security_provenance=ai -->`,
-    `<!-- automation-review-pull-request -->
-<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=pass code=pass code_provenance=automation-off-deterministic security=pass security_provenance=automation-off-deterministic -->`,
-    `<!-- automation-review-pull-request -->
-<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=pass code=pass code_provenance=ai security=pass security_provenance=degraded-deterministic -->`,
-    `<!-- automation-review-pull-request -->
-<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=waiting code=pass code_provenance=ai security=pass security_provenance=ai -->`,
-  ];
-  for (const body of degradedVerdicts) {
-    for (const login of ["melodic-automation-lanes[bot]", "github-actions[bot]"]) {
-      const { decision } = await resolve({
-        comments: [{ user: { login }, body }],
-        runs: [makeReviewRun()],
-        jobs: [VERDICT_JOB],
-      });
-      assert.equal(decision.proceed, true, `${login}: ${body}`);
-    }
+  assert.equal(forged.decision.proceed, true);
+  for (const status of [403, 404]) {
+    const unreadable = Object.assign(new Error(`HTTP ${status}`), { status });
+    const { decision } = await resolve({ ...failedRun, statuses: unreadable });
+    assert.deepEqual(decision, { proceed: false, reason: "already-reviewed" });
   }
 });
 
-const LANES_VERDICT = { user: { login: "melodic-automation-lanes[bot]" }, body: VERDICT };
-const WAITING_VERDICT = {
-  user: { login: "melodic-automation-lanes[bot]" },
-  body: VERDICT.replace("outcome=pass", "outcome=waiting"),
-};
+test("a commit that no AI reviewed is reviewed again", async () => {
+  for (const status of [REFUSED, reviewStatus("Review outcome: pass (without an AI review)")]) {
+    const { decision } = await resolve({
+      statuses: [status],
+      runs: [makeReviewRun()],
+      jobs: [VERDICT_JOB],
+    });
+    assert.equal(decision.proceed, true, status.description);
+  }
+});
 
-async function readTogether({ comments = [], runs = [], late }) {
-  const answers = { comments, runs };
+async function readTogether({ statuses = [], runs = [], late }) {
+  const answers = { statuses, runs };
   const waiting = {};
   const arrive = (name) => waiting[name]();
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   const request = async (route) => {
     if (route.includes("/jobs")) return Response.json({ jobs: [VERDICT_JOB] });
-    const name = route.includes("/comments") ? "comments" : "runs";
+    const name = route.includes("/statuses") ? "statuses" : "runs";
     await new Promise((resolve) => {
       waiting[name] = resolve;
     });
     if (answers[name] instanceof Error) throw answers[name];
-    return Response.json(name === "runs" ? { workflow_runs: runs } : comments);
+    return Response.json(name === "runs" ? { workflow_runs: runs } : statuses);
   };
   const reviewed = isAlreadyReviewed({
     request,
     repository: REPO,
-    prNumber: 42,
     headSha: HEAD,
     runId: RUN_ID,
   }).catch((error) => error.message);
-  assert.deepEqual(Object.keys(waiting), ["comments", "runs"]);
-  arrive(late === "comments" ? "runs" : "comments");
+  assert.deepEqual(Object.keys(waiting), ["statuses", "runs"]);
+  arrive(late === "statuses" ? "runs" : "statuses");
   await settle();
   arrive(late);
   return reviewed;
 }
 
-for (const late of ["comments", "runs"]) {
-  test(`comments and runs are read together and decide the same when the ${late} arrive late`, async () => {
+for (const late of ["statuses", "runs"]) {
+  test(`statuses and runs are read together and decide the same when the ${late} arrive late`, async () => {
     const reviewed = [makeReviewRun()];
     const failed = (status) => new Error(`HTTP ${status}`);
     for (const [answers, expected] of [
       [{}, false],
       [{ runs: reviewed }, true],
-      [{ comments: [LANES_VERDICT] }, true],
-      [{ comments: [WAITING_VERDICT], runs: reviewed }, false],
+      [{ statuses: [PASSED] }, true],
+      [{ statuses: [REFUSED], runs: reviewed }, false],
       [{ runs: failed(502) }, "HTTP 502"],
-      [{ comments: failed(503), runs: reviewed }, "HTTP 503"],
-      [{ comments: failed(503), runs: failed(502) }, "HTTP 503"],
-      [{ comments: [LANES_VERDICT], runs: failed(502) }, true],
-      [{ comments: [WAITING_VERDICT], runs: failed(502) }, false],
+      [{ statuses: failed(503), runs: reviewed }, "HTTP 503"],
+      [{ statuses: failed(503), runs: failed(502) }, "HTTP 503"],
+      [{ statuses: [PASSED], runs: failed(502) }, true],
+      [{ statuses: [REFUSED], runs: failed(502) }, false],
     ]) {
       assert.equal(await readTogether({ ...answers, late }), expected, JSON.stringify(answers));
     }
@@ -629,7 +586,7 @@ for (const late of ["comments", "runs"]) {
 
 test("main() writes pr-author and head-ref for workflow_run proceed and empty strings on stop", async (t) => {
   const dir = makeTemporaryDirectory("workflow-run-main-");
-  const writeAndRun = async ({ workflowRun, pulls, comments = [], runs = [] }) => {
+  const writeAndRun = async ({ workflowRun, pulls, statuses = [], runs = [] }) => {
     const eventFile = path.join(dir, `event-${Math.random().toString(36).slice(2)}.json`);
     const outputFile = path.join(dir, `output-${Math.random().toString(36).slice(2)}`);
     writeFileSync(
@@ -638,7 +595,7 @@ test("main() writes pr-author and head-ref for workflow_run proceed and empty st
     );
     t.mock.method(globalThis, "fetch", async (url) => {
       const text = String(url);
-      if (text.includes("/comments")) return Response.json(comments);
+      if (text.includes("/statuses")) return Response.json(statuses);
       if (text.includes("/runs")) return Response.json({ workflow_runs: runs });
       return Response.json(pulls);
     });

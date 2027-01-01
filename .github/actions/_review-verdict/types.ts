@@ -7,6 +7,7 @@ import type {
   ReviewStatePayload,
   ReviewStateStageSnapshot,
 } from "#automation-core/capabilities/pull-request-review";
+import type { ReviewResult, ReviewStatusRecord } from "#automation-core/code-hosting";
 import type { PrSnapshotIR } from "#automation-core/types";
 
 import type {
@@ -45,7 +46,14 @@ export type HeldBinding = Partial<Omit<ExpectedReview, "run" | "isDependabot">> 
   mergeBaseTree: string | undefined;
   partitionIds: readonly string[];
 };
-export type HeldEvidence = { commentDigest?: string; review?: string };
+export type HeldEvidence = { commentDigest?: string; runId?: number };
+export type CommitReviewRequest = {
+  get: (route: string) => Promise<ReviewStatusRecord[]>;
+  repository: string;
+  sha: string;
+};
+export type CommitReview =
+  { isReadable: true; result: ReviewResult | undefined } | { isReadable: false; result: undefined };
 export type Attempt = Pick<ReviewRun, "id" | "run_attempt">;
 export type PullHead = { prNumber: number; headSha: string };
 export type ExpectedReview = PullHead & {
@@ -164,5 +172,3 @@ export type BotEnvelope = {
   repository: string;
 };
 export type BotReview = BotEnvelope & { files: Partial<ChangedFile>[] };
-export type Metadata = Record<string, string>;
-export type ParsedComment = { error: "tampered" } | { error?: never; meta: Metadata } | null;

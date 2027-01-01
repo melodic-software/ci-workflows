@@ -5,8 +5,6 @@ const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { TRUSTED_AUTOMATION_BOT_LOGINS } = require("#automation-core/code-hosting");
-
 const { isPlainObject: isObject } = require("#automation-core/types");
 const policyEngine = require("../../scripts/dependabot-policy/dependabot-policy-core.mjs");
 const {
@@ -25,27 +23,19 @@ const {
   DEPENDABOT_REVIEW_TITLE,
   PULL_REQUEST_REVIEW_TITLE,
   GATE_REASONS,
-  GATE_STATES,
   REVIEW_WORKFLOW_FILE,
 } = require("./constants.cjs");
 const { errorMessage, httpStatus } = require("./http-status.cjs");
 const { updatesFailure } = require("./update-policy.cjs");
 
-/** @import { CallerInputs, ChangedFile, Failure, GateEnvironment, GateInputs, ProveReview, PullComment, PullCommit, PullQuery, PullReader, PullRequest, ResolvedPolicy, ReviewOnlyEntry, StandardsPolicy, TrustTiers } from "./types.ts" */
+/** @import { CallerInputs, ChangedFile, Failure, GateEnvironment, GateInputs, ProveReview, PullCommit, PullQuery, PullReader, PullRequest, ResolvedPolicy, ReviewOnlyEntry, StandardsPolicy, TrustTiers } from "./types.ts" */
 /** @import { DependencyUpdate } from "./update-policy.cjs" */
 /** @typedef {{ pr: PullRequest, updates: DependencyUpdate[] | null, listCommits: () => Promise<PullCommit[]> }} PullUpdates */
-/** @typedef {{ listComments?: (() => Promise<PullComment[]>) | undefined, proveReview: ProveReview }} ReviewProof */
 /** @typedef {() => Promise<(ChangedFile | string)[]>} ListFiles */
 /** @typedef {PullReader & { env: GateEnvironment }} GateTarget */
 /** @typedef {(env: GateEnvironment) => StandardsPolicy} ReadStandards */
 
 const NOT_FOUND = 404;
-
-const LANE_AUTHOR = "github-actions[bot]";
-const DEFAULT_VERDICT_AUTHORS = new Set([LANE_AUTHOR, ...TRUSTED_AUTOMATION_BOT_LOGINS]);
-const AUTOMATION_VERDICT_MARKER = "<!-- automation-review-pull-request -->";
-const AUTOMATION_VERDICT_META_RE = /^<!-- automation-review-pull-request:v1 ([^\n]+) -->$/u;
-const PRE_AI_PROVENANCES = new Set(["automation-off-deterministic", "degraded-deterministic"]);
 
 /** @param {string | null | undefined} failure @returns {string} */
 function failureReason(failure) {
@@ -191,95 +181,6 @@ function resolvePolicyInputs(inputs, policyText, repository) {
   };
 }
 
-/** @param {string} headSha @param {string | undefined} body */
-function parseAutomationVerdictMeta(headSha, body) {
-  const [marker, line] = String(body ?? "").split(/\r?\n/u);
-  if (!line || marker !== AUTOMATION_VERDICT_MARKER) return null;
-  const fields = AUTOMATION_VERDICT_META_RE.exec(line)?.[1];
-  if (!fields) return null;
-  /** @type {Record<string, string>} */
-  const meta = {};
-  for (const token of fields.split(/\s+/u)) {
-    const eq = token.indexOf("=");
-    if (eq > 0) meta[token.slice(0, eq)] = token.slice(eq + 1);
-  }
-  return meta.sha === headSha ? meta : null;
-}
-
-/** @param {Record<string, string>} meta */
-function isCleanVerdictMeta(meta) {
-  if (meta?.outcome !== GATE_STATES.PASS) return false;
-  for (const prefix of ["code", "security"]) {
-    if (
-      meta[prefix] !== GATE_STATES.PASS ||
-      meta[`${prefix}_findings`] !== "0" ||
-      PRE_AI_PROVENANCES.has(meta[`${prefix}_provenance`] ?? "none")
-    ) {
-      return false;
-    }
-  }
-  return true;
-}
-
-/** @param {string} raw @returns {{ list: string[] } | Failure} */
-function parseVerdictAuthorsString(raw) {
-  const trimmed = raw.trim();
-  if (trimmed === "") return { list: [] };
-  if (!trimmed.startsWith("[")) return { list: trimmed.split(/[\s,]+/u) };
-  const parsed = parseJson(trimmed);
-  if (!isStringList(parsed)) {
-    return { failure: "the verdict-authors input is not a JSON array of strings" };
-  }
-  return { list: parsed };
-}
-
-/** @param {unknown} configured @returns {{ authors: Set<string> } | Failure} */
-function parseVerdictAuthorsInput(configured) {
-  if (configured === undefined || configured === null) {
-    return { authors: DEFAULT_VERDICT_AUTHORS };
-  }
-  /** @type {string[]} */
-  let list;
-  if (configured instanceof Set || Array.isArray(configured)) {
-    const entries = [...configured];
-    if (!isStringList(entries)) {
-      return { failure: "the verdict-authors input must contain only strings" };
-    }
-    list = entries;
-  } else if (typeof configured === "string") {
-    const parsed = parseVerdictAuthorsString(configured);
-    if ("failure" in parsed) return parsed;
-    list = parsed.list;
-  } else {
-    return { failure: "the verdict-authors input must be a string or array of strings" };
-  }
-  const normalized = list.map((entry) => entry.trim()).filter(Boolean);
-  return {
-    authors:
-      normalized.length === 0 ? DEFAULT_VERDICT_AUTHORS : new Set([LANE_AUTHOR, ...normalized]),
-  };
-}
-
-/** @param {unknown} configured */
-function resolveVerdictAuthors(configured) {
-  const parsed = parseVerdictAuthorsInput(configured);
-  if ("failure" in parsed) throw new Error(failureReason(parsed.failure));
-  return parsed.authors;
-}
-
-/** @param {PullComment[]} comments @param {string} headSha @param {unknown} [verdictAuthors] */
-function readAiVerdicts(comments, headSha, verdictAuthors) {
-  if (!Array.isArray(comments) || !headSha) return [];
-  const allowedAuthors = resolveVerdictAuthors(verdictAuthors);
-  return comments
-    .filter((comment) => {
-      const login = comment?.user?.login;
-      return login !== undefined && allowedAuthors.has(login);
-    })
-    .map((comment) => parseAutomationVerdictMeta(headSha, comment.body))
-    .filter((meta) => meta !== null);
-}
-
 /** @param {Parameters<typeof import("./prove-review.mjs").proveReview>[0]} target */
 async function proveDependabotReview(target) {
   const { proveReview } = await import("./prove-review.mjs");
@@ -302,15 +203,6 @@ function commitsFailure(commits, headSha) {
   }
   const unverified = commits.find((commit) => !isVerifiedDependabotCommit(commit));
   return unverified ? `commit ${unverified.sha} is not a verified Dependabot commit` : "";
-}
-
-/** @param {ReviewProof & { reason: string, headSha: string, verdictAuthors: Set<string> }} proof */
-async function aiReviewFailure({ reason, headSha, listComments, proveReview, verdictAuthors }) {
-  const comments = listComments ? await listComments() : [];
-  const unproven = readAiVerdicts(comments, headSha, verdictAuthors).every(isCleanVerdictMeta)
-    ? await proveReview()
-    : "a verdict comment on this commit is not clean";
-  return unproven ? `${reason} and awaits a clean AI review verdict: ${unproven}` : "";
 }
 
 /** @param {(ChangedFile | string)[]} files */
@@ -336,24 +228,14 @@ async function resolveChangedFilePaths(inputs, listFiles) {
   return extractChangedFilePaths(await listFiles());
 }
 
-/** @param {PullUpdates & ReviewProof & { inputs: GateInputs, listFiles?: ListFiles }} options @returns {Promise<string>} */
-async function gateFailure({
-  pr,
-  updates,
-  listCommits,
-  listComments,
-  listFiles,
-  proveReview,
-  inputs,
-}) {
+/** @param {PullUpdates & { proveReview: ProveReview, inputs: GateInputs, listFiles?: ListFiles }} options @returns {Promise<string>} */
+async function gateFailure({ pr, updates, listCommits, listFiles, proveReview, inputs }) {
   if (pr?.user?.id !== DEPENDABOT_ID) return GATE_REASONS.NOT_DEPENDABOT;
   if (!Array.isArray(updates) || updates.length === 0) return "no updated dependencies";
   const reviewOnly = parseJson(inputs.reviewOnly);
   if (!isStringList(reviewOnly)) {
     return "the review-only-dependencies input is not a JSON array of names";
   }
-  const parsed = parseVerdictAuthorsInput(inputs.verdictAuthors);
-  if ("failure" in parsed) return failureReason(parsed.failure);
   const publishers = readAllowlist(inputs);
   if ("failure" in publishers) return failureReason(publishers.failure);
   const changedFilePaths = await resolveChangedFilePaths(inputs, listFiles);
@@ -369,17 +251,11 @@ async function gateFailure({
       aiReviewReasons,
     }) || metadataMismatch(pr, updates);
   if (contentFailure) return contentFailure;
-  const headSha = pr.head?.sha;
-  const unverified = commitsFailure(await listCommits(), headSha);
+  const unverified = commitsFailure(await listCommits(), pr.head?.sha);
   const [reason] = aiReviewReasons;
   if (unverified || reason === undefined) return unverified;
-  return aiReviewFailure({
-    reason,
-    headSha,
-    listComments,
-    proveReview,
-    verdictAuthors: parsed.authors,
-  });
+  const unproven = await proveReview();
+  return unproven ? `${reason} and awaits a clean AI review verdict: ${unproven}` : "";
 }
 
 const BUILD_METADATA_RE = /\+[0-9A-Za-z.-]+$/u;
@@ -494,7 +370,6 @@ async function gateAtBase({
     pr,
     updates,
     listCommits,
-    listComments: listPrComments({ github, context, pullNumber: pr.number }),
     listFiles: () => listPrChangedFilePaths({ github, context, pullNumber: pr.number }),
     proveReview,
     inputs: resolved.inputs,
@@ -505,7 +380,6 @@ module.exports = {
   DEPENDABOT_ID,
   DEPENDABOT_REVIEW_TITLE,
   PULL_REQUEST_REVIEW_TITLE,
-  PRE_AI_PROVENANCES,
   REVIEW_WORKFLOW_FILE,
   AUTOMATION_CONFIG_PATH,
   SOURCE_CONTROL_PATH,
@@ -521,8 +395,6 @@ module.exports = {
   listPrCommits,
   parseCommitMetadata,
   proveDependabotReview,
-  readAiVerdicts,
-  resolveVerdictAuthors,
   readBasePolicy,
   readStandardsPolicy,
   resolvePolicyInputs,

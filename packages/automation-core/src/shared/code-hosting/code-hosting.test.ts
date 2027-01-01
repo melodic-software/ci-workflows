@@ -9,7 +9,6 @@ import {
   CREATE_COMMIT_ON_BRANCH_MUTATION,
   DEPENDABOT_USER_LOGIN,
   EXECUTABLE_MODE,
-  findLatestStickyPrVerdictComment,
   GITLINK_MODE,
   isCodexBotActor,
   isDependabotActor,
@@ -21,7 +20,6 @@ import {
   REGULAR_MODE,
   type StagedDiffEntry,
   SYMLINK_MODE,
-  toChangeRef,
   validateStagedEntries,
   WEB_FLOW_USER_LOGIN,
 } from "./index.ts";
@@ -34,9 +32,6 @@ const stagedEntry = (path: string, overrides: Partial<StagedDiffEntry> = {}): St
   ...overrides,
 });
 
-const verdictBody = (fields: string) =>
-  `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=deadbeef1234 ${fields} -->`;
-
 test("bot identity helpers recognize canonical GitHub bot accounts", () => {
   assert.equal(isCodexBotActor({ id: CODEX_BOT_USER_ID }), true);
   assert.equal(isCodexBotActor({ login: CODEX_BOT_USER_LOGIN }), true);
@@ -46,7 +41,7 @@ test("bot identity helpers recognize canonical GitHub bot accounts", () => {
   assert.equal(isKnownBotAccount("ordinary-user"), false);
 });
 
-test("PR reader normalizes PrSnapshotIR and reads canonical verdict markers", () => {
+test("PR reader normalizes PrSnapshotIR", () => {
   const snapshot = parseGitHubPrSnapshot({
     number: 88,
     headRefOid: "deadbeef1234",
@@ -80,59 +75,7 @@ test("PR reader normalizes PrSnapshotIR and reads canonical verdict markers", ()
   assert.equal(queuedSnapshot.isInMergeQueue, true);
   assert.deepEqual(queuedSnapshot.autoMergeRequest, { enabled: true, mergeMethod: "REBASE" });
 
-  const changeRef = toChangeRef({
-    owner: "example-org",
-    repo: "example-repo",
-    number: 88,
-    headSha: "deadbeef1234",
-  });
-  assert.equal(changeRef.provider, "github");
-  assert.equal(changeRef.id, "88");
-
   assert.throws(() => parseGitHubPrSnapshot({ number: -1 }), BoundaryParseError);
-
-  const comments = [
-    {
-      id: "c1",
-      authorLogin: "evil-user",
-      body: verdictBody("outcome=pass"),
-      createdAt: "2026-12-13T00:00:00Z",
-    },
-    {
-      id: "c2",
-      authorLogin: "github-actions[bot]",
-      body: verdictBody("outcome=pass code=pass"),
-      createdAt: "2026-12-13T01:00:00Z",
-    },
-  ];
-  const latest = findLatestStickyPrVerdictComment(comments);
-  assert.equal(latest?.comment.id, "c2");
-  assert.equal(latest?.marker.source, "automation");
-  assert.equal(latest?.headSha, "deadbeef1234");
-
-  const lanesVerdict = findLatestStickyPrVerdictComment([
-    ...comments,
-    {
-      id: "c3",
-      authorLogin: "melodic-automation-lanes[bot]",
-      body: verdictBody("outcome=hold"),
-      createdAt: "2026-12-13T02:00:00Z",
-    },
-    {
-      id: "c4",
-      authorLogin: "melodic-automation-lanes",
-      body: verdictBody("outcome=pass"),
-      createdAt: "2026-12-13T03:00:00Z",
-    },
-    {
-      id: "c5",
-      authorLogin: "other[bot]",
-      body: verdictBody("outcome=pass"),
-      createdAt: "2026-12-13T04:00:00Z",
-    },
-  ]);
-  assert.equal(lanesVerdict?.comment.id, "c3");
-  assert.equal(lanesVerdict?.marker.meta.outcome, "hold");
 });
 
 test("parseGitHubPrSnapshot fails closed when check status is COMPLETED with null conclusion", () => {

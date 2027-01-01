@@ -5,12 +5,13 @@ import process from "node:process";
 import { isPostContextReviewJob } from "#automation-core/code-hosting";
 
 import { matchesReferencedWorkflow, SHARED_REVIEW } from "../_review-verdict/pass-file.mjs";
+import { readCommitReview } from "../_review-verdict/review-result.mjs";
 import { readDependabotReviewsPerDay } from "./daily-limit.mjs";
 import { readAll } from "./eligibility.mjs";
 
 /** @import { Decision, Stop, Reader, RunReader, DependabotPull, DependabotRequest } from "./types.ts" */
 /** @import { WorkflowRun, Jobs, Runs, Job } from "../check-trusted-trigger/types.ts" */
-/** @import { PullCommit, PullComment } from "../automerge-dependabot/types.ts" */
+/** @import { PullCommit } from "../automerge-dependabot/types.ts" */
 
 const require = createRequire(import.meta.url);
 const {
@@ -19,7 +20,6 @@ const {
   REVIEW_WORKFLOW_FILE,
   gateFailure,
   parseCommitMetadata,
-  readAiVerdicts,
   resolvePolicyInputs,
 } = require("../automerge-dependabot/gate.cjs");
 
@@ -56,21 +56,19 @@ export async function readReviewNeed({ request, repository, pr, policyText }) {
   if ("failure" in policy) throw new Error(`Dependabot policy: ${policy.failure}`);
   /** @type {PullCommit[]} */
   const commits = await readAll(request, `/repos/${repository}/pulls/${pr.number}/commits`);
-  /** @type {PullComment[] | null} */
-  let comments = null;
+  let needsReview = false;
   const left = await gateFailure({
     pr,
     updates: parseCommitMetadata(commits.at(-1)?.commit?.message, pr.head.ref),
     listCommits: async () => commits,
-    listComments: async () => {
-      comments = await readAll(request, `/repos/${repository}/issues/${pr.number}/comments`);
-      return comments;
-    },
     listFiles: () => readAll(request, `/repos/${repository}/pulls/${pr.number}/files`),
-    proveReview: async () => "its review has not started",
+    proveReview: async () => {
+      needsReview = true;
+      return "its review has not started";
+    },
     inputs: policy.inputs,
   });
-  return { comments, left };
+  return { needsReview, left };
 }
 
 /** @param {Job} job */
@@ -161,14 +159,18 @@ export async function resolveDependabotReview({
   const decision = validate(pr);
   if (!decision.proceed) return decision;
 
-  const { comments, left } = await readReviewNeed({ request, repository, pr, policyText });
-  if (comments === null) {
+  const { needsReview, left } = await readReviewNeed({ request, repository, pr, policyText });
+  if (!needsReview) {
     process.stdout.write(`No review of #${pr.number}: ${left || "it merges without one"}.\n`);
     return stop("dependabot-needs-no-review");
   }
-  const verdicts = readAiVerdicts(comments, pr.head.sha);
-  const isRefused = verdicts.length > 0 && verdicts.every(({ outcome }) => outcome === "waiting");
-  if (verdicts.length > 0 && !isRefused) return stop("already-reviewed");
+  const { result } = await readCommitReview({
+    get: async (route) => (await request(route)).json(),
+    repository,
+    sha: pr.head.sha,
+  });
+  const isRefused = result?.outcome === "waiting";
+  if (result && !isRefused) return stop("already-reviewed");
   const spent = await findSpentReview({
     request,
     repository,

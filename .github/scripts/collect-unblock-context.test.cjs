@@ -1,5 +1,6 @@
 "use strict";
 
+const { withReviewStatuses } = require("../actions/_review-verdict/review-status-fixture.mjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -68,6 +69,7 @@ test("collectUnblockContext leaves a pull request into another branch alone, bec
     const check = { id: 1, name: "CI Status", conclusion: "failure" };
     await collectUnblockContext({
       github: {
+        request: withReviewStatuses(() => []),
         graphql: async (query) => {
           assert.match(query, /defaultBranchRef \{ name \}/u);
           return {
@@ -321,6 +323,7 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
   const bigLog = `${"x".repeat(70000)}TAIL_MARKER`;
 
   const github = {
+    request: withReviewStatuses(() => []),
     graphql: async () => ({
       repository: {
         pullRequest: pullRequestNode({

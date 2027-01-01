@@ -5,6 +5,7 @@ import path from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 
+import { reviewStatus } from "../_review-verdict/review-status-fixture.mjs";
 import {
   evaluateReviewTrigger,
   main,
@@ -608,13 +609,13 @@ test("a draft marked ready, a released hold and a new base start a review only o
   };
 
   const makeRequest =
-    ({ checksRuns = [], comments = [], reviewRuns = [] }) =>
+    ({ checksRuns = [], statuses = [], reviewRuns = [] }) =>
     async (route) => {
       if (route.includes("/workflows/pr-require-checks.yml/runs")) {
         return Response.json({ workflow_runs: checksRuns });
       }
-      if (route.includes("/issues/42/comments")) {
-        return Response.json(comments);
+      if (route.includes(`/commits/${SHA_A}/statuses`)) {
+        return Response.json(statuses);
       }
       if (route.includes("/workflows/on-pull-request-review.yml/runs")) {
         return Response.json({ workflow_runs: reviewRuns });
@@ -682,12 +683,7 @@ test("a draft marked ready, a released hold and a new base start a review only o
     readyOptions,
     makeRequest({
       checksRuns: [{ head_sha: SHA_A, conclusion: "success" }],
-      comments: [
-        {
-          user: { login: "melodic-automation-lanes[bot]" },
-          body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${SHA_A} outcome=pass code=pass code_findings=0 security=pass security_findings=0 -->`,
-        },
-      ],
+      statuses: [reviewStatus("Review outcome: pass")],
     }),
   );
   assert.equal(alreadyReviewed.proceed, false);

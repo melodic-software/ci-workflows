@@ -216,9 +216,13 @@ test("dotfiles#2789 f5c05196 keeps the same proof across a policy change", () =>
     mergeBase,
     policyDigest: "ac349e83b0d0f3d3a603b337877d2fabae1ccaad42b7f7a680bd005f003ddeaa",
   };
-  const evidence = { review: reviewId(state), commentDigest: state.comment_digest };
+  const evidence = { runId: state.run_id, commentDigest: state.comment_digest };
   assert.equal(heldReviewRefusal(state, evidence, binding), "");
-  assert.equal(reviewId({ ...state, policy_digest: binding.policyDigest }), evidence.review);
+  assert.equal(reviewId({ ...state, policy_digest: binding.policyDigest }), reviewId(state));
+  assert.equal(
+    heldReviewRefusal(state, { ...evidence, runId: 1 }, binding),
+    "the newest hold of this commit comes from another review run",
+  );
   for (const [change, reason] of [
     [{ repository }, "it belongs to another pull request"],
     [{ prNumber }, "it belongs to another pull request"],
@@ -233,7 +237,7 @@ test("dotfiles#2789 f5c05196 keeps the same proof across a policy change", () =>
 test("a different merge base must have the identical Git tree for the same head", () => {
   const tree = "f".repeat(40);
   const state = { ...held, merge_base_tree: tree, comment_digest: passFile.comment_digest };
-  const evidence = { review: reviewId(state), commentDigest: state.comment_digest };
+  const evidence = { runId: state.run_id, commentDigest: state.comment_digest };
   const binding = { repository, prNumber, baseRef, headSha, mergeBase: "e".repeat(40) };
   const matches = (mergeBaseTree) =>
     heldReviewRefusal(state, evidence, { ...binding, mergeBaseTree }) === "";

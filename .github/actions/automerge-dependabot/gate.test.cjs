@@ -9,7 +9,6 @@ const {
   gateAtBase,
   gateFailure,
   parseCommitMetadata,
-  readAiVerdicts,
 } = require("./gate.cjs");
 
 const HEAD = "a".repeat(40);
@@ -110,14 +109,12 @@ const gate = (body, review) =>
         commit: { verification: { verified: true, reason: "valid" } },
       },
     ],
-    listComments: async () => review?.comments,
     proveReview: async () => (review ? review.proof : assert.fail("this group asks for no review")),
     inputs: {
       publisherAllowlist: "[]",
       packageAutoMerge: "true",
       reviewOnly: "[]",
       trustTiers: review ? REVIEW_TIERS : MERGE_TIERS,
-      ...(review?.verdictAuthors !== undefined && { verdictAuthors: review.verdictAuthors }),
     },
   });
 
@@ -154,68 +151,9 @@ for (const [label, body] of [
   });
 }
 
-const VERDICT = `<!-- automation-review-pull-request -->
-<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=pass code=pass security=pass code_findings=0 security_findings=0 -->`;
-const FAILED = VERDICT.replace("outcome=pass", "outcome=fail");
-const comment = (login, body) => ({ user: { login }, body });
-
-for (const login of ["github-actions[bot]", "melodic-automation-lanes[bot]", "someone"]) {
-  test(`a clean verdict comment of ${login} releases nothing without a proven review`, async () => {
-    const comments = [comment(login, VERDICT)];
-    assert.match(await gate(GROUP_BODY, { comments, proof: "no run" }), /verdict: no run$/u);
-    assert.equal(await gate(GROUP_BODY, { comments, proof: "" }), "");
-  });
-}
-
-test("a proven review needs no comment, and a verdict that is not clean stops it", async () => {
-  assert.equal(await gate(GROUP_BODY, { comments: [], proof: "" }), "");
-  for (const login of ["github-actions[bot]", "melodic-automation-lanes[bot]"]) {
-    const comments = [comment(login, VERDICT), comment(login, FAILED)];
-    assert.match(await gate(GROUP_BODY, { comments, proof: "" }), /comment .* is not clean$/u);
-  }
-  const comments = [comment("someone", FAILED)];
-  assert.equal(await gate(GROUP_BODY, { comments, proof: "" }), "");
-});
-
-test("boundary-injected verdictAuthors scopes AI verdict comments to a synthetic org bot", async () => {
-  const syntheticAuthors = '["acme-lanes[bot]"]';
-  assert.equal(
-    readAiVerdicts([comment("acme-lanes[bot]", VERDICT)], HEAD, syntheticAuthors).length,
-    1,
-  );
-  assert.equal(
-    readAiVerdicts([comment("melodic-automation-lanes[bot]", VERDICT)], HEAD, syntheticAuthors)
-      .length,
-    0,
-  );
-  assert.match(
-    await gate(GROUP_BODY, {
-      comments: [comment("acme-lanes[bot]", FAILED)],
-      proof: "",
-      verdictAuthors: syntheticAuthors,
-    }),
-    /comment .* is not clean$/u,
-  );
-  assert.equal(
-    await gate(GROUP_BODY, {
-      comments: [comment("melodic-automation-lanes[bot]", FAILED)],
-      proof: "",
-      verdictAuthors: syntheticAuthors,
-    }),
-    "",
-  );
-  assert.match(
-    await gate(GROUP_BODY, {
-      comments: [comment("acme-lanes[bot]", VERDICT)],
-      proof: "",
-      verdictAuthors: '["acme-lanes[bot]"',
-    }),
-    /verdict-authors input is not a JSON array of strings/u,
-  );
-  assert.throws(
-    () => readAiVerdicts([comment("acme-lanes[bot]", VERDICT)], HEAD, '["acme-lanes[bot]"'),
-    /verdict-authors input is not a JSON array of strings/u,
-  );
+test("an update that needs a review merges only after a proven one", async () => {
+  assert.match(await gate(GROUP_BODY, { proof: "no run" }), /verdict: no run$/u);
+  assert.equal(await gate(GROUP_BODY, { proof: "" }), "");
 });
 
 test("policyReviewOnly enforces repository, ecosystem, directory, and dependency scope", async () => {
@@ -242,7 +180,6 @@ test("policyReviewOnly enforces repository, ecosystem, directory, and dependency
         commit: { verification: { verified: true, reason: "valid" } },
       },
     ],
-    listComments: async () => [],
     proveReview: async () => "no review",
   };
   const ecoMismatch = await gateFailure({
@@ -513,7 +450,6 @@ test("gateFailure lazily fetches listFiles so queue and reconcile match gateAtBa
         commit: { verification: { verified: true, reason: "valid" } },
       },
     ],
-    listComments: async () => [],
     proveReview: async () => "no review",
     inputs: {
       publisherAllowlist: "[]",

@@ -224,7 +224,10 @@ export function heldReviewRefusal(state, rawEvidence, binding) {
       DIGEST.test(String(state.comment_digest)) && state.comment_digest === evidence?.commentDigest,
       "the review comment differs from the one that was published with it",
     ],
-    [reviewId(state) === evidence?.review, "the review comment names another review"],
+    [
+      state.run_id === evidence?.runId,
+      "the newest hold of this commit comes from another review run",
+    ],
     [
       canReleaseReview(state, binding.partitionIds),
       "its verdicts or partitions do not allow a release",

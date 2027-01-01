@@ -15,6 +15,11 @@ const {
   updatesBody,
 } = require("./pr-automerge-dependabot-fixtures.cjs");
 
+const {
+  reviewStatus,
+  withReviewStatuses,
+} = require("../actions/_review-verdict/review-status-fixture.mjs");
+
 const actionDir = path.join(__dirname, "..", "actions", "automerge-dependabot");
 const { SOURCE_CONTROL_PATH, gateAtBase, proveDependabotReview } = require(
   path.join(actionDir, "gate.cjs"),
@@ -97,36 +102,17 @@ const v3PolicyText = ({ ecosystems, reviewOnly } = {}) =>
     },
   });
 
-const aiVerdictComment = ({
-  sha = HEAD,
-  outcome = "pass",
-  code = "pass",
-  codeFindings = "0",
-  codeProvenance = "ai-review",
-  security = "pass",
-  securityFindings = "0",
-  securityProvenance = "ai-review",
-} = {}) => ({
-  user: { login: "github-actions[bot]" },
-  body: [
-    "<!-- automation-review-pull-request -->",
-    `<!-- automation-review-pull-request:v1 sha=${sha} outcome=${outcome} code=${code} code_findings=${codeFindings} code_provenance=${codeProvenance} security=${security} security_findings=${securityFindings} security_provenance=${securityProvenance} -->`,
-    "### Review PR",
-  ].join("\n"),
-});
-
 const PULL_REPOSITORY = "melodic-software/example";
 const REPO = { owner: "melodic-software", repo: "example" };
 
 async function runGate({
   updates = [update("actions/checkout", "version-update:semver-patch")],
-  comments = [],
+  statuses = [],
   review = { runs: [] },
   policy = v3PolicyText(),
 } = {}) {
   const github = {
     rest: {
-      issues: { listComments: Symbol("listComments") },
       actions: reviewActions({ repository: PULL_REPOSITORY, prNumber: 7, headSha: HEAD }, review),
       repos: {
         getContent: async (params) => {
@@ -138,8 +124,8 @@ async function runGate({
         },
       },
     },
-    paginate: async (route, params) =>
-      route === github.rest.issues.listComments ? comments : (await route(params)).data,
+    request: withReviewStatuses(() => statuses),
+    paginate: async (route, params) => (await route(params)).data,
   };
   const pr = {
     number: 7,
@@ -245,41 +231,25 @@ test("v3 trustTiers gates community, >=1.0 major, 0.x->1.0 major, and reviewOnly
 
   for (const [label, depUpdate, expectedReason, reviewOnly] of gatedCases) {
     const policy = v3PolicyText({ reviewOnly });
-    assertSkipped(await runGate({ policy, updates: [depUpdate], comments: [] }), expectedReason);
+    assertSkipped(await runGate({ policy, updates: [depUpdate] }), expectedReason);
     const reviewed = await runGate({ policy, updates: [depUpdate], review: {} });
     assert.equal(reviewed.reason, "", `${label} should pass when its review run passed`);
   }
 });
 
-test("v3 AI verdict rejects findings, hold outcome and degraded provenance although a review run passed", async () => {
+test("v3 a review run that passed does not release an update whose newest result is no pass", async () => {
   const communityUpdate = update("left-pad", "version-update:semver-patch", "npm_and_yarn");
-  const badVerdicts = [
-    ["code finding", aiVerdictComment({ codeFindings: "1" })],
-    ["security finding", aiVerdictComment({ securityFindings: "1" })],
-    ["outcome hold", aiVerdictComment({ outcome: "hold" })],
-    ["outcome waiting", aiVerdictComment({ outcome: "waiting" })],
-    ["degraded code provenance", aiVerdictComment({ codeProvenance: "degraded-deterministic" })],
-    [
-      "automation-off security provenance",
-      aiVerdictComment({ securityProvenance: "automation-off-deterministic" }),
-    ],
-  ];
-  for (const [label, comment] of badVerdicts) {
-    const result = await runGate({ updates: [communityUpdate], comments: [comment], review: {} });
-    assert.match(result.reason, /awaits a clean AI review verdict/u, label);
+  const passed = reviewStatus("Review outcome: pass");
+  const run = (statuses) => runGate({ updates: [communityUpdate], statuses, review: {} });
+  for (const text of [
+    "Review outcome: fail",
+    "Waits for a person: see the review",
+    "NOT reviewed: AI review is down.",
+  ]) {
+    const { reason } = await run([reviewStatus(text), passed]);
+    assert.match(reason, /awaits a clean AI review verdict: the newest review/u, text);
   }
-  const mixed = await runGate({
-    updates: [communityUpdate],
-    comments: [aiVerdictComment(), aiVerdictComment({ codeFindings: "1" })],
-    review: {},
-  });
-  assert.match(mixed.reason, /awaits a clean AI review verdict/u, "one bad verdict is enough");
-  const earlierCommit = await runGate({
-    updates: [communityUpdate],
-    comments: [aiVerdictComment({ sha: "f".repeat(40), outcome: "fail", codeFindings: "1" })],
-    review: {},
-  });
-  assert.equal(earlierCommit.reason, "", "a verdict on an earlier commit does not count");
+  assert.equal((await run([passed, reviewStatus("Review outcome: fail")])).reason, "");
 });
 
 test("v3 fails closed on 0.x updates with missing or unrecognized updateType", async () => {

@@ -46,7 +46,6 @@ const scenario = () => ({
 });
 
 const QUEUE_NOTICE = `#${pr.number} left alone`;
-const AUTHORS = "parseVerdictAuthorsInput";
 const NAMED = "standardsNamed";
 const POLICY = "policy read";
 const PATH_RULES = "path rule lookup";
@@ -77,19 +76,13 @@ for (const failure of ["", null, undefined, DETAIL]) {
     assert.equal(await gate.gateAtBase({ ...scenario(), readStandards: failed }), expected);
   });
 
-  for (const producer of [NAMED, "resolvePolicyInputs", AUTHORS, "readAllowlist"]) {
+  for (const producer of [NAMED, "resolvePolicyInputs", "readAllowlist"]) {
     test(`the gate refuses a ${producer} failure of ${label}`, async (t) => {
       const scope = isolated(GATE);
       t.mock.method(scope, producer, failed);
       assert.equal(await scope.module.exports.gateAtBase(scenario()), expected);
     });
   }
-
-  test(`resolveVerdictAuthors reports a failure of ${label}`, (t) => {
-    const scope = isolated(GATE);
-    t.mock.method(scope, AUTHORS, failed);
-    assert.throws(() => scope.module.exports.resolveVerdictAuthors(), { message: expected });
-  });
 
   test(`fleet reports a repository list failure of ${label}`, async (t) => {
     const scope = isolated(FLEET);
