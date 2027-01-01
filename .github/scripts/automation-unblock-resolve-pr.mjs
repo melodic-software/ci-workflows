@@ -3,6 +3,8 @@ import process from "node:process";
 import { REVIEW_CALLER_PATH } from "#automation-core/code-hosting";
 import { findBlockingPrLabel } from "#automation-core/work-tracking";
 
+import { parseMergeGroupRef } from "../actions/_review-verdict/merge-queue.mjs";
+
 const POSITIVE_INT_RE = /^[1-9][0-9]*$/u;
 const SHA_RE = /^[0-9a-f]{40}$/u;
 const REVIEW_TITLE_SHA_RE = /^(?:PR|Dependabot) review ([0-9a-f]{40})$/u;
@@ -88,10 +90,20 @@ async function listOpenPulls(github, params) {
 function emitResolvedPr(core, { skippedPrNumber, ...resolved }) {
   core.setOutput("pr-number", resolved.prNumber);
   core.setOutput("head-sha", resolved.headSha);
+  core.setOutput("merge-group-base-sha", resolved.mergeGroupBaseSha ?? "");
   if (resolved.reason) {
     core.notice(`Unblock skipped pull request #${skippedPrNumber} (${resolved.reason}).`);
   }
   return resolved;
+}
+
+async function findPrByNumber({ github, owner, repo, number }) {
+  try {
+    return (await github.rest.pulls.get({ owner, repo, pull_number: number })).data;
+  } catch (error) {
+    if (error?.status !== 404) throw error;
+    return null;
+  }
 }
 
 async function resolvePrByTitleNumber({
@@ -107,22 +119,69 @@ async function resolvePrByTitleNumber({
   if (requireHeadMatch && (!expectedHeadBranch || !SHA_RE.test(expectedHeadSha))) {
     return UNRESOLVED;
   }
+  const pr = await findPrByNumber({ github, owner, repo, number: candidateNumber });
+  const headMatches =
+    !requireHeadMatch ||
+    (pr?.head?.ref === expectedHeadBranch && pr?.head?.sha === expectedHeadSha);
+  if (!isUnblockTarget(pr, eligibility) || !headMatches) return UNRESOLVED;
+  return resolveUnlessHeld(pr, {
+    prNumber: String(pr.number),
+    headSha: String(pr.head?.sha || ""),
+    source: "display-title-pr",
+  });
+}
+
+// The SHA in the queue branch name can be the test merge of a pull request ahead in the queue.
+// The stale-base sync merges this commit into the pull request, so it must be on the base branch.
+async function readQueueBaseSha({ github, core, owner, repo, baseBranch, testMergeSha }) {
+  if (!SHA_RE.test(testMergeSha)) return "";
   try {
-    const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: candidateNumber });
-    const headMatches =
-      !requireHeadMatch ||
-      (pr?.head?.ref === expectedHeadBranch && pr?.head?.sha === expectedHeadSha);
-    if (isUnblockTarget(pr, eligibility) && headMatches) {
-      return resolveUnlessHeld(pr, {
-        prNumber: String(pr.number),
-        headSha: String(pr.head?.sha || ""),
-        source: "display-title-pr",
-      });
-    }
+    const { data } = await github.rest.repos.compareCommitsWithBasehead({
+      owner,
+      repo,
+      basehead: `${baseBranch}...${testMergeSha}`,
+      per_page: 1,
+    });
+    return String(data?.merge_base_commit?.sha || "");
   } catch (error) {
-    if (error?.status !== 404) throw error;
+    core.info(`Base commit of the test merge ${testMergeSha} is unknown: ${error?.message}`);
+    return "";
   }
-  return UNRESOLVED;
+}
+
+async function resolveQueuedPr({
+  github,
+  core,
+  owner,
+  repo,
+  headBranch,
+  testMergeSha,
+  eligibility,
+}) {
+  const queued = parseMergeGroupRef(headBranch);
+  if (!queued) {
+    core.warning(
+      `Unblock cannot read a pull request number from the merge queue branch '${headBranch}'.`,
+    );
+    return UNRESOLVED;
+  }
+  const pr = await findPrByNumber({ github, owner, repo, number: queued.ownPr });
+  if (!isUnblockTarget(pr, eligibility)) return UNRESOLVED;
+  const resolved = resolveUnlessHeld(pr, {
+    prNumber: String(pr.number),
+    headSha: testMergeSha,
+    source: "merge-queue-branch",
+  });
+  if (resolved.prNumber === "") return resolved;
+  const mergeGroupBaseSha = await readQueueBaseSha({
+    github,
+    core,
+    owner,
+    repo,
+    baseBranch: queued.branch,
+    testMergeSha,
+  });
+  return { ...resolved, mergeGroupBaseSha };
 }
 
 async function resolvePrByHeadSha({
@@ -186,6 +245,18 @@ export async function resolveUnblockPrNumber({ github, context, core, env = proc
     return emitResolvedPr(core, UNRESOLVED);
   }
   const eligibility = { fullName, defaultBranch: meta.defaultBranch };
+  if (meta.workflowEvent === "merge_group") {
+    const resolved = await resolveQueuedPr({
+      github,
+      core,
+      owner,
+      repo,
+      headBranch: meta.headBranch,
+      testMergeSha: rawFailedHeadSha,
+      eligibility,
+    });
+    return emitResolvedPr(core, resolved);
+  }
   const titleTarget = resolveTitleTarget(meta);
   if (titleTarget?.kind === "pr") {
     const resolved = await resolvePrByTitleNumber({
