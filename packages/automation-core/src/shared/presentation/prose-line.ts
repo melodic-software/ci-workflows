@@ -15,9 +15,9 @@ const CLOSING_KEYWORD_IN_CODE =
 const CHARACTER_REFERENCE = /&(?=#|(?!lt;|gt;)[a-z][a-z0-9]{1,30};)/giu;
 const CODE_SPAN = /(`[^`]+`)/u;
 const LINE_BREAK = /\r\n?|\n/u;
-const BLOCK_START =
-  /^(?<indent>[ \t]*)(?:(?<heading>#{1,6})(?:[ \t]+|$)|(?<item>[-*+]|\d{1,3}[.)])[ \t]+)?/u;
-const BLOCK_RULE = /^[ \t]*(?:`{3,}[^`]*|~{3,}.*|=+|-[ \t]*|(?:[-*_][ \t]*){2,})$/u;
+const INDENT = /^[ \t]*/u;
+const BLOCK_START = /^(?:(?<heading>#{1,6})(?:[ \t]+|$)|(?<item>[-*+]|\d{1,3}[.)])[ \t]+)?/u;
+const BLOCK_RULE = /^(?:`{3,}[^`]*|~{3,}.*|=+|-[ \t]*|(?:[-*_][ \t]*){2,})$/u;
 const TAG_OPEN = /<(?!https?:\/\/[^\s<>`]*>)(?=[a-z/!?])/giu;
 const UNCLEAR_CODE = /``|\\`|</u;
 const opensInAddress = (beforeCode: string): boolean =>
@@ -53,10 +53,11 @@ export function sanitizeProseLine(
 }
 
 function sanitizeBlockLine(line: string): string {
-  if (BLOCK_RULE.test(line)) return "";
-  const { indent = "", heading, item } = BLOCK_START.exec(line)?.groups ?? {};
-  const text = sanitizeInlineText(line.replace(BLOCK_START, ""));
-  if (text === "") return "";
+  const indent = INDENT.exec(line)?.[0] ?? "";
+  const clean = sanitizeInlineText(line);
+  const { heading, item } = BLOCK_START.exec(clean)?.groups ?? {};
+  const text = clean.replace(BLOCK_START, "");
+  if (text === "" || BLOCK_RULE.test(clean) || BLOCK_RULE.test(text)) return "";
   if (heading !== undefined) return `**${text}**`;
   return item === undefined ? text : `${indent}${item} ${text}`;
 }

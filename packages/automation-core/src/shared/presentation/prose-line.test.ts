@@ -50,6 +50,24 @@ test("a line of dashes, also a single one, never turns the line above it into a 
   assert.equal(sanitizeProseBlock("- one\n- two"), "- one\n- two");
 });
 
+test("a rule, a fence or a heading that appears only after the line is cleaned is handled like a plain one", () => {
+  for (const [line, expected] of [
+    ["\u{2014}", ""],
+    ["\u{2014}\u{2014}\u{2014}", ""],
+    ["\u{A0}```", ""],
+    ["\u{3000}~~~ text", ""],
+    ["\u{202E}---", ""],
+    ["- ```", ""],
+    ["\u{A0}# Heading", "**Heading**"],
+  ] as const) {
+    assert.equal(
+      sanitizeProseBlock(`Text\n${line}\nmore`),
+      `Text\n${expected}\nmore`,
+      JSON.stringify(line),
+    );
+  }
+});
+
 test("a block keeps its paragraphs and lists and cannot change the document around it", () => {
   const text = [
     "First paragraph.",
