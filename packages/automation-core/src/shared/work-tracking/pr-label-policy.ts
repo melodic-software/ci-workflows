@@ -1,4 +1,4 @@
-export type PrLaneAction = "reviewOnPush" | "reviewOnUnlabel" | "unblock" | "merge" | "contract";
+export type PrLaneAction = "reviewOnPush" | "reviewOnUnlabel" | "unblock" | "merge";
 
 export const PR_STOP_REASONS = Object.freeze({
   HELD: "hold-label-present",
@@ -29,12 +29,10 @@ const holds = (
 
 export const PR_LABEL_POLICIES: readonly PrLabelPolicy[] = Object.freeze([
   holds(PR_LABELS.SESSION_OWNED, ["unblock"], { stopReason: PR_STOP_REASONS.SESSION_OWNED }),
-  holds(
-    PR_LABELS.DO_NOT_MERGE,
-    ["reviewOnPush", "reviewOnUnlabel", "unblock", "merge", "contract"],
-    { removalStartsReview: true },
-  ),
-  holds(PR_LABELS.NEEDS_HUMAN, ["unblock", "merge", "contract"], { removalStartsReview: true }),
+  holds(PR_LABELS.DO_NOT_MERGE, ["reviewOnPush", "reviewOnUnlabel", "unblock", "merge"], {
+    removalStartsReview: true,
+  }),
+  holds(PR_LABELS.NEEDS_HUMAN, ["unblock", "merge"], { removalStartsReview: true }),
   holds(PR_LABELS.NEEDS_SESSION, ["unblock", "merge"]),
   holds("needs-owner-decision", ["unblock", "merge"]),
   holds("security: outside-actor", ["unblock", "merge"]),

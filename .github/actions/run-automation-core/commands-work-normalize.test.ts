@@ -155,24 +155,23 @@ test("normalize-pr-body and render-unblock-comment write a requested output file
   }
 });
 
-test("admit-work-items takes the id from workItemId, number or id, skips blank ids, and joins a duplicate's last record", async () => {
-  const ready = { state: "open", workStatus: "ready" };
-  const outputs = await run("admit-work-items", {
-    conwip: { enabled: true, lowWater: 5, highWater: 9, bypassTags: [] },
-    openPullRequests: [],
+test("allocate-wip-slots takes the id from workItemId, number or id, and skips blank ids", async () => {
+  const outputs = await run("allocate-wip-slots", {
     maxConcurrent: 9,
     candidates: [
-      { ...ready, id: 1 },
-      { ...ready, number: 2, id: 90 },
-      { ...ready, workItemId: "3", number: 91 },
-      { ...ready, number: " " },
-      { ...ready, id: null },
-      { ...ready, number: 4 },
-      { ...ready, number: 4, blockedByIds: ["1"] },
+      { ready: true, id: 1 },
+      { ready: true, number: 2, id: 90 },
+      { ready: true, workItemId: "3", number: 91 },
+      { ready: true, number: " " },
+      { ready: true, id: null },
     ],
   });
-  assert.equal(outputs["admitted-ids"], '["1","2","3"]');
-  assert.equal(JSON.parse(outputs["result-json"] ?? "").countsByState["blocked-dependency"], 1);
+  const { allocations, skipped } = JSON.parse(outputs["result-json"] ?? "");
+  assert.deepEqual(
+    allocations.map(({ workItemId }: { workItemId: string }) => workItemId),
+    ["1", "2", "3"],
+  );
+  assert.deepEqual(skipped, {});
 });
 
 test("normalize-pr-body adds a verification note under the heading exactly as written", async () => {

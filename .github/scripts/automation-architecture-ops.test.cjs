@@ -89,7 +89,9 @@ test("automation-architecture-ops fetches open issues and publishes proposals", 
                     state: "open",
                     body: "body",
                     labels: [{ name: "architecture" }],
+                    user: { login: "melodic-automation-lanes[bot]", type: "Bot" },
                   },
+                  { number: 13, title: "Other", user: { login: "stranger", type: "User" } },
                 ]
               : [],
         }),
@@ -110,9 +112,13 @@ test("automation-architecture-ops fetches open issues and publishes proposals", 
     core,
     env: { EXISTING_ISSUES_FILE: issuesOutFile },
   });
-  assert.equal(outputs["open-issues-fetched"], "1");
+  assert.equal(outputs["open-issues-fetched"], "2");
   const fetchedIssues = JSON.parse(fs.readFileSync(issuesOutFile, "utf8"));
   assert.deepEqual(fetchedIssues[0]?.labels, ["architecture"]);
+  assert.deepEqual(
+    fetchedIssues.map(({ authorTrusted }) => authorTrusted),
+    [true, false],
+  );
 
   await publishArchitectureProposals({
     github: mockGithub,

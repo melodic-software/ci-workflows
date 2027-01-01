@@ -737,12 +737,23 @@ test("the files that decide on a review verdict exist and are protected paths", 
   const { touchesProtectedPath } = await import("#automation-core/capabilities/merge-risk-policy");
   const source = "packages/automation-core/src";
   for (const file of [
+    `${source}/capabilities/merge-risk-classifier/classifier-verdict.ts`,
+    `${source}/capabilities/merge-risk-classifier/merge-risk-classifier.md`,
     `${source}/capabilities/merge-risk-policy/owner-release.ts`,
+    `${source}/capabilities/pull-request-review/codex-comment-parser.ts`,
+    `${source}/capabilities/pull-request-review/codex-fallback.ts`,
     `${source}/capabilities/pull-request-review/degradation.ts`,
     `${source}/capabilities/pull-request-review/owner-release-match.ts`,
     `${source}/capabilities/pull-request-review/partition-verdict.ts`,
+    `${source}/capabilities/pull-request-review/review-stage-verdicts.ts`,
+    `${source}/capabilities/pull-request-review/review-wait.ts`,
+    `${source}/capabilities/pull-request-review/semantic-classifier-routing.ts`,
     `${source}/capabilities/pull-request-review/verdict-reducer.ts`,
+    `${source}/shared/agent-execution/failure-classifier.ts`,
+    `${source}/shared/agent-execution/harnesses/claude-code/stream-claude.ts`,
+    `${source}/shared/agent-execution/middleware/canonical-outcome-writer.ts`,
     `${source}/shared/kernel/hard-billing-paths.ts`,
+    `${source}/shared/kernel/limit-refusal.ts`,
     `${source}/shared/kernel/routine-paths.ts`,
     "vendor/yaml.min.cjs",
   ]) {

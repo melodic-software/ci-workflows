@@ -782,7 +782,6 @@ for (const [name, pushOutputs, status, requested = [{ id: "PRRT_1", reply: "Fixe
     assert.equal(run.outputs["unblock-status"], status);
     if (status === "needs-session") {
       assert.equal(run.outputs["escalation-label"], "needs-session");
-      assert.equal(run.outputs["needs-human-label"], "false");
     }
   });
 }

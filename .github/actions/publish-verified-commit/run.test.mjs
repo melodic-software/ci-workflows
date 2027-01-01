@@ -11,7 +11,7 @@ import gitFixtures from "../../scripts/git-fixtures.cjs";
 import tempDirs from "../../scripts/temporary-directories.cjs";
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
 import { findContentRejection } from "./content-scan.mjs";
-import { createVerifiedCommit, formatCommitSummary } from "./run.mjs";
+import { createVerifiedCommit, formatCommitSummary, reportCommit } from "./run.mjs";
 import { prepareStagedChanges } from "./staging.mjs";
 
 const { evaluate } = actionsExpression;
@@ -569,6 +569,18 @@ test("formatCommitSummary renders domain status, branch, short SHA, and rejectio
   });
   assert.match(rejected, /\| Status \| `skipped` \|/u);
   assert.match(rejected, /\| Reason \| bad path app\.txt \|/u);
+});
+
+test("a pushed commit goes to the log only, and a refused one to the job summary", (t) => {
+  const summary = path.join(toolsDir, "commit-summary.md");
+  const log = t.mock.method(process.stdout, "write", () => true);
+  reportCommit({ pushed: true, sha: "a".repeat(40), branch: "automation/x" }, summary);
+  const logged = log.mock.calls.map(({ arguments: [text] }) => text).join("");
+  log.mock.restore();
+  assert.match(logged, /automation\/x/u);
+  assert.equal(fs.existsSync(summary), false);
+  reportCommit({ pushed: false, rejectedReason: "bad path", branch: "automation/x" }, summary);
+  assert.match(fs.readFileSync(summary, "utf8"), /bad path/u);
 });
 
 const plantedToken = ["gh", "p_", "a1B2c3".repeat(6)].join("");

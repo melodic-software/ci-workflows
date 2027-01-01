@@ -3,7 +3,7 @@ import {
   isStandardsSyncPullRequest,
   normalizeBotBaseLogin,
 } from "#shared/code-hosting/index.ts";
-import { DEFAULT_REVIEW_POLICY } from "#shared/configuration/index.ts";
+import { DEFAULT_REVIEW_POLICY, REVIEW_POLICY_RANGES } from "#shared/configuration/index.ts";
 import type { PrSnapshotIR } from "#shared/kernel/index.ts";
 import {
   findBlockingPrLabel,
@@ -16,7 +16,7 @@ export type UnblockTargetMode =
 
 export type BaseBranchHealth = "green" | "red" | "unknown";
 
-export const MAX_ACTIVE_AUTHOR_COOLDOWN_MINUTES = 1440;
+export const MAX_ACTIVE_AUTHOR_COOLDOWN_MINUTES = REVIEW_POLICY_RANGES.authorCooldownMinutes.max;
 export const ACTIVE_SESSION_COOLDOWN_REASON = "active-session-cooldown";
 const MILLIS_PER_MINUTE = 60_000;
 
@@ -125,7 +125,7 @@ export function evaluateActiveAuthorCooldown(
     return Object.freeze({
       active: false,
       cooldownMinutes: 0,
-      detail: "active-author cooldown disabled (activeAuthorCooldownMinutes=0)",
+      detail: "active-author cooldown disabled (authorCooldownMinutes=0)",
     });
   }
 
@@ -321,10 +321,8 @@ export function evaluateUnblockEligibility(
     return blocker;
   }
 
-  const maxAttempts = Math.max(
-    1,
-    Math.trunc(input.maxAttempts ?? DEFAULT_REVIEW_POLICY.maxRepairRounds),
-  );
+  const maxAttempts = Math.trunc(input.maxAttempts ?? DEFAULT_REVIEW_POLICY.maxRepairRounds);
+  if (maxAttempts < 1) return rejectUnblock("Automatic repair is off: maxRepairRounds is 0");
   const hasFailingCheck = input.snapshot.checks.some((check) => check.state === "FAILURE");
   const mergeStateUpper = (input.mergeStateStatus ?? "").trim().toUpperCase();
   const isConflicting = input.snapshot.mergeable === "CONFLICTING" || mergeStateUpper === "DIRTY";

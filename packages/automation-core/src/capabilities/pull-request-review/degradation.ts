@@ -1,8 +1,8 @@
 import {
+  DOWN_FAILURE_CLASSES,
   earliestReset,
   failureClassOf,
   hasFailed,
-  LIMIT_FAILURE_CLASSES,
   type LimitRefusal,
 } from "#shared/kernel/index.ts";
 
@@ -52,12 +52,12 @@ export interface ResolveStageDegradationParams {
   readonly hasNonMissingFailure: boolean;
 }
 
-export function hasNonQuotaLegFailure(
+export function hasOtherLegFailure(
   legOutcomes: readonly StageLegOutcomeInput[] | undefined,
 ): boolean {
   if (!Array.isArray(legOutcomes)) return false;
   return legOutcomes.some(
-    (leg) => leg && hasFailed(leg) && !LIMIT_FAILURE_CLASSES.has(failureClassOf(leg)),
+    (leg) => leg && hasFailed(leg) && !DOWN_FAILURE_CLASSES.has(failureClassOf(leg)),
   );
 }
 
@@ -108,7 +108,7 @@ export function resolveStageDegradation(
     return Object.freeze({
       verdict: WAITING_VERDICT,
       provenance: DEGRADED_DETERMINISTIC_PROVENANCE,
-      reason: `${lane} waits (AI providers rate-limited/credit-stopped and fallback unavailable${until})`,
+      reason: `${lane} waits (AI providers down and fallback unavailable${until})`,
     });
   }
 
@@ -219,7 +219,10 @@ function applyFallbackHierarchy(params: FallbackHierarchyParams): ResolvedReview
   });
   const refusal =
     decision.eligible && !laneInputs.disabledByFlag
-      ? { resetsAt: earliestReset(laneInputs.legOutcomes) }
+      ? {
+          resetsAt: earliestReset(laneInputs.legOutcomes),
+          failureClasses: decision.trigger.split("+"),
+        }
       : undefined;
   if (decision.satisfied) {
     const isClean =

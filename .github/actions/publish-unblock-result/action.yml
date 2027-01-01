@@ -81,6 +81,7 @@ runs:
         SHOULD_ESCALATE: ${{ steps.opts.outputs.should-escalate }}
         ROUND: ${{ steps.opts.outputs.round }}
         MAX_ROUNDS: ${{ steps.opts.outputs.max-rounds }}
+        REVIEW_POLICY: ${{ steps.opts.outputs.review-policy }}
         REASON: ${{ steps.opts.outputs.reason }}
         TARGET_MODE: ${{ steps.opts.outputs.target-mode }}
         MARKER: ${{ steps.opts.outputs.marker }}
@@ -130,11 +131,11 @@ runs:
         UNBLOCK_SUMMARY: ${{ steps.stage-publish.outputs.unblock-summary }}
         ROUND: ${{ steps.opts.outputs.round }}
         MAX_ROUNDS: ${{ steps.opts.outputs.max-rounds }}
+        REVIEW_POLICY: ${{ steps.opts.outputs.review-policy }}
         MARKER: ${{ steps.stage-publish.outputs.round-marker }}
         PUSH_FAILURE_MARKER: ${{ steps.stage-publish.outputs.push-failure-marker }}
         SHOULD_POST: ${{ steps.stage-publish.outputs.should-post }}
         EXISTING_COMMENT_ID: ${{ steps.stage-publish.outputs.existing-comment-id }}
-        NEEDS_HUMAN_LABEL: ${{ steps.stage-publish.outputs.needs-human-label }}
         ESCALATION_LABEL: ${{ steps.stage-publish.outputs.escalation-label }}
         TARGET_HEAD_SHA: ${{ steps.opts.outputs.old-head-sha }}
         STALE_BASE_VERDICT: ${{ steps.opts.outputs.stale-base-verdict }}

@@ -213,7 +213,7 @@ export function evaluateSemanticClassifierGate(
       scopeDeltaChanged: false,
       policySelfEdit,
       breakGlassApplied: false,
-      reason: "semantic classifier waits: a usage or credit limit stopped it",
+      reason: "semantic classifier waits: its AI provider is down",
     });
   }
 

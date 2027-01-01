@@ -7,7 +7,7 @@ import { after, describe, test } from "node:test";
 
 import { DEPENDABOT_USER_ID, WEB_FLOW_USER_ID } from "#automation-core/code-hosting";
 
-import { describeReport, resolveReport } from "./resolve.mjs";
+import { describeLocalReview, describeReport, resolveReport } from "./resolve.mjs";
 
 const require = createRequire(import.meta.url);
 const {
@@ -107,11 +107,12 @@ const labeled = (scenario = {}, name = "needs-human") => ({
 
 const REVIEWED = { protection_rules: [{ type: "required_reviewers", reviewers: [{}] }] };
 
-const report = ({
+const report = async ({
   pr = pullBy(HUMAN, "feat/change"),
   commits = [],
   files = [],
   statuses = [],
+  earlier: { commits: earlierCommits = [], rewrittenAt = "", isPartial = false } = {},
   reviewOutcome = "",
   approvalEnvironment = "",
   approvalAnswer = null,
@@ -120,6 +121,8 @@ const report = ({
   mergeGroup = null,
   comments = [],
   hasPassedReview = () => false,
+  noReview = "",
+  needsApproval = false,
 }) => {
   const answers = [
     [/\/commits\/\w+\/pulls/u, [pr]],
@@ -138,10 +141,25 @@ const report = ({
     const [, body] = answer;
     return { json: async () => (page ? body.slice((page - 1) * 100, page * 100) : body) };
   };
+  const commitNodes = [...earlierCommits, { oid: HEAD, status: null }];
+  const graphql = async () => ({
+    repository: {
+      pullRequest: {
+        commits: {
+          nodes: commitNodes.map((commit) => ({ commit })),
+          pageInfo: { hasPreviousPage: isPartial },
+        },
+        timelineItems: { nodes: rewrittenAt ? [{ createdAt: rewrittenAt }] : [] },
+      },
+    },
+  });
   return resolveReport({
     request,
+    graphql,
     repository: REPO,
     headSha: HEAD,
+    noReview,
+    needsApproval,
     reviewOutcome,
     approvalEnvironment,
     approvalAnswer,
@@ -174,35 +192,253 @@ describe("the status on the head commit", () => {
     user,
     body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${sha} ${meta} -->`,
   });
-  const waitComment = (resetsAt, more) =>
-    verdictComment(`outcome=waiting code=waiting resets_at=${resetsAt}`, more);
-  const UNTIL = "Waits for quota until 2026-12-11T08:00:00Z";
-  const UNKNOWN = "Waits for quota, end unknown";
-  for (const [name, comments, description] of [
-    ["names the time of the verdict comment", [waitComment(RESET)], UNTIL],
+  const UNTIL = "AI review is down until 2026-12-11T08:00:00Z";
+  const UNKNOWN = "AI review is down";
+  const ordinary = (resetsAt) => `outcome=waiting resets_at=${resetsAt}`;
+  const unreviewed = (reason) => ({
+    prNumber: NUMBER,
+    sha: HEAD,
+    state: "success",
+    description: `NOT reviewed: ${reason}. Review locally before merging.`,
+  });
+  for (const [name, comments, reason] of [
+    ["names the time of the verdict comment", [verdictComment(ordinary(RESET))], UNTIL],
     [
       "names the time of the newest verdict comment",
-      [waitComment("2026-12-09T08:00:00.000Z"), waitComment(RESET)],
+      [verdictComment(ordinary("2026-12-09T08:00:00.000Z")), verdictComment(ordinary(RESET))],
       UNTIL,
     ],
-    ["has no time without a comment", [], UNKNOWN],
     ["has no time when the comment names none", [verdictComment("outcome=waiting")], UNKNOWN],
-    ["ignores text that is no time", [waitComment("soon")], UNKNOWN],
-    ["ignores the comment of someone else", [waitComment(RESET, { user: HUMAN })], UNKNOWN],
-    ["ignores the comment on another commit", [waitComment(RESET, { sha: GROUP })], UNKNOWN],
+    ["ignores text that is no time", [verdictComment(ordinary("soon"))], UNKNOWN],
   ]) {
-    test(`stays pending while the review waits for quota and ${name}`, async () => {
-      const waiting = { prNumber: NUMBER, sha: HEAD, state: "pending", description };
-      const scenario = { reviewOutcome: "waiting", comments };
-      assert.deepEqual(await report(scenario), waiting);
-      const approvalEnvironment = "merge-approval";
-      assert.deepEqual(await report({ ...scenario, approvalEnvironment }), waiting);
-      assert.deepEqual(await report(labeled(scenario)), waiting);
+    test(`is a success that claims no review while the AI review is down and ${name}`, async () => {
+      const decided = await report({ reviewOutcome: "waiting", comments });
+      assert.deepEqual(decided, unreviewed(reason));
+      assert.ok(decided.description.length <= 140);
     });
   }
 
-  test("does not become a success by an exemption while the review waits for quota", async () => {
-    const statuses = [status(LANES, "pending", CONTEXT, UNKNOWN)];
+  const down = { reviewOutcome: "waiting", comments: [verdictComment(ordinary(RESET))] };
+  const sensitive = [verdictComment(`outcome=waiting resets_at=${RESET}`)];
+
+  for (const [name, comments, reason] of [
+    ["a security-sensitive change", sensitive, UNTIL],
+    ["a change without a verdict comment", [], UNKNOWN],
+    [
+      "a verdict comment that claims no approval is needed",
+      [verdictComment("outcome=waiting needs_approval=false")],
+      UNKNOWN,
+    ],
+    ["a comment of someone else", [verdictComment(ordinary(RESET), { user: HUMAN })], UNKNOWN],
+    ["a comment on another commit", [verdictComment(ordinary(RESET), { sha: GROUP })], UNKNOWN],
+  ]) {
+    test(`waits for approval while the AI review is down with ${name}`, async () => {
+      const scenario = { reviewOutcome: "waiting", comments, needsApproval: true };
+      const pending = { prNumber: NUMBER, sha: HEAD, state: "pending" };
+      const rest = `security-sensitive change, NOT reviewed, ${reason}`;
+      const asked = await report({ ...scenario, approvalEnvironment: "merge-approval" });
+      assert.deepEqual(asked, {
+        ...pending,
+        description: `Waits for approval: ${rest}`,
+        approvalEnvironment: "merge-approval",
+      });
+      const unasked = await report(scenario);
+      assert.deepEqual(unasked, { ...pending, description: `Waits for the AI review: ${rest}` });
+      for (const { description } of [asked, unasked]) assert.ok(description.length <= 140);
+    });
+  }
+
+  test("asks for approval again when the review of a sensitive change is down again", async () => {
+    const description = `Waits for approval: security-sensitive change, NOT reviewed, ${UNKNOWN}`;
+    const statuses = [status(LANES, "pending", CONTEXT, description)];
+    const scenario = { ...down, comments: sensitive, needsApproval: true, statuses };
+    const { approvalEnvironment } = await report({
+      ...scenario,
+      approvalEnvironment: "merge-approval",
+    });
+    assert.equal(approvalEnvironment, "merge-approval");
+  });
+
+  for (const [name, statuses] of [
+    ["failed", [status(LANES, "failure", CONTEXT, "Review outcome: fail")]],
+    ["was rejected", [status(LANES, "failure", CONTEXT, "Review outcome: rejected")]],
+    ["holds", [reviewHold]],
+    ["waits for approval", [status(LANES, "pending", CONTEXT, "Waits for approval")]],
+    ["failed before the label", [labelHold, status(LANES, "failure")]],
+  ]) {
+    test(`keeps blocking when an earlier review of the commit ${name}`, async () => {
+      assert.equal(await report({ ...down, statuses }), null);
+      assert.equal(await report({ noReview: "paused", statuses }), null);
+    });
+  }
+
+  test("asks again for the approval of a held commit when its new review is down", async () => {
+    const statuses = [status(LANES, "pending", CONTEXT, "Waits for approval")];
+    const asked = await report({ ...down, statuses, approvalEnvironment: "merge-approval" });
+    assert.equal(asked.state, "pending");
+    assert.equal(asked.description, "Waits for approval");
+    assert.equal(asked.approvalEnvironment, "merge-approval");
+  });
+
+  test("the job summary asks for a local review, and tells to merge only what may merge", () => {
+    const say = (state, description) => describeLocalReview({ state, description });
+    const open = say("success", "NOT reviewed: workflows are paused");
+    assert.match(open, /one code review and one security review.*skip the review and merge it/u);
+    const waits = say("pending", "Waits for approval: security-sensitive change, NOT reviewed");
+    assert.match(waits, /one code review and one security review/u);
+    assert.doesNotMatch(waits, /merge it/u);
+    assert.equal(say("success", "Review outcome: pass"), "");
+    assert.equal(describeLocalReview(null), "");
+  });
+
+  const earlierCommit = (
+    state,
+    description,
+    { at = "2026-12-10T08:00:00Z", by = LANES.id } = {},
+  ) => ({
+    oid: "c".repeat(40),
+    status: { context: { state, description, createdAt: at, creator: { databaseId: by } } },
+  });
+  const afterEarlier = (commits, history = {}) =>
+    report({ ...down, earlier: { commits, ...history }, approvalEnvironment: "merge-approval" });
+
+  for (const [name, state, text] of [
+    ["was held", "PENDING", "Waits for a person: see the review"],
+    ["waits for approval", "PENDING", "Waits for approval"],
+    [
+      "waits because a commit before it was held",
+      "PENDING",
+      `Waits for approval: earlier commit was held, NOT reviewed, ${UNKNOWN}`,
+    ],
+    ["has the label needs-human", "PENDING", LABEL_HOLD.description],
+    ["was rejected", "FAILURE", "Review outcome: rejected"],
+  ]) {
+    test(`a new commit waits for approval while the AI review is down and the earlier one ${name}`, async () => {
+      const decided = await afterEarlier([earlierCommit(state, text)]);
+      assert.equal(decided.state, "pending");
+      assert.match(
+        decided.description,
+        /^Waits for approval: earlier commit was held, NOT reviewed/u,
+      );
+      assert.ok(decided.description.length <= 140);
+      assert.equal(decided.approvalEnvironment, "merge-approval");
+    });
+  }
+
+  for (const [name, state, text, note] of [
+    ["was approved", "SUCCESS", "Review outcome: approved", ""],
+    ["was not reviewed", "SUCCESS", `NOT reviewed: ${UNKNOWN}`, ""],
+    ["failed", "FAILURE", "Review outcome: fail", " The last review failed."],
+  ]) {
+    test(`a new commit may merge while the AI review is down and the earlier one ${name}`, async () => {
+      const { state: decided, description } = await afterEarlier([earlierCommit(state, text)]);
+      assert.equal(decided, "success");
+      assert.equal(description, `${unreviewed(UNTIL).description}${note}`);
+      assert.ok(description.length <= 140);
+    });
+  }
+
+  test("the newest earlier review counts, and only one of the status App", async () => {
+    const held = earlierCommit("PENDING", "Waits for approval");
+    const approved = (options) => earlierCommit("SUCCESS", "Review outcome: approved", options);
+    const later = { at: "2026-12-10T09:00:00Z" };
+    assert.equal((await afterEarlier([held, approved(later)])).state, "success");
+    assert.equal((await afterEarlier([held, approved({ ...later, by: 999 })])).state, "pending");
+  });
+
+  test("a change waits for approval when its history was rewritten after the last review", async () => {
+    const passed = earlierCommit("SUCCESS", "Review outcome: pass");
+    const before = { rewrittenAt: "2026-12-10T07:00:00Z" };
+    const afterwards = { rewrittenAt: "2026-12-10T08:30:00Z" };
+    assert.equal((await afterEarlier([passed], before)).state, "success");
+    for (const decided of [
+      await afterEarlier([passed], afterwards),
+      await afterEarlier([], before),
+      await afterEarlier([], { isPartial: true }),
+    ]) {
+      assert.equal(decided.state, "pending");
+      assert.match(
+        decided.description,
+        /^Waits for approval: history was rewritten, NOT reviewed/u,
+      );
+    }
+    const waits = `Waits for approval: history was rewritten, NOT reviewed, ${UNKNOWN}`;
+    const later = { at: "2026-12-10T09:00:00Z" };
+    const next = await afterEarlier([earlierCommit("PENDING", waits, later)], afterwards);
+    assert.equal(next.state, "pending", "the next commit still waits");
+    const approved = earlierCommit("SUCCESS", "Review outcome: approved", later);
+    assert.equal((await afterEarlier([approved], afterwards)).state, "success");
+  });
+
+  test("replaces an earlier pass while a new review of the commit is down", async () => {
+    const statuses = [status(LANES, "success")];
+    assert.deepEqual(await report({ ...down, statuses }), unreviewed(UNTIL));
+  });
+
+  test("waits for a person while needs-human is set and the AI review is down", async () => {
+    assert.deepEqual(await report(labeled(down)), LABEL_HOLD);
+    assert.deepEqual(
+      await report(labeled({ ...down, comments: sensitive, needsApproval: true })),
+      LABEL_HOLD,
+    );
+    assert.deepEqual(await report(labeled({ noReview: "paused" })), LABEL_HOLD);
+  });
+
+  test("starts no merge of an unreviewed change by an armed auto-merge", async () => {
+    const pr = pullBy(HUMAN, "feat/change", { auto_merge: { merge_method: "squash" } });
+    for (const scenario of [down, { noReview: "paused" }]) {
+      const { state, description } = await report({ ...scenario, pr });
+      assert.equal(state, "pending");
+      assert.match(description, /^NOT reviewed: .*Turn off auto-merge/u);
+      assert.ok(description.length <= 140, String(description.length));
+    }
+    assert.equal((await report({ reviewOutcome: "pass", pr })).state, "success");
+
+    const { description } = await report({ noReview: "paused", pr });
+    const statuses = [status(LANES, "pending", CONTEXT, description)];
+    const again = await report({ noReview: "paused", statuses });
+    assert.equal(again.state, "success", "a re-run after auto-merge is off lets it merge");
+  });
+
+  test("keeps a sensitive change waiting while workflows are paused", async () => {
+    const description = `Waits for approval: security-sensitive change, NOT reviewed, ${UNKNOWN}`;
+    const statuses = [status(LANES, "pending", CONTEXT, description)];
+    assert.equal(await report({ noReview: "paused", statuses }), null);
+  });
+
+  test("is a success that claims no review while workflows are paused", async () => {
+    assert.deepEqual(await report({ noReview: "paused" }), unreviewed("workflows are paused"));
+    assert.equal(await report({ noReview: "" }), null);
+    const exempt = await report({ ...sync(), noReview: "paused" });
+    assert.match(exempt.description, /^No review needed: /u);
+  });
+
+  test("lets every change merge while AI reviews are switched off, unless a review blocks", async () => {
+    const off = unreviewed("AI reviews are switched off");
+    assert.deepEqual(await report({ noReview: "off" }), off);
+    const pr = pullBy(HUMAN, "feat/change", { auto_merge: { merge_method: "squash" } });
+    assert.deepEqual(await report({ noReview: "off", pr }), off);
+    const waits = `Waits for approval: security-sensitive change, NOT reviewed, ${UNKNOWN}`;
+    const outage = [status(LANES, "pending", CONTEXT, waits)];
+    assert.deepEqual(await report({ noReview: "off", statuses: outage }), off);
+    for (const statuses of [[status(LANES, "failure")], [reviewHold], [status(LANES, "success")]]) {
+      assert.equal(await report({ noReview: "off", statuses }), null);
+    }
+    const passed = status(LANES, "success");
+    assert.deepEqual(await report({ noReview: "off", statuses: [...outage, passed] }), off);
+    const failed = status(LANES, "failure");
+    assert.equal(await report({ noReview: "off", statuses: [...outage, failed] }), null);
+    assert.deepEqual(await report(labeled({ noReview: "off" })), LABEL_HOLD);
+  });
+
+  test("keeps the status of a real review while workflows are paused", async () => {
+    assert.equal(await report({ noReview: "paused", statuses: [status(LANES, "success")] }), null);
+    const foreign = [status(HUMAN, "failure")];
+    assert.equal((await report({ noReview: "paused", statuses: foreign })).state, "success");
+  });
+
+  test("does not become a success by an exemption while the security review is down", async () => {
+    const statuses = [status(LANES, "pending", CONTEXT, `Waits for the AI review: ${UNKNOWN}`)];
     assert.equal(await report({ ...sync(), statuses }), null);
   });
 
@@ -416,6 +652,14 @@ describe("the approval of a held merge", () => {
     }
   }
 
+  test("counts for a sensitive change whose security review is down", async () => {
+    const description = "Waits for approval: security-sensitive change, NOT reviewed";
+    const statuses = [{ ...waiting, description }];
+    assert.equal((await answer("success", approved, { statuses })).state, "success");
+    const rejected = await answer("failure", [approval("rejected")], { statuses });
+    assert.equal(rejected.state, "failure");
+  });
+
   test("does not count for a newer head commit", async () => {
     const pr = pullBy(HUMAN, "x", { head: { sha: GROUP, ref: "x", repo: { full_name: REPO } } });
     assert.equal(await answer("success", approved, { pr }), null);
@@ -457,6 +701,30 @@ describe("the status on the commit of a merge group", () => {
       state: "success",
       description: "Review outcome: pass",
     });
+  });
+
+  test("carries the text of an unreviewed head commit", async () => {
+    const description = "NOT reviewed: AI review is down. Review locally before merging.";
+    const statuses = [status(LANES, "success", CONTEXT, description)];
+    const carried = await report({ mergeGroup, statuses });
+    assert.deepEqual([carried.state, carried.description], ["success", description]);
+  });
+
+  test("is a success that claims no review while workflows are paused, unless a review blocks", async () => {
+    const paused = { mergeGroup, noReview: "paused" };
+    assert.deepEqual(await report(paused), {
+      prNumber: NUMBER,
+      sha: GROUP,
+      state: "success",
+      description: "NOT reviewed: workflows are paused. Review locally before merging.",
+    });
+    for (const scenario of [
+      { ...paused, statuses: [status(LANES, "failure")] },
+      { ...paused, statuses: [reviewHold] },
+      labeled(paused),
+    ]) {
+      assert.equal((await report(scenario)).state, "failure");
+    }
   });
 
   for (const [name, statuses] of [

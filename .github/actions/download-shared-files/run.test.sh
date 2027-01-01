@@ -205,6 +205,19 @@ run changes
 [[ $rc -eq 0 && $(<"$context/shared-files-changes.diff") == $'# app/shared-files.json\nchanges to '"$COMPARE_TO"$'\nsecond: old -> new in the pull request' ]] ||
   fail "main and the pull request moved different sources: exit $rc ($output) $(cat -- "$context"/*)"
 
+rm -- "$context/shared-files-changes.diff"
+for folder in .git/hooks nested/.GIT 'git~1/hooks'; do
+  new_repository
+  add_list app "{\"homes\": [{\"to\": \"$folder\", \"commit\": \"old\"}]}"
+  MERGE_BASE="$(commit)"
+  add_list app '{"homes": [{"to": ".shared-files/a", "commit": "new"}]}'
+  COMPARE_TO="$(commit)"
+  run changes
+  [[ $rc -eq 1 && $output == *'::error file=app/shared-files.json::'*'names a folder of Git as a target'* && ! -e "$context/shared-files-changes.diff" ]] ||
+    fail "changes from target $folder: exit $rc ($output)"
+  rm -f -- "$context/shared-files-changes.diff"
+done
+
 repository="$temporary_directory/no-repository"
 mkdir -- "$repository"
 run find

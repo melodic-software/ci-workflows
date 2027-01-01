@@ -3,9 +3,9 @@ import path from "node:path";
 
 import { isUnblockVerificationRejected } from "#automation-core/capabilities/pull-request-unblocking";
 import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
-import { DEFAULT_REVIEW_POLICY } from "#automation-core/config";
 
 import { agentOutsideCause, runOutsideCause } from "./automation-unblock-outside-cause.mjs";
+import { readResolvedReviewPolicy } from "./automation-unblock-review-policy.mjs";
 import { sanitizeFallback } from "./automation-unblock-text.mjs";
 
 export const PUSH_FAILURE_MARKER_RE =
@@ -256,7 +256,7 @@ export function evaluatePushFailureEscalation({ env, outcome, flags, comments })
       })
     : "";
   const pushFailureMarker = `<!-- automation-unblock-push-failures: ${nextCount} head=${targetHeadSha}${cause && " cause=outside"} -->`;
-  const pushFailureCapReached = nextCount >= DEFAULT_REVIEW_POLICY.maxPushFailuresPerCommit;
+  const pushFailureCapReached = nextCount >= readResolvedReviewPolicy(env).maxPushFailuresPerCommit;
   if (!pushFailureCapReached) {
     return { ...outcome, pushFailureMarker, pushFailureCapReached };
   }

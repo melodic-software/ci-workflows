@@ -89,7 +89,7 @@ test("an agent that runs commands gets its own /tmp, so it sees no file of anoth
 });
 
 test("a run without a turn names no model", async (t) => {
-  const result = await invokeFake(t, { failureClass: "auth", turns: 0, models: "best" });
+  const result = await invokeFake(t, { failureClass: "no-credential", turns: 0, models: "best" });
   assert.deepEqual(result.modelsUsed, []);
 });
 
@@ -210,7 +210,7 @@ for (const event of ${JSON.stringify(events)}) console.log(JSON.stringify(event)
 
 test("the production adapter stops at the credential when there is none", async (t) => {
   const { judge } = adapterWithFakeClaude(t);
-  assert.equal((await judge({})).failureClass, "auth");
+  assert.equal((await judge({})).failureClass, "no-credential");
 });
 
 test("the production adapter accepts the judge's stage, prompt and schema", async (t) => {
@@ -246,6 +246,6 @@ test("the production adapter takes each lane's settings up to the credential", a
       outputDir: path.join(dir, lane),
       env: { PATH: process.env.PATH },
     });
-    assert.equal(failureClass, "auth", lane);
+    assert.equal(failureClass, "no-credential", lane);
   }
 });

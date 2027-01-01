@@ -31,13 +31,87 @@ test("PR_REVIEW_STATUS_DISABLED leaves out a pass, never what withdraws one", ()
   }
   const hold = { label: { name: "needs-human" } };
   assert.equal(runs({ PR_REVIEW_STATUS_DISABLED: "true" }, hold), true);
-  assert.equal(
-    runs({ PR_REVIEW_STATUS_DISABLED: "true", WORKFLOWS_DISABLED: "true" }, hold),
-    false,
-  );
+  const paused = { WORKFLOWS_DISABLED: "true" };
+  assert.equal(runs(paused, hold), true, "a new hold withdraws the success of a pause");
+
+  const github = (event_name, event) => ({ event_name, event });
+  const pausedRun = (event_name, event, more = {}) =>
+    evaluate(jobs["report-review-status"].if, {
+      vars: { ...lanes, WORKFLOWS_DISABLED: "true", ...more },
+      github: github(event_name, event),
+      inputs: { "review-outcome": "" },
+    });
+  const pullRequest = { workflow_run: { event: "pull_request" } };
+  assert.equal(pausedRun("workflow_run", pullRequest), true);
+  assert.equal(pausedRun("workflow_run", queue), true);
+  assert.equal(pausedRun("workflow_run", queue, { PR_REVIEW_STATUS_DISABLED: "true" }), false);
+  assert.equal(pausedRun("pull_request", hold), true);
 
   const skipped = { "report-review-status": { result: "skipped", outputs: {} } };
   assert.equal(evaluate(jobs["approve-merge"].if, { needs: skipped }), false);
+});
+
+test("the trigger workflow says when a status is due although no review starts", () => {
+  const { value } = readWorkflow("pr-review-resolve-trigger.yml").on.workflow_call.outputs[
+    "report-status"
+  ];
+  const isDue = (event, vars = {}) =>
+    evaluateTemplate(value, {
+      github: { event_name: event.workflow_run ? "workflow_run" : "pull_request", event },
+      vars,
+    });
+  const runOf = (event, login = "maintainer") => ({ workflow_run: { event, actor: { login } } });
+  assert.equal(isDue({ label: { name: "needs-human" } }), "true");
+  assert.equal(isDue({ label: { name: "documentation" } }), "false");
+  assert.equal(isDue(runOf("merge_group")), "true");
+  assert.equal(isDue(runOf("pull_request", "sync[bot]")), "true");
+  assert.equal(isDue(runOf("pull_request")), "false");
+  assert.equal(isDue(runOf("pull_request"), { WORKFLOWS_DISABLED: "true" }), "true");
+  assert.equal(isDue(runOf("pull_request"), { PR_REVIEW_DISABLED: "true" }), "true");
+  const paused = { WORKFLOWS_DISABLED: "true" };
+  assert.equal(isDue({ label: { name: "needs-human" } }, paused), "true");
+  assert.equal(isDue({ label: { name: "documentation" } }, paused), "false");
+});
+
+test("PR_REVIEW_DISABLED starts no AI review, whatever the trigger says", () => {
+  const { value } = readWorkflow("pr-review-resolve-trigger.yml").on.workflow_call.outputs.proceed;
+  const ids = [
+    "resolve-review-trigger",
+    "resolve-workflow-run-review",
+    "resolve-dependabot-review",
+    "resolve-dispatch-review",
+  ];
+  for (const started of ids) {
+    const jobs = Object.fromEntries(
+      ids.map((id) => [id, { outputs: { proceed: id === started ? "true" : "" } }]),
+    );
+    const starts = (vars) => evaluateTemplate(value, { jobs, vars });
+    assert.equal(starts({}), "true", started);
+    assert.equal(starts({ PR_REVIEW_DISABLED: "false" }), "true", started);
+    assert.equal(starts({ PR_REVIEW_DISABLED: "true" }), "false", started);
+  }
+});
+
+test("PR_REVIEW_STATUS_DISABLED leaves out the success of an unreviewed change, never what blocks", async () => {
+  const { describeUnreviewed } = await import("#automation-core/types");
+  const { steps } = readWorkflow("pr-review-report-status.yml").jobs["report-review-status"];
+  const mint = steps.find(({ id }) => id === "mint");
+  const writes = (state, description, disabled) =>
+    evaluate(mint.if, {
+      steps: { status: { outputs: { state, description } } },
+      vars: { PR_REVIEW_STATUS_DISABLED: disabled },
+    });
+  const unreviewed = describeUnreviewed("AI review is down");
+  assert.equal(writes("success", unreviewed, ""), true);
+  assert.equal(writes("success", unreviewed, "true"), false);
+  assert.equal(writes("pending", unreviewed, "true"), true);
+  assert.equal(writes("success", "No review needed: release pull request", "true"), true);
+  assert.equal(writes("", "", ""), false);
+  const resolve = steps.find(({ id }) => id === "status");
+  const passed = (vars) => evaluateTemplate(resolve.with["no-review"], { vars });
+  assert.equal(passed({}), "");
+  assert.equal(passed({ WORKFLOWS_DISABLED: "true" }), "paused");
+  assert.equal(passed({ PR_REVIEW_DISABLED: "true", WORKFLOWS_DISABLED: "true" }), "off");
 });
 
 test("the approval request waits only for a written hold and is withdrawn by the next review", () => {

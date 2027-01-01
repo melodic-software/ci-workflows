@@ -128,6 +128,9 @@ outputs:
   approval-environment:
     description: Environment in which a held pull request waits for approval, or empty when the `needs-human` label holds it.
     value: ${{ steps.js.outputs.approval-environment }}
+  needs-approval:
+    description: "Whether a change that the review left waiting needs approval: `true` or `false`."
+    value: ${{ steps.js.outputs.needs-approval }}
   pipeline-outcome:
     description: Aggregated PR pipeline outcome (`pass`, `waiting`, `hold`, or `fail`).
     value: ${{ steps.js.outputs.pipeline-outcome }}
@@ -164,9 +167,6 @@ outputs:
   existing-comment-id:
     description: Existing sticky unblock comment ID, or empty.
     value: ${{ steps.js.outputs.existing-comment-id }}
-  needs-human-label:
-    description: "`true` when unblock should apply the needs-human label."
-    value: ${{ steps.js.outputs.needs-human-label }}
   escalation-label:
     description: "Hold label unblock should apply (`needs-human`, `needs-session`, or empty)."
     value: ${{ steps.js.outputs.escalation-label }}
@@ -293,15 +293,9 @@ outputs:
   revert-pr-number:
     description: Opened or reused red-main auto-revert pull request number, or empty.
     value: ${{ steps.js.outputs.revert-pr-number }}
-  promoted-ids:
-    description: JSON array of work item identifiers promoted from ready to agent-ready.
-    value: ${{ steps.js.outputs.promoted-ids }}
   stopped-orders:
     description: Ordered issues that cannot start until somebody changes something, each with its reason code, or empty.
     value: ${{ steps.js.outputs.stopped-orders }}
-  promoted-count:
-    description: Count of work items promoted from ready to agent-ready.
-    value: ${{ steps.js.outputs.promoted-count }}
 
 runs:
   using: composite

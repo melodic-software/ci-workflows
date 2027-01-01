@@ -427,6 +427,9 @@ outputs:
   review-only-dependencies:
     description: Resolved `review-only-dependencies` option.
     value: ${{ steps.resolve.outputs.review-only-dependencies }}
+  review-policy:
+    description: Resolved `review-policy` option.
+    value: ${{ steps.resolve.outputs.review-policy }}
   role:
     description: Resolved `role` option.
     value: ${{ steps.resolve.outputs.role }}

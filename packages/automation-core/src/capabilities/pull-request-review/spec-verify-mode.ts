@@ -19,7 +19,7 @@ export function routeSpecVerifyOutcome(params: {
     return { blocking: true, verifyHold: params.verifyHold, specStatus };
   }
   if (specStatus === WAITING_VERDICT) {
-    advise(["spec-verify did not run because of a usage or credit limit"]);
+    advise(["spec-verify did not run because its AI provider is down"]);
     return { blocking: false, verifyHold: false, specStatus: "skip" };
   }
   params.degradedReasons.push(...params.specDegradedReasons);

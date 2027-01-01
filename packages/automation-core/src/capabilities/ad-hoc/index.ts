@@ -103,6 +103,11 @@ export {
   type PerfBenchmarkMetrics,
 } from "./ad-hoc-result.ts";
 export {
+  type AdHocRunSummaryInput,
+  OPEN_PULL_REQUEST,
+  renderAdHocRunSummary,
+} from "./ad-hoc-run-summary.ts";
+export {
   isUpstreamPromptCommit,
   MAX_UPSTREAM_PROMPT_BYTES,
   parseUpstreamPromptLock,

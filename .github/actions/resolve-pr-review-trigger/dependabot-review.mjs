@@ -3,9 +3,9 @@ import { createRequire } from "node:module";
 import process from "node:process";
 
 import { isPostContextReviewJob } from "#automation-core/code-hosting";
-import { DEFAULT_REVIEW_POLICY } from "#automation-core/config";
 
 import { matchesReferencedWorkflow, SHARED_REVIEW } from "../_review-verdict/pass-file.mjs";
+import { readDependabotReviewsPerDay } from "./daily-limit.mjs";
 import { readAll } from "./eligibility.mjs";
 
 /** @import { Decision, Stop, Reader, RunReader, DependabotPull, DependabotRequest } from "./types.ts" */
@@ -90,22 +90,30 @@ async function hasStartedReview({ request, repository, run }) {
   return jobs.some(isPostTriggerReviewJob);
 }
 
-/** @param {Reader & { runs: WorkflowRun[] }} params */
-async function isBelowDailyLimit({ request, repository, runs }) {
+/** @param {Reader & { runs: WorkflowRun[], limit: number }} params */
+async function isBelowDailyLimit({ request, repository, runs, limit }) {
   const heads = new Set(runs.map((run) => run.display_title));
-  if (heads.size < DEFAULT_REVIEW_POLICY.dependabotReviewsPerDay) return true;
+  if (heads.size < limit) return true;
   /** @type {Set<string>} */
   const reviewed = new Set();
   for (const run of runs) {
     if (reviewed.has(run.display_title)) continue;
     if (await hasStartedReview({ request, repository, run })) reviewed.add(run.display_title);
-    if (reviewed.size >= DEFAULT_REVIEW_POLICY.dependabotReviewsPerDay) return false;
+    if (reviewed.size >= limit) return false;
   }
   return true;
 }
 
-/** @param {RunReader & { runId: number, now: number, isRefused: boolean }} params */
-async function findSpentReview({ request, repository, workflowRun, runId, now, isRefused }) {
+/** @param {RunReader & { runId: number, now: number, isRefused: boolean, isPrivate: boolean }} params */
+async function findSpentReview({
+  request,
+  repository,
+  workflowRun,
+  runId,
+  now,
+  isRefused,
+  isPrivate,
+}) {
   const since = new Date(now - DAY_MS).toISOString().replace(/\.\d+Z$/u, "Z");
   const response = await request(
     `/repos/${repository}/actions/workflows/${REVIEW_WORKFLOW_FILE}/runs?event=workflow_run&actor=dependabot%5Bbot%5D&created=${encodeURIComponent(`>=${since}`)}&per_page=${PAGE_SIZE}`,
@@ -116,14 +124,18 @@ async function findSpentReview({ request, repository, workflowRun, runId, now, i
   const title = DEPENDABOT_REVIEW_TITLE + workflowRun.head_sha;
   const ofSameCommit = earlier.filter((run) => run.display_title === title);
   for (const run of ofSameCommit) {
-    if (isRefused && run.status === "completed") continue;
+    const isOver = run.status === "completed" || run.status === "waiting";
+    if (isRefused && isOver) continue;
     if (await hasStartedReview({ request, repository, run })) return "already-started";
   }
   const others = earlier.filter((run) => run.display_title !== title);
   const isListComplete = total <= runs.length;
-  if (isListComplete && (await isBelowDailyLimit({ request, repository, runs: others }))) return "";
+  const limit = await readDependabotReviewsPerDay({ request, repository, isPrivate });
+  if (isListComplete && (await isBelowDailyLimit({ request, repository, runs: others, limit }))) {
+    return "";
+  }
   warn(
-    `No review of ${workflowRun.head_sha}: in 24 hours, ${DEFAULT_REVIEW_POLICY.dependabotReviewsPerDay} other Dependabot commits here got a review, or this workflow ran more than ${PAGE_SIZE} times. Nothing starts it later. Review and merge this update by hand, or comment \`@dependabot recreate\` on another day.`,
+    `No review of ${workflowRun.head_sha}: in 24 hours, ${limit} other Dependabot commits here got a review, or this workflow ran more than ${PAGE_SIZE} times. Nothing starts it later. Review and merge this update by hand, or comment \`@dependabot recreate\` on another day.`,
   );
   return "daily-limit";
 }
@@ -157,6 +169,14 @@ export async function resolveDependabotReview({
   const verdicts = readAiVerdicts(comments, pr.head.sha);
   const isRefused = verdicts.length > 0 && verdicts.every(({ outcome }) => outcome === "waiting");
   if (verdicts.length > 0 && !isRefused) return stop("already-reviewed");
-  const spent = await findSpentReview({ request, repository, workflowRun, runId, now, isRefused });
+  const spent = await findSpentReview({
+    request,
+    repository,
+    workflowRun,
+    runId,
+    now,
+    isRefused,
+    isPrivate: payload.repository?.private ?? false,
+  });
   return spent ? stop(spent) : { ...decision, reason: "dependabot-review" };
 }

@@ -47,7 +47,11 @@ export {
   type SectionedPromptStage,
   stagedPromptPath,
 } from "./prompt-files.ts";
-export { DEFAULT_REVIEW_POLICY } from "./review-policy.ts";
+export {
+  DEFAULT_REVIEW_POLICY,
+  REVIEW_POLICY_NAMES,
+  REVIEW_POLICY_RANGES,
+} from "./review-policy.ts";
 export { activeKillSwitch } from "./routing-policy.ts";
 export { WORKFLOW_POLICY_MODES } from "./run-checks-parsers.ts";
 export {
@@ -110,6 +114,7 @@ export type {
   ProviderId,
   Rejection,
   ResolvedAutomationConfig,
+  ReviewPolicy,
   SecretProvider,
   SemanticClassifierConfig,
   SemanticClassifierMode,

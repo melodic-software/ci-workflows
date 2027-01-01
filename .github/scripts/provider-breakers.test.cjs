@@ -468,6 +468,6 @@ test("a disabled unblock stage is skipped: no round, no write token, no comment,
     },
   });
   assert.equal(outputs["should-post"], "false");
-  assert.equal(outputs["needs-human-label"], "false");
+  assert.equal(outputs["escalation-label"], "");
   assert.equal(outputs["round-marker"], "");
 });

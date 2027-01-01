@@ -2,8 +2,8 @@ import fs from "node:fs";
 import process from "node:process";
 
 import { CI_STATUS_CHECK_NAME, upsertIssueComment } from "#automation-core/code-hosting";
-import { DEFAULT_REVIEW_POLICY } from "#automation-core/config";
 
+import { readResolvedReviewPolicy } from "./automation-unblock-review-policy.mjs";
 import { SHA_RE } from "./automation-unblock-stage-outcome.mjs";
 import { sanitizeFallback } from "./automation-unblock-text.mjs";
 
@@ -105,8 +105,7 @@ async function detectStaleEscalation({
 
 function resolveEscalationLabel(env) {
   const rawEscalationLabel = String(env.ESCALATION_LABEL || "").trim();
-  if (ALLOWED_ESCALATION_LABELS.has(rawEscalationLabel)) return rawEscalationLabel;
-  return env.NEEDS_HUMAN_LABEL === "true" ? "needs-human" : "";
+  return ALLOWED_ESCALATION_LABELS.has(rawEscalationLabel) ? rawEscalationLabel : "";
 }
 
 function buildFallbackCommentBody(env) {
@@ -116,7 +115,7 @@ function buildFallbackCommentBody(env) {
   const safeHeading =
     status === "escalate-max-rounds"
       ? `### Pull Request Unblock: Escalated (\`${status}\`)`
-      : `### Pull Request Unblock: Round ${sanitizeFallback(env.ROUND || "0", 16)}/${sanitizeFallback(env.MAX_ROUNDS || String(DEFAULT_REVIEW_POLICY.maxRepairRounds), 16)} (\`${status}\`)`;
+      : `### Pull Request Unblock: Round ${sanitizeFallback(env.ROUND || "0", 16)}/${sanitizeFallback(env.MAX_ROUNDS || String(readResolvedReviewPolicy(env).maxRepairRounds), 16)} (\`${status}\`)`;
   const fallbackLines = [safeHeading, "", safeSummary];
   if (env.MARKER) fallbackLines.push("", env.MARKER);
   if (env.PUSH_FAILURE_MARKER) fallbackLines.push("", env.PUSH_FAILURE_MARKER);

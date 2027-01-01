@@ -2,6 +2,7 @@ import { FIRST_PARTY_WORKFLOW_REFS } from "#shared/code-hosting/index.ts";
 import type {
   IncrementalFollowUpMode,
   MergeRiskTier,
+  ResolvedIncrementalConfig,
   SemanticClassifierOutcome,
   StageIncrementalConfig,
 } from "#shared/kernel/index.ts";
@@ -223,7 +224,7 @@ export interface IncrementalCodePartitionPlan {
 }
 
 export interface PlanIncrementalCodeReviewParams {
-  readonly incremental: StageIncrementalConfig;
+  readonly incremental: ResolvedIncrementalConfig;
   readonly dependabotTier?: string | undefined;
   readonly securityReviewWillRun?: boolean | undefined;
   readonly priorState: ReviewStatePayload | null;

@@ -11,6 +11,7 @@ import {
   parseTelemetryConfig,
 } from "./pipeline-parsers.ts";
 import { parsePolicyCascadeConfig } from "./policy-cascade-parsers.ts";
+import { parseReviewPolicy } from "./review-policy.ts";
 import {
   parseComputeSeam,
   parseDependabotSection,
@@ -59,6 +60,7 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
   "telemetry",
   "dependabot",
   "reviewers",
+  "reviewPolicy",
   "policyCascade",
   "conventions",
 ]);
@@ -182,6 +184,7 @@ export function parseAutomationConfig(
   requireSchemaVersion(root.schemaVersion, rejections);
   const checks = parseChecksConfig(root.checks, rejections);
   const reviewers = parseReviewersConfig(root.reviewers, rejections);
+  const reviewPolicy = parseReviewPolicy(root.reviewPolicy, rejections);
   const telemetry = parseTelemetryConfig(root.telemetry, rejections);
   const secrets = parseSecretsSeam(root.secrets, rejections);
   const workTracking = parseWorkTrackingSeam(root.workTracking, rejections);
@@ -235,6 +238,7 @@ export function parseAutomationConfig(
       telemetry,
       dependabot,
       reviewers,
+      reviewPolicy,
       policyCascade,
       ...(conventions === undefined ? {} : { conventions }),
       extensions,

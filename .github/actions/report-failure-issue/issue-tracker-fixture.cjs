@@ -27,7 +27,7 @@ function issueTracker(issues = []) {
         },
         createComment: async (args) => {
           writes.push(["comment", args.issue_number]);
-          comments.push(args);
+          comments.push({ user: BOT, ...args });
         },
         update: async ({ issue_number: number, state, body }) => {
           writes.push([state ?? "updated", number]);

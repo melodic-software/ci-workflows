@@ -53,6 +53,39 @@ test("a post without a round limit names the default limit", async () => {
   assert.match(comments[0].body, /round 1\/2\b/iu);
 });
 
+const policyOf = (overrides) => ({ REVIEW_POLICY: JSON.stringify(overrides) });
+
+test("a post without a round limit names the limit of the repository", async () => {
+  const comments = [];
+  await post(comments, {
+    ...pushed(HEAD_1, 1),
+    MAX_ROUNDS: "",
+    ...policyOf({ maxRepairRounds: 3 }),
+  });
+  assert.match(comments[0].body, /round 1\/3\b/iu);
+});
+
+test("the limit of the repository decides after how many failed pushes a session is asked for", async () => {
+  for (const [limit, labels] of [
+    [1, [["needs-session"]]],
+    [3, [[], [], ["needs-session"]]],
+  ]) {
+    const comments = [];
+    for (const expected of labels) {
+      const env = { ...failedPush(HEAD_1, 1), ...policyOf({ maxPushFailuresPerCommit: limit }) };
+      assert.deepEqual((await postWithDetails(comments, env)).addedLabels, expected);
+    }
+  }
+});
+
+test("a wrong review policy is refused", async () => {
+  const env = { ...failedPush(HEAD_1, 1), ...policyOf({ maxPushFailuresPerCommit: 0 }) };
+  await assert.rejects(
+    post([], env),
+    /maxPushFailuresPerCommit: Expected a whole number from 1 to 10/u,
+  );
+});
+
 for (const [name, env, failures] of [
   ["a failed push", failedPush(HEAD_2, 2), [0, 1]],
   ["an escalation", escalation(HEAD_2), [0, 0]],
@@ -158,7 +191,6 @@ test("a round that could not close its threads is tried once more", async () => 
   assert.match(comments[0].body, /needs-session/u);
   assert.doesNotMatch(comments[0].body, /needs-human/u);
   assert.deepEqual(second.addedLabels, ["needs-session"]);
-  assert.equal(second.outputs["needs-human-label"], "false");
   assert.equal(second.outputs["escalation-label"], "needs-session");
 });
 
@@ -318,11 +350,6 @@ test("escalation routing applies needs-session to mechanical/infra blockers and 
     const result = await postWithDetails(comments, buildEnv());
     assert.equal(result.outputs["unblock-status"], expectedStatus, name);
     assert.equal(result.outputs["escalation-label"], expectedLabel, name);
-    assert.equal(
-      result.outputs["needs-human-label"],
-      String(expectedLabel === "needs-human"),
-      name,
-    );
     assert.deepEqual(result.addedLabels, [expectedLabel], name);
   }
 
@@ -337,7 +364,6 @@ test("escalation routing applies needs-session to mechanical/infra blockers and 
   const secondFail = await postWithDetails(agentFailComments, agentFailEnv);
   assert.equal(secondFail.outputs["unblock-status"], "needs-session");
   assert.equal(secondFail.outputs["escalation-label"], "needs-session");
-  assert.equal(secondFail.outputs["needs-human-label"], "false");
   assert.deepEqual(secondFail.addedLabels, ["needs-session"]);
 });
 
