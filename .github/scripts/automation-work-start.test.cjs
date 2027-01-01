@@ -81,6 +81,29 @@ test("the start removes the person the App assigned and keeps the one somebody e
   assert.deepEqual(fake.warnings, []);
 });
 
+test("a removal that GitHub ignores leaves a warning", async () => {
+  const issue = { assignees: [{ login: "ours" }] };
+  const fake = fakeGithub({ issue, events: [assigned("ours", APP)] });
+  fake.github.rest.issues.removeAssignees = async () => ({ data: issue });
+  await dispatch("work:start-issue", fake);
+  assert.deepEqual(fake.warnings, ["GitHub did not unassign ours from issue #7."]);
+});
+
+test("the status is the only field of its request, so no other change is lost with it", async () => {
+  const fake = fakeGithub();
+  const requests = [];
+  const { request } = fake.github;
+  fake.github.request = (route, options) => {
+    requests.push([route, new Set(Object.keys(options))]);
+    return request(route, options);
+  };
+  await dispatch("work:start-issue", fake);
+  assert.deepEqual(requests.at(-1), [
+    "PATCH /repos/{owner}/{repo}/issues/{issue_number}",
+    new Set(["owner", "repo", "issue_number", "headers", "status"]),
+  ]);
+});
+
 test("the start does not touch a closed issue", async () => {
   const fake = fakeGithub({
     issue: { state: "closed", assignees: [{ login: "ours" }] },

@@ -6,6 +6,7 @@ const { readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { test } = require("node:test");
 
+const { flattenSteps } = require("#scripts/workflow-steps.cjs");
 const { parseWorkflow } = require("#scripts/workflow-yaml");
 const { evaluate } = require("#scripts/actions-expression.cjs");
 const workflow = parseWorkflow(
@@ -29,7 +30,7 @@ test("one serialized default-branch maintenance job uses only pinned actions and
   });
   assert.equal(job.environment.name, "security-triage");
   assert.match(job.if, /github\.event\.repository\.default_branch/u);
-  for (const { uses } of job.steps.filter((step) => step.uses))
+  for (const { uses } of flattenSteps(job.steps).filter((step) => step.uses))
     assert.match(
       uses,
       /^(?:\$\/\.github\/actions\/[a-z-]+|actions\/create-github-app-token@[a-f0-9]{40})$/u,

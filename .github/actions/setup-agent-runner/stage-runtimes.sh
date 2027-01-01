@@ -55,7 +55,6 @@ if [[ "$install_pwsh" == "true" ]] && ! command -v pwsh >/dev/null 2>&1; then
   trap - EXIT
 fi
 
-# Why: most agents do not need the browser, so a failed or slow download must not stop their run.
 if [[ "$install_playwright" == "true" ]] &&
   ! timeout --kill-after=10 "${PLAYWRIGHT_TIME_LIMIT:-240}" bash "$here/stage-playwright.sh"; then
   echo "::warning::Playwright was not installed, so this run has no browser. The lines above show why." >&2

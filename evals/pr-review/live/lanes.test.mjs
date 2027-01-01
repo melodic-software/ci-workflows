@@ -59,7 +59,6 @@ function productionOptions(lane) {
 
 const toolList = (text) => (text ?? "").split("\n").filter(Boolean);
 
-// Why: the cases come from public pull requests, so an agent with web tools could look up the answer.
 const WEB_TOOLS = ["WebFetch", "WebSearch"];
 
 for (const lane of LANES) {

@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Why: GitHub finds an artifact only by its exact name, so the set of names is closed:
-# pr-<n>-evidence for a ZIP of several files, and with .webm, .mp4, .png or .jpg for a single file.
-
 stage() {
   : "${PR_NUMBER?}" "${HANDOVER_DIR:?}" "${SETTINGS:?}" "${GITHUB_OUTPUT:?}"
   [[ $PR_NUMBER =~ ^[1-9][0-9]*$ && -d $HANDOVER_DIR ]] || return 0
@@ -36,7 +33,6 @@ document() {
   : "${ARTIFACT_ID:?}" "${ARTIFACT_URL:?}" "${COMMIT:?}" \
     "${RETENTION_DAYS:?}" "${REPOSITORY:?}" "${BODY_FILE:?}"
   local expires
-  # Why: GitHub can shorten the requested retention, so only the API knows the date.
   if expires="$(gh api "repos/$REPOSITORY/actions/artifacts/$ARTIFACT_ID" --jq .expires_at)" &&
     [[ $expires =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]]; then
     expires="${expires%%T*}"

@@ -62,6 +62,28 @@ test("Git ignores a protected path only where the checkout has none", () => {
   });
 });
 
+test("files that the agent puts into a new protected folder stay visible to Git", () => {
+  withCheckout((checkout, git) => {
+    prepareProtectedPaths(shellInvocation(checkout), true, checkout);
+    fs.mkdirSync(path.join(checkout, ".vscode"));
+    fs.writeFileSync(path.join(checkout, ".vscode", "tasks.json"), "{}\n");
+    assert.equal(git("status", "--short"), "?? .vscode/\n");
+  });
+});
+
+test("the empty files that a killed sandbox leaves at protected paths are removed", () => {
+  withCheckout((checkout) => {
+    const restore = prepareProtectedPaths(shellInvocation(checkout), true, checkout);
+    const leftovers = [".bashrc", ".vscode"].map((name) => path.join(checkout, name));
+    for (const file of leftovers) fs.writeFileSync(file, "");
+    restore();
+    assert.deepEqual(
+      leftovers.filter((file) => fs.existsSync(file)),
+      [],
+    );
+  });
+});
+
 test("files of the repository and edits of the agent stay as they are", () => {
   withCheckout((checkout) => {
     const own = path.join(checkout, MCP_FILE);

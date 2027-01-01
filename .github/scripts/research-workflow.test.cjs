@@ -10,6 +10,7 @@ const { evaluate } = require("./actions-expression.cjs");
 const { git, writeFiles } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { LANES_BOT, LISTED_PERSON, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const readWorkflow = (name) =>
@@ -121,7 +122,9 @@ test("no job on the path to the research agent holds a write token", () => {
   })) {
     assert.deepEqual(job.permissions, { contents: "read" }, name);
   }
-  const checkouts = agentJob.steps.filter((step) => /^actions\/checkout@/u.test(step.uses ?? ""));
+  const checkouts = flattenSteps(agentJob.steps).filter((step) =>
+    /^actions\/checkout@/u.test(step.uses ?? ""),
+  );
   assert.ok(checkouts.length > 0);
   for (const step of checkouts) assert.equal(step.with["persist-credentials"], false, step.name);
 });
@@ -227,6 +230,7 @@ async function stageContext({
   issue = {},
   history = {},
   comments = [],
+  reads = [],
 }) {
   const { stageInvestigationContext } = await import("./automation-investigation-ops.mjs");
   const outputs = {};
@@ -244,42 +248,52 @@ async function stageContext({
   }));
   await stageInvestigationContext({
     github: {
-      graphql: async (query) => ({
-        repository: {
-          issue: query.includes("RENAMED_TITLE_EVENT")
-            ? {
-                userContentEdits: editors(),
-                timelineItems: renames(),
-                comments: {
-                  nodes: numbered
-                    .filter(({ edits }) => edits)
-                    .map(({ databaseId, edits }) => ({ databaseId, userContentEdits: edits })),
-                },
-                ...history,
-              }
-            : { comments: { pageInfo: { hasPreviousPage: false }, nodes: numbered } },
-        },
-      }),
+      graphql: async (query) => {
+        const isHistory = query.includes("RENAMED_TITLE_EVENT");
+        reads.push(isHistory ? "edits" : "text");
+        return {
+          repository: {
+            issue: isHistory
+              ? {
+                  userContentEdits: editors(),
+                  timelineItems: renames(),
+                  comments: {
+                    nodes: numbered
+                      .filter(({ edits }) => edits)
+                      .map(({ databaseId, edits }) => ({ databaseId, userContentEdits: edits })),
+                  },
+                  ...history,
+                }
+              : { comments: { pageInfo: { hasPreviousPage: false }, nodes: numbered } },
+          },
+        };
+      },
       rest: {
         issues: {
-          get: async () => ({
-            data: {
-              title: "Question",
-              body: "Body",
-              body_text: "Body",
-              labels: [{ name: "from-a-bot" }],
-              user: PERSON,
-              author_association: "MEMBER",
-              performed_via_github_app: null,
-              ...issue,
-            },
-          }),
-          listComments: async () => ({
-            data: numbered.map(({ databaseId, app }) => ({
-              id: databaseId,
-              performed_via_github_app: app,
-            })),
-          }),
+          get: async () => {
+            reads.push("text");
+            return {
+              data: {
+                title: "Question",
+                body: "Body",
+                body_text: "Body",
+                labels: [{ name: "from-a-bot" }],
+                user: PERSON,
+                author_association: "MEMBER",
+                performed_via_github_app: null,
+                ...issue,
+              },
+            };
+          },
+          listComments: async () => {
+            reads.push("text");
+            return {
+              data: numbered.map(({ databaseId, app }) => ({
+                id: databaseId,
+                performed_via_github_app: app,
+              })),
+            };
+          },
         },
       },
     },
@@ -373,6 +387,13 @@ test("outside public repositories the web agent gets only text that people wrote
   }
 });
 
+test("the edits are read after all text, so an edit made in between is seen", async () => {
+  const reads = [];
+  await stageContext({ comments: [{ body: "By a person" }], reads });
+  assert.deepEqual([...new Set(reads)], ["text", "edits"]);
+  assert.equal(reads.indexOf("edits"), reads.length - 1);
+});
+
 test("research never reads an outsider's issue or comment, in any repository", async () => {
   const issue = { user: { type: "User", login: "outsider", id: 99 }, author_association: "NONE" };
   const comments = [
@@ -414,7 +435,6 @@ test("a published report loads nothing and shows the address of each link", asyn
     assert.equal(fs.readFileSync(path.join(directory, "research.md"), "utf8"), `${summary}\n`);
     return summary;
   };
-  // Why: GitHub's own renderer showed an image, a drawing or a hidden address for each left side.
   for (const [written, published] of [
     ["![a](https://a.example/x)", "! [a] (https://a.example/x)"],
     [
@@ -431,6 +451,8 @@ test("a published report loads nothing and shows the address of each link", asyn
     ["```&#109;ermaid\nA\n```", "```text\nA\n```"],
     ["[text](https://a.example/x)", "[text] (https://a.example/x)"],
     ["See <https://a.example/x>.", "See https://a.example/x."],
+    ["`![a](https://a.example/x)`", "`! [a] (https://a.example/x)`"],
+    ["```js\n![a](https://a.example/x)\n```", "```js\n! [a] (https://a.example/x)\n```"],
   ]) {
     assert.equal(publish(written), published);
   }

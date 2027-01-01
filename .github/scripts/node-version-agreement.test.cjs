@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repoRoot = path.join(__dirname, "..", "..");
@@ -16,7 +17,7 @@ function read(relativePath) {
 }
 
 function nodeLiterals(action) {
-  const steps = action.runs?.steps ?? [];
+  const steps = flattenSteps(action.runs?.steps);
   const candidates = [
     ["inputs.node-version.default", action.inputs?.["node-version"]?.default],
     ...steps.flatMap((step, index) => [

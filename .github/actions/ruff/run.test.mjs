@@ -5,12 +5,15 @@ import path from "node:path";
 import { test } from "node:test";
 
 import temporaryDirectories from "../../scripts/temporary-directories.cjs";
+import testAbilities from "../../scripts/test-abilities.cjs";
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
 import { writeFiles } from "../check-static-analysis/git-fixture.mjs";
 
 const ACTION = import.meta.dirname;
 const VERSION = workflowYaml.parseWorkflow(fs.readFileSync(path.join(ACTION, "action.yml"), "utf8"))
   .inputs.version.default;
+const runsRuff = spawnSync("uvx", [`ruff@${VERSION}`, "--version"]).status === 0;
+const withRuff = testAbilities.needsAbility(`run uvx ruff@${VERSION}`, runsRuff);
 const UP017 = /datetime-timezone-utc|UP017/u;
 
 const APP = "import datetime as dt\n\nprint(dt.datetime.now(dt.timezone.utc))\n";
@@ -48,17 +51,21 @@ for (const { requiresPython, targetVersion, flagged } of [
   { requiresPython: ">=3.10", targetVersion: "py312", flagged: true },
   { requiresPython: ">=3.11", targetVersion: "py310", flagged: false },
 ]) {
-  test(`UP017 agrees with config discovery for ${requiresPython} and target-version ${targetVersion ?? "unset"}`, () => {
-    assertActionAgreesWithDiscovery({
-      files: {
-        "pyproject.toml": pyproject(requiresPython),
-        "ruff.toml": `${targetVersion ? `target-version = "${targetVersion}"\n` : ""}[lint]\nselect = ["UP"]\n`,
-        "app.py": APP,
-      },
-      config: "ruff.toml",
-      flagged,
-    });
-  });
+  test(
+    `UP017 agrees with config discovery for ${requiresPython} and target-version ${targetVersion ?? "unset"}`,
+    withRuff,
+    () => {
+      assertActionAgreesWithDiscovery({
+        files: {
+          "pyproject.toml": pyproject(requiresPython),
+          "ruff.toml": `${targetVersion ? `target-version = "${targetVersion}"\n` : ""}[lint]\nselect = ["UP"]\n`,
+          "app.py": APP,
+        },
+        config: "ruff.toml",
+        flagged,
+      });
+    },
+  );
 }
 
 test("a missing config names the path, the fix and what is not a fix", () => {
@@ -83,17 +90,21 @@ for (const { root, nested, flagged } of [
     { config: "sub/pyproject.toml", extending: {} },
     { config: "sub/ruff.toml", extending: { "sub/ruff.toml": 'extend = "pyproject.toml"\n' } },
   ]) {
-    test(`${config} keeps its own requires-python ${nested} over ${root} at the root`, () => {
-      assertActionAgreesWithDiscovery({
-        files: {
-          "pyproject.toml": pyproject(root),
-          "sub/pyproject.toml": pyproject(nested) + SELECT_UP,
-          "sub/app.py": APP,
-          ...extending,
-        },
-        config,
-        flagged,
-      });
-    });
+    test(
+      `${config} keeps its own requires-python ${nested} over ${root} at the root`,
+      withRuff,
+      () => {
+        assertActionAgreesWithDiscovery({
+          files: {
+            "pyproject.toml": pyproject(root),
+            "sub/pyproject.toml": pyproject(nested) + SELECT_UP,
+            "sub/app.py": APP,
+            ...extending,
+          },
+          config,
+          flagged,
+        });
+      },
+    );
   }
 }

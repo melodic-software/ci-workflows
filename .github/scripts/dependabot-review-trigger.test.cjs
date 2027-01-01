@@ -18,7 +18,11 @@ test("a review starts from the file on main when the checks have passed, also fo
     workflows: ["PR Require Checks"],
     types: ["completed"],
   });
-  assert.deepEqual(review.on.pull_request.types, ["labeled", "unlabeled", "ready_for_review"]);
+  const startsFromTheBranch = ["opened", "synchronize", "reopened"];
+  assert.deepEqual(
+    review.on.pull_request.types.filter((type) => startsFromTheBranch.includes(type)),
+    [],
+  );
 });
 
 test("the run title names the head commit, which the once-per-commit rule reads", () => {

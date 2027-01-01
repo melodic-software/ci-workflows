@@ -8,6 +8,7 @@ const test = require("node:test");
 
 const { runSelectModeStep } = require("../actions/check-managed-files/check.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const action = fs.readFileSync(
@@ -157,7 +158,9 @@ test("the action checks out the repository under check, in full, before the merg
   assert.ok(consumer >= 0, "consumer checkout step not found");
   assert.ok(consumer < at("Map the merge group to its pull requests"));
   assert.ok(consumer < at("Check out standards manifest source"));
-  const checkouts = steps.filter((s) => String(s.uses ?? "").startsWith("actions/checkout@"));
+  const checkouts = flattenSteps(steps).filter((s) =>
+    String(s.uses ?? "").startsWith("actions/checkout@"),
+  );
   assert.deepEqual(
     checkouts.map((s) => [s.name, s.if, s.with]),
     [
@@ -222,7 +225,9 @@ test("the last step removes every checkout the guard adds, also after a failure,
   assert.equal(last.if, `\${{ always() }}`);
   const workspace = makeTemporaryDirectory("managed-files-");
   fs.writeFileSync(path.join(workspace, "tracked"), "");
-  const checkouts = steps.map((s) => s.with?.path).filter(Boolean);
+  const checkouts = flattenSteps(steps)
+    .map((s) => s.with?.path)
+    .filter(Boolean);
   assert.ok(checkouts.length > 0);
   for (const checkout of checkouts) {
     fs.mkdirSync(path.join(workspace, checkout, ".github"), { recursive: true });

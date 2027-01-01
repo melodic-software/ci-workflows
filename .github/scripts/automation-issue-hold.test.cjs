@@ -72,8 +72,10 @@ const githubWith = (issue, others = []) => ({
     }
     return { repository: { issue: found } };
   },
+  paginate: async () => [],
   rest: {
     issues: {
+      createComment: async () => ({}),
       get: async ({ mediaType }) => ({
         data: {
           ...(mediaType?.format === "full" && { body_text: "Earlier  body\nshown" }),

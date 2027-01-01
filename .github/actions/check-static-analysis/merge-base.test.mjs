@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { makeBiomeStandards } from "./biome-fixture.mjs";
-import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { initFixtureRepo, withTool, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisBatch, runStaticAnalysisCheck } from "./run.mjs";
 import {
   createRepoSnapshot,
@@ -81,56 +81,64 @@ function shallowWorkspace(origin, dir, depth) {
   return git;
 }
 
-test("advancing origin/main fixes in untouched files do not fail biome or ruff on an in-flight PR", () => {
-  const { dir, gitEnv, m0 } = createDivergedRepo();
-  try {
-    const batch = runStaticAnalysisBatch({
-      tools: ["biome", "ruff"],
-      rootDir: dir,
-      standardsDir: makeBiomeStandards(),
-      mode: "auto",
-      baseRef: "main",
-      env: gitEnv,
-    });
-    assert.equal(batch.snapshot?.resolvedBaseRef, "refs/remotes/origin/main");
-    assert.equal(batch.snapshot?.diffBaseRef, m0);
-    assert.equal(batch.resultsByTool.biome.ok, true);
-    assert.deepEqual(batch.resultsByTool.biome.blockingFindings, []);
-    assert.equal(batch.resultsByTool.ruff.ok, true);
-    assert.deepEqual(batch.resultsByTool.ruff.blockingFindings, []);
-    assert.equal(batch.ok, true);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
+test(
+  "advancing origin/main fixes in untouched files do not fail biome or ruff on an in-flight PR",
+  withTool("ruff"),
+  () => {
+    const { dir, gitEnv, m0 } = createDivergedRepo();
+    try {
+      const batch = runStaticAnalysisBatch({
+        tools: ["biome", "ruff"],
+        rootDir: dir,
+        standardsDir: makeBiomeStandards(),
+        mode: "auto",
+        baseRef: "main",
+        env: gitEnv,
+      });
+      assert.equal(batch.snapshot?.resolvedBaseRef, "refs/remotes/origin/main");
+      assert.equal(batch.snapshot?.diffBaseRef, m0);
+      assert.equal(batch.resultsByTool.biome.ok, true);
+      assert.deepEqual(batch.resultsByTool.biome.blockingFindings, []);
+      assert.equal(batch.resultsByTool.ruff.ok, true);
+      assert.deepEqual(batch.resultsByTool.ruff.blockingFindings, []);
+      assert.equal(batch.ok, true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
 
-test("PR regressions on modified files still block when origin/main has moved forward", () => {
-  const { dir, gitEnv, git } = createDivergedRepo();
-  try {
-    writeFiles(dir, {
-      "src/pr.mjs": "export function regressed(x) { if (x == x) return x; debugger; }\n",
-      "scripts/pr.py": "import json\n\ndef keep():\n    return 2\n",
-    });
-    git("add", "src/pr.mjs", "scripts/pr.py");
-    const batch = runStaticAnalysisBatch({
-      tools: ["biome", "ruff"],
-      rootDir: dir,
-      standardsDir: makeBiomeStandards(),
-      mode: "auto",
-      baseRef: "main",
-      env: gitEnv,
-    });
-    assert.equal(batch.ok, false);
-    assert.equal(batch.resultsByTool.biome.ok, false);
-    assert.ok(batch.resultsByTool.biome.blockingFindings.length >= 1);
-    assert.ok(batch.resultsByTool.biome.blockingFindings.every((f) => f.file === "src/pr.mjs"));
-    assert.equal(batch.resultsByTool.ruff.ok, false);
-    assert.ok(batch.resultsByTool.ruff.blockingFindings.length >= 1);
-    assert.ok(batch.resultsByTool.ruff.blockingFindings.every((f) => f.file === "scripts/pr.py"));
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
+test(
+  "PR regressions on modified files still block when origin/main has moved forward",
+  withTool("ruff"),
+  () => {
+    const { dir, gitEnv, git } = createDivergedRepo();
+    try {
+      writeFiles(dir, {
+        "src/pr.mjs": "export function regressed(x) { if (x == x) return x; debugger; }\n",
+        "scripts/pr.py": "import json\n\ndef keep():\n    return 2\n",
+      });
+      git("add", "src/pr.mjs", "scripts/pr.py");
+      const batch = runStaticAnalysisBatch({
+        tools: ["biome", "ruff"],
+        rootDir: dir,
+        standardsDir: makeBiomeStandards(),
+        mode: "auto",
+        baseRef: "main",
+        env: gitEnv,
+      });
+      assert.equal(batch.ok, false);
+      assert.equal(batch.resultsByTool.biome.ok, false);
+      assert.ok(batch.resultsByTool.biome.blockingFindings.length >= 1);
+      assert.ok(batch.resultsByTool.biome.blockingFindings.every((f) => f.file === "src/pr.mjs"));
+      assert.equal(batch.resultsByTool.ruff.ok, false);
+      assert.ok(batch.resultsByTool.ruff.blockingFindings.length >= 1);
+      assert.ok(batch.resultsByTool.ruff.blockingFindings.every((f) => f.file === "scripts/pr.py"));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
 
 test("shallow synthetic PR merge commit resolves HEAD^1 when merge-base is absent, and grafted depth-1 falls back to resolvedBaseRef", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sa-shallow-merge-"));

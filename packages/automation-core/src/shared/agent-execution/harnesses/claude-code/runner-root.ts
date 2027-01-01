@@ -116,7 +116,6 @@ export function assertRunnerTempReadBlocked(): void {
   );
 }
 
-// Why: outside auto mode nothing checks what a shell command sends.
 const GITHUB_HOSTS: readonly string[] = Object.freeze(["github.com", "api.github.com"]);
 
 export function buildClaudeSettingsDocument(params: {
@@ -163,7 +162,6 @@ export function buildClaudeSettingsDocument(params: {
       defaultMode: params.permissionMode ?? "acceptEdits",
       deny: [...params.denyRules, ...readDenyRules(params.denyRead), ...readOnlyWriteDeny],
       disableBypassPermissionsMode: "disable",
-      // Why: the sandbox limits only the shell, and auto mode may let an edit outside the repository through.
       blockWritesOutsideWorkingDirectories: true,
       ...(params.blockOutsideReads ? { blockReadsOutsideWorkingDirectories: true } : {}),
     },

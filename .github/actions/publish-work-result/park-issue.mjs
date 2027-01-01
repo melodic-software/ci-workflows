@@ -1,7 +1,9 @@
+import { isTrustedAutomationBotComment, listIssueComments } from "#automation-core/code-hosting";
 import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
 import { setTodoStatus } from "../../scripts/issue-status.mjs";
 import { assignPerson, chooseNeededPerson } from "../../scripts/needed-person.mjs";
+import { commentsSinceBuildLabel } from "../../scripts/work-failure-markers.mjs";
 import { readTrustedList } from "../check-trusted-trigger/trusted-actors.mjs";
 
 export async function removeBuildLabel({ github, context, core, issueNumber }) {
@@ -21,7 +23,7 @@ export async function removeBuildLabel({ github, context, core, issueNumber }) {
   }
 }
 
-export async function readBuildLabelAdditions({ github, context, core, issueNumber }) {
+async function readBuildLabelAdditions({ github, context, core, issueNumber }) {
   try {
     const events = await github.paginate(github.rest.issues.listEvents, {
       ...context.repo,
@@ -37,6 +39,14 @@ export async function readBuildLabelAdditions({ github, context, core, issueNumb
     );
     return [];
   }
+}
+
+export async function readBotCommentsOnOrder({ github, context, core, issueNumber }) {
+  const comments = await listIssueComments({ github, repo: context.repo, issueNumber });
+  const additions = await readBuildLabelAdditions({ github, context, core, issueNumber });
+  return commentsSinceBuildLabel(comments, additions)
+    .filter((comment) => isTrustedAutomationBotComment(comment))
+    .map((comment) => comment.body || "");
 }
 
 async function readStarter(options) {

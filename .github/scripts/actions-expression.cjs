@@ -25,6 +25,7 @@ const CONTEXTS = [
   "inputs",
   "job",
   "jobs",
+  "matrix",
   "needs",
   "runner",
   "steps",

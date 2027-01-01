@@ -6,6 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const { evaluate } = require("./actions-expression.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const read = (file) =>
@@ -63,7 +64,7 @@ test("jobs that need only the commit history download no old file contents", () 
   const filters = (file) =>
     Object.fromEntries(
       Object.entries(read(file).jobs).flatMap(([id, job]) =>
-        (job.steps ?? [])
+        flattenSteps(job.steps)
           .filter((step) => step.with?.["fetch-depth"] === 0)
           .map((step) => [id, step.with.filter ?? ""]),
       ),

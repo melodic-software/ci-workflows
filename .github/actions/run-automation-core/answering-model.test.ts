@@ -39,7 +39,7 @@ async function review(events: readonly object[]) {
   writeFileSync(promptPath, "Review.");
   const request = {
     command: "invoke-agent-adapter",
-    workspaceDir: process.cwd(),
+    workspaceDir: dir,
     stage: "code-review",
     runProcess: async () => ({
       exitCode: 0,
@@ -52,7 +52,7 @@ async function review(events: readonly object[]) {
       model: "requested-model",
       promptPath,
       outputDir: path.join(dir, "out"),
-      workingDir: process.cwd(),
+      workingDir: dir,
       allowedTools: ["Read"],
     },
   };

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { initFixtureRepo, writeFiles, writeStandards } from "./git-fixture.mjs";
+import { initFixtureRepo, withTool, writeFiles, writeStandards } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { parseRequiresPythonTargetVersion, resolveRuffInvocation } from "./tools/ruff.mjs";
 
@@ -54,91 +54,101 @@ test("ruff without a ruff on PATH runs the version the ruff action pins", (t) =>
   assert.deepEqual(resolveRuffInvocation(bin, "", { PATH: bin }).cmd, ["uvx", `ruff@${pinned}`]);
 });
 
-test("ruff derives --target-version from pyproject.toml unless config chain sets target-version", (t) => {
-  const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-pyver-"));
-  const sharedBaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-ext-"));
-  t.after(() => {
-    fs.rmSync(repoDir, { recursive: true, force: true });
-    fs.rmSync(sharedBaseDir, { recursive: true, force: true });
-  });
-  writeFiles(repoDir, {
-    "pyproject.toml": '[project]\nname = "demo"\nrequires-python = ">=3.14"\n',
-    "ruff.toml": '[lint]\nselect = ["I"]\n',
-  });
-  assert.equal(resolveRuffInvocation(repoDir, "", process.env).targetVersion, "py314");
-
-  for (const spelling of [
-    'target-version = "py310"\n',
-    '"target-version" = "py310"\n',
-    "'target-version' = 'py310'\n",
-    'target-version = """py310"""\n',
-  ]) {
-    writeFiles(repoDir, { "ruff.toml": `${spelling}[lint]\nselect = ["I"]\n` });
-    assert.equal(resolveRuffInvocation(repoDir, "", process.env).targetVersion, "", spelling);
-  }
-
-  writeFiles(sharedBaseDir, { "base.toml": 'target-version = "py310"\n[lint]\nselect = ["I"]\n' });
-  for (const [extendSpec, customEnv] of [
-    [`"$\{RUFF_BASE}/base.toml"`, { ...process.env, RUFF_BASE: sharedBaseDir }],
-    ['"$RUFF_BASE/base.toml"', { ...process.env, RUFF_BASE: sharedBaseDir }],
-    ['"~/base.toml"', { ...process.env, HOME: sharedBaseDir }],
-  ]) {
-    writeFiles(repoDir, { "ruff.toml": `extend = ${extendSpec}\n` });
-    assert.equal(resolveRuffInvocation(repoDir, "", customEnv).targetVersion, "", extendSpec);
-  }
-
-  fs.rmSync(path.join(repoDir, "ruff.toml"));
-  writeFiles(repoDir, {
-    "pyproject.toml":
-      '[project]\nname = "demo"\nrequires-python = ">=3.14"\n\n[tool.ruff.lint]\nselect = ["I"]\n',
-  });
-  const fromPyproject = resolveRuffInvocation(repoDir, "", process.env);
-  assert.equal(fromPyproject.configPath, path.join(repoDir, "pyproject.toml"));
-  assert.equal(fromPyproject.targetVersion, "");
-});
-
-test("ruff honors consumer requires-python for stdlib import sorting and respects explicit target-version", () => {
-  const { dir, gitEnv } = initFixtureRepo({
-    "pyproject.toml": '[project]\nname = "demo"\nrequires-python = ">=3.14"\n',
-    "ruff.toml": '[lint]\nselect = ["I"]\n',
-    "scripts/app.py": "import json\n\nprint(json)\n",
-  });
-  try {
-    fs.writeFileSync(
-      path.join(dir, "scripts", "app.py"),
-      "import annotationlib\nimport json\nimport tomllib\n\nprint(annotationlib, json, tomllib)\n",
-      "utf8",
-    );
-    execFileSync("git", ["add", "scripts/app.py"], { cwd: dir, env: gitEnv });
-
-    const matched = runStaticAnalysisCheck({
-      tool: "ruff",
-      rootDir: dir,
-      mode: "auto",
-      baseRef: "HEAD",
-      env: gitEnv,
+test(
+  "ruff derives --target-version from pyproject.toml unless config chain sets target-version",
+  withTool("ruff"),
+  (t) => {
+    const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-pyver-"));
+    const sharedBaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-ext-"));
+    t.after(() => {
+      fs.rmSync(repoDir, { recursive: true, force: true });
+      fs.rmSync(sharedBaseDir, { recursive: true, force: true });
     });
-    assert.equal(matched.ok, true);
-    assert.deepEqual(matched.blockingFindings, []);
-
-    fs.writeFileSync(
-      path.join(dir, "ruff.toml"),
-      '"target-version" = "py310"\n[lint]\nselect = ["I"]\n',
-      "utf8",
-    );
-    const overridden = runStaticAnalysisCheck({
-      tool: "ruff",
-      rootDir: dir,
-      mode: "auto",
-      baseRef: "HEAD",
-      env: gitEnv,
+    writeFiles(repoDir, {
+      "pyproject.toml": '[project]\nname = "demo"\nrequires-python = ">=3.14"\n',
+      "ruff.toml": '[lint]\nselect = ["I"]\n',
     });
-    assert.equal(overridden.ok, false);
-    assert.ok(overridden.blockingFindings.some((f) => f.code === "I001"));
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
+    assert.equal(resolveRuffInvocation(repoDir, "", process.env).targetVersion, "py314");
+
+    for (const spelling of [
+      'target-version = "py310"\n',
+      '"target-version" = "py310"\n',
+      "'target-version' = 'py310'\n",
+      'target-version = """py310"""\n',
+    ]) {
+      writeFiles(repoDir, { "ruff.toml": `${spelling}[lint]\nselect = ["I"]\n` });
+      assert.equal(resolveRuffInvocation(repoDir, "", process.env).targetVersion, "", spelling);
+    }
+
+    writeFiles(sharedBaseDir, {
+      "base.toml": 'target-version = "py310"\n[lint]\nselect = ["I"]\n',
+    });
+    for (const [extendSpec, customEnv] of [
+      [`"$\{RUFF_BASE}/base.toml"`, { ...process.env, RUFF_BASE: sharedBaseDir }],
+      ['"$RUFF_BASE/base.toml"', { ...process.env, RUFF_BASE: sharedBaseDir }],
+      ['"~/base.toml"', { ...process.env, HOME: sharedBaseDir }],
+    ]) {
+      writeFiles(repoDir, { "ruff.toml": `extend = ${extendSpec}\n` });
+      assert.equal(resolveRuffInvocation(repoDir, "", customEnv).targetVersion, "", extendSpec);
+    }
+
+    fs.rmSync(path.join(repoDir, "ruff.toml"));
+    writeFiles(repoDir, {
+      "pyproject.toml":
+        '[project]\nname = "demo"\nrequires-python = ">=3.14"\n\n[tool.ruff.lint]\nselect = ["I"]\n',
+    });
+    const fromPyproject = resolveRuffInvocation(repoDir, "", process.env);
+    assert.equal(fromPyproject.configPath, path.join(repoDir, "pyproject.toml"));
+    assert.equal(fromPyproject.targetVersion, "");
+  },
+);
+
+test(
+  "ruff honors consumer requires-python for stdlib import sorting and respects explicit target-version",
+  withTool("ruff"),
+  () => {
+    const { dir, gitEnv } = initFixtureRepo({
+      "pyproject.toml": '[project]\nname = "demo"\nrequires-python = ">=3.14"\n',
+      "ruff.toml": '[lint]\nselect = ["I"]\n',
+      "scripts/app.py": "import json\n\nprint(json)\n",
+    });
+    try {
+      fs.writeFileSync(
+        path.join(dir, "scripts", "app.py"),
+        "import annotationlib\nimport json\nimport tomllib\n\nprint(annotationlib, json, tomllib)\n",
+        "utf8",
+      );
+      execFileSync("git", ["add", "scripts/app.py"], { cwd: dir, env: gitEnv });
+
+      const matched = runStaticAnalysisCheck({
+        tool: "ruff",
+        rootDir: dir,
+        mode: "auto",
+        baseRef: "HEAD",
+        env: gitEnv,
+      });
+      assert.equal(matched.ok, true);
+      assert.deepEqual(matched.blockingFindings, []);
+
+      fs.writeFileSync(
+        path.join(dir, "ruff.toml"),
+        '"target-version" = "py310"\n[lint]\nselect = ["I"]\n',
+        "utf8",
+      );
+      const overridden = runStaticAnalysisCheck({
+        tool: "ruff",
+        rootDir: dir,
+        mode: "auto",
+        baseRef: "HEAD",
+        env: gitEnv,
+      });
+      assert.equal(overridden.ok, false);
+      assert.ok(overridden.blockingFindings.some((f) => f.code === "I001"));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
 
 const FORMATTED = 'x = {"a": 1}\n';
 const UNFORMATTED = "x = {  'a':1 }\n";
@@ -169,10 +179,16 @@ function runNamedFix({ message }, { dir, env }) {
   execFileSync("bash", ["-c", command], { cwd: dir, env, stdio: "pipe" });
 }
 
-test("ruff reports an unformatted file as the rule format, and a formatted file passes", (t) => {
-  const { run } = checkFormatFixture(t, { files: { "bad.py": UNFORMATTED, "good.py": FORMATTED } });
-  assert.deepEqual(blockedRules(run()), ["bad.py format"]);
-});
+test(
+  "ruff reports an unformatted file as the rule format, and a formatted file passes",
+  withTool("ruff"),
+  (t) => {
+    const { run } = checkFormatFixture(t, {
+      files: { "bad.py": UNFORMATTED, "good.py": FORMATTED },
+    });
+    assert.deepEqual(blockedRules(run()), ["bad.py format"]);
+  },
+);
 
 function notebook(...sources) {
   const cell = { cell_type: "code", metadata: {}, outputs: [], execution_count: null };
@@ -180,111 +196,135 @@ function notebook(...sources) {
   return JSON.stringify({ cells, metadata: {}, nbformat: 4, nbformat_minor: 5 });
 }
 
-test("ruff judges stubs and notebooks too", (t) => {
+test("ruff judges stubs and notebooks too", withTool("ruff"), (t) => {
   const { run } = checkFormatFixture(t, {
     files: { "a.pyi": "x : int\n", "b.ipynb": notebook(UNFORMATTED) },
   });
   assert.deepEqual(new Set(blockedRules(run())), new Set(["a.pyi format", "b.ipynb format"]));
 });
 
-test("ruff names the cell of a notebook finding, and no line of the notebook file", (t) => {
-  const { run } = checkFormatFixture(t, {
-    files: { "a.ipynb": notebook("x = 1\nprint(missing)", "print(missing)") },
-  });
-  assert.deepEqual(
-    run().blockingFindings.map(({ code, line, message }) => [code, line, message]),
-    [
-      ["F821", undefined, "cell 1, line 2: Undefined name `missing`"],
-      ["F821", undefined, "cell 2, line 1: Undefined name `missing`"],
-    ],
-  );
-});
-
-test("the fix that the format finding names clears it, with the settings that judged the file", (t) => {
-  const singleQuotes = '[format]\nquote-style = "single"\n';
-  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-std-"));
-  t.after(() => fs.rmSync(standardsDir, { recursive: true, force: true }));
-  writeStandards(standardsDir, { "ruff.toml": singleQuotes });
-
-  for (const { files, standards } of [
-    { files: {} },
-    { files: { "ruff.toml": singleQuotes } },
-    {
-      files: {
-        "ruff.toml": singleQuotes,
-        "pyproject.toml": '[project]\nrequires-python = ">=3.14"\n',
-      },
-    },
-    { files: {}, standards: standardsDir },
-  ]) {
-    const fixture = checkFormatFixture(t, {
-      files: {
-        ...files,
-        "app.py": `${UNFORMATTED}try:\n    pass\nexcept (OSError, ValueError):\n    pass\n`,
-      },
-      standardsDir: standards,
-      env: standards ? { STANDARDS_DIR: standards } : {},
+test(
+  "ruff names the cell of a notebook finding, and no line of the notebook file",
+  withTool("ruff"),
+  (t) => {
+    const { run } = checkFormatFixture(t, {
+      files: { "a.ipynb": notebook("x = 1\nprint(missing)", "print(missing)") },
     });
+    assert.deepEqual(
+      run().blockingFindings.map(({ code, line, message }) => [code, line, message]),
+      [
+        ["F821", undefined, "cell 1, line 2: Undefined name `missing`"],
+        ["F821", undefined, "cell 2, line 1: Undefined name `missing`"],
+      ],
+    );
+  },
+);
+
+test(
+  "the fix that the format finding names clears it, with the settings that judged the file",
+  withTool("ruff"),
+  (t) => {
+    const singleQuotes = '[format]\nquote-style = "single"\n';
+    const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-std-"));
+    t.after(() => fs.rmSync(standardsDir, { recursive: true, force: true }));
+    writeStandards(standardsDir, { "ruff.toml": singleQuotes });
+
+    for (const { files, standards } of [
+      { files: {} },
+      { files: { "ruff.toml": singleQuotes } },
+      {
+        files: {
+          "ruff.toml": singleQuotes,
+          "pyproject.toml": '[project]\nrequires-python = ">=3.14"\n',
+        },
+      },
+      { files: {}, standards: standardsDir },
+    ]) {
+      const fixture = checkFormatFixture(t, {
+        files: {
+          ...files,
+          "app.py": `${UNFORMATTED}try:\n    pass\nexcept (OSError, ValueError):\n    pass\n`,
+        },
+        standardsDir: standards,
+        env: standards ? { STANDARDS_DIR: standards } : {},
+      });
+      const [finding] = fixture.run().blockingFindings;
+      assert.equal(finding.code, "format");
+      runNamedFix(finding, fixture);
+      assert.deepEqual(fixture.run().blockingFindings, []);
+    }
+  },
+);
+
+test(
+  "the fix that the format finding names formats a file whose name the shell would split or expand",
+  withTool("ruff"),
+  (t) => {
+    const name = "it's $(touch injected);my file.py";
+    const fixture = checkFormatFixture(t, { files: { [name]: UNFORMATTED } });
     const [finding] = fixture.run().blockingFindings;
-    assert.equal(finding.code, "format");
     runNamedFix(finding, fixture);
     assert.deepEqual(fixture.run().blockingFindings, []);
-  }
-});
+    assert.equal(fs.existsSync(path.join(fixture.dir, "injected")), false);
+  },
+);
 
-test("the fix that the format finding names formats a file whose name the shell would split or expand", (t) => {
-  const name = "it's $(touch injected);my file.py";
-  const fixture = checkFormatFixture(t, { files: { [name]: UNFORMATTED } });
-  const [finding] = fixture.run().blockingFindings;
-  runNamedFix(finding, fixture);
-  assert.deepEqual(fixture.run().blockingFindings, []);
-  assert.equal(fs.existsSync(path.join(fixture.dir, "injected")), false);
-});
+test(
+  "ruff auto mode blocks a file that became unformatted, and not one that already was",
+  withTool("ruff"),
+  (t) => {
+    const { run } = checkFormatFixture(t, {
+      files: { "old.py": UNFORMATTED, "edited.py": FORMATTED, "untouched.py": UNFORMATTED },
+      changes: {
+        "old.py": `${UNFORMATTED}y  = 2\n`,
+        "edited.py": UNFORMATTED,
+        "new.py": UNFORMATTED,
+      },
+      mode: "auto",
+    });
+    const result = run();
+    assert.deepEqual(blockedRules(result), ["edited.py format", "new.py format"]);
+    assert.deepEqual(
+      result.advisoryFindings.map(({ file }) => file),
+      ["old.py"],
+    );
+  },
+);
 
-test("ruff auto mode blocks a file that became unformatted, and not one that already was", (t) => {
-  const { run } = checkFormatFixture(t, {
-    files: { "old.py": UNFORMATTED, "edited.py": FORMATTED, "untouched.py": UNFORMATTED },
-    changes: {
-      "old.py": `${UNFORMATTED}y  = 2\n`,
-      "edited.py": UNFORMATTED,
-      "new.py": UNFORMATTED,
-    },
-    mode: "auto",
-  });
-  const result = run();
-  assert.deepEqual(blockedRules(result), ["edited.py format", "new.py format"]);
-  assert.deepEqual(
-    result.advisoryFindings.map(({ file }) => file),
-    ["old.py"],
-  );
-});
+test(
+  "ruff does not judge the format of a file that the config excludes from formatting",
+  withTool("ruff"),
+  (t) => {
+    const { run } = checkFormatFixture(t, {
+      files: {
+        "ruff.toml": '[format]\nexclude = ["quoted/**"]\n',
+        "quoted/upstream.py": "print( missing )\n",
+        "app.py": UNFORMATTED,
+      },
+    });
+    assert.deepEqual(blockedRules(run()), ["quoted/upstream.py F821", "app.py format"]);
+  },
+);
 
-test("ruff does not judge the format of a file that the config excludes from formatting", (t) => {
-  const { run } = checkFormatFixture(t, {
-    files: {
-      "ruff.toml": '[format]\nexclude = ["quoted/**"]\n',
-      "quoted/upstream.py": "print( missing )\n",
-      "app.py": UNFORMATTED,
-    },
-  });
-  assert.deepEqual(blockedRules(run()), ["quoted/upstream.py F821", "app.py format"]);
-});
-
-test("ruff passes when its config or its default excludes cover every scanned file", (t) => {
-  for (const { files, changed } of [
-    { files: { "ruff.toml": 'exclude = ["generated/**"]\n' }, changed: "generated/a.py" },
-    { files: {}, changed: "dist/release.py" },
-  ]) {
-    for (const mode of ["auto", "enforcing"]) {
-      const { run } = checkFormatFixture(t, {
-        files: { ...files, [changed]: FORMATTED },
-        changes: { [changed]: UNFORMATTED },
-        mode,
-      });
-      assert.equal(run().ok, true, `${mode} ${changed}`);
+test(
+  "ruff passes when its config or its default excludes cover every scanned file",
+  withTool("ruff"),
+  (t) => {
+    for (const { files, changed } of [
+      { files: { "ruff.toml": 'exclude = ["generated/**"]\n' }, changed: "generated/a.py" },
+      { files: {}, changed: "dist/release.py" },
+    ]) {
+      for (const mode of ["auto", "enforcing"]) {
+        const { run } = checkFormatFixture(t, {
+          files: { ...files, [changed]: FORMATTED },
+          changes: { [changed]: UNFORMATTED },
+          mode,
+        });
+        assert.equal(run().ok, true, `${mode} ${changed}`);
+      }
     }
-  }
-});
+  },
+);
 
 test("a disabled ruff toggle also turns the format pass off", (t) => {
   const { run } = checkFormatFixture(t, {
@@ -294,7 +334,7 @@ test("a disabled ruff toggle also turns the format pass off", (t) => {
   assert.equal(run(), undefined);
 });
 
-test("ruff reports a syntax error once, not again from the format pass", (t) => {
+test("ruff reports a syntax error once, not again from the format pass", withTool("ruff"), (t) => {
   const { run } = checkFormatFixture(t, { files: { "app.py": "def (\n" } });
   const findings = run().blockingFindings.map(
     ({ code, line, message }) => `${code} ${String(line)} ${message}`,
@@ -303,7 +343,7 @@ test("ruff reports a syntax error once, not again from the format pass", (t) => 
   assert.deepEqual(findings, [...new Set(findings)]);
 });
 
-test("ruff reports an unreadable file once, whichever pass sees it", (t) => {
+test("ruff reports an unreadable file once, whichever pass sees it", withTool("ruff"), (t) => {
   const unreadable = Buffer.from([0x78, 0xff]);
   for (const { files, expected, name = "app.py" } of [
     { files: {}, expected: ["app.py E902"] },
@@ -315,11 +355,15 @@ test("ruff reports an unreadable file once, whichever pass sees it", (t) => {
   }
 });
 
-test("ruff auto mode passes a change that repairs a syntax error on the base", (t) => {
-  const { run } = checkFormatFixture(t, {
-    files: { "app.py": "def (\n" },
-    changes: { "app.py": FORMATTED },
-    mode: "auto",
-  });
-  assert.equal(run().ok, true);
-});
+test(
+  "ruff auto mode passes a change that repairs a syntax error on the base",
+  withTool("ruff"),
+  (t) => {
+    const { run } = checkFormatFixture(t, {
+      files: { "app.py": "def (\n" },
+      changes: { "app.py": FORMATTED },
+      mode: "auto",
+    });
+    assert.equal(run().ok, true);
+  },
+);

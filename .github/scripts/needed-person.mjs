@@ -5,7 +5,6 @@ export async function assignPerson({ github, context, core, issueNumber, login }
       issue_number: issueNumber,
       assignees: [login],
     });
-    // Why: GitHub drops an assignee without access and still answers with success.
     if (data.assignees.some((assignee) => assignee.login.toLowerCase() === login.toLowerCase())) {
       return true;
     }

@@ -87,7 +87,6 @@ async function rollbackAttachments(
   { attachmentStore: store, record, mayBeRepeated, onEvent }: PersistSubmissionContext,
   stored: readonly StoredFeedbackAttachment[],
 ): Promise<void> {
-  // Invariant: an entry keeps its pictures, and an earlier try with this id may have stored the entry.
   if (!store || stored.length === 0 || mayBeRepeated) return;
   if (typeof store.delete !== "function") {
     emitAuditSafe(onEvent, {

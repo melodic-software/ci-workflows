@@ -80,7 +80,6 @@ export function resolveClaudeAllowRules(
   invocation: Pick<AgentInvocation, "allowedTools" | "permissionMode" | "sandbox">,
 ): readonly string[] {
   const rules = resolveClaudeTools(invocation.allowedTools);
-  // Why: a rule for some commands, such as Bash(curl *), skips the auto mode check. Measured with Claude Code 2.1.358.
   return opensAllHosts(invocation) ? rules.filter((rule) => !isShellTool(rule)) : rules;
 }
 
@@ -111,7 +110,6 @@ function loadsWeb(
   );
 }
 
-// Why: the sandbox reads no wildcard inside an address, so it refuses the shell only the names and the full addresses. The runner's firewall refuses it the ranges.
 export const WEB_DENY_RULES: readonly string[] = Object.freeze([
   "Agent(web-fetch)",
   ...[
@@ -138,7 +136,6 @@ function withCheckedWeb(invocation: AgentInvocation): AgentInvocation {
   const problems = [
     ...(mode === "auto" ? [] : [`permission mode "${mode}"`]),
     ...(allowed.length === 0 ? [] : [`allowedTools ${allowed.join(", ")}`]),
-    // Why: the credential scrub that protects an unsandboxed shell turns auto mode off.
     ...(loadsShell(invocation) && invocation.sandbox.mode === "external"
       ? ["a shell without the sandbox"]
       : []),

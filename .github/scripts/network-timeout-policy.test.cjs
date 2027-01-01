@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const root = path.join(__dirname, "..", "..");
@@ -67,7 +68,7 @@ test("every shared-installer consumer caches its verified release asset", () => 
       installs,
       `${dir}: every install-release.sh step must set ASSET_CACHE_DIR`,
     );
-    const steps = parseWorkflow(content).runs.steps;
+    const steps = flattenSteps(parseWorkflow(content).runs.steps);
     assert.ok(
       steps.every((step) => !String(step.uses ?? "").startsWith("actions/cache@")),
       `${dir}: the combined actions/cache step saves on every ref`,

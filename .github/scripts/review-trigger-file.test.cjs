@@ -39,6 +39,19 @@ test("a review workflow with pull_request_target may have no checkout and no run
   }
 });
 
+test("a step in a parallel group is limited too, and counts in the step number", () => {
+  const grouped = (...steps) =>
+    workflow(
+      TARGET,
+      `parallel:\n${steps.map((step) => `          - ${step}\n`).join("")}      - run: 'true'`,
+    );
+  assert.deepEqual(findForbiddenSteps(grouped(CLEAN, "run: 'true'", "uses: actions/checkout@v7")), [
+    "job resolve, step 3: a `run:` step",
+    "job resolve, step 4: a checkout",
+    "job resolve, step 5: a `run:` step",
+  ]);
+});
+
 test("each way to write the trigger counts, and pull_request alone is not limited", () => {
   for (const [on, count] of [
     ["  pull_request_target:", 1],

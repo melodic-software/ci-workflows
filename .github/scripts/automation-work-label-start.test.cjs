@@ -108,7 +108,7 @@ test("a labeled issue waits at the limit and takes the next free slot", async ()
   const full = await queue(labeled(), { MAX_CONCURRENT: "1" }, options([workPull(3)]));
   const waiting = await allocate(full);
   assert.equal(waiting.selected, "");
-  assert.match(waiting.log, /#7: conwip-limit-reached/u);
+  assert.match(waiting.log, /#7: conwip-ceiling-reached/u);
   const free = await queue(labeled(), { MAX_CONCURRENT: "1" }, options([]));
   assert.deepEqual(numbersOf(free), [7]);
   assert.equal((await allocate(free)).selected, "7");
