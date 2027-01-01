@@ -123,18 +123,34 @@ const readTimeoutMs = (raw: unknown): number | undefined =>
 const isTrueFlag = (value: unknown): boolean => typeof value === "boolean" && value;
 const isFalseFlag = (value: unknown): boolean => typeof value === "boolean" && !value;
 
+function readCheckToolsDir(): readonly string[] {
+  const dir = readTrimmedString(process.env.AUTOMATION_CHECK_TOOLS_DIR);
+  return path.isAbsolute(dir) ? [dir] : [];
+}
+
+function readLock(
+  payload: InvokePayload,
+  harness: string,
+): Pick<RunAgentPipelineInput, "lockFileCommands" | "isolationLockDirs"> {
+  const ownDirs = harness === "gemini" ? readCheckToolsDir() : [];
+  return {
+    lockFileCommands:
+      parseStrictBoolean(payload.lockFileCommands, "lockFileCommands") ??
+      (ownDirs.length > 0 ? true : undefined),
+    isolationLockDirs: nonEmptyList([...toStringArray(payload.isolationLockDirs), ...ownDirs]),
+  };
+}
+
 function readSandboxPolicy(
   payload: InvokePayload,
   workingDir: string,
   harness: string,
 ): SandboxPolicy {
   const isExternal = payload.sandboxMode === "external" || isFalseFlag(payload.sandbox);
-  const checkToolsDir =
-    harness === "claude-code" ? readTrimmedString(process.env.AUTOMATION_CHECK_TOOLS_DIR) : "";
   const readOnlyPaths = [
     ...new Set([
       ...toStringArray(payload.readOnlyPaths),
-      ...(checkToolsDir !== "" && path.isAbsolute(checkToolsDir) ? [checkToolsDir] : []),
+      ...(harness === "claude-code" ? readCheckToolsDir() : []),
     ]),
   ];
   return { workspaceDir: workingDir, readOnlyPaths, mode: isExternal ? "external" : "bwrap" };
@@ -218,10 +234,9 @@ function readPipelineInput(
     writeLogFile: isTrueFlag(payload.writeLogFile),
     writeTranscriptJson: isTrueFlag(payload.writeTranscriptJson),
     verifyIsolation: parseStrictBoolean(payload.verifyIsolation, "verifyIsolation") ?? false,
-    lockFileCommands: parseStrictBoolean(payload.lockFileCommands, "lockFileCommands"),
+    ...readLock(payload, selected.harness),
     managedSettingsPath: nonEmptyString(payload.managedSettingsPath),
     cliDir: resolveCliDir(payload),
-    isolationLockDirs: nonEmptyList(toStringArray(payload.isolationLockDirs)),
     exportPatchOnSuccess:
       typeof payload.exportPatchOnSuccess === "boolean" ? payload.exportPatchOnSuccess : undefined,
     processExecutor: ctx.runProcess,

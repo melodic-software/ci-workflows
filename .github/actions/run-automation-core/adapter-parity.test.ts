@@ -113,8 +113,11 @@ async function invokeCase(params: {
 }
 
 test("a harness that cannot limit reads starts with the check tools and gives them to its shell", async () => {
-  const AUTOMATION_CHECK_TOOLS_DIR = "/opt/check-tools";
-  const env = { METERED_API_KEYS_ENABLED: "true", AUTOMATION_CHECK_TOOLS_DIR };
+  const AUTOMATION_CHECK_TOOLS_DIR = makeTemporaryDirectory("check-tools-");
+  const programs = makeTemporaryDirectory("adapter-programs-");
+  fs.writeFileSync(path.join(programs, "bwrap"), "#!/bin/sh\n", { mode: 0o755 });
+  const PATH = `${programs}${path.delimiter}${process.env.PATH}`;
+  const env = { METERED_API_KEYS_ENABLED: "true", AUTOMATION_CHECK_TOOLS_DIR, PATH };
   const shared = { credentialKind: "api-key", toolProfile: "workspace-edit" };
   const codex = { ...shared, providerId: "openai", harness: "codex", model: "gpt-5.4" };
   const { seenCommand, seenCodexConfig } = await invokeCase({
@@ -138,7 +141,10 @@ test("a harness that cannot limit reads starts with the check tools and gives th
     stage: "work-implementation",
     events: [],
   });
-  assert.equal(gemini.seenCommand, "gemini");
+  assert.equal(gemini.seenCommand, "bwrap");
+  assert.ok(gemini.seenArgs.includes("gemini"));
+  const readOnly = ["--ro-bind", AUTOMATION_CHECK_TOOLS_DIR, AUTOMATION_CHECK_TOOLS_DIR];
+  assert.ok(gemini.seenArgs.join("\n").includes(readOnly.join("\n")));
 
   await assert.rejects(
     invokeCase({

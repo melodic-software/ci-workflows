@@ -173,6 +173,7 @@ function resolveOption(
 function hasShell(resolved: Readonly<Record<string, string>>): boolean {
   const profile = resolved["tool-profile"];
   if (profile) return PROFILES_WITH_SHELL.has(profile);
+  if (/^\s*(?:Bash|shell)\s*$/imu.test(resolved["disallowed-tools"] ?? "")) return false;
   return /\bBash\b|^\s*shell\s*$/imu.test(
     `${resolved.tools ?? ""}\n${resolved["allowed-tools"] ?? ""}`,
   );

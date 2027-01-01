@@ -120,6 +120,8 @@ test("has-shell names the options that give the agent a shell, and the profile w
   assert.equal(hasShell({ tools: "Read\nBash", "allowed-tools": "Read" }), "true");
   assert.equal(hasShell({ "allowed-tools": "Read\nBash(git log:*)" }), "true");
   assert.equal(hasShell({ tools: "read\nshell" }), "true");
+  assert.equal(hasShell({ tools: "Read\nBash", "disallowed-tools": "Bash" }), undefined);
+  assert.equal(hasShell({ tools: "Read\nBash", "disallowed-tools": "Bash(rm:*)" }), "true");
   for (const [profile, { allow }] of Object.entries(TOOL_PROFILE_PERMISSIONS)) {
     const expected = allow.includes("shell") ? "true" : undefined;
     assert.equal(hasShell({ "tool-profile": profile }), expected, profile);
