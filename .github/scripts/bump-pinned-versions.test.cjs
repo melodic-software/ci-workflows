@@ -333,6 +333,33 @@ test("issues outside the line are touched only after a full run that got through
     assert.equal(groups.with[name], `\${{ needs.bump.outputs.${name} }}`);
 });
 
+test("no process of the engine step holds the variables that request an OIDC token", () => {
+  const engineStep = readYaml("actions/bump-versions/action.yml").runs.steps.find(
+    (candidate) => candidate.id === "run",
+  );
+  const folder = makeTemporaryDirectory("bump-engine-");
+  const findHolders = [
+    "pid=$$",
+    "while ((pid > 1)); do",
+    '  if grep -qa oidc-marker "/proc/$pid/environ"; then echo "holder=$pid" >>"$GITHUB_OUTPUT"; fi',
+    '  if ((pid == TOP)); then echo "reached=top" >>"$GITHUB_OUTPUT"; exit 0; fi',
+    `  pid="$(awk '{ print $4 }' "/proc/$pid/stat")"`,
+    "done",
+  ].join("\n");
+  fs.writeFileSync(path.join(folder, "run.sh"), findHolders);
+  const holders = (command) => {
+    fs.writeFileSync(path.join(folder, "step.sh"), command);
+    return runBash(["-e", path.join(folder, "step.sh")], {
+      ACTIONS_ID_TOKEN_REQUEST_TOKEN: "oidc-marker",
+      ACTIONS_ID_TOKEN_REQUEST_URL: "oidc-marker",
+      GITHUB_ACTION_PATH: folder,
+      TOP: String(process.pid),
+    }).outputs;
+  };
+  assert.deepEqual(holders(engineStep.run), { reached: "top" });
+  assert.notEqual(holders('bash "$GITHUB_ACTION_PATH/run.sh"').holder, undefined);
+});
+
 test("output-mode applies only to report-outside-line while broken-run failure alerts always remain issues", () => {
   const failureStep = step(report, FAILURE_STEP);
   const groupsStep = step(report, GROUPS_STEP);
