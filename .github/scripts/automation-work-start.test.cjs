@@ -26,16 +26,23 @@ const assigned = (assignee, assigner) => ({
   assigner: { login: assigner },
 });
 
-function fakeGithub({ issue = {}, events = [], patch } = {}) {
+function fakeGithub({ issue = {}, events = [], patch, pinned } = {}) {
   const writes = [];
   const warnings = [];
   const current = { state: "open", assignees: [], ...issue };
   const github = {
     request: async (route, request) => {
       if (route.startsWith("GET")) return { data: current };
+      if (route.startsWith("DELETE")) {
+        writes.push(["unpin", request.comment_id]);
+        return {};
+      }
       writes.push(["status", request.status]);
       return patch ? patch() : { data: { status: { name: request.status } } };
     },
+    graphql: async () => ({
+      repository: { issue: { pinnedIssueComment: pinned ? { issueComment: pinned } : null } },
+    }),
     paginate: async () => events,
     rest: {
       issues: {
@@ -75,6 +82,22 @@ test("the start removes the person the App assigned and keeps the one somebody e
   });
   await dispatch("work:start-issue", fake);
   assert.deepEqual(fake.writes.at(-1), ["unassign", ["ours"]]);
+  assert.deepEqual(fake.warnings, []);
+});
+
+test("an order answers the open request, so the start unpins it", async () => {
+  const pinned = {
+    fullDatabaseId: "501",
+    body: "<!-- automation-work-triage -->\n## Action required",
+    author: { __typename: "Bot", login: "melodic-automation-lanes" },
+  };
+  const issue = { assignees: [{ login: "ours" }] };
+  const fake = fakeGithub({ issue, events: [assigned("ours", APP)], pinned });
+  await dispatch("work:start-issue", fake);
+  assert.deepEqual(fake.writes.slice(1), [
+    ["unassign", ["ours"]],
+    ["unpin", 501],
+  ]);
   assert.deepEqual(fake.warnings, []);
 });
 

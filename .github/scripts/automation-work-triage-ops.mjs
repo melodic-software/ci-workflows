@@ -2,7 +2,6 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-import { isTrustedAutomationBotComment, upsertIssueComment } from "#automation-core/code-hosting";
 import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
@@ -15,9 +14,10 @@ import {
 import { readIssueState, readLabelNames } from "./automation-work-markers.mjs";
 import { applyOrgIssueFields } from "./automation-work-ops.mjs";
 import { fetchIssueComments, listAllOpenPullRequests } from "./automation-work-queue.mjs";
+import { recordDuplicate } from "./automation-work-triage-duplicate.mjs";
 import {
   assessTriage,
-  buildTriageComment,
+  decideTriageResult,
   describeSkippedTriage,
   hasTrustedOrgAuthor,
   INVESTIGATION_COMMAND_LABELS,
@@ -27,9 +27,10 @@ import {
 } from "./automation-work-triage-plan.mjs";
 import {
   applyTriageResult,
-  decideTriageResult,
+  endRequest,
   restoreTodoStatus,
 } from "./automation-work-triage-result.mjs";
+import { readTriageState } from "./automation-work-triage-state.mjs";
 import { stageOwnerStops } from "./stage-owner-stops.mjs";
 
 const FORBIDDEN_EXACT = new Set(["provenance: untrusted", RUN_IMPLEMENT_LABEL]);
@@ -89,24 +90,8 @@ function readTriageIssue({ issue, issueNumber, context, trustedList }) {
   };
 }
 
-function toDedupComment(comment) {
-  const actor = comment.author ?? comment.user;
-  return {
-    id: comment.databaseId ?? comment.id ?? "",
-    authorLogin: actor?.login || "",
-    authorType: actor?.__typename ?? actor?.type ?? "User",
-    authorTrusted: isTrustedAutomationBotComment(comment),
-    body: comment.body || "",
-    createdAt: comment.createdAt ?? comment.created_at ?? "",
-    updatedAt: comment.lastEditedAt ?? comment.updated_at ?? "",
-  };
-}
-
-function writeAgentContext({ env, core, corePkg, trustedList, issue, facts, comments }) {
-  const shown = selectReporterContextComments(comments, issue.user, corePkg, trustedList).slice(
-    0,
-    30,
-  );
+function writeAgentContext({ env, core, corePkg, trustedList, issue, facts, comments, readable }) {
+  const shown = readable.slice(0, 30);
   stageOwnerStops(env);
   writeJson(
     path.join(env.CONTEXT_DIR, "context.json"),
@@ -155,7 +140,17 @@ export async function stageWorkTriageContext({ github, context, core, env = proc
   const issue = issueRes.data;
   const facts = readTriageIssue({ issue, issueNumber, context, trustedList });
   const { title, body, state, issueTypeName, url, labels, authorLogin, authorTrusted } = facts;
-  writeAgentContext({ env, core, corePkg, trustedList, issue, facts, comments: threaded });
+  const readable = selectReporterContextComments(threaded, issue.user, corePkg, trustedList);
+  writeAgentContext({
+    env,
+    core,
+    corePkg,
+    trustedList,
+    issue,
+    facts,
+    comments: threaded,
+    readable,
+  });
   const repository = repositoryOf(context) || String(env.GITHUB_REPOSITORY || "").trim();
   writeJson(env.DEDUP_INPUT_FILE, {
     issueNumber,
@@ -164,8 +159,10 @@ export async function stageWorkTriageContext({ github, context, core, env = proc
     state,
     url,
     ...(repository ? { repository } : {}),
+    issueTypeName,
+    labels,
     openPullRequests,
-    comments: threaded.filter((c) => c && typeof c === "object").map(toDedupComment),
+    ...(await readTriageState({ github, context, issueNumber, comments: readable })),
   });
   if (env.PRECHECK_INPUT_FILE) {
     writeJson(env.PRECHECK_INPUT_FILE, {
@@ -213,7 +210,7 @@ export function planWorkTriage({ core, env = process.env }) {
     env.ENABLED === "true" &&
     env.RESTORE_TODO === "true" &&
     env.EVENT_ACTION === "reopened" &&
-    env.HELD !== "true";
+    env.TRIAGE_ADMITTED === "true";
   if (held) core.notice(`Issue #${env.ISSUE_NUMBER} has a hold label; not triaged.`);
   core.setOutput("run-apply", String(runApply || restoreTodo));
   core.setOutput("restore-todo", String(restoreTodo));
@@ -227,9 +224,9 @@ function loadTriageData(env) {
     return {
       issue_type: "Task",
       labels: [],
-      needs_human: false,
+      duplicate: null,
+      question: null,
       conwip_eligible: false,
-      escalation_reason: "",
       triage_summary: `Excluded by repository out-of-scope knowledge base (${reason}); skipped LLM triage and CONWIP admission.`,
     };
   }
@@ -238,10 +235,9 @@ function loadTriageData(env) {
     return {
       issue_type: "Feature",
       labels: [],
-      needs_human: false,
+      duplicate: null,
+      question: null,
       conwip_eligible: false,
-      escalation_reason:
-        "Feature issues require human design approval before autonomous work (deterministic pre-classification).",
       triage_summary: `Deterministically classified as Feature (${reason}); escalated for human approval without starting an agent.`,
     };
   }
@@ -256,19 +252,16 @@ function loadTriageData(env) {
 
 const VALID_ISSUE_TYPES = new Set(["Bug", "Feature", "Task", "Chore", "Docs", "Decision"]);
 
-async function applyNativeIssueType({ github, context, core, issueNumber, issueType }) {
-  if (!VALID_ISSUE_TYPES.has(issueType) || typeof github.rest?.issues?.update !== "function") {
-    return;
-  }
-  try {
-    await github.rest.issues.update({
-      ...context.repo,
-      issue_number: issueNumber,
-      type: issueType,
-    });
-  } catch (err) {
-    core?.warning?.(
-      `Could not set native issue type '${issueType}' on #${issueNumber}: ${err?.message || err}`,
+async function applyNativeIssueType({ github, context, issueNumber }, issueType) {
+  if (!VALID_ISSUE_TYPES.has(issueType)) return;
+  const { data: issue } = await github.rest.issues.update({
+    ...context.repo,
+    issue_number: issueNumber,
+    type: issueType,
+  });
+  if (issue.type?.name !== issueType) {
+    throw new Error(
+      `GitHub did not set the type of issue #${issueNumber} to ${issueType}. Fix: check that the organization has this type, then run this job again.`,
     );
   }
 }
@@ -304,54 +297,53 @@ function writeInvestigationHandoff({ context, env, investigation }) {
   });
 }
 
-async function applyTriageData({ github, context, core, env, data }) {
+const describeApplied = (data) => ({
+  applied: true,
+  issueType: String(data.issue_type || "unknown"),
+  summary: String(data.triage_summary || "triage completed")
+    .replace(/\s*\u2014\s*/gu, " - ")
+    .replaceAll(/@(?!\u200b)/gu, "@\u200b"),
+});
+
+async function applyOpenIssueTriage(options, data) {
+  const { github, context, core, env, issueNumber } = options;
   const proposed = await selectTriageLabels({ github, context, env, data });
   const investigation = planInvestigation(proposed, env);
   const labels = hasTrustedOrgAuthor(env)
     ? proposed
     : proposed.filter((label) => !INVESTIGATION_COMMAND_LABELS.has(label));
-  const issueNumber = Number(env.ISSUE_NUMBER);
-  const triage = {
-    ...assessTriage(data, env),
-    issueType: String(data.issue_type || "unknown"),
-    summary: String(data.triage_summary || "triage completed")
-      .replace(/\s*\u2014\s*/gu, " - ")
-      .replaceAll(/@(?!\u200b)/gu, "@\u200b"),
-  };
+  const assessment = assessTriage(data, env);
   writeInvestigationHandoff({ context, env, investigation });
   if (labels.length > 0) {
     await github.rest.issues.addLabels({ ...context.repo, issue_number: issueNumber, labels });
   }
-  await applyNativeIssueType({ github, context, core, issueNumber, issueType: data.issue_type });
-  const fieldsApplied = await applyOrgIssueFields({ github, context, core, issueNumber, data });
-  const result = decideTriageResult({
-    data,
-    env,
-    investigation,
-    conwipAdmitted: triage.conwipAdmitted,
-  });
-  const outcome = await applyTriageResult({ github, context, core, env, issueNumber }, result);
-  writeJson(
-    env.COMMENT_PAYLOAD,
-    buildTriageComment({ data, env, triage, investigation, labels, fieldsApplied, outcome }),
+  await applyNativeIssueType(options, data.issue_type);
+  await applyTriageResult(
+    options,
+    decideTriageResult({ data, env, investigation, conwipAdmitted: assessment.conwipAdmitted }),
   );
-  return { ...triage, applied: true, investigation, labelsApplied: labels.length };
+  if (!(await applyOrgIssueFields({ github, context, core, issueNumber, data }))) {
+    throw new Error(
+      `The priority and size of issue #${issueNumber} could not be saved. The warning above names the cause. Fix: run this job again.`,
+    );
+  }
+  return { ...assessment, investigation, labelsApplied: labels.length };
+}
+
+async function applyTriageData(options, data) {
+  const applied = describeApplied(data);
+  if (data.duplicate && (await recordDuplicate(options, data.duplicate))) {
+    await endRequest(options);
+    return { ...describeSkippedTriage(options.env), ...applied };
+  }
+  return { ...(await applyOpenIssueTriage(options, data)), ...applied };
 }
 
 export async function applyWorkTriage({ github, context, core, env = process.env }) {
-  if (env.RESTORE_TODO === "true") {
-    const issueNumber = Number(env.ISSUE_NUMBER);
-    const status = await restoreTodoStatus({ github, context, core, issueNumber });
-    if (status === "unset") {
-      throw new Error(
-        `The status of issue #${issueNumber} could not be set back to Todo. The warning above names the cause. Fix: run this job again.`,
-      );
-    }
-  }
+  const options = { github, context, core, env, issueNumber: Number(env.ISSUE_NUMBER) };
+  if (env.RESTORE_TODO === "true") await restoreTodoStatus(options);
   const data = loadTriageData(env);
-  const result = data
-    ? await applyTriageData({ github, context, core, env, data })
-    : describeSkippedTriage(env);
+  const result = data ? await applyTriageData(options, data) : describeSkippedTriage(env);
   const { investigation, conwipAdmitted, needsHuman, issueType, labelsApplied } = result;
 
   core.setOutput("triage-applied", String(result.applied));
@@ -360,7 +352,6 @@ export async function applyWorkTriage({ github, context, core, env = process.env
   core.setOutput("investigation-command", investigation.command);
   core.setOutput("investigation-chain-allowed", String(investigation.isAllowed));
   core.setOutput("investigation-chain-reason", investigation.reason);
-  core.setOutput("should-comment", String(result.applied));
 
   writeJson(env.SUMMARY_PAYLOAD, {
     stageId: `triage-work-item (#${env.ISSUE_NUMBER})`,
@@ -376,19 +367,5 @@ export async function applyWorkTriage({ github, context, core, env = process.env
       needsHuman,
       conwipAdmitted,
     },
-  });
-}
-
-export async function postWorkTriageComment({ github, context, env = process.env }) {
-  const issueNumber = Number(env.ISSUE_NUMBER);
-  const body = fs.readFileSync(env.COMMENT_OUT, "utf8");
-  const existingId = Number.parseInt(env.EXISTING_COMMENT_ID || "", 10);
-  await upsertIssueComment({
-    github,
-    repo: context.repo,
-    issueNumber,
-    body,
-    existingCommentId: Number.isInteger(existingId) && existingId > 0 ? existingId : null,
-    tolerateNotFound: true,
   });
 }

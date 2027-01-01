@@ -22,7 +22,10 @@ test("stageWorkTriageContext writes the facts of an issue with few fields", asyn
         rest: { issues: { get: async () => ({ data: issue }) }, pulls },
         graphql: async () => ({
           repository: {
-            issue: { comments: { nodes: [{ id: "c", user: { login: "x", type: "User" } }] } },
+            issue: {
+              comments: { nodes: [{ id: "c", user: { login: "x", type: "User" } }] },
+              timelineItems: { nodes: [] },
+            },
           },
         }),
       },
@@ -49,17 +52,11 @@ test("stageWorkTriageContext writes the facts of an issue with few fields", asyn
     body: "",
     repository: "acme/demo",
     openPullRequests: [],
-    comments: [
-      {
-        id: "c",
-        authorLogin: "x",
-        authorType: "User",
-        authorTrusted: false,
-        body: "",
-        createdAt: "",
-        updatedAt: "",
-      },
-    ],
+    issueTypeName: "",
+    labels: [],
+    triagedAt: "",
+    changedAt: "",
+    isAnswerAwaited: false,
   });
   const author = { authorLogin: "", authorTrusted: false };
   const typed = { ...facts, ...author, issueTypeName: "", labels: [] };
@@ -96,7 +93,6 @@ test("applyWorkTriage reports a stage that applied nothing", async () => {
     const report = readJson(SUMMARY_PAYLOAD);
     assert.equal(report.status, status);
     assert.match(report.summary, summary);
-    assert.equal(outputs["should-comment"], "false");
     assert.equal(outputs["investigation-chain-reason"], "no-investigation-command");
   }
 });

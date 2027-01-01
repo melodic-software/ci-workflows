@@ -1,10 +1,7 @@
 export { RUN_IMPLEMENT_LABEL } from "./command-labels.ts";
 export {
   type CommentSelectionOptions,
-  findLatestStickyWorkComment,
-  findTrustedTriageComment,
   type SelectedWorkItemComment,
-  type StickyCommentLookup,
   selectWorkItemComments,
 } from "./comment-selector.ts";
 export { hasHumanHoldLabel, hasIssueHoldLabel } from "./hold-labels.ts";

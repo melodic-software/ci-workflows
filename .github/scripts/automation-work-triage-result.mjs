@@ -1,73 +1,61 @@
-import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
+import { renderActionRequiredComment } from "#automation-core/capabilities/work-triage";
+import { readTextRules } from "#automation-core/text-rules";
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
-import { hasTrustedOrgAuthor } from "./automation-work-triage-plan.mjs";
-import { BACKLOG_STATUS, setTodoStatus } from "./issue-status.mjs";
-import { assignPerson, chooseNeededPerson } from "./needed-person.mjs";
+import { findRequest, pinRequest, unpinRequest } from "./action-required.mjs";
+import { BACKLOG_STATUS, DRAFT_STATUS, setOpenIssueStatus, TODO_STATUS } from "./issue-status.mjs";
+import { assignPerson, chooseNeededPerson, removeOwnAssignments } from "./needed-person.mjs";
 
-const NOTHING = { kind: "none" };
-const needsPerson = (ask) => ({ kind: "person", ask });
-const ORDER_BY_LABEL = `add the label ${RUN_IMPLEMENT_LABEL}`;
+const RETRY = "The warning above names the cause. Fix: run this job again.";
 
-export function decideTriageResult({ data, env, investigation, conwipAdmitted }) {
-  if (env.SCOPE_EXCLUDED === "true" || investigation.isAllowed) return NOTHING;
-  if (env.HELD === "true") {
-    return {
-      kind: "held",
-      note: "A hold label is on this issue. Nothing starts until it is removed.",
-    };
-  }
-  if (!hasTrustedOrgAuthor(env)) {
-    return needsPerson(`decide whether this issue goes ahead. To order it, ${ORDER_BY_LABEL}.`);
-  }
-  if (env.TRIAGE_ADMITTED !== "true") {
-    const missing = env.TRIAGE_ADMISSION_REASON || "acceptance criteria or the steps of the bug";
-    return needsPerson(`add to the issue: ${missing}`);
-  }
-  if (data.needs_human) return needsPerson("answer the escalation above.");
-  if (data.issue_type === "Feature") {
-    return { kind: "label", note: `To order this feature, ${ORDER_BY_LABEL}.` };
-  }
-  if (conwipAdmitted) return { kind: "ready" };
-  return needsPerson(
-    `add what makes this narrow, with unambiguous acceptance criteria, or ${ORDER_BY_LABEL} to order it.`,
-  );
-}
-
-export function restoreTodoStatus(options) {
-  return setTodoStatus({ ...options, onlyFrom: BACKLOG_STATUS });
-}
-
-async function assignForTriage(options, ask) {
-  const { github, context, core, env, issueNumber } = options;
-  try {
-    const { data: issue } = await github.rest.issues.get({
-      ...context.repo,
-      issue_number: issueNumber,
-    });
-    if (issue.state === "closed") return { saved: true };
-    const trustedList = readTrustedList(env, (message) => core?.warning?.(message));
-    const login = chooseNeededPerson(issue.user, trustedList);
-    if (login && (await assignPerson({ ...options, login }))) {
-      return { saved: true, line: `Needed from ${login}: ${ask}` };
-    }
-  } catch (error) {
-    core?.warning?.(
-      `Could not read issue #${issueNumber} to assign a person: ${error?.message || error}`,
+async function requireStatus(options, status, onlyFrom) {
+  if ((await setOpenIssueStatus({ ...options, onlyFrom }, status)) === "unset") {
+    throw new Error(
+      `The status of issue #${options.issueNumber} could not be set to ${status}. ${RETRY}`,
     );
   }
-  return { saved: false, line: `Needed from a person, and nobody was assigned: ${ask}` };
 }
 
-/** `saved: false` makes the next run triage the issue again. */
-export async function applyTriageResult(options, result) {
-  if (result.kind === "person") return assignForTriage(options, result.ask);
-  if (result.kind === "ready") {
-    if ((await restoreTodoStatus(options)) !== "unset") return { saved: true };
-    return {
-      saved: false,
-      line: "This issue is ready, but its status could not be set to Todo; next run will retry",
-    };
+export const restoreTodoStatus = (options) => requireStatus(options, TODO_STATUS, [BACKLOG_STATUS]);
+
+async function askPerson(options, items) {
+  const { github, context, core, env, issueNumber } = options;
+  const { data: issue } = await github.rest.issues.get({
+    ...context.repo,
+    issue_number: issueNumber,
+  });
+  if (issue.state === "closed") return;
+  const trustedList = readTrustedList(env, (message) => core.warning(message));
+  const login = chooseNeededPerson(issue.user, trustedList);
+  if (!login) {
+    throw new Error(
+      `Issue #${issueNumber} needs a person, and the trusted list of melodic-software/standards names nobody to ask. Fix: list exactly one person there, or the author of the issue.`,
+    );
   }
-  return { saved: result.kind !== "held", line: result.note };
+  const rules = readTextRules(env.STANDARDS_DIR).actionRequired;
+  const body = renderActionRequiredComment({ login, items, rules });
+  await requireStatus(options, DRAFT_STATUS);
+  await pinRequest(options, body);
+  if (!(await assignPerson({ ...options, login }))) {
+    throw new Error(`${login} could not be assigned to issue #${issueNumber}. ${RETRY}`);
+  }
+}
+
+export async function endRequest(options, status) {
+  if (!(await findRequest(options))) return false;
+  await removeOwnAssignments(options);
+  if (status) await requireStatus(options, status, [BACKLOG_STATUS, DRAFT_STATUS]);
+  await unpinRequest(options);
+  return true;
+}
+
+export async function applyTriageResult(options, { kind, items }) {
+  if (kind === "held") return;
+  if (kind === "person") {
+    await askPerson(options, items);
+    return;
+  }
+  const isReady = kind === "ready";
+  const wasAsked = await endRequest(options, isReady ? TODO_STATUS : BACKLOG_STATUS);
+  if (isReady && !wasAsked) await restoreTodoStatus(options);
 }

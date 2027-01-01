@@ -32,7 +32,7 @@ export function makeTextRulesCheckout(
   return { standardsDir, remove: () => rmSync(standardsDir, { recursive: true, force: true }) };
 }
 
-/** One pull request heading, one issue heading, one label of each and two states have new names. */
+/** One heading and one label of each kind of text, and two states, have new names. */
 export const makeRenamedCheckout = (): ReturnType<typeof makeTextRulesCheckout> =>
   makeTextRulesCheckout(({ policy, contract }) => {
     const { body } = policy;
@@ -48,4 +48,6 @@ export const makeRenamedCheckout = (): ReturnType<typeof makeTextRulesCheckout> 
     }
     contract.sections.reproduction.heading = "How to repeat it";
     contract.sections.reproduction.lines[0].label = "Actions";
+    contract.comments.actionRequired.heading = "Your turn";
+    contract.comments.actionRequired.lines[0].label = "Choice";
   });

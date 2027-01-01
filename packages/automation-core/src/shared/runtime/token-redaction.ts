@@ -4,7 +4,7 @@ const START = String.raw`(?:(?<=\\(?:[nrtbf]|u[0-9A-Fa-f]{4}))|\b)`;
 
 const RUN_START = String.raw`(?:(?<=\\(?:[nrtbf]|u[0-9A-Fa-f]{4}))|(?<![A-Za-z0-9_-]))`;
 
-export const X_ACCESS_TOKEN_PREFIX = String.raw`x-access-token:(?:\s|\\{1,4}(?:[bfnrt]|u00[01][0-9A-Fa-f]))*`;
+const X_ACCESS_TOKEN_PREFIX = String.raw`x-access-token:(?:\s|\\{1,4}(?:[bfnrt]|u00[01][0-9A-Fa-f]))*`;
 
 const SLASH = String.raw`(?:\\{0,4}\/)`;
 

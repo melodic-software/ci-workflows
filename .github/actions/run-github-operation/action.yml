@@ -68,9 +68,6 @@ outputs:
   investigation-chain-reason:
     description: Machine-readable investigation chain decision reason.
     value: ${{ steps.js.outputs.investigation-chain-reason }}
-  should-comment:
-    description: "`true` when triage should render and post its sticky comment."
-    value: ${{ steps.js.outputs.should-comment }}
   is-same-repo:
     description: "`true` when PR head and base belong to the same repository."
     value: ${{ steps.js.outputs.is-same-repo }}

@@ -16,5 +16,15 @@
       "heading": "Diagnosis",
       "lines": [{ "id": "root-cause", "label": "Root cause" }]
     }
+  },
+  "comments": {
+    "actionRequired": {
+      "heading": "Action required",
+      "description": "What a person must decide or do before the work can go on.",
+      "lines": [
+        { "id": "decision", "label": "Decision" },
+        { "id": "manual-step", "label": "Manual step" }
+      ]
+    }
   }
 }

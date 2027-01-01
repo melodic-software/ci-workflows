@@ -19,12 +19,14 @@ const ISSUE_SECTION_IDS = [
   "actual-behavior",
 ] as const;
 const ISSUE_LINE_SECTIONS = { steps: "reproduction" } as const;
+const ACTION_REQUIRED_LINE_IDS = ["decision", "manual-step"] as const;
 const STATE_IDS = ["unknown", "undecided", "unverified", "none-known"] as const;
 
 type PrSectionId = (typeof PR_SECTION_IDS)[number];
 type PrLineId = keyof typeof PR_LINE_SECTIONS;
 export type IssueSectionId = (typeof ISSUE_SECTION_IDS)[number];
 type IssueLineId = keyof typeof ISSUE_LINE_SECTIONS;
+export type ActionRequiredLineId = (typeof ACTION_REQUIRED_LINE_IDS)[number];
 type TextStateId = (typeof STATE_IDS)[number];
 
 export interface TextState {
@@ -43,10 +45,16 @@ export interface IssueTextRules {
   readonly labels: Readonly<Record<IssueLineId, string>>;
 }
 
+export interface ActionRequiredRules {
+  readonly heading: string;
+  readonly labels: Readonly<Record<ActionRequiredLineId, string>>;
+}
+
 /** The names that `melodic-software/standards` gives the parts of pull request and issue texts. */
 export interface TextRules {
   readonly pullRequest: PrTextRules;
   readonly issue: IssueTextRules;
+  readonly actionRequired: ActionRequiredRules;
   readonly states: Readonly<Record<TextStateId, string>>;
   /** Each state that says that the content is still missing. */
   readonly openStates: readonly TextState[];
@@ -119,6 +127,24 @@ export function parseIssueTextRules(contract: unknown): IssueTextRules {
   });
 }
 
+function parseActionRequiredRules(contract: unknown): ActionRequiredRules {
+  const { heading, lines } = asObject(asObject(asObject(contract).comments).actionRequired);
+  return Object.freeze({
+    heading: requireName(
+      heading,
+      ISSUE_RULES_FILE,
+      'the heading of the id "actionRequired" in comments',
+    ),
+    labels: mapIds(ACTION_REQUIRED_LINE_IDS, (id) =>
+      requireName(
+        findById(lines, id).label,
+        ISSUE_RULES_FILE,
+        `the label of the line with the id "${id}" in comments["actionRequired"].lines`,
+      ),
+    ),
+  });
+}
+
 function parseStates(policy: unknown): readonly TextState[] {
   return asList(asObject(policy).states).map(({ id, text, isAnswer }, index) => {
     const name = requireName(id, PR_RULES_FILE, `the id of entry ${index + 1} in states`);
@@ -143,6 +169,7 @@ export function parseTextRules(files: {
   return Object.freeze({
     pullRequest: parsePrTextRules(files.policy),
     issue: parseIssueTextRules(files.contract),
+    actionRequired: parseActionRequiredRules(files.contract),
     states: mapIds(STATE_IDS, (id) =>
       requireName(
         states.find((state) => state.id === id)?.text,

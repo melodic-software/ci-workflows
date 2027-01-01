@@ -8,12 +8,10 @@
     "priority",
     "size",
     "labels",
-    "duplicate_of",
-    "needs_human",
-    "escalation_reason",
+    "duplicate",
+    "question",
     "conwip_eligible",
-    "triage_summary",
-    "comment"
+    "triage_summary"
   ],
   "properties": {
     "issue_type": { "enum": ["Bug", "Feature", "Task"] },
@@ -25,12 +23,27 @@
       "uniqueItems": true,
       "items": { "type": "string", "minLength": 1, "maxLength": 64 }
     },
-    "duplicate_of": { "type": ["integer", "null"], "minimum": 1 },
-    "needs_human": { "type": "boolean" },
-    "escalation_reason": { "type": "string", "maxLength": 500 },
+    "duplicate": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["number", "confidence", "reason"],
+      "properties": {
+        "number": { "type": "integer", "minimum": 1 },
+        "confidence": { "enum": ["high", "medium", "low"] },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 280 }
+      }
+    },
+    "question": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["text", "recommended_answer"],
+      "properties": {
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "recommended_answer": { "type": "string", "minLength": 1, "maxLength": 300 }
+      }
+    },
     "conwip_eligible": { "type": "boolean" },
     "triage_summary": { "type": "string", "minLength": 1, "maxLength": 600 },
-    "comment": { "type": "string", "maxLength": 4000 },
     "harness_problems": { "$ref": "../../shared/telemetry/harness-problems.schema.json" }
   }
 }

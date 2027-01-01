@@ -23,6 +23,10 @@ test("the rules give each name by its id", () => {
   assert.equal(TEXT_RULES.pullRequest.labels["blast-radius"], "Blast radius");
   assert.equal(TEXT_RULES.issue.headings["expected-behavior"], "Expected behavior");
   assert.equal(TEXT_RULES.issue.labels.steps, "Steps");
+  assert.deepEqual(TEXT_RULES.actionRequired, {
+    heading: "Action required",
+    labels: { decision: "Decision", "manual-step": "Manual step" },
+  });
   assert.deepEqual(
     TEXT_RULES.openStates.map(({ id }) => id),
     ["unknown", "undecided", "unverified"],
@@ -37,6 +41,8 @@ test("a renamed heading, label or state is read under the same id", () => {
   assert.equal(rules.pullRequest.labels["blast-radius"], "Reach");
   assert.equal(rules.issue.headings.reproduction, "How to repeat it");
   assert.equal(rules.states["none-known"], "No hazard known");
+  assert.equal(rules.actionRequired.heading, "Your turn");
+  assert.equal(rules.actionRequired.labels.decision, "Choice");
 });
 
 test("the run stops when the folder or a file of the rules is missing, and names the files", () => {
@@ -100,6 +106,19 @@ const MISSING: readonly (readonly [string, string, Change])[] = [
     "steps",
     ({ contract }) => withoutId(contract.sections.reproduction.lines, "steps"),
   ],
+  [
+    ISSUE_RULES_FILE,
+    "actionRequired",
+    ({ contract }) => delete contract.comments.actionRequired.heading,
+  ],
+  ...["decision", "manual-step"].map(
+    (id) =>
+      [
+        ISSUE_RULES_FILE,
+        id,
+        ({ contract }) => withoutId(contract.comments.actionRequired.lines, id),
+      ] as [string, string, Change],
+  ),
 ];
 
 for (const [file, id, change] of MISSING) {

@@ -81,8 +81,6 @@ export const OPERATIONS = Object.freeze({
   "unblock:sync-stale-base": async (runtime) => (await unblock()).syncStaleBaseBranch(runtime),
   "work-triage:apply": async (runtime) => (await workTriage()).applyWorkTriage(runtime),
   "work-triage:plan": async (runtime) => (await workTriage()).planWorkTriage(runtime),
-  "work-triage:post-comment": async (runtime) =>
-    (await workTriage()).postWorkTriageComment(runtime),
   "work-triage:stage-context": async (runtime) =>
     (await workTriage()).stageWorkTriageContext(runtime),
   "work:fetch-org-pr-template": async (runtime) => (await work()).fetchOrgPrTemplate(runtime),
