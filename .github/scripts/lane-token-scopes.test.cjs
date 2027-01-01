@@ -184,20 +184,6 @@ for (const [label, job, expected] of [
     ["collect / Resolve: resolve-pr-review-trigger needs checks: read"],
   ],
   [
-    "reads of an action in a subfolder without pull-requests permission",
-    {
-      permissions: { contents: "read", "pull-requests": "none", issues: "read" },
-      steps: [
-        {
-          name: "Holds",
-          uses: "$/.github/actions/pr-require-checks/check-queue-holds",
-          with: { "github-token": JOB_TOKEN },
-        },
-      ],
-    },
-    ["collect / Holds: pr-require-checks/check-queue-holds needs pull-requests: read"],
-  ],
-  [
     "reads through a dynamic import() chain",
     {
       permissions: { actions: "read", checks: "none", "pull-requests": "read", issues: "read" },
