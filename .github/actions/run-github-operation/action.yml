@@ -167,9 +167,6 @@ outputs:
   existing-comment-id:
     description: Existing sticky unblock comment ID, or empty.
     value: ${{ steps.js.outputs.existing-comment-id }}
-  needs-human-label:
-    description: "`true` when unblock should apply the needs-human label."
-    value: ${{ steps.js.outputs.needs-human-label }}
   escalation-label:
     description: "Hold label unblock should apply (`needs-human`, `needs-session`, or empty)."
     value: ${{ steps.js.outputs.escalation-label }}

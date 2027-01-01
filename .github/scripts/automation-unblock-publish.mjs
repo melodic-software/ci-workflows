@@ -105,8 +105,7 @@ async function detectStaleEscalation({
 
 function resolveEscalationLabel(env) {
   const rawEscalationLabel = String(env.ESCALATION_LABEL || "").trim();
-  if (ALLOWED_ESCALATION_LABELS.has(rawEscalationLabel)) return rawEscalationLabel;
-  return env.NEEDS_HUMAN_LABEL === "true" ? "needs-human" : "";
+  return ALLOWED_ESCALATION_LABELS.has(rawEscalationLabel) ? rawEscalationLabel : "";
 }
 
 function buildFallbackCommentBody(env) {

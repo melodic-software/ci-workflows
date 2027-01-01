@@ -48,7 +48,7 @@ test("only a job after the context jobs counts as the review itself", async () =
 
 test("copies of the review names and labels that cannot import the shared ones agree with them", async () => {
   const { REVIEW_CALLER_FILE, REVIEW_CALLER_PATH } = await import("#automation-core/code-hosting");
-  const { MERGE_HOLD_LABELS, PR_LABEL_POLICIES } = await import("#automation-core/work-tracking");
+  const { MERGE_HOLD_LABELS, PR_LABELS } = await import("#automation-core/work-tracking");
   assert.equal(REVIEW_WORKFLOW_FILE, REVIEW_CALLER_FILE);
   assert.ok(
     read(".github/actions/zizmor/check-review-trigger.cjs").includes(`"${REVIEW_CALLER_PATH}"`),
@@ -60,8 +60,6 @@ test("copies of the review names and labels that cannot import the shared ones a
   const defaults = [...contract.matchAll(/^(?:DO_NOT_MERGE|HOLD)_LABEL="\$\{\w+:-([^}]+)\}"$/gmu)];
   assert.deepEqual(
     defaults.map(([, label]) => label).sort(byName),
-    PR_LABEL_POLICIES.filter(({ blocks }) => blocks.includes("contract"))
-      .map(({ label }) => label)
-      .sort(byName),
+    [PR_LABELS.DO_NOT_MERGE, PR_LABELS.NEEDS_HUMAN].sort(byName),
   );
 });

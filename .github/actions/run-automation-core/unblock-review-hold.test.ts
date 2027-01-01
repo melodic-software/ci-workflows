@@ -190,7 +190,6 @@ async function unblock({
     summary: summaryMarkdown,
     payloadFile,
     posts: staged["should-post"],
-    label: staged["needs-human-label"],
     escalationLabel: staged["escalation-label"],
     status: staged["unblock-status"],
     work: [agentContext.comments, agentContext.reviewFindings, agentContext.unresolvedThreads],
@@ -239,7 +238,7 @@ for (const [name, setup] of [
     assert.equal(result.status, "skipped");
     assert.equal(result.round, "0");
     assert.equal(result.posts, "false");
-    assert.equal(result.label, "false");
+    assert.equal(result.escalationLabel, "");
   });
 }
 
@@ -250,7 +249,7 @@ test("a hold after earlier rounds keeps their count and adds no label", async ()
   assert.equal(result.starts, false);
   assert.equal(result.round, "3");
   assert.equal(result.posts, "false");
-  assert.equal(result.label, "false");
+  assert.equal(result.escalationLabel, "");
 });
 
 test("an open thread without a hold still starts a round", async () => {
@@ -312,7 +311,6 @@ for (const [name, setup, status, escalationLabel] of [
     assert.equal(result.starts, false);
     assert.equal(result.status, status);
     assert.equal(result.escalationLabel, escalationLabel);
-    assert.equal(result.label, "false");
   });
 }
 
