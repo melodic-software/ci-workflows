@@ -73,7 +73,7 @@ async function openIssue({ github, context, core, problem, body, closes }) {
     issue: null,
     wording: { run: "Opened by run", closes },
     env: {
-      ISSUE_KEY: `Fix the harness problem with ${asCode(problem.subject)}`,
+      ISSUE_KEY: `Fix the environment problem with ${asCode(problem.subject)}`,
       ISSUE_MARKER: nameFor(problem.fingerprint),
       FAILED: "true",
       ISSUE_GOAL: `No agent run has the problem with ${asCode(problem.subject)} any more, so that it no longer stops or slows their work.`,

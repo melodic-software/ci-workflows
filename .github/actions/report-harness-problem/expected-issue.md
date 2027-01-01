@@ -1,4 +1,4 @@
-# Fix the harness problem with `AGENTS.md`
+# Fix the environment problem with `AGENTS.md`
 
 ## Goal
 

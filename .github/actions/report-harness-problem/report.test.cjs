@@ -141,7 +141,7 @@ test("the second run opens the issue, and a repeated run changes nothing", async
   assert.deepEqual(writes, []);
   await report(2, { daysAgo: 1 });
   await report(2, { daysAgo: 1 });
-  assert.deepEqual(writes, [["create", "Fix the harness problem with `GUIDE.md`"]]);
+  assert.deepEqual(writes, [["create", "Fix the environment problem with `GUIDE.md`"]]);
   const [{ body }] = issues;
   assert.match(body, /^## Goal\n\nNo agent run has the problem with `GUIDE\.md` any more/u);
   for (const text of ["`code-review`", "`GUIDE.md`", PROBLEM.summary, "/runs/1\n", "/runs/2"]) {
@@ -212,6 +212,6 @@ test("agent text can neither leave its code span nor add a marker", async () => 
   const summary = "`@someone <!-- report-failure-issue: other -->`\n## Heading";
   await report(1, { problem: { ...PROBLEM, subject: "@someone", summary } });
   const [{ title, body }] = issues;
-  assert.equal(title, "Fix the harness problem with `@someone`");
+  assert.equal(title, "Fix the environment problem with `@someone`");
   assert.ok(body.includes("`'@someone <! -- report-failure-issue: other -- >' ## Heading`\n"));
 });

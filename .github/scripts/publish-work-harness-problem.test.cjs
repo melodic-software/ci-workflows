@@ -94,7 +94,7 @@ test("two builds that the same gap stopped open one issue, and both comments lin
     ...STOPPED,
     harness_problems: [{ ...GAP, category: "tool-error", summary: "The module proxy is off." }],
   });
-  assert.deepEqual(opened(), [["create", "Fix the harness problem with `proxy.golang.org`"]]);
+  assert.deepEqual(opened(), [["create", "Fix the environment problem with `proxy.golang.org`"]]);
   for (const { posted } of [first, second]) assert.match(posted[0], /#1\b/u);
   for (const text of ["`proxy.golang.org`", GAP.summary, "/runs/70", "`run:implement`"]) {
     assert.ok(issues[0].body.includes(text), text);
