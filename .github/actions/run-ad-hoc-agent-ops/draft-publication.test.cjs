@@ -76,6 +76,27 @@ test("a change that the scan withheld ends as failed and says so, whatever the a
   }
 });
 
+test("a change without the file that the scan did not read becomes a draft, and its text and its stored report name the file", async () => {
+  const reason = "left out: image.bin (1048578 bytes) is over 1048576 bytes and not text.";
+  const { requests, result, markdown } = await publish({
+    env: { PUSH_RESULT: "success", PUSH_REJECTED_REASON: reason },
+  });
+  assert.equal(requests[0].draft, true);
+  const line = `- Not published: ${reason}`;
+  assert.ok(requests[0].body.includes(`This change is not finished:\n\n${line}`), requests[0].body);
+  assert.ok(markdown.includes(line), markdown);
+  assert.deepEqual(result.gaps.unfinished, [`Not published: ${reason}`]);
+  const refused = await publish({
+    env: {
+      PUSHED: "false",
+      PUSH_RESULT: "failure",
+      PUSH_REJECTED_REASON: "notes.txt:1: GitHub PAT",
+    },
+  });
+  assert.deepEqual(refused.requests, []);
+  assert.equal(refused.result.publishBlockedReason, "Nothing was pushed: notes.txt:1: GitHub PAT");
+});
+
 test("a change with a failed check becomes a draft, and result.json tells it from a proven one", async () => {
   const { requests, outputs, result } = await publish();
   assert.equal(requests.length, 1);

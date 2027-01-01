@@ -124,7 +124,8 @@ async function findSpentReview({
   const title = DEPENDABOT_REVIEW_TITLE + workflowRun.head_sha;
   const ofSameCommit = earlier.filter((run) => run.display_title === title);
   for (const run of ofSameCommit) {
-    if (isRefused && run.status === "completed") continue;
+    const isOver = run.status === "completed" || run.status === "waiting";
+    if (isRefused && isOver) continue;
     if (await hasStartedReview({ request, repository, run })) return "already-started";
   }
   const others = earlier.filter((run) => run.display_title !== title);

@@ -1,6 +1,6 @@
 import { type LimitRefusal, limitRefusal } from "#shared/kernel/index.ts";
 
-import { hasNonQuotaLegFailure, resolveStageDegradation } from "./degradation.ts";
+import { hasOtherLegFailure, resolveStageDegradation } from "./degradation.ts";
 import { assertSoundSpecVerifyArtifact } from "./soundness-guards.ts";
 import type { DegradationContextInput, SpecArtifactPayload } from "./verdict-types.ts";
 
@@ -70,7 +70,7 @@ export function reduceSpecVerifyStage(params: {
       providerDisabled: Boolean(params.degradation?.specProviderDisabled),
       refusal,
       codexHasUnresolvedFindings: false,
-      hasNonMissingFailure: hasNonQuotaLegFailure(params.degradation?.specLegOutcomes),
+      hasNonMissingFailure: hasOtherLegFailure(params.degradation?.specLegOutcomes),
     });
     const { verdict: specStatus, provenance: specProvenance, reason } = specTier3;
     if (specStatus) {

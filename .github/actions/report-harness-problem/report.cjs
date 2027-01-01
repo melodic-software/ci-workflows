@@ -40,17 +40,29 @@ function describeProblem({ stage, category, summary }) {
   return [
     `- Stage: ${asCode(stage)}`,
     `- Category: ${asCode(category)}`,
-    `- Latest report, in the words of the agent: ${asCode(summary)}`,
+    `- In the words of the agent: ${asCode(summary)}`,
   ].join("\n");
 }
 
-function recurringBody(problem, { runs, windowDays, runsUrl }) {
+function recurringBody(problem, { runLines, windowDays }) {
   return [
-    `Agents in ${runs.length} runs within ${windowDays} days reported a problem with ${asCode(problem.subject)} in their task or environment.`,
+    `Agents reported a problem with ${asCode(problem.subject)} in their task or environment.`,
     describeProblem(problem),
-    "Runs that reported it:",
-    runs.map((run) => `- ${runsUrl}/${run}`).join("\n"),
+    `Runs that reported it within ${windowDays} days:`,
+    runLines.join("\n"),
   ].join("\n\n");
+}
+
+async function updateRuns({ github, repo, issue, runLines, runsUrl }) {
+  const isRun = (line = "") => line.startsWith(`- ${runsUrl}/`) && /\/\d+$/u.test(line);
+  const lines = issue.body.split(/\r?\n/u);
+  const start = lines.findIndex(isRun);
+  if (start === -1) return;
+  let end = start;
+  while (isRun(lines[end])) end++;
+  if (lines.slice(start, end).join("\n") === runLines.join("\n")) return;
+  const body = [...lines.slice(0, start), ...runLines, ...lines.slice(end)].join("\n");
+  await github.rest.issues.update({ ...repo, issue_number: issue.number, body });
 }
 
 async function openIssue({ github, context, core, env, problem, body, closes }) {
@@ -61,7 +73,7 @@ async function openIssue({ github, context, core, env, problem, body, closes }) 
     issue: null,
     wording: { run: "Opened by run", closes },
     env: {
-      ISSUE_KEY: `Fix the harness problem with ${problem.subject}`,
+      ISSUE_KEY: `Fix the environment problem with ${asCode(problem.subject)}`,
       ISSUE_MARKER: nameFor(problem.fingerprint),
       FAILED: "true",
       ISSUE_GOAL: `No agent run has the problem with ${asCode(problem.subject)} any more, so that it no longer stops or slows their work.`,
@@ -101,11 +113,14 @@ async function report({ github, context, core, env, now = Date.now() }) {
     ...new Set([...markers(data.artifacts, name, sinceMs).map(({ run }) => run), runId]),
   ];
   const windowStart = now - windowDays * DAY_MS;
-  if (runsSince(windowStart).length < threshold) return;
-
   const marker = markerFor(name);
-  if ((await findMarked(github, repo, marker)).length > 0) return;
+  const [open] = await findMarked(github, repo, marker);
+  if (!open && runsSince(windowStart).length < threshold) return;
+
   const runs = runsSince(await lastClosedAt(github, repo, marker, windowStart));
+  const runsUrl = `${serverUrl}/${repo.owner}/${repo.repo}/actions/runs`;
+  const runLines = runs.map((run) => `- ${runsUrl}/${run}`);
+  if (open) return await updateRuns({ github, repo, issue: open, runLines, runsUrl });
   if (runs.length < threshold) return;
 
   await openIssue({
@@ -114,12 +129,8 @@ async function report({ github, context, core, env, now = Date.now() }) {
     core,
     env,
     problem,
-    body: recurringBody(problem, {
-      runs,
-      windowDays,
-      runsUrl: `${serverUrl}/${repo.owner}/${repo.repo}/actions/runs`,
-    }),
-    closes: `A workflow opened this issue without a model, because ${threshold} runs named the same subject. Later reports add nothing here. Close it once the cause is fixed: a new issue then needs ${threshold} new runs.`,
+    body: recurringBody(problem, { runLines, windowDays }),
+    closes: `A workflow opened this issue without a model, because ${threshold} runs named the same subject. Later reports only update the list of runs. Close it once the cause is fixed: a new issue then needs ${threshold} new runs.`,
   });
 }
 

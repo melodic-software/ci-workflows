@@ -3,6 +3,7 @@ import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
+import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
 import { renderIssueBody } from "#automation-core/presentation";
 import { readTextRules } from "#automation-core/text-rules";
 
@@ -110,7 +111,8 @@ function classifyRow({ row, today, scheduleMode, inputMode }) {
 
 async function loadCoveredIssues({ call, repo }) {
   const covered = new Map();
-  for (const issue of await listOpenRecurring({ call, repo })) {
+  const issues = await listOpenRecurring({ call, repo });
+  for (const issue of issues.filter((one) => isTrustedAutomationBotComment(one))) {
     for (const id of scheduleIds(issue.body)) {
       if (!covered.has(id)) covered.set(id, issue.number);
     }

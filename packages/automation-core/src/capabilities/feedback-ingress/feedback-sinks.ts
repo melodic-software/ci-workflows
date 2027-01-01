@@ -76,6 +76,11 @@ function readText(entry: unknown, field: "body" | "html_url"): string {
   return typeof value === "string" ? value : "";
 }
 
+function isByBot(entry: unknown): boolean {
+  const { user } = entry as { readonly user?: { readonly type?: string } | null };
+  return user?.type === "Bot";
+}
+
 export interface GitHubIssueSinkConfig {
   readonly readIssueRules: () => Promise<IssueTextRules>;
   readonly repository: string;
@@ -170,7 +175,9 @@ export class GitHubIssueSink implements FeedbackSink {
       const endpoint = `${this.endpointFor(record)}?per_page=${GITHUB_PAGE_SIZE}&page=${page}&since=${since}${filter}`;
       const entries = await this.request("GET", endpoint);
       if (!Array.isArray(entries)) throw new Error(`GitHubIssueSink GET ${endpoint} gave no list`);
-      const entry = entries.find((one: unknown) => readText(one, "body").startsWith(start));
+      const entry = entries.find(
+        (one: unknown) => readText(one, "body").startsWith(start) && isByBot(one),
+      );
       if (entry) return this.resultFor(record, entry);
       if (entries.length < GITHUB_PAGE_SIZE) return null;
     }

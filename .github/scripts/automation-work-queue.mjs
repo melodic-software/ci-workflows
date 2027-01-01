@@ -9,7 +9,7 @@ import {
 import { DEFAULT_AUTOMATION_CONFIG } from "#automation-core/config";
 import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
-import { readIssueHold, readOrderHold, requireTrustedList } from "./automation-issue-hold.mjs";
+import { readOrderHold, requireTrustedList } from "./automation-issue-hold.mjs";
 import { isTrustedAuthor } from "./automation-work-comments.mjs";
 import {
   collectIssueDependencies,
@@ -456,7 +456,7 @@ export async function fetchIssueCommentsByRest(github, repo, issueNumber) {
   return Array.isArray(res) ? res : res?.data || [];
 }
 
-export async function readLatestFailure(github, repo, number, issue) {
+async function readLatestFailure(github, repo, number, issue) {
   const { comments } = issue;
   const total = comments?.totalCount ?? 0;
   if (total <= (comments?.nodes ?? []).length) {
@@ -490,7 +490,7 @@ export async function fetchExplicitIssueNode(github, repo, issueNumber) {
   return data?.repository?.issue || null;
 }
 
-export async function fetchReadyOpenIssueNodes(github, repo) {
+async function fetchReadyOpenIssueNodes(github, repo) {
   const issues = [];
   let cursor = null;
   for (let page = 0; page < 20; page += 1) {
@@ -508,9 +508,9 @@ export async function fetchReadyOpenIssueNodes(github, repo) {
   return issues;
 }
 
-async function readHoldCode(readHold, { github, repo, core, item, trustedList }) {
+async function readHoldCode({ github, repo, core, item, trustedList }) {
   const { code, reason } = await withBoundedRetry(() =>
-    readHold({
+    readOrderHold({
       github,
       repo,
       number: item.number,
@@ -527,9 +527,7 @@ async function readHoldCode(readHold, { github, repo, core, item, trustedList })
   return code;
 }
 
-export const isIssueHeld = async (options) => (await readHoldCode(readIssueHold, options)) !== "";
-
-export async function loadExplicitIssue({ github, repo, number }) {
+async function loadExplicitIssue({ github, repo, number }) {
   const { data } = await withBoundedRetry(() =>
     github.rest.issues.get({ ...repo, issue_number: number }),
   );
@@ -550,7 +548,7 @@ async function resolveExplicitDependencies({ github, repo, body, blockedBy }) {
   };
 }
 
-export async function readExplicitItem({ github, repo, issue, node, statusField }) {
+async function readExplicitItem({ github, repo, issue, node, statusField }) {
   const labels = readLabelNames(issue.labels);
   const { deps, openIds } = await resolveExplicitDependencies({
     github,
@@ -585,7 +583,7 @@ async function pickIfEligible({ item, issue, name, openIds, ...intake }) {
     core?.info?.(`Skipping ${name} #${item.number}: ${eligibility.reason}.`);
     return skipOrder(intake, item.number, eligibility.reasonCode);
   }
-  const holdCode = await readHoldCode(readOrderHold, {
+  const holdCode = await readHoldCode({
     github,
     repo,
     core,
@@ -666,7 +664,7 @@ async function pickReadyIssues({ openPullRequests, ...intake }) {
   return candidates;
 }
 
-export function isManualDispatch(env) {
+function isManualDispatch(env) {
   return (
     String(env.IS_MANUAL_DISPATCH || "")
       .trim()
@@ -674,14 +672,14 @@ export function isManualDispatch(env) {
   );
 }
 
-export function writePayload(env, payload) {
+function writePayload(env, payload) {
   if (!env.PAYLOAD_FILE) {
     throw new Error("PAYLOAD_FILE is required.");
   }
   fs.writeFileSync(env.PAYLOAD_FILE, JSON.stringify(payload), "utf8");
 }
 
-export function readExplicitIssue({ EXPLICIT_ISSUE: raw = "" }) {
+function readExplicitIssue({ EXPLICIT_ISSUE: raw = "" }) {
   const named = raw.trim();
   if (raw !== "" && !/^[1-9][0-9]*$/u.test(named)) {
     throw new Error("issue-number / work-item-id must be a positive integer.");
@@ -689,7 +687,7 @@ export function readExplicitIssue({ EXPLICIT_ISSUE: raw = "" }) {
   return named;
 }
 
-export function buildOpenNumberSet(issues, openPullRequests = []) {
+function buildOpenNumberSet(issues, openPullRequests = []) {
   const openNumbers = new Set(
     issues.filter((item) => item && item.number !== undefined).map((item) => String(item.number)),
   );

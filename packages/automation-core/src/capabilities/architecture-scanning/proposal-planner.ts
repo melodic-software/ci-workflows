@@ -18,6 +18,7 @@ export interface ExistingArchitectureIssue {
   readonly state: "open" | "closed" | string;
   readonly body?: string | undefined;
   readonly labels?: readonly string[] | undefined;
+  readonly authorTrusted?: boolean | undefined;
 }
 
 export interface PlannedArchitectureProposal {
@@ -154,12 +155,11 @@ function isArchitectureProposalIssue(
   trackedLabels: ReadonlySet<string>,
 ): boolean {
   if (
-    issue.body !== undefined &&
-    (issue.body.includes(SCAN_MARKER) || FP_MARKER_PATTERN.test(issue.body))
+    issue.authorTrusted &&
+    (issue.body?.includes(SCAN_MARKER) ||
+      FP_MARKER_PATTERN.test(issue.body ?? "") ||
+      TITLE_PREFIX_PATTERN.test(issue.title))
   ) {
-    return true;
-  }
-  if (TITLE_PREFIX_PATTERN.test(issue.title)) {
     return true;
   }
   return (issue.labels ?? []).some((label) => trackedLabels.has(label.trim().toLowerCase()));
@@ -188,7 +188,7 @@ function collectKnownFingerprintsAndTitles(
       openCount += 1;
     }
     normalizedTitles.add(normalizeProposalTitleKey(issue.title));
-    if (issue.body !== undefined) {
+    if (issue.authorTrusted && issue.body !== undefined) {
       const markerMatch = FP_MARKER_PATTERN.exec(issue.body);
       if (markerMatch?.[1] !== undefined) {
         fingerprints.add(markerMatch[1]);

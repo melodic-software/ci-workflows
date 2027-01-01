@@ -356,6 +356,32 @@ test("file-recurring-issues files due items and skips covered or future rows", a
   assert.match(body.body, /^<!-- recurring-schedule id=audit-a -->$/mu);
 });
 
+for (const [user, outcome] of [
+  [{ login: "github-actions[bot]", type: "Bot" }, "covered"],
+  [{ login: "stranger", type: "User" }, "filed"],
+]) {
+  test(`file-recurring-issues reports a row as ${outcome} when ${user.login} wrote its marker`, async () => {
+    const { fileDue } = await loadEsm(".github/actions/file-recurring-issues/file-due.mjs");
+    const call = async (method, apiPath) => {
+      if (method === "POST") return { number: 42, type: { name: "Task" } };
+      return apiPath.includes("/issues?")
+        ? [{ number: 7, user, body: "<!-- recurring-schedule id=audit-a -->" }]
+        : { name: "recurring" };
+    };
+    const [result] = await fileDue({
+      schedule: {
+        items: [{ id: "audit-a", title: "Audit A", cadence: "monthly", next_due: "2026-12-01" }],
+      },
+      today: "2026-12-16",
+      call,
+      repo: "org/repo",
+      wait: async () => {},
+      standardsDir: process.env.STANDARDS_DIR,
+    });
+    assert.equal(result.outcome, outcome);
+  });
+}
+
 test("file-recurring-issues supports per-row, schedule-level, and workflow-input digest mode with zero GitHub API calls", async () => {
   const { fileDue, main, summarize } = await loadEsm(
     ".github/actions/file-recurring-issues/file-due.mjs",

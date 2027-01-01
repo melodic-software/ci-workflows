@@ -19,14 +19,16 @@ const STAGES = [
   "code-tidying",
   "code-simplification",
 ];
+const OVER_LIMIT = 1024 * 1024 + 1;
+const LARGE_TEXT = "clean line\n".repeat(OVER_LIMIT / 10);
 const standardsDir = downloadStandards();
 
-function startWithChange(files) {
+function startWithChange(files, baseFiles = {}) {
   const root = temporaryDirectories.makeTemporaryDirectory("scan-patch-");
   const repo = path.join(root, "repo");
   fs.mkdirSync(repo);
   git(repo, "init", "--quiet");
-  const baseSha = commitFiles(repo, { "notes.txt": "first line\n" });
+  const baseSha = commitFiles(repo, { "notes.txt": "first line\n", ...baseFiles });
   writeFiles(repo, files);
   return { root, repo, baseSha };
 }
@@ -68,15 +70,114 @@ test("a link whose own name holds a secret is refused without that name", () => 
 });
 
 test("a draft with a file over the size limit of the scan stores no patch and names the file", () => {
-  const overLimit = 1024 * 1024 + 1;
   for (const [name, content] of [
-    ["image.bin", `\0${"x".repeat(overLimit)}`],
-    ["table.txt", "clean line\n".repeat(overLimit / 10)],
+    ["image.bin", `\0${"x".repeat(OVER_LIMIT)}`],
+    ["table.txt", LARGE_TEXT],
   ]) {
     const run = exportPatch(startWithChange({ [name]: content }), { stage: DRAFT, standardsDir });
     assertNothingStored(run);
     assert.match(run.log, new RegExp(`^::error .*did not read the whole patch: .*${name}`, "mu"));
   }
+});
+
+test("only a file over the size limit of the scan is left out, and the reason names it, its size and the limit", () => {
+  const image = `\0${"x".repeat(OVER_LIMIT)}`;
+  for (const [files, baseFiles, reasons] of [
+    [
+      { "image.bin": image },
+      {},
+      [/image\.bin \(1048578 bytes\) is over 1048576 bytes and not text/u],
+    ],
+    [{ "image.bin": image }, { "image.bin": "\0small" }, [/image\.bin \(1048578 bytes\)/u]],
+    [{ "a/[b]*.txt": LARGE_TEXT, "a/b.txt": "kept\n" }, {}, [/a\/\[b\]\*\.txt \(\d+ bytes\)/u]],
+    [
+      { "image.bin": image, "table.txt": `${LARGE_TEXT}${PLANTED_TOKEN}\n` },
+      {},
+      [
+        /image\.bin \(1048578 bytes\)/u,
+        /table\.txt \(\d+ bytes\) is over 1048576 bytes in its added/u,
+      ],
+    ],
+  ]) {
+    const change = startWithChange({ ...files, "notes.txt": "clean\n" }, baseFiles);
+    const { log, outputs, patch } = exportPatch(change, { stage: DRAFT, standardsDir });
+    assert.equal(outputs["patch-kind"], "final", log);
+    assert.deepEqual(
+      [...patch.matchAll(/^diff --git a\/(.*) b\//gmu)].map(([, name]) => name),
+      [...("a/b.txt" in files ? ["a/b.txt"] : []), "notes.txt"],
+    );
+    for (const reason of reasons) {
+      assert.match(outputs["patch-rejected-reason"], reason);
+      assert.match(log, new RegExp(`^::warning .*${reason.source}`, "mu"));
+    }
+    assert.ok(!`${log}${patch}`.includes(PLANTED_TOKEN));
+  }
+});
+
+function moveFile([oldContent, newContent], files, baseFiles = {}) {
+  const change = startWithChange(files, { "old/a.bin": oldContent, ...baseFiles });
+  fs.rmSync(path.join(change.repo, "old/a.bin"));
+  writeFiles(change.repo, { "new/[b] c.bin": newContent });
+  return change;
+}
+
+test("a moved file that the scan did not read stays at its old path, and the reason names both paths", () => {
+  const image = `\0${"x\n".repeat(OVER_LIMIT / 2)}`;
+  const longText = LARGE_TEXT.repeat(2);
+  for (const [contents, baseFiles] of [
+    [[image, image], {}],
+    [[image, `${image}more\n`], {}],
+    [[longText, `${longText}${"added line\n".repeat(OVER_LIMIT / 10)}`], {}],
+    [[image, image], { "new/[b] c.bin": `\0${"small\n".repeat(200)}` }],
+  ]) {
+    const change = moveFile(
+      contents,
+      { "notes.txt": "clean\n" },
+      { "gone.txt": "unwanted\n", ...baseFiles },
+    );
+    fs.rmSync(path.join(change.repo, "gone.txt"));
+    const { log, outputs, patch } = exportPatch(change, { stage: DRAFT, standardsDir });
+    assert.equal(outputs["patch-kind"], "final", log);
+    assert.deepEqual(
+      [...patch.matchAll(/^diff --git a\/(.*) b\//gmu)].map(([, name]) => name),
+      ["gone.txt", "notes.txt"],
+    );
+    for (const text of [outputs["patch-rejected-reason"], log]) {
+      assert.match(text, /new\/\[b\] c\.bin \(\d+ bytes\) is over .*old\/a\.bin stays/u);
+      assert.doesNotMatch(text, /gone\.txt/u);
+    }
+  }
+  assertNothingStored(exportPatch(moveFile([image, image], {}), { stage: DRAFT, standardsDir }));
+});
+
+test("a moved large text that the scan read is stored as a move", () => {
+  const change = moveFile([LARGE_TEXT, `${LARGE_TEXT}more\n`], {});
+  const { log, outputs, patch } = exportPatch(change, { stage: DRAFT, standardsDir });
+  assert.equal(outputs["patch-kind"], "final", log);
+  assert.equal(outputs["patch-rejected-reason"], undefined);
+  assert.match(patch, /^rename from old\/a\.bin$/mu);
+});
+
+test("every stage stores a change without the file that the scan did not read and gives the reason", () => {
+  for (const stage of STAGES.slice(1)) {
+    const change = startWithChange({ "table.txt": LARGE_TEXT, "notes.txt": "clean\n" });
+    const { log, outputs, patch } = exportPatch(change, { stage, standardsDir });
+    assert.equal(outputs["patch-kind"], "final", log);
+    assert.match(outputs["patch-rejected-reason"], /table\.txt \(\d+ bytes\)/u);
+    assert.doesNotMatch(patch, /table\.txt/u);
+  }
+});
+
+test("a secret or a link beside a file over the size limit of the scan stores no patch", () => {
+  const secret = startWithChange({ "table.txt": LARGE_TEXT, "notes.txt": `${PLANTED_TOKEN}\n` });
+  const withSecret = exportPatch(secret, { stage: DRAFT, standardsDir });
+  assertNothingStored(withSecret);
+  assert.match(withSecret.log, /^::error .*notes\.txt:1: .*GitHub PAT/mu);
+  const link = startWithChange({ "table.txt": LARGE_TEXT });
+  fs.symlinkSync("notes.txt", path.join(link.repo, "link"));
+  const withLink = exportPatch(link, { stage: DRAFT, standardsDir });
+  assertNothingStored(withLink);
+  assert.match(withLink.log, /^::error .*symlink mode 120000 \(link\)/mu);
 });
 
 test("a draft that cannot be scanned stores no patch", () => {

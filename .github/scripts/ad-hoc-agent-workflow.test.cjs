@@ -251,17 +251,44 @@ test("the name of the stored report reaches the caller, also after a refusal", (
 test("the report gets the reason of the scan, whether the export or the push refused the change", () => {
   const { jobs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
   const { env } = jobs["publish-ad-hoc-result"].steps.find(({ id }) => id === "publish");
-  for (const [exportReason, pushReason, expected] of [
-    ["a.txt:1: rule", "", "a.txt:1: rule"],
-    ["", "b.txt:1: rule", "b.txt:1: rule"],
-    ["", "", ""],
+  for (const [exportReason, result, pushReason, expected] of [
+    ["a.txt:1: rule", "skipped", "", "a.txt:1: rule"],
+    ["", "failure", "b.txt:1: rule", "b.txt:1: rule"],
+    ["image.bin is left out", "failure", "b.txt:1: rule", "b.txt:1: rule"],
+    ["image.bin is left out", "failure", "", ""],
+    ["image.bin is left out", "success", "", "image.bin is left out"],
+    ["", "success", "", ""],
   ]) {
     const needs = {
       "run-ad-hoc-agent": { outputs: { "patch-rejected-reason": exportReason } },
-      "push-ad-hoc-draft": { result: "failure", outputs: { "rejected-reason": pushReason } },
+      "push-ad-hoc-draft": { result, outputs: { "rejected-reason": pushReason } },
     };
     assert.equal(evaluate(env.PUSH_REJECTED_REASON, { needs }), expected);
-    assert.equal(evaluate(env.PUSH_RESULT, { needs }), "failure");
+    assert.equal(evaluate(env.PUSH_RESULT, { needs }), result);
+  }
+});
+
+test("a change without a file that the scan did not read is pushed for a draft only", () => {
+  const { steps } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["push-ad-hoc-draft"];
+  const mint = steps.find(({ id }) => id === "mint");
+  assert.equal(
+    steps.find(({ id }) => id === "push").if,
+    "$" + "{{ steps.mint.outputs.token != '' }}",
+  );
+  for (const [mode, reason, shouldPublish, isPushed] of [
+    ["draft-pr", "image.bin is left out", "true", true],
+    ["draft-pr", "image.bin is left out", "false", false],
+    ["pr", "image.bin is left out", "true", false],
+    ["pr", "", "true", true],
+  ]) {
+    const contexts = {
+      steps: { evaluate: { outputs: { "should-publish": shouldPublish } } },
+      needs: {
+        "resolve-ad-hoc": { outputs: { mode } },
+        "run-ad-hoc-agent": { outputs: { "patch-rejected-reason": reason } },
+      },
+    };
+    assert.equal(evaluate(mint.if, contexts), isPushed, `${mode} ${reason}`);
   }
 });
 
@@ -426,6 +453,33 @@ for (const [name, primary, fallback, isFallbackUsed] of [
     assert.deepEqual(actual, isFallbackUsed ? fallback : primary);
   });
 }
+
+test("a fallback starts from the base when a file was left out of the patch of the primary, so its empty reason is true", () => {
+  const fallback = agent("success", "fallback.patch", "f.json");
+  const { with: call } = readStage().jobs["run-fallback"];
+  for (const mode of ["draft-pr", "pr"]) {
+    const inputs = readStageInputs(mode);
+    for (const [reason, handedOver] of [
+      ["image.bin is left out", ""],
+      ["", "primary.patch"],
+    ]) {
+      const primary = { ...STOPPED, "patch-rejected-reason": reason };
+      const options = evaluate(
+        call["options-json"]
+          .replaceAll("\\", "\\\\")
+          .replaceAll("matrix.partition", "inputs.partition"),
+        { inputs: { ...inputs, partition: {} }, needs: { "run-primary": { outputs: primary } } },
+      );
+      assert.equal(JSON.parse(options)["prior-patch-artifact"], handedOver, mode);
+      const used = readUnitOutputs(mode, primary, fallback);
+      assert.equal(used["patch-artifact"], "fallback.patch");
+      assert.equal(used["patch-rejected-reason"], "");
+      const unused = readUnitOutputs(mode, primary, agent("failure", "", "", "timeout"));
+      assert.equal(unused["patch-artifact"], "primary.patch");
+      assert.equal(unused["patch-rejected-reason"], reason);
+    }
+  }
+});
 
 test("outside of a draft, a fallback without a report keeps the report of the primary", () => {
   const actual = readUnitOutputs("pr", STOPPED, agent("success", "fallback.patch", ""));

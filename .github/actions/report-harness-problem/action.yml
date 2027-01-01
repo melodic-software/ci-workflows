@@ -3,9 +3,9 @@ description: >-
   Opens one issue once agents in several runs name the same affected subject.
   It uploads a marker artifact named after the fingerprint, counts the runs that
   uploaded one within the window, and opens an issue at the threshold through
-  `report-failure-issue`. It adds nothing to an issue that is open. Run it for
-  one fingerprint at a time in a concurrency group, or two runs can each open an
-  issue. Needs no checkout.
+  `report-failure-issue`. In an issue that is open it only updates the list of
+  runs. Run it for one fingerprint at a time in a concurrency group, or two runs
+  can each open an issue. Needs no checkout.
 
 inputs:
   problem:

@@ -15,7 +15,8 @@ import {
 import { assertSafeSyncOutPath, writeIsolatedOutputFile } from "../security.ts";
 import { removeFolder } from "./remove-folder.ts";
 
-export const MISSING_COMMAND_VARIABLES: Readonly<Record<string, string>> = Object.freeze({
+export const SHELL_VARIABLES: Readonly<Record<string, string>> = Object.freeze({
+  CI: "true",
   npm_config_yes: "false",
 });
 
@@ -219,7 +220,7 @@ export function buildIsolatedDriverEnv(params: {
   env.XDG_CONFIG_HOME = params.layout.xdgConfigHome;
   env.XDG_DATA_HOME = params.layout.xdgDataHome;
   env.TRACEPARENT = params.invocation.traceparent;
-  Object.assign(env, MISSING_COMMAND_VARIABLES);
+  Object.assign(env, SHELL_VARIABLES);
 
   applyCredentialToEnv(env, params.invocation.credential);
   Object.assign(env, params.driverVars);

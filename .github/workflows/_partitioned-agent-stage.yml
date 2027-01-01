@@ -82,7 +82,7 @@ on:
           && jobs.run-primary || jobs.run-fallback).outputs['patch-kind']
           || inputs.retry-outcome != 'failure' && jobs.run-primary.outputs.patch-kind || '' }}
       patch-rejected-reason:
-        description: Reason why the content scan withheld the change of the winning unit, or empty.
+        description: Reason why the content scan withheld the change of the winning unit, or the files of it that are not in the patch, or empty.
         value: >-
           ${{ (jobs.run-fallback.outputs.outcome != 'success' && !jobs.run-fallback.outputs.patch-artifact && (jobs.run-primary.outputs.patch-artifact || !jobs.run-fallback.outputs.outcome)
           && jobs.run-primary || jobs.run-fallback).outputs['patch-rejected-reason']
@@ -197,7 +197,7 @@ jobs:
           HAS_GEMINI_KEY: ${{ needs.run-primary.outputs.has-gemini-key }}
           EFFECTIVE_PROVIDER: ${{ needs.run-primary.outputs.provider }}
           PRIOR_LEG: primary
-          PRIOR_RESULT: ${{ (needs.run-primary.outputs.outcome == inputs.retry-outcome || ((needs.run-primary.outputs.failure-class == 'rate-limit' || needs.run-primary.outputs.failure-class == 'credit-stop') && needs.run-primary.outputs.handoff != 'true')) && 'failure' || needs.run-primary.result }}
+          PRIOR_RESULT: ${{ (needs.run-primary.outputs.outcome == inputs.retry-outcome || (contains(' rate-limit credit-stop auth overloaded ', format(' {0} ', needs.run-primary.outputs.failure-class || 'none')) && needs.run-primary.outputs.handoff != 'true')) && 'failure' || needs.run-primary.result }}
           PRIOR_HANDOFF: ${{ needs.run-primary.outputs.handoff }}
           PRIOR_HANDOFF_REASON: ${{ needs.run-primary.outputs.handoff-reason }}
           PRIOR_FAILURE_CLASS: ${{ needs.run-primary.outputs.failure-class }}
@@ -226,7 +226,7 @@ jobs:
       leg-id: p${{ matrix.partition.id }}-fallback
       fallback-reason: ${{ needs.select-fallback-partitions.outputs.fallback-reason }}
       install-packages: ${{ inputs.install-packages }}
-      options-json: ${{ format('{{"defaults":{{"tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch","allowed-tools":"Read\nGrep\nGlob","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":{5},"provider":{6},"model":{7},"tool-profile":{8},"context-artifact":{1},"context-subdir":{2},"max-turns":{3},"prior-patch-artifact":{4}}}', inputs.options-json || '{}', toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || ''), toJSON(contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && needs.run-primary.outputs.patch-artifact || ''), toJSON(needs.select-fallback-partitions.outputs.fallback-credential-kind), toJSON(needs.select-fallback-partitions.outputs.fallback-provider), toJSON(needs.select-fallback-partitions.outputs.fallback-model), toJSON(needs.select-fallback-partitions.outputs.fallback-tool-profile)) }}
+      options-json: ${{ format('{{"defaults":{{"tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch","allowed-tools":"Read\nGrep\nGlob","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":{5},"provider":{6},"model":{7},"tool-profile":{8},"context-artifact":{1},"context-subdir":{2},"max-turns":{3},"prior-patch-artifact":{4},"failure-class":{9}}}', inputs.options-json || '{}', toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || ''), toJSON(contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && !needs.run-primary.outputs.patch-rejected-reason && needs.run-primary.outputs.patch-artifact || ''), toJSON(needs.select-fallback-partitions.outputs.fallback-credential-kind), toJSON(needs.select-fallback-partitions.outputs.fallback-provider), toJSON(needs.select-fallback-partitions.outputs.fallback-model), toJSON(needs.select-fallback-partitions.outputs.fallback-tool-profile), toJSON(needs.run-primary.outputs.failure-class || '')) }}
     secrets:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.select-fallback-partitions.outputs.fallback-credential-kind == 'fallback' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN || '' }}
       GEMINI_API_KEY: ${{ needs.select-fallback-partitions.outputs.fallback-credential-kind == 'api-key' && vars.METERED_API_KEYS_ENABLED == 'true' && secrets.GEMINI_API_KEY || '' }}

@@ -4,7 +4,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { checkStagedChange } from "../actions/publish-verified-commit/staged-entries.mjs";
+import { leaveOutUnreadFiles } from "../actions/publish-verified-commit/staged-entries.mjs";
 import workflowCommands from "./workflow-commands.cjs";
 
 const INSTALLER = fileURLToPath(
@@ -23,20 +23,24 @@ function installScanner(toolsDir) {
   );
 }
 
-function findRejection({ SCAN_TOOLS_DIR, STANDARDS_DIR }) {
+function scanChange({ SCAN_TOOLS_DIR, STANDARDS_DIR }) {
   try {
     installScanner(SCAN_TOOLS_DIR);
-    return checkStagedChange({ cwd: process.cwd(), standardsDir: STANDARDS_DIR }).rejection;
+    return leaveOutUnreadFiles({ cwd: process.cwd(), standardsDir: STANDARDS_DIR });
   } catch (error) {
-    return `content scan did not run: ${error instanceof Error ? error.message : String(error)}. Fix: read the output above, then start the run again.`;
+    return {
+      rejection: `content scan did not run: ${error instanceof Error ? error.message : String(error)}. Fix: read the output above, then start the run again.`,
+    };
   }
 }
 
-const rejection = findRejection(process.env);
-if (rejection) {
-  process.stdout.write(
-    `::error title=The change of the agent is not stored::${workflowCommands.escapeData(rejection)}\n`,
-  );
-  writeFileSync(process.env.SCAN_REJECTION_FILE, rejection.replaceAll(/[\r\n]+/gu, " "));
-  process.exitCode = 1;
+const { rejection, omission } = scanChange(process.env);
+const reason = rejection || omission;
+if (reason) {
+  const title = rejection
+    ? "error title=The change of the agent is not stored"
+    : "warning title=A part of the change of the agent is not stored";
+  process.stdout.write(`::${title}::${workflowCommands.escapeData(reason)}\n`);
+  writeFileSync(process.env.SCAN_REJECTION_FILE, reason.replaceAll(/[\r\n]+/gu, " "));
 }
+if (rejection) process.exitCode = 1;

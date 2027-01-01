@@ -19,10 +19,8 @@ const {
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { LANES_BOT: LANES, LISTED_PERSON, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
-const PICKERS = [
-  ["the work queue", "automation-work-queue.mjs", "fetchCandidateQueue"],
-  ["admission", "automation-admission-ops.mjs", "fetchAdmissionState"],
-];
+const pick = (issue, options, env) =>
+  runStep("automation-work-queue.mjs", "fetchCandidateQueue", issue, options, env);
 const ROUTES = [{}, { EXPLICIT_ISSUE: "7" }];
 
 const BOT_ORDERS = [
@@ -50,33 +48,22 @@ for (const [name, takes, overrides] of BOT_ORDERS) {
   });
 }
 
-test("admission holds an outsider's issue that has the ready mark only as a label", async () => {
-  const issue = { fieldValues: [], events: [], labels: [{ name: "ready" }] };
-  const admit = async (overrides) =>
-    (
-      await runStep(
-        "automation-admission-ops.mjs",
-        "fetchAdmissionState",
-        readyIssue({ ...issue, ...overrides }),
-      )
-    ).candidates.length;
-  assert.equal(await admit({}), 0);
-  assert.equal(await admit({ author: MEMBER, authorAssociation: "MEMBER" }), 1);
-});
-
-test("admission reads further comments only for an issue that is marked ready", async () => {
-  const { candidates } = await runStep(
-    "automation-admission-ops.mjs",
-    "fetchAdmissionState",
-    readyIssue({ fieldValues: [], comments: chatter(31) }),
-    { unreadable: true },
-  );
-  assert.equal(candidates.length, 1);
-});
-
 test("the queries ask for the fields that the checks depend on", async () => {
-  const { WORK_READY_ISSUES_QUERY, WORK_EXPLICIT_ISSUE_QUERY, WORK_EXPLICIT_ISSUE_FALLBACK_QUERY } =
-    await import("./automation-work-queue.mjs");
+  const {
+    WORK_READY_ISSUES_QUERY,
+    WORK_READY_ISSUES_FALLBACK_QUERY,
+    WORK_EXPLICIT_ISSUE_QUERY,
+    WORK_EXPLICIT_ISSUE_FALLBACK_QUERY,
+  } = await import("./automation-work-queue.mjs");
+  for (const query of [
+    WORK_READY_ISSUES_QUERY,
+    WORK_READY_ISSUES_FALLBACK_QUERY,
+    WORK_EXPLICIT_ISSUE_QUERY,
+    WORK_EXPLICIT_ISSUE_FALLBACK_QUERY,
+  ]) {
+    assert.match(query, /\{ number (?:state )?body author /u);
+    assert.match(query, /\bblockedBy\(first: 20\) \{ nodes \{ number state \} \}/u);
+  }
   for (const query of [WORK_READY_ISSUES_QUERY, WORK_EXPLICIT_ISSUE_QUERY]) {
     assert.match(query, /comments\(last: 30\) \{[^}]*\btotalCount\b/u);
   }
@@ -85,115 +72,31 @@ test("the queries ask for the fields that the checks depend on", async () => {
   }
 });
 
-for (const [picker, file, step] of PICKERS) {
-  const pickerIssue = (overrides = {}) =>
-    step === "fetchAdmissionState"
-      ? readyIssue({
-          author: MEMBER,
-          authorAssociation: "MEMBER",
-          fieldValues: [{ name: "ready", field: WORK_STATUS }],
-          ...overrides,
-        })
-      : readyIssue(overrides);
-
-  test(`${picker} selects an issue itself only when none is named`, async () => {
-    for (const named of [undefined, ""]) {
-      const run = await runStep(file, step, pickerIssue(), {}, { EXPLICIT_ISSUE: named });
-      assert.equal(run.candidates.length, 1);
-    }
-    for (const named of [" ", "\t\n", "0", "7 8", "x"]) {
-      await assert.rejects(
-        runStep(file, step, pickerIssue(), {}, { EXPLICIT_ISSUE: named }),
-        /issue-number \/ work-item-id must be a positive integer/u,
-      );
-    }
-    const spaced = await runStep(file, step, pickerIssue(), {}, { EXPLICIT_ISSUE: " 7 " });
-    assert.deepEqual(
-      spaced.candidates.map(({ number }) => number),
-      [7],
-    );
-  });
-
-  if (step === "fetchCandidateQueue") {
-    for (const [name, takes, overrides] of BOT_ORDERS) {
-      test(`${picker} ${takes ? "takes" : "holds"} an issue that our App ordered, ${name}`, async () => {
-        const issue = orderedByBot(overrides);
-        for (const env of ROUTES) {
-          const { candidates } = await runStep(file, step, issue, {}, env);
-          assert.equal(candidates.length, takes ? 1 : 0);
-        }
-      });
-    }
+test("the work queue selects an issue itself only when none is named", async () => {
+  for (const named of [undefined, ""]) {
+    const run = await pick(readyIssue(), {}, { EXPLICIT_ISSUE: named });
+    assert.equal(run.candidates.length, 1);
   }
-
-  for (const [name, marker] of [
-    ["the attempt limit", "class=agent attempt=2"],
-    ["a cooldown", `class=agent attempt=1 next-after=${at(9)}`],
-  ]) {
-    test(`${picker} keeps ${name} after many later comments`, async () => {
-      const failure = { author: LANES, body: `<!-- automation-work-failure ${marker} -->` };
-      for (const later of [0, 30, 250]) {
-        const issue = pickerIssue({ comments: [failure, ...chatter(later)] });
-        for (const env of ROUTES) {
-          const { candidates } = await runStep(file, step, issue, {}, env);
-          const free = candidates.filter((one) => !one.cooldownUntilIso);
-          assert.deepEqual(free, [], `${later} later comments`);
-        }
-      }
-    });
-  }
-
-  test(`${picker} takes an issue with many comments and no failure`, async () => {
-    for (const env of ROUTES) {
-      const issue = pickerIssue({ comments: chatter(250) });
-      const { candidates } = await runStep(file, step, issue, {}, env);
-      assert.equal(candidates.length, 1);
-    }
-  });
-
-  test(`${picker} skips an issue when not all of its comments can be read`, async () => {
-    for (const env of ROUTES) {
-      const issue = pickerIssue({ comments: chatter(31) });
-      const run = await runStep(file, step, issue, { unreadable: true }, env);
-      assert.deepEqual(run.candidates, []);
-      assert.ok(
-        run.messages.some((message) => message.includes("not all of its comments could be read")),
-      );
-    }
-  });
-
-  test(`${picker} accepts an issue with more than 1,000 comments`, async () => {
-    for (const env of ROUTES) {
-      const run = await runStep(file, step, pickerIssue({ comments: chatter(1_001) }), {}, env);
-      assert.equal(run.candidates.length, 1);
-    }
-  });
-
-  test(`${picker} counts an outsider's pull request only from this repository`, async () => {
-    const pull = (number, repo, user, association) => ({
-      number,
-      body: "Fixes #7",
-      head: { ref: "automation/slot-1/issue-7", repo },
-      user: { login: user.login, type: user.__typename },
-      author_association: association,
-    });
-    const here = { full_name: "acme/demo" };
-    const fork = { full_name: "someone/demo" };
-    const { openPullRequests } = await runStep(file, step, readyIssue(), {
-      pulls: [
-        pull(1, here, LANES, "CONTRIBUTOR"),
-        pull(2, here, MEMBER, "MEMBER"),
-        pull(3, fork, OUTSIDER, "CONTRIBUTOR"),
-        pull(4, null, OUTSIDER, "NONE"),
-        pull(5, fork, MEMBER, "MEMBER"),
-        pull(6, { full_name: "Acme/Demo" }, OUTSIDER, "COLLABORATOR"),
-        { ...pull(7, fork, OUTSIDER, ""), user: null },
-      ],
-    });
-    assert.deepEqual(
-      openPullRequests.map(({ number }) => number),
-      [1, 2, 5, 6],
+  for (const named of [" ", "\t\n", "0", "7 8", "x"]) {
+    await assert.rejects(
+      pick(readyIssue(), {}, { EXPLICIT_ISSUE: named }),
+      /issue-number \/ work-item-id must be a positive integer/u,
     );
+  }
+  const spaced = await pick(readyIssue(), {}, { EXPLICIT_ISSUE: " 7 " });
+  assert.deepEqual(
+    spaced.candidates.map(({ number }) => number),
+    [7],
+  );
+});
+
+for (const [name, takes, overrides] of BOT_ORDERS) {
+  test(`the work queue ${takes ? "takes" : "holds"} an issue that our App ordered, ${name}`, async () => {
+    const issue = orderedByBot(overrides);
+    for (const env of ROUTES) {
+      const { candidates } = await pick(issue, {}, env);
+      assert.equal(candidates.length, takes ? 1 : 0);
+    }
   });
 }
 
@@ -223,6 +126,75 @@ test("the work queue takes the issues of a pull request from the link of GitHub"
   assert.deepEqual(
     openPullRequests.map(({ workItemIds }) => workItemIds),
     [["7"], []],
+  );
+});
+
+for (const [name, marker] of [
+  ["the attempt limit", "class=agent attempt=2"],
+  ["a cooldown", `class=agent attempt=1 next-after=${at(9)}`],
+]) {
+  test(`the work queue keeps ${name} after many later comments`, async () => {
+    const failure = { author: LANES, body: `<!-- automation-work-failure ${marker} -->` };
+    for (const later of [0, 30, 250]) {
+      const issue = readyIssue({ comments: [failure, ...chatter(later)] });
+      for (const env of ROUTES) {
+        const { candidates } = await pick(issue, {}, env);
+        assert.deepEqual(candidates, [], `${later} later comments`);
+      }
+    }
+  });
+}
+
+test("the work queue takes an issue with many comments and no failure", async () => {
+  for (const env of ROUTES) {
+    const issue = readyIssue({ comments: chatter(250) });
+    const { candidates } = await pick(issue, {}, env);
+    assert.equal(candidates.length, 1);
+  }
+});
+
+test("the work queue skips an issue when not all of its comments can be read", async () => {
+  for (const env of ROUTES) {
+    const issue = readyIssue({ comments: chatter(31) });
+    const run = await pick(issue, { unreadable: true }, env);
+    assert.deepEqual(run.candidates, []);
+    assert.ok(
+      run.messages.some((message) => message.includes("not all of its comments could be read")),
+    );
+  }
+});
+
+test("the work queue accepts an issue with more than 1,000 comments", async () => {
+  for (const env of ROUTES) {
+    const run = await pick(readyIssue({ comments: chatter(1_001) }), {}, env);
+    assert.equal(run.candidates.length, 1);
+  }
+});
+
+test("the work queue counts an outsider's pull request only from this repository", async () => {
+  const pull = (number, repo, user, association) => ({
+    number,
+    body: "Fixes #7",
+    head: { ref: "automation/slot-1/issue-7", repo },
+    user: { login: user.login, type: user.__typename },
+    author_association: association,
+  });
+  const here = { full_name: "acme/demo" };
+  const fork = { full_name: "someone/demo" };
+  const { openPullRequests } = await pick(readyIssue(), {
+    pulls: [
+      pull(1, here, LANES, "CONTRIBUTOR"),
+      pull(2, here, MEMBER, "MEMBER"),
+      pull(3, fork, OUTSIDER, "CONTRIBUTOR"),
+      pull(4, null, OUTSIDER, "NONE"),
+      pull(5, fork, MEMBER, "MEMBER"),
+      pull(6, { full_name: "Acme/Demo" }, OUTSIDER, "COLLABORATOR"),
+      { ...pull(7, fork, OUTSIDER, ""), user: null },
+    ],
+  });
+  assert.deepEqual(
+    openPullRequests.map(({ number }) => number),
+    [1, 2, 5, 6],
   );
 });
 
@@ -399,7 +371,7 @@ test("work queue reads statusField and workAdmission from automation.json and fa
   assert.deepEqual(queuePayload.conwip.bypassTags, ["sev0"]);
 });
 
-test("listActiveWork counts active implement-work-item runs when called from admit-work-items", async () => {
+test("listActiveWork counts active implement-work-item runs when called from another workflow", async () => {
   const { listActiveWork } = await import("./automation-work-queue.mjs");
   const activeWork = await listActiveWork({
     github: {
@@ -412,7 +384,7 @@ test("listActiveWork counts active implement-work-item runs when called from adm
                 {
                   id: 50,
                   workflow_id: 100,
-                  path: ".github/workflows/admit-work-items.yml",
+                  path: ".github/workflows/triage-work-item.yml",
                   run_attempt: 1,
                 },
                 {
@@ -747,7 +719,6 @@ test("work queue probes .github/automation.json, paginates >100 active runs, and
   const { fetchCandidateQueue, listActiveWork, loadQueuePolicyConfig } = await import(
     "./automation-work-queue.mjs"
   );
-  const { fetchAdmissionState } = await import("./automation-admission-ops.mjs");
   const dir = makeTemporaryDirectory("work-probe-paginate-deps-");
   fs.mkdirSync(path.join(dir, ".github"), { recursive: true });
   fs.writeFileSync(
@@ -829,24 +800,8 @@ test("work queue probes .github/automation.json, paginates >100 active runs, and
   });
   const queueResult = JSON.parse(fs.readFileSync(queuePayload, "utf8"));
   assert.deepEqual(queueResult.candidates, []);
+});
 
-  const admissionIssue = readyIssue({
-    number: 30,
-    author: MEMBER,
-    authorAssociation: "MEMBER",
-    body: "Depends on #404",
-    fieldValues: [{ name: "ready", field: WORK_STATUS }],
-  });
-  const admissionGithub = { ...githubWith(admissionIssue), rest: githubWithOpenPr.rest };
-  const admissionPayload = path.join(dir, "admission-pr-dep.json");
-  await fetchAdmissionState({
-    github: admissionGithub,
-    context: { repo: { owner: "acme", repo: "demo" }, runId: 1 },
-    core: { info() {}, warning() {} },
-    env: { STANDARDS_DIR, PAYLOAD_FILE: admissionPayload },
-  });
-  const admissionResult = JSON.parse(fs.readFileSync(admissionPayload, "utf8"));
-  assert.equal(admissionResult.candidates.length, 1);
-  assert.equal(admissionResult.candidates[0].blockedByCount, 1);
-  assert.deepEqual(admissionResult.candidates[0].blockedByIds, ["404"]);
+test("the work queue stops without a payload file", async () => {
+  await assert.rejects(pick(readyIssue(), {}, { PAYLOAD_FILE: "" }), /PAYLOAD_FILE is required/u);
 });

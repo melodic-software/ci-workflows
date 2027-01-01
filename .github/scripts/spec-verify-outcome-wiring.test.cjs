@@ -17,19 +17,19 @@ function evaluateOptions(expression, needs) {
   return JSON.parse(evaluate(expression, { needs }).replaceAll("\n", "\\n"));
 }
 
-test("review-pull-request.yml soft-fails an enforced stage only after a limit and reduces from verify-spec outcome", async () => {
+test("review-pull-request.yml soft-fails an enforced stage only when the AI provider is down and reduces from verify-spec outcome", async () => {
   const { jobs } = readWorkflow("review-pull-request.yml");
   const verifyOpts = String(jobs["verify-spec"]?.with?.["options-json"] ?? "");
   for (const mode of ["advisory", "enforcing"]) {
     const outputs = { "spec-verify-mode": mode, "stage-budgets-json": '{"spec":{}}' };
     const bound = evaluateOptions(verifyOpts, { "resolve-pr-context": { outputs } });
-    assert.equal(bound["soft-fail"], mode === "advisory" ? "true" : "limit");
+    assert.equal(bound["soft-fail"], mode === "advisory" ? "true" : "down");
   }
   for (const enforcingJob of ["review-code", "review-security"]) {
     assert.match(
       String(jobs[enforcingJob]?.with?.["options-json"] ?? ""),
-      /"soft-fail":"limit"/u,
-      `${enforcingJob} must fail unless a limit refused it`,
+      /"soft-fail":"down"/u,
+      `${enforcingJob} must fail unless its AI provider is down`,
     );
   }
 

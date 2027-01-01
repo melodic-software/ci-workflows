@@ -11,48 +11,6 @@ function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test("admit-work-items CLI evaluates FSM priorities, dependencies, holds, and CONWIP caps", async () => {
-  const tmp = makeTempDir("cli-admit-");
-  try {
-    const res = await executeCommandAsync({
-      command: "admit-work-items",
-      workspaceDir: tmp,
-      payload: {
-        conwip: { enabled: true, lowWater: 1, highWater: 2, bypassTags: [] },
-        openPullRequests: [{ number: 10, headRef: "automation/slot-1" }],
-        candidates: [
-          { number: 201, state: "open", priority: "high", workStatus: "ready" },
-          {
-            number: 202,
-            state: "open",
-            priority: "critical",
-            workStatus: "ready",
-            blockedByIds: ["201"],
-          },
-          {
-            number: 203,
-            state: "open",
-            priority: "low",
-            labels: ["needs-human"],
-            workStatus: "ready",
-          },
-        ],
-      },
-    });
-    assert.equal(res.outputs["admitted-issue"], "201");
-    assert.equal(res.outputs["slot-id"], "slot-2");
-    assert.equal(res.outputs["admitted-count"], "1");
-    assert.equal(
-      JSON.parse(res.outputs["result-json"] ?? "").countsByState["blocked-dependency"],
-      1,
-    );
-    assert.equal(res.outputs["reason-code"], "admitted-conwip-slot");
-    assert.match(res.summaryMarkdown, /Admitted 1 work item/);
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
-  }
-});
-
 test("analyze-telemetry CLI emits validated telemetry-summary.v1.json and sticky report without LLMs", async () => {
   const tmp = makeTempDir("cli-telemetry-");
   try {

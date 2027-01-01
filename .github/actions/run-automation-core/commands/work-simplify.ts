@@ -67,7 +67,7 @@ function handleAllocateWipSlots(ctx: CommandExecutionContext): CommandResult {
   const first = allocation.allocations[0];
   const occupiedCount = allocation.finalOccupiedSlotIds.size;
   const saturated = occupiedCount >= maxOpenWorkPullRequests;
-  const workAdmissionState = first ? "admitted" : saturated ? "saturated" : "idle";
+  const state = first ? "admitted" : saturated ? "saturated" : "idle";
   return {
     outputs: {
       "result-json": JSON.stringify({
@@ -76,7 +76,6 @@ function handleAllocateWipSlots(ctx: CommandExecutionContext): CommandResult {
       }),
       "selected-issue": first ? String(first.workItemId) : "",
       "slot-id": first ? first.slotId : "",
-      "work-admission-state": workAdmissionState,
     },
     summaryMarkdown: renderStageStepSummary({
       stageId: "wip-slot-allocation",
@@ -84,7 +83,7 @@ function handleAllocateWipSlots(ctx: CommandExecutionContext): CommandResult {
       summary: first
         ? `Allocated ${first.slotId} to work item #${first.workItemId}`
         : "No eligible work item allocated",
-      detailsBody: `occupied=${occupiedCount}/${maxOpenWorkPullRequests}, state=${workAdmissionState}`,
+      detailsBody: `occupied=${occupiedCount}/${maxOpenWorkPullRequests}, state=${state}`,
     }),
   };
 }

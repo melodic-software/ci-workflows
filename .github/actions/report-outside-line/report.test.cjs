@@ -86,6 +86,17 @@ test("releases that the issue or a comment already names draw no comment", async
   assert.deepEqual(await report([a, newerB, c]), []);
 });
 
+test("a person who names a new release does not replace the comment about it", async () => {
+  const { comments, report } = tracker();
+  await report([row()]);
+  comments.push({
+    issue_number: 1,
+    user: { type: "User" },
+    body: "- `node` 26.16.0, pinned in `.node-version`",
+  });
+  assert.deepEqual(await report([row({ outsideLinePastCooldown: "26.16.0" })]), [["comment", 1]]);
+});
+
 test("an issue closes when a complete look at its group finds nothing", async () => {
   const { comments, report } = tracker();
   await report([row()]);

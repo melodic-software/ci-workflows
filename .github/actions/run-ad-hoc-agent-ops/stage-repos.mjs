@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { buildContextManifest, parseContextRepos } from "#automation-core/capabilities/ad-hoc";
 import { buildGithubApiHeaders, isAgentInstructionPath } from "#automation-core/code-hosting";
 import { writeGithubOutputs } from "#automation-core/runtime";
+import workflowCommands from "#scripts/workflow-commands";
 
 import { isSiblingVisibilityAllowed } from "./prepare-prefetch.mjs";
 
@@ -217,7 +218,9 @@ export async function runStageRepos({
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   runStageRepos().catch((error) => {
-    process.stderr.write(`::error::${error instanceof Error ? error.message : String(error)}\n`);
+    process.stderr.write(
+      `::error::${workflowCommands.escapeData(error instanceof Error ? error.message : String(error))}\n`,
+    );
     process.exitCode = 1;
   });
 }

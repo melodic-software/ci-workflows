@@ -5,6 +5,8 @@ const { describeApiFailure } = require(
   path.join(__dirname, "..", "_shared", "describe-api-failure.cjs"),
 );
 
+const { readAiVerdicts } = require("../automerge-dependabot/gate.cjs");
+
 const TRANSIENT_HTTP_STATUSES = new Set([500, 502, 503, 504]);
 const MAX_TRANSIENT_ATTEMPTS = 3;
 const DEFAULT_TRANSIENT_BACKOFF_MS = 2000;
@@ -55,6 +57,7 @@ const READ_PULL = `query($owner: String!, $repo: String!, $number: Int!) {
       timelineItems(first: 1, itemTypes: [AUTO_MERGE_ENABLED_EVENT, AUTO_SQUASH_ENABLED_EVENT, AUTO_REBASE_ENABLED_EVENT]) {
         nodes { __typename }
       }
+      comments(last: 100) { nodes { author { __typename login } body } }
     }
   }
 }`;
@@ -97,6 +100,16 @@ function createPullRequestApi({ github, core, env, sleep }) {
   };
 }
 
+function isUnreviewed({ headRefOid, comments }) {
+  const verdicts = readAiVerdicts(
+    (comments?.nodes ?? [])
+      .filter(({ author }) => author?.__typename === "Bot")
+      .map(({ author, body }) => ({ user: { login: `${author.login}[bot]` }, body })),
+    headRefOid,
+  );
+  return verdicts.at(-1)?.outcome === "waiting";
+}
+
 function findReasonToLeave(pull, { name, headChanged }) {
   if (!pull) return { warning: `Could not read ${name} to arm auto-merge.` };
   const everArmed = pull.autoMergeRequest || pull.timelineItems.nodes.length > 0;
@@ -104,6 +117,12 @@ function findReasonToLeave(pull, { name, headChanged }) {
     return {
       armed: Boolean(pull.autoMergeRequest),
       info: `Auto-merge was already armed on ${name} and its head is unchanged; leaving its current state alone.`,
+    };
+  }
+  if (isUnreviewed(pull)) {
+    return {
+      armed: Boolean(pull.autoMergeRequest),
+      info: `The AI review of ${name} is down; not arming auto-merge for an unreviewed commit.`,
     };
   }
   if (!pull.headRefOid) {

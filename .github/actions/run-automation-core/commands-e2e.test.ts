@@ -349,7 +349,7 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
       });
     const implRes = await implement("Updated implementation cleanly", "out-impl");
     assert.equal(implRes.outputs.outcome, "failure");
-    assert.equal(implRes.outputs["failure-class"], "auth");
+    assert.equal(implRes.outputs["failure-class"], "no-credential");
     assert.equal(capturedFallbackToken, "");
 
     const fallbackToken = "sk-ant-oat01-fallback-credential-999999";

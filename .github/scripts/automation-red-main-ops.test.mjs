@@ -196,12 +196,22 @@ for (const greenEvent of ["push", "schedule"]) {
   });
 }
 
-const pullsCreated = (count, hoursAgo, body = "") =>
+const pullsCreated = (count, hoursAgo, overrides = {}) =>
   Array.from({ length: count }, () => ({
     created_at: new Date(Date.now() - hoursAgo * 3_600_000).toISOString(),
-    body,
+    body: "",
+    ...overrides,
   }));
-const revertOf = (sha) => `<!-- red-main-revert culprit=${sha} -->`;
+const revertOf = (sha, { head, ...overrides } = {}) => ({
+  user: { login: "melodic-automation-lanes[bot]", type: "Bot" },
+  body: `<!-- red-main-revert culprit=${sha} -->`,
+  head: {
+    ref: `red-main-revert/${sha.slice(0, 12)}`,
+    repo: { full_name: `${REPO.owner}/${REPO.repo}` },
+    ...head,
+  },
+  ...overrides,
+});
 
 test("reverts of the last day count for the daily limit on every page", async () => {
   const { outputs, issue } = await assessSingleCulprit({
@@ -217,6 +227,25 @@ test("a commit whose revert is on a later page is not reverted again", async () 
   });
   assert.notEqual(outputs.decision, "auto-revert");
 });
+
+for (const [label, overrides] of [
+  ["a person", { user: { login: "stranger", type: "User" } }],
+  ["a person with the name of the app", { user: { ...revertOf("").user, type: "User" } }],
+  ["another app", { user: { login: "stranger[bot]", type: "Bot" } }],
+  ["a fork", { head: { repo: { full_name: "stranger/demo" } } }],
+  ["a deleted fork", { head: { repo: null } }],
+  ["another branch", { head: { ref: "feature" } }],
+]) {
+  test(`a pull request from ${label} with the text of a revert does not change the decision`, async () => {
+    const { outputs } = await assessSingleCulprit({
+      listPulls: (culprit) => [
+        ...pullsCreated(1, 1, revertOf(culprit, overrides)),
+        ...pullsCreated(3, 2, revertOf("a".repeat(40), overrides)),
+      ],
+    });
+    assert.equal(outputs.decision, "auto-revert");
+  });
+}
 
 test("pull requests from before the last day are not read further", async () => {
   const { outputs, pullPages } = await assessSingleCulprit({

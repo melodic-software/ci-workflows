@@ -48,7 +48,8 @@ async function namesAll(github, repo, issue, releases) {
     issue_number: issue.number,
     per_page: 100,
   });
-  return allIn([issue.body, ...comments.map(({ body }) => body)]);
+  const byBots = comments.filter(({ user }) => user?.type === "Bot");
+  return allIn([issue.body, ...byBots.map(({ body }) => body)]);
 }
 
 function resolveOutputMode(raw) {
