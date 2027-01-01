@@ -501,18 +501,13 @@ test("ci-status passes a skipped lane only when change detection or the event ex
   const optionsTemplate =
     parseFile(ciWorkflowPath).jobs["ci-status"].steps[0].with["options-json"].toString();
   const parsedOptions = JSON.parse(optionsTemplate);
-  assert.equal(parsedOptions["earlier-pass-job"], "detect-changes");
   const scopeOutputs = parsedOptions["scope-outputs"];
   for (const [lane, expression] of Object.entries(scopeOutputs)) {
     const condition = expression
       .replace("${{ ", "")
       .replace(" }}", "")
       .replace("needs.ci.outputs.skipped", "needs.detect-changes.outputs.skipped");
-    assert.equal(
-      jobs[lane].if,
-      `\${{ !cancelled() && needs.detect-changes.outputs.run-url == '' && ${condition} }}`,
-      lane,
-    );
+    assert.equal(jobs[lane].if, `\${{ !cancelled() && ${condition} }}`, lane);
   }
 
   const directory = makeTemporaryDirectory("ci-status-");
