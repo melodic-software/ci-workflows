@@ -15,12 +15,13 @@ import { loadTrustedList, STANDARDS_LIST_PATH } from "../check-trusted-trigger/t
 import { readAll, SHA_RE } from "../resolve-pr-review-trigger/eligibility.mjs";
 import { hasPassedReview } from "../resolve-pr-review-trigger/passed-review.mjs";
 import { createRequest } from "../resolve-pr-review-trigger/resolve.mjs";
+import { readTrustedAnswers } from "./approval.mjs";
 import { findExemption, POLICY } from "./exemption.mjs";
 
 /** @import { TriggerEvent } from "../check-trusted-trigger/types.ts" */
 /** @import { PullComment } from "../automerge-dependabot/types.ts" */
 /** @import { ReviewPull } from "../resolve-pr-review-trigger/types.ts" */
-/** @import { ApprovalAnswer, CommitStatus, Pull, Report, ReportRequest, RunApproval, Verdict } from "./types.ts" */
+/** @import { ApprovalAnswer, CommitStatus, Pull, Report, ReportRequest, Verdict } from "./types.ts" */
 
 const require = createRequire(import.meta.url);
 const { readAiVerdicts } = require("../automerge-dependabot/gate.cjs");
@@ -114,15 +115,14 @@ async function readDecision(params) {
   const { request, repository, approvalEnvironment, approvalAnswer, trustedPeople } = params;
   const { runId, result } = approvalAnswer;
   const decision = DECISION_BY_RESULT[result];
-  const response = await request(`/repos/${repository}/actions/runs/${runId}/approvals`);
-  /** @type {RunApproval[]} */
-  const approvals = await response.json();
-  const answers = approvals.filter(({ environments }) =>
-    environments.some(({ name }) => name === approvalEnvironment),
-  );
-  const isAnswered =
-    answers.every(({ user }) => trustedPeople.has(user?.id ?? 0)) &&
-    answers.some(({ state }) => state === decision);
+  const answers = await readTrustedAnswers({
+    get: async (route) => (await request(route)).json(),
+    repository,
+    runId,
+    environment: approvalEnvironment,
+    trustedPeople,
+  });
+  const isAnswered = answers.some(({ state }) => state === decision);
   if (!decision || !isAnswered || !(await stillAsksForApproval(params))) {
     throw new Error(
       `No trusted person answered the request in the environment '${approvalEnvironment}' (job result '${result}'), so the status stays pending. Fix: check the required reviewers of the environment, then run the review again.`,
