@@ -4,13 +4,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { inspect } from "node:util";
-
-import gitFixtures from "./git-fixtures.cjs";
 
 const DEFAULT_MAX_SHELL_TEST_CONCURRENCY = 4;
 const POSITIVE_INTEGER_PATTERN = /^[1-9]\d*$/u;
+const TEST_SETTINGS = fileURLToPath(new URL("with-test-git-settings.sh", import.meta.url));
 const SHELL_TEST_PATTERNS = [".github/actions/**/*.test.sh", ".github/scripts/**/*.test.sh"];
 
 export const TOKEN_TESTS: ReadonlyMap<string, string> = new Map([
@@ -53,11 +52,11 @@ function runShellTest(rootDir: string, file: string): Promise<ShellTestResult> {
         output: Buffer.concat(chunks).toString("utf8"),
         seconds: Math.round((Date.now() - startedAt) / 1000),
       });
-    const child = spawn("bash", [file], {
-      cwd: rootDir,
-      env: { ...process.env, ...gitFixtures.NO_GIT_CONFIG, STANDARDS_DIR: "" },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const child = spawn(
+      "bash",
+      ["-c", 'source "$1" && exec bash "$2"', "bash", TEST_SETTINGS, file],
+      { cwd: rootDir, stdio: ["ignore", "pipe", "pipe"] },
+    );
     child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => chunks.push(chunk));
     child.on("error", (error) => {

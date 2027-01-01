@@ -84,7 +84,7 @@ export function buildInvestigationFailureComment({
   if (refusedAuthor) {
     lines.push(
       "",
-      "Research reads the open web, so it runs only for issues by trusted people or bots of the organization. In a private repository it needs an issue that only people wrote and edited, because bots can quote private code. Someone trusted can open an issue with the question in their own words and request research there.",
+      "Research reads the open web, so it runs only for issues by trusted people or bots of the organization. Someone trusted can open an issue with the question in their own words and request research there.",
     );
   } else if (rawCommand && rawCommand !== "prune" && rawCommand !== "all") {
     lines.push(

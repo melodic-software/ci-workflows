@@ -98,6 +98,10 @@ if [[ -s "$patch_path" ]]; then
     printf 'patch-kind=rejected\npatch-rejected-reason=%s\n' "$(<"$rejection_file")" >>"$GITHUB_OUTPUT"
     exit 0
   fi
+  if [[ -s "$rejection_file" ]]; then
+    git_isolated diff --cached --binary "$BASE_SHA" >"$patch_path"
+    printf 'patch-rejected-reason=%s\n' "$(<"$rejection_file")" >>"$GITHUB_OUTPUT"
+  fi
 fi
 if [[ -s "$patch_path" ]]; then
   patch_kind="final"

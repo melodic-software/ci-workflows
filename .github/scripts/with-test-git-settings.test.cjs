@@ -2,6 +2,7 @@
 
 const assert = require("node:assert/strict");
 const { execFileSync, spawnSync } = require("node:child_process");
+const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
@@ -20,7 +21,13 @@ const runWith = (env, command, ...args) =>
   spawnSync(command, args, {
     cwd: makeTemporaryDirectory("test-git-settings-"),
     encoding: "utf8",
-    env: { ...process.env, GIT_CONFIG_GLOBAL: UNUSABLE, STANDARDS_DIR: __dirname, ...env },
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: UNUSABLE,
+      GITHUB_ACTIONS: "",
+      STANDARDS_DIR: __dirname,
+      ...env,
+    },
   });
 const run = (command, ...args) => runWith({}, command, ...args);
 
@@ -89,4 +96,41 @@ test("JavaScript tests see GitHub Actions only together with its temporary folde
     assert.equal(stderr, "");
     assert.equal(stdout.trim(), seen);
   }
+});
+
+test("tests cannot write to the summary, outputs, variables and path of the run", () => {
+  const settings = path.join(__dirname, "use-test-git-settings.mjs");
+  const directory = makeTemporaryDirectory("files-of-the-run-");
+  const names = ["GITHUB_ENV", "GITHUB_OUTPUT", "GITHUB_PATH", "GITHUB_STEP_SUMMARY"];
+  const files = Object.fromEntries(names.map((name) => [name, path.join(directory, name)]));
+  const shell = names.map((name) => `echo planted >>"$${name}"`).join(" && ");
+  const script = `for (const name of ${JSON.stringify(names)}) fs.appendFileSync(process.env[name], "planted")`;
+  const written = (...command) => {
+    for (const file of Object.values(files)) fs.writeFileSync(file, "");
+    const { status, stderr } = runWith(files, ...command);
+    assert.equal(status, 0, stderr);
+    return names.filter((name) => fs.statSync(files[name]).size > 0);
+  };
+  assert.deepEqual(written("bash", "-c", shell), names);
+  for (const command of [
+    ["bash", RUNNER, "bash", "-c", shell],
+    ["bash", "-c", `source "$1" && ${shell}`, "bash", RUNNER],
+    [process.execPath, "--import", settings, "-e", script],
+  ]) {
+    assert.deepEqual(written(...command), [], command.join(" "));
+  }
+});
+
+test("the output of a test command cannot start a workflow command, and its failure stays", () => {
+  const { status, stdout, stderr } = runWith(
+    { GITHUB_ACTIONS: "true" },
+    "bash",
+    ...[RUNNER, "bash", "-c", "echo ::error::out; printf ::error::err >&2; exit 7"],
+  );
+  assert.equal(status, 7);
+  assert.equal(stderr, "");
+  assert.match(
+    stdout,
+    /^::stop-commands::(?<token>[\da-f]{32})\n::error::out\n::error::err\n::\k<token>::\n$/u,
+  );
 });

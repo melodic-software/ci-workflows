@@ -74,7 +74,6 @@ async function postWithDetails(comments, env, { render = true, deleted } = {}) {
       UNBLOCK_STATUS: outputs["unblock-status"],
       SHOULD_POST: outputs["should-post"],
       EXISTING_COMMENT_ID: outputs["existing-comment-id"],
-      NEEDS_HUMAN_LABEL: outputs["needs-human-label"],
       ESCALATION_LABEL: outputs["escalation-label"],
       COMMENT_OUT: files.COMMENT_OUT,
       MARKER: outputs["round-marker"],
