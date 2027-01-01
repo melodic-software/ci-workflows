@@ -131,9 +131,14 @@ async function resolvePrByTitleNumber({
   });
 }
 
-// The SHA in the queue branch name can be the test merge of a pull request ahead in the queue.
-// The stale-base sync merges this commit into the pull request, so it must be on the base branch.
-async function readQueueBaseSha({ github, core, owner, repo, baseBranch, testMergeSha }) {
+async function readNewestBaseCommitInTestMerge({
+  github,
+  core,
+  owner,
+  repo,
+  baseBranch,
+  testMergeSha,
+}) {
   if (!SHA_RE.test(testMergeSha)) return "";
   try {
     const { data } = await github.rest.repos.compareCommitsWithBasehead({
@@ -173,7 +178,7 @@ async function resolveQueuedPr({
     source: "merge-queue-branch",
   });
   if (resolved.prNumber === "") return resolved;
-  const mergeGroupBaseSha = await readQueueBaseSha({
+  const mergeGroupBaseSha = await readNewestBaseCommitInTestMerge({
     github,
     core,
     owner,

@@ -410,7 +410,6 @@ test("resolveUnblockPrNumber returns none when display_title PR number returns H
 const SHA_QUEUE = "7c1f0f2f6f0a4e0a9a7be0c5d1ce6c2f0c9a5b31";
 const SHA_QUEUE_BASE = "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b";
 
-/** One failed queue run of pull request 255; `pull` changes the pull request, `env` the run. */
 async function resolveQueueRun({ pull = {}, env = {}, compare } = {}) {
   const { resolveUnblockPrNumber } = await loadOps();
   const core = { ...makeCore(), infos: [], warnings: [] };
