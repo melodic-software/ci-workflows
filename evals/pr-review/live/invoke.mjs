@@ -124,7 +124,8 @@ export async function invokeAdapter({
           ),
         },
       });
-  const durationMs = Date.now() - started;
+  const endedAt = Date.now();
+  const times = { startedAt: started, endedAt, durationMs: endedAt - started };
   const outputs = readOutputs(outputsFile);
   if (signal?.aborted || exitCode !== 0 || !outputs.outcome) {
     return {
@@ -135,7 +136,7 @@ export async function invokeAdapter({
       usage: {},
       turnsUsed: 0,
       transcriptPath: "",
-      durationMs,
+      ...times,
     };
   }
   const { usage = {}, stopReason = "" } = JSON.parse(outputs["result-json"]);
@@ -150,7 +151,7 @@ export async function invokeAdapter({
     turnsUsed,
     structuredOutput,
     transcriptPath: outputs["transcript-file"],
-    durationMs,
+    ...times,
   };
 }
 
@@ -175,14 +176,20 @@ function namedPaths({ name, input = {} }) {
   return named.filter((value) => typeof value === "string" && value !== "");
 }
 
-function readContentBlocks(line) {
+function readMessage(line) {
   if (!line.startsWith("{")) return [];
   try {
-    const content = JSON.parse(line).message?.content;
-    return Array.isArray(content) ? content : [];
+    const { timestamp, message } = JSON.parse(line);
+    const content = message?.content;
+    return Array.isArray(content) ? [{ at: Date.parse(timestamp), content }] : [];
   } catch {
     return [];
   }
+}
+
+export function readMessages(transcriptPath) {
+  if (!transcriptPath || !fs.existsSync(transcriptPath)) return [];
+  return fs.readFileSync(transcriptPath, "utf8").split("\n").flatMap(readMessage);
 }
 
 const isIn = (root, target) => target === root || target.startsWith(`${root}/`);
@@ -195,9 +202,8 @@ function isOutside([root, ...others], named) {
 }
 
 export function readToolCalls(transcriptPath) {
-  if (!transcriptPath || !fs.existsSync(transcriptPath)) return [];
   const calls = new Map();
-  const blocks = fs.readFileSync(transcriptPath, "utf8").split("\n").flatMap(readContentBlocks);
+  const blocks = readMessages(transcriptPath).flatMap(({ content }) => content);
   for (const block of blocks) {
     if (block.type === "tool_use") {
       calls.set(block.id, { name: block.name, input: block.input, succeeded: false });

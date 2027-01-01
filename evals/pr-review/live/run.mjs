@@ -122,6 +122,7 @@ export async function runEval(options, overrides = {}) {
     overridesDir: OVERRIDES_DIR,
     cliVersion: readCliVersion,
     signals: [],
+    print: () => undefined,
     ...overrides,
   };
   deps.stageCase ??= (await import("./stage.mjs")).stageCase;
@@ -216,7 +217,7 @@ export function parseCliArgs(args) {
 const printLine = (text) => process.stdout.write(`${text}\n`);
 
 export async function runCli(args, { print = printLine, ...overrides } = {}) {
-  const summary = await runEval(parseCliArgs(args), overrides);
+  const summary = await runEval(parseCliArgs(args), { print, ...overrides });
   print(renderMarkdown(summary));
   const { lane, verdict, casesPlanned, cases } = summary;
   const failed = FAILING_VERDICTS.has(verdict);

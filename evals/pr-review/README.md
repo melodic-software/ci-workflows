@@ -87,7 +87,7 @@ The job summary and `summary.md` in the artifact `live-review-eval-<lane>-...` g
 | `harness-error` | Over 20% of the attempts failed on sign-in, install, a crash of the CLI or the adapter, staging, a leak or the judge | red |
 
 - Read the two rates apart: defects caught on positives, and clean changes passed on negatives. The interval next to a rate is wide, because the set is small.
-- Look at the cases that changed, not only at the rate. `results.jsonl` has one row per run, with every finding and the judge's reasons. The transcripts are in the artifact `lane-transcript-live-review-eval-<lane>-...`, sealed like the transcripts of the lanes and kept for 7 days. A transcript that looks like it holds a credential is not uploaded; the scores still are.
+- Look at the cases that changed, not only at the rate. `results.jsonl` has one row per run, with every finding, the judge's reasons and `longestPause`: how long the agent waited at most, and for which command. The job log has one line with the time of each case. The transcripts are in the artifact `lane-transcript-live-review-eval-<lane>-...`, sealed like the transcripts of the lanes and kept for 7 days. A transcript that looks like it holds a credential is not uploaded; the scores still are.
 - `errors.jsonl` lists attempts that failed outside the model. They are never scored.
 - Check the served model and the judge first. If one differs from the baseline's, it can be the cause and not the prompt. The summary warns about a different judge. After an edit of `judge.md`, accept a new baseline.
 - Read the warning about cases above 0 in the baseline. With fewer than 5, a drop never turns the lane red.

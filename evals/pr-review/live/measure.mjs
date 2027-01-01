@@ -9,6 +9,7 @@ import { gradeRun, partitionFindings } from "./grade.mjs";
 import { findOutsideReads } from "./invoke.mjs";
 import { createJudgeWorkspace, judgeFindings } from "./judge.mjs";
 import { SPEC_LANE } from "./lanes.mjs";
+import { findLongestPause } from "./longest-pause.mjs";
 import { findLookups, readCriteria } from "./spec.mjs";
 import { LIMIT_STOPS, sumUsage } from "./summary.mjs";
 import { syntheticReply } from "./synthetic.mjs";
@@ -174,7 +175,8 @@ class LaneRun {
       result.failureClass = "leak";
       this.recordError(run, step, 1, { failureClass: "leak", reason });
     }
-    return { partitionId, manifest, ...result, outsideReads };
+    const longestPause = findLongestPause(result.transcriptPath, result);
+    return { partitionId, manifest, ...result, outsideReads, longestPause };
   }
 
   async judge(run, partitions) {
@@ -247,6 +249,10 @@ class LaneRun {
       usage: sumUsage(partitions.map((partition) => partition.usage)),
       turnsUsed: partitions.reduce((sum, partition) => sum + partition.turnsUsed, 0),
       durationMs: Math.max(...partitions.map((partition) => partition.durationMs)),
+      longestPause: partitions
+        .map((partition) => partition.longestPause)
+        .filter(Boolean)
+        .sort((a, b) => b.seconds - a.seconds)[0],
     };
   }
 
@@ -257,6 +263,17 @@ class LaneRun {
   }
 }
 
+function describeTimes({ caseId, repeat, status, durationMs, turnsUsed, longestPause }) {
+  const parts = [`${caseId}, run ${repeat}: ${status}`];
+  if (status === "scored") {
+    parts.push(`${Math.round(durationMs / 1000)} s`, `${turnsUsed} turns`);
+  }
+  if (longestPause) {
+    parts.push(`longest pause ${longestPause.seconds} s (${longestPause.waitedFor})`);
+  }
+  return parts.join(", ");
+}
+
 export async function measureRuns(runs, options, deps) {
   const lane = new LaneRun(options, deps);
   const queue = runs.values();
@@ -265,6 +282,7 @@ export async function measureRuns(runs, options, deps) {
     for (const run of queue) {
       const row = await lane.measure(run);
       rows.push(row);
+      deps.print(describeTimes(row));
       if (row.status !== "not-run") {
         appendRecord(path.join(options.outDir, "results.jsonl"), row);
       }
