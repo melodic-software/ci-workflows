@@ -3,7 +3,6 @@ import { REVIEW_CALLER_PATH } from "#automation-core/code-hosting";
 
 /** @import { AnswerRequest, RejectionRequest, RunApproval } from "./types.ts" */
 
-// Why: the lane that repairs a rejected merge does not get the name that the review caller sets.
 const APPROVAL_ENVIRONMENT = "merge-approval";
 
 /** @param {AnswerRequest} params @returns {Promise<RunApproval[]>} none when an untrusted account answered too */
