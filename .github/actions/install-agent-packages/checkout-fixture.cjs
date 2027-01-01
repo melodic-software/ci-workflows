@@ -35,6 +35,8 @@ function makePrograms(programs) {
   return { bin, PATH: `${bin}:${process.env.PATH}` };
 }
 
+const failingGit = { git: 'echo "fatal: planted failure" >&2\nexit 128' };
+
 const oneSecondTimeout = `shift 2\nexec '${findCommand("timeout")}' 1 "$@"`;
 
 function makeCheckout(files) {
@@ -110,6 +112,7 @@ function assertLinksStayInside(temp, folder) {
 module.exports = {
   assertLinksStayInside,
   assertRefused,
+  failingGit,
   findCommand,
   makeCheckout,
   makePrograms,

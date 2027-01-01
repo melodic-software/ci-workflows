@@ -93,7 +93,10 @@ intact=fixtures/composite-action/unterminated-expression/action.fixture.yml.step
 findings_at "$intact" 4 "$unterminated" | grep -F 'SC1073'
 
 stubs="$(mktemp -d "$temp/composite-run-shellcheck-stubs.XXXXXXXX")"
-printf '#!/usr/bin/env bash\nkill -KILL "$PPID"\n' >"$stubs/shellcheck"
+cat >"$stubs/shellcheck" <<'STUB'
+#!/usr/bin/env bash
+kill -KILL "$PPID"
+STUB
 chmod +x "$stubs/shellcheck"
 killed="$temp/composite-run-shellcheck-killed.txt"
 PATH="$stubs:$PATH" expect_check_failure "$killed" \
@@ -111,12 +114,13 @@ done
 
 covered="$temp/composite-run-shellcheck-covered.txt"
 bash "$check" >"$covered" 2>&1
+actions="$(git ls-files -- '.github/actions/*/action.yml')"
 while IFS= read -r action; do
   if ! grep -Fq "visit $action" "$covered"; then
     echo "Discovery never reached $action." >&2
     exit 1
   fi
-done < <(git ls-files -- '.github/actions/*/action.yml')
+done <<<"$actions"
 
 empty="$temp/composite-run-shellcheck-empty.txt"
 expect_check_failure "$empty" \
@@ -140,7 +144,7 @@ expect_nothing_to_check "$consumer" 'no run: step of the actions named above'
 mkdir -p "$consumer/actions/outside"
 outside_finding="$temp/composite-run-shellcheck-outside-finding.txt"
 for shell in bash '/usr/bin/env bash {0}' 'env -S sh -e {0}'; do
-  printf 'runs:\n  using: composite\n  steps:\n    - shell: %s\n      run: ls $FOO\n' "$shell" >"$consumer/actions/outside/action.yml"
+  printf 'runs:\n  using: composite\n  steps:\n    - shell: %s\n      run: ls %s\n' "$shell" "\$FOO" >"$consumer/actions/outside/action.yml"
   git -C "$consumer" add .
   if (cd -- "$consumer" && bash "$OLDPWD/$check") >"$outside_finding" 2>&1; then
     echo "An unquoted variable in actions/outside/action.yml with shell '$shell' unexpectedly passed." >&2

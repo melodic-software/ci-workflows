@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck source=../_shared/shell-files.sh
+source "${BASH_SOURCE[0]%/*}/../_shared/shell-files.sh"
+
 : "${GITHUB_OUTPUT:?}" "${RUNNER_TEMP:?}"
 source_dir=.automation-context/media
 limit_mib="${MEDIA_LIMIT_MIB:-50}"
@@ -12,10 +15,10 @@ if [[ -L .automation-context || -L $source_dir ]]; then
   exit 0
 fi
 
-mapfile -d '' -t files < <(
-  find -P "$source_dir" -type f -links 1 \
-    \( -name '*.webm' -o -name '*.mp4' -o -name '*.png' -o -name '*.jpg' -o -name '*.jpeg' \) -print0 | LC_ALL=C sort -z
-)
+files=()
+collect_paths "upload-agent-media: find could not list the agent's videos and images; its error is above." \
+  files find -P "$source_dir" -type f -links 1 \
+  \( -name '*.webm' -o -name '*.mp4' -o -name '*.png' -o -name '*.jpg' -o -name '*.jpeg' \) -print0
 [[ ${#files[@]} -gt 0 ]] || exit 0
 
 target="$(mktemp -d "$RUNNER_TEMP/agent-media.XXXXXXXX")"

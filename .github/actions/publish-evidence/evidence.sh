@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck source=../_shared/shell-files.sh
+source "${BASH_SOURCE[0]%/*}/../_shared/shell-files.sh"
+
 # Why: GitHub finds an artifact only by its exact name, so the set of names is closed:
 # pr-<n>-evidence for a ZIP of several files, and with .webm, .mp4, .png or .jpg for a single file.
 
 stage() {
   : "${PR_NUMBER?}" "${HANDOVER_DIR:?}" "${SETTINGS:?}" "${GITHUB_OUTPUT:?}"
   [[ $PR_NUMBER =~ ^[1-9][0-9]*$ && -d $HANDOVER_DIR ]] || return 0
-  local -a files
-  mapfile -d '' -t files < <(find -P "$HANDOVER_DIR" -type f -print0)
+  local -a files=()
+  collect_paths "publish-evidence: find could not list the files of the recording; its error is above." \
+    files find -P "$HANDOVER_DIR" -type f -print0
   [[ ${#files[@]} -gt 0 ]] || return 0
   local file
   for file in "${files[@]}"; do

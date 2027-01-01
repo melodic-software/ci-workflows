@@ -12,7 +12,9 @@ not_context=":(exclude).automation-context"
 command -v go >/dev/null 2>&1 ||
   stop "go is not available on PATH to download locked Go modules."
 
-mapfile -d '' -t sum_files < <(git ls-files -z -- ":(glob)**/go.sum" "$not_context")
+git ls-files -z -- ":(glob)**/go.sum" "$not_context" >"$home/sum-files" ||
+  stop "git could not list the tracked go.sum files. Its error is in the log of this step."
+mapfile -d '' -t sum_files <"$home/sum-files"
 if [[ ${#sum_files[@]} -eq 0 ]]; then
   exit 0
 fi

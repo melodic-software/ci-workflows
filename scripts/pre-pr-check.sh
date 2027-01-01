@@ -29,16 +29,17 @@ if [[ -z "$base_ref" ]]; then
   echo "pre-pr-check: could not resolve base ref (origin/main or main); checking working tree changes only" >&2
 fi
 
-mapfile -t changed_files < <(
-  {
-    if [[ -n "$base_ref" ]]; then
-      git diff --name-only --diff-filter=ACMR "$base_ref"...HEAD 2>/dev/null || true
-    fi
-    git diff --name-only --diff-filter=ACMR HEAD 2>/dev/null || true
-    git diff --cached --name-only --diff-filter=ACMR 2>/dev/null || true
-    git ls-files --others --exclude-standard 2>/dev/null || true
-  } | sort -u
-)
+changed_list="$(mktemp)"
+trap 'rm -f -- "$changed_list"' EXIT
+{
+  if [[ -n "$base_ref" ]]; then
+    git diff --name-only --diff-filter=ACMR "$base_ref"...HEAD
+  fi
+  git diff --name-only --diff-filter=ACMR HEAD
+  git diff --cached --name-only --diff-filter=ACMR
+  git ls-files --others --exclude-standard
+} | sort -u >"$changed_list"
+mapfile -t changed_files <"$changed_list"
 
 npm_dependent_tests=(
   .github/scripts/check-graphql-operations.test.cjs
