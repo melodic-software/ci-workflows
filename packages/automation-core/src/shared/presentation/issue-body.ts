@@ -1,4 +1,5 @@
 import { redactSensitiveTokens } from "../runtime/token-redaction.ts";
+import type { IssueTextRules } from "../text-rules/text-rules.ts";
 import { hasHidingFormula } from "./formulas.ts";
 import {
   extractMarkdownSectionByHeadings,
@@ -24,26 +25,26 @@ export interface IssueBodyInput {
   readonly source?: string;
 }
 
-export function renderIssueBody(input: IssueBodyInput): string {
+export function renderIssueBody(input: IssueBodyInput, { headings }: IssueTextRules): string {
   const { goal, acceptanceCriteria, constraints, outOfScope, source } = input;
   const text = input.text.trim();
   const has = (heading: string): boolean =>
     isNonEmptySectionText(extractMarkdownSectionByHeadings(text, [heading], 3));
-  const hasGoal = has("Goal");
+  const hasGoal = has(headings.goal);
   const isSectioned = hasGoal || /^#{2,3}\s/u.test(text);
   const join = (...parts: readonly (string | undefined)[]): string =>
     parts.filter((part) => part !== undefined && part !== "").join("\n\n");
   const section = (heading: string, content = ""): string =>
     content === "" ? "" : `## ${heading}\n\n${content}`;
   return join(
-    hasGoal ? "" : section("Goal", goal),
-    section("Acceptance criteria", acceptanceCriteria),
-    section("Constraints", constraints),
-    section("Out of scope", outOfScope),
+    hasGoal ? "" : section(headings.goal, goal),
+    section(headings["acceptance-criteria"], acceptanceCriteria),
+    section(headings.constraints, constraints),
+    section(headings["out-of-scope"], outOfScope),
     isSectioned ? text : "",
-    isSectioned && has("Context")
+    isSectioned && has(headings.context)
       ? source
-      : section("Context", isSectioned ? source : join(text, source)),
+      : section(headings.context, isSectioned ? source : join(text, source)),
   );
 }
 

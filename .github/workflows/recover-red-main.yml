@@ -107,6 +107,10 @@ jobs:
         with:
           github-token: ${{ github.token }}
           operation: red-main:close-cleared
+      - name: Download standards
+        id: standards
+        if: ${{ !inputs.close-cleared }}
+        uses: $/.github/actions/download-standards
       - name: Assess red-main culprit and recovery plan
         id: assess
         if: ${{ !inputs.close-cleared }}
@@ -122,6 +126,7 @@ jobs:
           BROKER_URL: ${{ steps.opts.outputs.broker-url }}
           BROKER_AUDIENCE: ${{ steps.opts.outputs.broker-audience }}
           OPTIONS_JSON: ${{ inputs.options-json }}
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           github-token: ${{ github.token }}
           operation: red-main:assess

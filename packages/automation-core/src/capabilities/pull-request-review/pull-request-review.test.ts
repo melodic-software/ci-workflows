@@ -4,6 +4,8 @@ import path from "node:path";
 import test from "node:test";
 
 import { promptOverridePath, SECTIONED_PROMPT_STAGES } from "#shared/configuration/index.ts";
+import { describeCriteriaNames } from "#shared/presentation/index.ts";
+import { TEXT_RULES } from "#shared/text-rules/text-rules.fixture.ts";
 
 import {
   assertSoundSpecVerifyArtifact,
@@ -15,16 +17,14 @@ import {
 } from "./index.ts";
 import { HEAD_SHA } from "./pull-request-review.fixture.ts";
 
-test("spec-verify.md documents Acceptance criteria, Done when, and complete bug-report criteria sources", () => {
+test("spec-verify.md takes every name of a criteria source from pr-context.json", () => {
   const prompt = readFileSync(path.join(import.meta.dirname, "spec-verify.md"), "utf8");
-  for (const heading of [
-    "Acceptance criteria",
-    "Done when",
-    "Steps to reproduce",
-    "Expected behavior",
-    "Actual behavior",
-  ]) {
-    assert.ok(prompt.includes(heading), `spec-verify.md must document ${heading}`);
+  const { bug_report: bugReport, ...names } = describeCriteriaNames(TEXT_RULES);
+  for (const field of [...Object.keys(names), "bug_report", ...Object.keys(bugReport)]) {
+    assert.ok(prompt.includes(field), `spec-verify.md must name ${field}`);
+  }
+  for (const name of [...names.acceptance_criteria_sections, ...Object.values(bugReport)]) {
+    assert.ok(!prompt.includes(`\`${name}\``), `spec-verify.md must not spell out ${name}`);
   }
 });
 

@@ -132,13 +132,6 @@ jobs:
           CONFIG_JSON: ${{ steps.config.outputs.result-json }}
         run: echo "value=$(jq -r '(.workTracking.statusField // "") | if . == "Status" then "" else . end' <<<"$CONFIG_JSON")" >>"$GITHUB_OUTPUT"
 
-      - name: Resolve local repository PR template
-        id: local-pr-template
-        uses: $/.github/actions/run-automation-core
-        with:
-          command: resolve-pr-template
-          write-summary: "false"
-
       - name: Derive trace context
         id: trace
         uses: $/.github/actions/run-automation-core
@@ -165,6 +158,16 @@ jobs:
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         continue-on-error: true
         uses: $/.github/actions/download-standards
+
+      - name: Resolve local repository PR template
+        id: local-pr-template
+        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        uses: $/.github/actions/run-automation-core
+        env:
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+        with:
+          command: resolve-pr-template
+          write-summary: "false"
 
       - name: Fetch candidate queue and WIP counts
         id: queue
@@ -239,6 +242,8 @@ jobs:
         id: pr-template
         if: ${{ steps.allocate.outputs.selected-issue != '' && steps.local-pr-template.outputs.pr-template-source != 'repo' }}
         uses: $/.github/actions/run-automation-core
+        env:
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           command: resolve-pr-template
           payload-file: ${{ runner.temp }}/pr-template-input.json

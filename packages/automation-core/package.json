@@ -19,6 +19,7 @@
     "./runtime": "./src/shared/runtime/index.ts",
     "./secrets": "./src/shared/secrets/index.ts",
     "./telemetry": "./src/shared/telemetry/index.ts",
+    "./text-rules": "./src/shared/text-rules/index.ts",
     "./work-tracking": "./src/shared/work-tracking/index.ts",
     "./capabilities/ad-hoc": "./src/capabilities/ad-hoc/index.ts",
     "./capabilities/architecture-scanning": "./src/capabilities/architecture-scanning/index.ts",

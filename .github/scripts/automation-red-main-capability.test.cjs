@@ -11,6 +11,8 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
+require("./use-text-rules-fixture.cjs");
+
 const CAPABILITY = "recover-red-main";
 const CONTEXT = { repo: { owner: "melodic-software", repo: "demo" } };
 const GATE = {
@@ -77,6 +79,7 @@ function makeRuntime(
         },
       },
       env: {
+        STANDARDS_DIR: process.env.STANDARDS_DIR,
         REPO_DIR: directory,
         AUTOMATION_CONFIG_PATH: "automation.json",
         BASE_BRANCH: "main",
@@ -142,6 +145,7 @@ for (const [event, configPath] of RUN_EVENTS.flatMap((event) =>
     const ops = await loadOps();
     const repository = makeRepository(DISABLED, configPath);
     const env = {
+      STANDARDS_DIR: process.env.STANDARDS_DIR,
       AUTOMATION_CONFIG_PATH: configPath.startsWith("ci/") ? configPath : "automation.json",
     };
     const notice = `Red-main recovery skipped: capabilities.recover-red-main.enabled is false in ${configPath} on the default branch.`;

@@ -128,7 +128,11 @@ def pr_body(
         "verification": "\n".join(checked),
         "unverified": unverified,
     }
-    body = runtime.run(["node", str(RENDER_PR_TEXT)], input_text=json.dumps(text))
+    body = runtime.run(
+        ["node", str(RENDER_PR_TEXT)],
+        env={"STANDARDS_DIR": str(policy_mod.standards_checkout())},
+        input_text=json.dumps(text),
+    )
     return f"{body}\n<!-- version-bump-targets: {bump['targets']} -->\n"
 
 

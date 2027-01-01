@@ -8,6 +8,8 @@ const { test } = require("node:test");
 const { readAssignments } = require("../../scripts/actions-expression.cjs");
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 
+require("../../scripts/use-text-rules-fixture.cjs");
+
 const REPORT = {
   status: "changes-proposed",
   summary: "The parser refuses duplicate keys.",
@@ -28,6 +30,7 @@ async function publish({ mode = "draft-pr", report = REPORT, env = {} } = {}) {
   const requests = [];
   await runPublish({
     env: {
+      STANDARDS_DIR: process.env.STANDARDS_DIR,
       AD_HOC_OPERATION: "publish",
       CAPABILITY: "custom",
       MODE: mode,

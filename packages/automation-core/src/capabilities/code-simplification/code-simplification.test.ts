@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 
+import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import { evaluateSimplifyCadence, evaluateSimplifyResult, selectSimplifyTargets } from "./index.ts";
 
 test("evaluateSimplifyCadence triggers when merge threshold is reached", () => {
@@ -66,6 +67,7 @@ test("evaluateSimplifyCadence triggers when merge threshold is reached", () => {
 
 test("evaluateSimplifyResult gates verified patches and renders <=40-line briefings and sticky cards", () => {
   const verified = evaluateSimplifyResult({
+    textRules: TEXT_RULES,
     rawOutput: {
       status: "changes-proposed",
       commits_reviewed: 3,
@@ -88,6 +90,7 @@ test("evaluateSimplifyResult gates verified patches and renders <=40-line briefi
   assert.match(verified.stickyComment, /<details>/);
 
   const unverified = evaluateSimplifyResult({
+    textRules: TEXT_RULES,
     rawOutput: {
       status: "changes-proposed",
       commits_reviewed: 1,
@@ -105,6 +108,7 @@ test("evaluateSimplifyResult gates verified patches and renders <=40-line briefi
   assert.match(unverified.stickyComment, /<details open>/);
 
   const invalid = evaluateSimplifyResult({
+    textRules: TEXT_RULES,
     rawOutput: { status: "unknown" },
     hasPatchArtifact: false,
   });

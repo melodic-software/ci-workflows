@@ -18,6 +18,11 @@ description: >-
   what changes in the files that it names; a failure there stops nothing.
 
 inputs:
+  standards-path:
+    description: >-
+      Absolute path of a checkout of melodic-software/standards, as the action download-standards
+      returns it. It names the parts of pull request and issue texts.
+    required: true
   config-path:
     description: Automation config path passed to `partition-pr-diff`.
     required: true
@@ -57,6 +62,8 @@ runs:
     - name: Partition PR diff
       id: partition
       uses: $/.github/actions/run-automation-core
+      env:
+        STANDARDS_DIR: ${{ inputs.standards-path }}
       with:
         command: partition-pr-diff
         config-path: ${{ inputs.config-path }}

@@ -8,6 +8,7 @@ import {
   renderStageStepSummary,
   renderStickyCard,
 } from "#shared/presentation/index.ts";
+import type { TextRules } from "#shared/text-rules/index.ts";
 
 export type SimplifyOutcomeStatus = "changes-proposed" | "clean" | "skipped";
 
@@ -23,6 +24,7 @@ export interface SimplifyAgentOutput {
 }
 
 export interface EvaluateSimplifyResultInput {
+  readonly textRules: TextRules;
   readonly rawOutput: unknown;
   readonly hasPatchArtifact: boolean;
   readonly headSha?: string | undefined;
@@ -86,20 +88,24 @@ function buildSimplifyPrBody(params: {
   readonly headSha?: string | undefined;
   readonly baseBranch?: string | undefined;
   readonly prNumber?: number | undefined;
+  readonly textRules: TextRules;
 }): string {
   const { parsed } = params;
   const base = params.baseBranch || "main";
-  return renderPrBriefing({
-    summaryLines: [
-      parsed.summary,
-      ...parsed.files_simplified.slice(0, 8).map((file) => `Simplified \`${file}\``),
-      params.prNumber === undefined
-        ? `Periodic simplification of recent changes on \`${base}\` (${formatShortSha(params.headSha ?? "") || "HEAD"})`
-        : `Simplifies pull request #${params.prNumber} (${base})`,
-    ],
-    ...describeIsolatedCheck(parsed),
-    risk: parsed.risk,
-  });
+  return renderPrBriefing(
+    {
+      summaryLines: [
+        parsed.summary,
+        ...parsed.files_simplified.slice(0, 8).map((file) => `Simplified \`${file}\``),
+        params.prNumber === undefined
+          ? `Periodic simplification of recent changes on \`${base}\` (${formatShortSha(params.headSha ?? "") || "HEAD"})`
+          : `Simplifies pull request #${params.prNumber} (${base})`,
+      ],
+      ...describeIsolatedCheck(parsed),
+      risk: parsed.risk,
+    },
+    params.textRules,
+  );
 }
 
 function resolvePublicationGate(
@@ -177,6 +183,7 @@ export function evaluateSimplifyResult(
     headSha: input.headSha,
     baseBranch: input.baseBranch,
     prNumber: input.prNumber,
+    textRules: input.textRules,
   });
   const stickyComment = renderStickyCard({
     capability: "simplify-code",

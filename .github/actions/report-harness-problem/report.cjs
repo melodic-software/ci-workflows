@@ -53,7 +53,7 @@ function recurringBody(problem, { runs, windowDays, runsUrl }) {
   ].join("\n\n");
 }
 
-async function openIssue({ github, context, core, problem, body, closes }) {
+async function openIssue({ github, context, core, env, problem, body, closes }) {
   const { issue } = await reportFailure({
     github,
     context,
@@ -66,12 +66,13 @@ async function openIssue({ github, context, core, problem, body, closes }) {
       FAILED: "true",
       ISSUE_GOAL: `No agent run has the problem with ${asCode(problem.subject)} any more, so that it no longer stops or slows their work.`,
       BODY: body,
+      STANDARDS_DIR: env.STANDARDS_DIR,
     },
   });
   return issue;
 }
 
-async function reportStop({ github, context, core, problem, buildLabel }) {
+async function reportStop({ github, context, core, env, problem, buildLabel }) {
   const marker = markerFor(nameFor(problem.fingerprint));
   const [open] = await findMarked(github, context.repo, marker);
   if (open) return open.number;
@@ -79,6 +80,7 @@ async function reportStop({ github, context, core, problem, buildLabel }) {
     github,
     context,
     core,
+    env,
     problem,
     body: [
       `A build stopped because of a problem with ${asCode(problem.subject)} in its task or environment.`,
@@ -110,6 +112,7 @@ async function report({ github, context, core, env, now = Date.now() }) {
     github,
     context,
     core,
+    env,
     problem,
     body: recurringBody(problem, {
       runs,

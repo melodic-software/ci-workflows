@@ -11,7 +11,7 @@ const readReports = (entries) =>
   reportsWithFingerprint("work-implementation", entries.filter(isHarnessProblemInput));
 const isReportable = (entry) => readReports([entry]).length === 1;
 
-async function openIssues({ github, context, core, issueNumber }, problems) {
+async function openIssues({ github, context, core, env, issueNumber }, problems) {
   const reported = [];
   for (const problem of problems) {
     try {
@@ -19,6 +19,7 @@ async function openIssues({ github, context, core, issueNumber }, problems) {
         github,
         context,
         core,
+        env,
         problem,
         buildLabel: RUN_IMPLEMENT_LABEL,
       });

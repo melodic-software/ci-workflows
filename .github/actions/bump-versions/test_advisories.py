@@ -15,6 +15,7 @@ import sources
 from advisories import Package
 from runtime import BumpError
 from test_bump import NOW, POLICY, THIRD, bump, dry_run_prepare, release
+from test_helpers import TextRulesTestCase
 from test_winget import Response
 
 GH = Package("go", "github.com/cli/cli/v2")
@@ -66,7 +67,7 @@ def select(
     return bump.policy_mod.security_fix(held, current, found, package)
 
 
-class AdvisoryBypassTest(unittest.TestCase):
+class AdvisoryBypassTest(TextRulesTestCase):
     def test_a_range_holds_the_versions_its_constraints_name(self) -> None:
         def affects(text: str | None, version: tuple[int, ...]) -> bool:
             return advisories.affects(advisory("GHSA-x", text, None), version, GH)

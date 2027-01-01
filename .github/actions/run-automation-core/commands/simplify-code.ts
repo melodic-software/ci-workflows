@@ -5,6 +5,7 @@ import {
   type SimplifyTrigger,
   selectSimplifyTargets,
 } from "#automation-core";
+import { readTextRules } from "#automation-core/text-rules";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
@@ -97,6 +98,7 @@ function planSimplifyExecution(
 
 function evaluateSimplifyOutput(payload: Readonly<Record<string, unknown>>): CommandResult {
   const evaluated = evaluateSimplifyResult({
+    textRules: readTextRules(process.env.STANDARDS_DIR),
     rawOutput: readRawLaneOutput(payload),
     hasPatchArtifact: Boolean(payload.hasPatchArtifact),
     ...(typeof payload.headSha === "string" && payload.headSha !== ""

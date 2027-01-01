@@ -17,6 +17,7 @@ import {
   normalizeOpenWorkPrs,
   normalizeWipCandidates,
 } from "./commands/work-wip-normalize.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 const NOT_RECORDS = [null, "text", 5, ["list"]];
 

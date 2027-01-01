@@ -9,6 +9,7 @@ import {
   renderStickyCard,
 } from "#shared/presentation/index.ts";
 import { trimTrailingChar } from "#shared/runtime/index.ts";
+import type { TextRules } from "#shared/text-rules/index.ts";
 
 export interface TidyAreaWatermark {
   readonly area: string;
@@ -50,6 +51,7 @@ export interface TidyAgentOutput {
 }
 
 export interface EvaluateTidyResultInput {
+  readonly textRules: TextRules;
   readonly rawOutput: unknown;
   readonly hasPatchArtifact: boolean;
   readonly headSha?: string | undefined;
@@ -221,15 +223,18 @@ function tidyBriefing(input: EvaluateTidyResultInput, parsed: TidyAgentOutput): 
     input.advisoryCloneCount === undefined
       ? ""
       : `, ${input.advisoryCloneCount} advisory clone hint(s)`;
-  return renderPrBriefing({
-    summaryLines: [
-      parsed.summary,
-      ...parsed.files_tidied.slice(0, 8).map((f) => `Tidied \`${f}\``),
-      `Periodic Loop 3 tidying of \`${input.baseBranch || "main"}\` (${formatShortSha(input.headSha ?? "") || "HEAD"}${hints})`,
-    ],
-    ...describeIsolatedCheck(parsed),
-    risk: parsed.risk,
-  });
+  return renderPrBriefing(
+    {
+      summaryLines: [
+        parsed.summary,
+        ...parsed.files_tidied.slice(0, 8).map((f) => `Tidied \`${f}\``),
+        `Periodic Loop 3 tidying of \`${input.baseBranch || "main"}\` (${formatShortSha(input.headSha ?? "") || "HEAD"}${hints})`,
+      ],
+      ...describeIsolatedCheck(parsed),
+      risk: parsed.risk,
+    },
+    input.textRules,
+  );
 }
 
 function tidyRejectionReason(parsed: TidyAgentOutput, hasPatchArtifact: boolean): string {

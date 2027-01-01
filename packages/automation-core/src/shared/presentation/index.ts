@@ -6,14 +6,15 @@ export {
   sanitizeBoundedWorkItemComment,
 } from "./issue-body.ts";
 export {
-  ACCEPTANCE_CRITERIA_HEADINGS,
-  extractMarkdownSectionByHeadings,
+  type CriteriaNames,
+  describeCriteriaNames,
+  extractAcceptanceCriteria,
   hasCompleteBugReproSections,
   isAnsweredSectionText,
-} from "./markdown-sections.ts";
+} from "./issue-sections.ts";
+export { extractMarkdownSectionByHeadings } from "./markdown-sections.ts";
 export {
   describeIsolatedCheck,
-  PR_SECTIONS,
   type PrBriefingInput,
   renderPrBriefing,
   renderPrText,

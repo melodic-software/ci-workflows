@@ -337,15 +337,15 @@ def publish_bump(
         title=title,
         policy_path=pub.results["policy"],
     )
+    text = github_pr.pr_body(
+        bump, rows, pub.workflow_url, pub.results["policy"], pub.results["prNotes"]
+    )
     commit = commit_fn(bump, spec)
     if prs:
         github_pr.disarm_auto_merge(prs[0]["number"], pub.repo)
     recreated = _update_or_recreate_branch(bump, prs, tip, commit, pub)
     body = pub.out / "bumps" / bump["name"] / "body.md"
     body.parent.mkdir(parents=True, exist_ok=True)
-    text = github_pr.pr_body(
-        bump, rows, pub.workflow_url, pub.results["policy"], pub.results["prNotes"]
-    )
     body.write_text(text, encoding="utf-8")
     if prs and not recreated:
         number = prs[0]["number"]

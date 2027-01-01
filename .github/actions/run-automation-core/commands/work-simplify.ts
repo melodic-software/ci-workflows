@@ -3,13 +3,13 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import {
   allocateWipSlots,
   completePrText,
-  PR_SECTIONS,
   parsePrRisk,
   parsePrTemplateSections,
   renderPrText,
   renderStageStepSummary,
   triageBotThreads,
 } from "#automation-core";
+import { readTextRules } from "#automation-core/text-rules";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
@@ -127,6 +127,14 @@ function readLocalPrTemplate(workspaceDir: string, explicitPath = ""): string | 
   return null;
 }
 
+function describeDefaultTemplate(summary: string) {
+  const rules = readTextRules(process.env.STANDARDS_DIR);
+  return {
+    markdown: renderPrText({ summary, verification: "Checks pending" }, rules),
+    requiredSections: Object.values(rules.pullRequest.headings),
+  };
+}
+
 function handleResolvePrTemplate(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
   const explicitPath = typeof payload.templatePath === "string" ? payload.templatePath.trim() : "";
@@ -144,15 +152,9 @@ function handleResolvePrTemplate(ctx: CommandExecutionContext): CommandResult {
     source = "org";
     rawTemplate = orgTemplate;
   }
-  const markdown = rawTemplate
-    ? rawTemplate
-    : renderPrText({
-        summary: String(payload.summary ?? "Summary pending"),
-        verification: "Checks pending",
-      });
-  const requiredSections = rawTemplate
-    ? [...parsePrTemplateSections(rawTemplate).keys()]
-    : Object.values(PR_SECTIONS);
+  const { markdown, requiredSections } = rawTemplate
+    ? { markdown: rawTemplate, requiredSections: [...parsePrTemplateSections(rawTemplate).keys()] }
+    : describeDefaultTemplate(String(payload.summary ?? "Summary pending"));
   return {
     outputs: {
       "result-json": JSON.stringify({ source, markdown, requiredSections }),
@@ -169,13 +171,17 @@ function handleNormalizePrBody(ctx: CommandExecutionContext): CommandResult {
   const issue = String(payload.issueNumber ?? "")
     .replace(/^#/, "")
     .trim();
-  const body = completePrText(String(payload.body ?? ""), {
-    summary: readTrimmedString(payload.summary),
-    verificationNote: readTrimmedString(payload.verificationNote),
-    unverified: toNonEmptyStrings(payload.unverified),
-    risk: parsePrRisk(payload.risk),
-    issueRef: issue === "" ? undefined : `#${issue}`,
-  });
+  const body = completePrText(
+    String(payload.body ?? ""),
+    {
+      summary: readTrimmedString(payload.summary),
+      verificationNote: readTrimmedString(payload.verificationNote),
+      unverified: toNonEmptyStrings(payload.unverified),
+      risk: parsePrRisk(payload.risk),
+      issueRef: issue === "" ? undefined : `#${issue}`,
+    },
+    readTextRules(process.env.STANDARDS_DIR),
+  );
   writeRequestedOutputFile(payload, body);
   return {
     outputs: { "result-json": JSON.stringify({ body }), "pr-body": body },

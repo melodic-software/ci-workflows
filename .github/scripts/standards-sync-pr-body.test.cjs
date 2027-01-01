@@ -7,6 +7,8 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
+require("./use-text-rules-fixture.cjs");
+
 const workflowPath = path.join(__dirname, "..", "workflows", "sync-standards.yml");
 const workflowText = fs.readFileSync(workflowPath, "utf8");
 const workflowLines = workflowText.split(/\r?\n/u);

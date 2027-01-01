@@ -1,0 +1,155 @@
+export const PR_RULES_FILE = "components/pr-convention-policy/policy.json";
+export const ISSUE_RULES_FILE = "components/issue-body-contract/contract.json";
+
+const PR_SECTION_IDS = ["summary", "verification", "risk"] as const;
+const PR_LINE_SECTIONS = {
+  unverified: "verification",
+  reversibility: "risk",
+  "blast-radius": "risk",
+  "loosened-checks": "risk",
+} as const;
+const ISSUE_SECTION_IDS = [
+  "goal",
+  "acceptance-criteria",
+  "constraints",
+  "out-of-scope",
+  "context",
+  "reproduction",
+  "expected-behavior",
+  "actual-behavior",
+] as const;
+const ISSUE_LINE_SECTIONS = { steps: "reproduction" } as const;
+const STATE_IDS = ["unknown", "undecided", "unverified", "none-known"] as const;
+
+type PrSectionId = (typeof PR_SECTION_IDS)[number];
+type PrLineId = keyof typeof PR_LINE_SECTIONS;
+export type IssueSectionId = (typeof ISSUE_SECTION_IDS)[number];
+type IssueLineId = keyof typeof ISSUE_LINE_SECTIONS;
+type TextStateId = (typeof STATE_IDS)[number];
+
+export interface TextState {
+  readonly id: string;
+  readonly text: string;
+  readonly isAnswer: boolean;
+}
+
+interface PrTextRules {
+  readonly headings: Readonly<Record<PrSectionId, string>>;
+  readonly labels: Readonly<Record<PrLineId, string>>;
+}
+
+export interface IssueTextRules {
+  readonly headings: Readonly<Record<IssueSectionId, string>>;
+  readonly labels: Readonly<Record<IssueLineId, string>>;
+}
+
+/** The names that `melodic-software/standards` gives the parts of pull request and issue texts. */
+export interface TextRules {
+  readonly pullRequest: PrTextRules;
+  readonly issue: IssueTextRules;
+  readonly states: Readonly<Record<TextStateId, string>>;
+  /** Each state that says that the content is still missing. */
+  readonly openStates: readonly TextState[];
+}
+
+type JsonObject = Readonly<Record<string, unknown>>;
+
+const asObject = (value: unknown): JsonObject =>
+  typeof value === "object" && value !== null ? (value as JsonObject) : {};
+
+const asList = (value: unknown): readonly JsonObject[] =>
+  Array.isArray(value) ? value.map(asObject) : [];
+
+function requireName(value: unknown, file: string, place: string): string {
+  if (typeof value === "string" && /^[^\r\n]*\S[^\r\n]*$/u.test(value)) return value.trim();
+  throw new Error(
+    `${file} in melodic-software/standards has no one-line text for ${place}. Fix: add it there, or correct the id here if it changed there. Not a fix: writing the text into this repository.`,
+  );
+}
+
+function mapIds<Id extends string>(
+  ids: readonly Id[],
+  read: (id: Id) => string,
+): Readonly<Record<Id, string>> {
+  return Object.freeze(
+    Object.fromEntries(ids.map((id) => [id, read(id)])) as Readonly<Record<Id, string>>,
+  );
+}
+
+const idsOf = <Id extends string>(record: Readonly<Record<Id, unknown>>): readonly Id[] =>
+  Object.keys(record) as Id[];
+
+const findById = (list: unknown, id: string): JsonObject =>
+  asList(list).find((entry) => entry.id === id) ?? {};
+
+function parsePrTextRules(policy: unknown): PrTextRules {
+  const { sectionIds, sectionLines } = asObject(asObject(policy).body);
+  const headings = mapIds(PR_SECTION_IDS, (id) =>
+    requireName(asObject(sectionIds)[id], PR_RULES_FILE, `the id "${id}" in body.sectionIds`),
+  );
+  const labels = mapIds(idsOf(PR_LINE_SECTIONS), (id) => {
+    const heading = headings[PR_LINE_SECTIONS[id]];
+    return requireName(
+      findById(asObject(sectionLines)[heading], id).label,
+      PR_RULES_FILE,
+      `the label of the line with the id "${id}" in body.sectionLines["${heading}"]`,
+    );
+  });
+  return Object.freeze({ headings, labels });
+}
+
+export function parseIssueTextRules(contract: unknown): IssueTextRules {
+  const sections = asObject(asObject(contract).sections);
+  return Object.freeze({
+    headings: mapIds(ISSUE_SECTION_IDS, (id) =>
+      requireName(
+        asObject(sections[id]).heading,
+        ISSUE_RULES_FILE,
+        `the heading of the id "${id}" in sections`,
+      ),
+    ),
+    labels: mapIds(idsOf(ISSUE_LINE_SECTIONS), (id) => {
+      const section = ISSUE_LINE_SECTIONS[id];
+      return requireName(
+        findById(asObject(sections[section]).lines, id).label,
+        ISSUE_RULES_FILE,
+        `the label of the line with the id "${id}" in sections["${section}"].lines`,
+      );
+    }),
+  });
+}
+
+function parseStates(policy: unknown): readonly TextState[] {
+  return asList(asObject(policy).states).map(({ id, text, isAnswer }, index) => {
+    const name = requireName(id, PR_RULES_FILE, `the id of entry ${index + 1} in states`);
+    if (typeof isAnswer !== "boolean") {
+      throw new Error(
+        `${PR_RULES_FILE} in melodic-software/standards does not say with true or false whether the state with the id "${name}" isAnswer. Fix: add it there.`,
+      );
+    }
+    return Object.freeze({
+      id: name,
+      text: requireName(text, PR_RULES_FILE, `the state with the id "${name}"`),
+      isAnswer,
+    });
+  });
+}
+
+export function parseTextRules(files: {
+  readonly policy: unknown;
+  readonly contract: unknown;
+}): TextRules {
+  const states = parseStates(files.policy);
+  return Object.freeze({
+    pullRequest: parsePrTextRules(files.policy),
+    issue: parseIssueTextRules(files.contract),
+    states: mapIds(STATE_IDS, (id) =>
+      requireName(
+        states.find((state) => state.id === id)?.text,
+        PR_RULES_FILE,
+        `the state with the id "${id}" in states`,
+      ),
+    ),
+    openStates: Object.freeze(states.filter((state) => !state.isAnswer)),
+  });
+}

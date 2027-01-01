@@ -4,6 +4,7 @@ import test from "node:test";
 import { asWorkItemId } from "#shared/kernel/index.ts";
 import { completePrText, parsePrRisk } from "#shared/presentation/index.ts";
 
+import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import schema from "./implement.schema.json" with { type: "json" };
 import { allocateWipSlots, claimNextSlotId, classifyOpenPullRequestsForWip } from "./index.ts";
 
@@ -209,7 +210,7 @@ test("the longest pull request text that the schema accepts is published whole",
     blast_radius: text,
     loosened_checks: Array.from({ length: 10 }, () => text),
   });
-  const body = completePrText(longest, { summary: "", risk, issueRef: "#7" });
+  const body = completePrText(longest, { summary: "", risk, issueRef: "#7" }, TEXT_RULES);
   assert.ok(body.includes(longest));
   assert.equal(body.split(text).length, 13);
 });

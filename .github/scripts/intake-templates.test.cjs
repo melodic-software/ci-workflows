@@ -6,6 +6,13 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const ISSUE_RULES_FILE = "components/issue-body-contract/contract.json";
+const ISSUE_RULES_URL = `https://raw.githubusercontent.com/melodic-software/standards/main/${ISSUE_RULES_FILE}`;
+const answerIssueRules = () =>
+  new Response(
+    fs.readFileSync(path.join(__dirname, "../../fixtures/text-rules", ISSUE_RULES_FILE), "utf8"),
+  );
+
 const REPO_ROOT = path.join(__dirname, "..", "..");
 const TEMPLATE_DIR = path.join(REPO_ROOT, "templates", "intake");
 
@@ -156,6 +163,7 @@ test("templates/intake/worker.mjs routes multi-repo allowlist, enforces repo-sco
       createId: () => "in-multi-1",
       onEvent: (event) => auditEvents.push(event),
       fetchImpl: async (url, init = {}) => {
+        if (String(url) === ISSUE_RULES_URL) return answerIssueRules();
         const body = JSON.parse(String(init.body ?? "{}"));
         if (String(url).endsWith("/access_tokens")) {
           mintedBodies.push(body);
@@ -391,6 +399,7 @@ test("templates/intake/worker.mjs default export reuses JWKS cache across reques
   const origFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     const href = String(url);
+    if (href === ISSUE_RULES_URL) return answerIssueRules();
     if (href.endsWith("/cdn-cgi/access/certs")) {
       jwksFetches += 1;
       return new Response(

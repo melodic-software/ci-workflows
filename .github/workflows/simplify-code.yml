@@ -247,10 +247,15 @@ jobs:
           name: ${{ needs.simplify-code.outputs.patch-artifact }}
           path: ${{ runner.temp }}/simplify-patch
 
+      - name: Download standards
+        id: standards
+        uses: $/.github/actions/download-standards
+
       - name: Analyze simplification output and render briefing
         id: evaluate
         uses: $/.github/actions/analyze-cleanup-output
         with:
+          standards-path: ${{ steps.standards.outputs.path }}
           mode: simplify
           config-path: ${{ needs.select-simplify-targets.outputs.config-path }}
           output-artifact: ${{ needs.simplify-code.outputs.structured-output-artifact }}
@@ -318,10 +323,15 @@ jobs:
           ref: ${{ needs.select-simplify-targets.outputs.head-sha || github.sha }}
           persist-credentials: false
 
+      - name: Download standards
+        id: standards
+        uses: $/.github/actions/download-standards
+
       - name: Analyze simplification output and render briefing
         id: evaluate
         uses: $/.github/actions/analyze-cleanup-output
         with:
+          standards-path: ${{ steps.standards.outputs.path }}
           mode: simplify
           config-path: ${{ needs.select-simplify-targets.outputs.config-path }}
           output-artifact: ${{ needs.simplify-code.outputs.structured-output-artifact }}
@@ -357,6 +367,7 @@ jobs:
           SIMPLIFY_OUTCOME: ${{ steps.evaluate.outputs.outcome }}
           FAILURE_CLASS: ${{ needs.simplify-code.outputs.failure-class }}
           CHECKPOINT_FILE: ${{ runner.temp }}/simplify-checkpoint.json
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           operation: simplify:publish-result

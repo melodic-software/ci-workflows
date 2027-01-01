@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { assessRedMainRecovery, closeClearedRedMainIssues } from "./automation-red-main-ops.mjs";
 import gitFixtures from "./git-fixtures.cjs";
 import temporaryDirectories from "./temporary-directories.cjs";
+import "./use-text-rules-fixture.cjs";
 
 const CHECK = "PR Require Checks";
 const GATE = {
@@ -150,6 +151,7 @@ async function assess({ dir, runs, failed, optionsJson = "", pulls, openIssues, 
       },
     },
     env: {
+      STANDARDS_DIR: process.env.STANDARDS_DIR,
       REPO_DIR: dir,
       BASE_BRANCH: "main",
       WORKFLOW_NAME: CHECK,

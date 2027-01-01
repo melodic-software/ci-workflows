@@ -240,9 +240,15 @@ jobs:
         with:
           script: stage-workflow-payload:arch-filter-payload
 
+      - name: Download standards
+        id: standards
+        uses: $/.github/actions/download-standards
+
       - name: Strip security disclosures and plan tier-2 proposals
         id: filter
         uses: $/.github/actions/run-automation-core
+        env:
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           command: filter-architecture-disclosures
           config-path: ${{ needs.resolve-scan-context.outputs.config-path }}

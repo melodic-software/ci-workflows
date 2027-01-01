@@ -1,6 +1,7 @@
 "use strict";
 
 const { renderIssueBody } = require("#automation-core/presentation");
+const { readTextRules } = require("#automation-core/text-rules");
 
 const { watch } = require("../report-api-budget/api-budget.cjs");
 
@@ -63,12 +64,15 @@ function sanitizeBodyMarkdown(text) {
   return String(text ?? "").replace(/^#(\d+)\b/gmu, "Issue #$1");
 }
 
-function buildIssueBody({ goal, title, rawBody, marker }, runUrl, wording) {
-  const body = renderIssueBody({
-    goal: goal || `The check behind "${title}" has nothing to report any more.`,
-    text: sanitizeBodyMarkdown(rawBody),
-    source: `${wording.run}: ${runUrl}\n\n${wording.closes}`,
-  });
+function buildIssueBody({ goal, title, rawBody, marker, standardsDir }, runUrl, wording) {
+  const body = renderIssueBody(
+    {
+      goal: goal || `The check behind "${title}" has nothing to report any more.`,
+      text: sanitizeBodyMarkdown(rawBody),
+      source: `${wording.run}: ${runUrl}\n\n${wording.closes}`,
+    },
+    readTextRules(standardsDir).issue,
+  );
   return `${body}\n\n${marker}`;
 }
 
@@ -96,23 +100,27 @@ function readRequest(env) {
     labels: labelsOf(input(env, "LABELS")),
     goal: input(env, "ISSUE_GOAL"),
     rawBody: input(env, "BODY"),
+    standardsDir: env.STANDARDS_DIR,
   };
 }
 
 async function recordFailure({ github, repo, issue, request, runUrl, wording }) {
   const { title, markerOnly, labels, rawBody } = request;
-  const body = buildIssueBody(request, runUrl, wording);
   if (!issue) {
     const created = await github.rest.issues.create({
       ...repo,
       title,
-      body,
+      body: buildIssueBody(request, runUrl, wording),
       ...(labels.length ? { labels } : {}),
     });
     return { action: "opened", issue: created.data.number };
   }
   if (markerOnly) {
-    await github.rest.issues.update({ ...repo, issue_number: issue.number, body });
+    await github.rest.issues.update({
+      ...repo,
+      issue_number: issue.number,
+      body: buildIssueBody(request, runUrl, wording),
+    });
     return { action: "updated", issue: issue.number };
   }
   await github.rest.issues.createComment({

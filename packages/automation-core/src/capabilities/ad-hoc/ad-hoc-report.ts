@@ -1,9 +1,5 @@
-import {
-  escapeTags,
-  PR_SECTIONS,
-  RISK_NOT_REPORTED,
-  renderPrText,
-} from "#shared/presentation/index.ts";
+import { escapeTags, RISK_NOT_REPORTED, renderPrText } from "#shared/presentation/index.ts";
+import type { TextRules } from "#shared/text-rules/index.ts";
 
 import type { AdHocCapability, AdHocMode } from "./ad-hoc-context.ts";
 import type { AdHocGaps } from "./ad-hoc-gaps.ts";
@@ -17,6 +13,7 @@ import type {
 import { safeCodeSpan, safeProse, safeProseBlock, shortenText } from "./ad-hoc-prose.ts";
 
 export interface RenderAdHocReportInput {
+  readonly textRules: TextRules;
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
   readonly hold?: boolean | undefined;
@@ -30,6 +27,7 @@ export interface RenderAdHocReportInput {
 }
 
 export interface RenderAdHocPrBodyInput {
+  readonly textRules: TextRules;
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
   readonly runUrl?: string | undefined;
@@ -104,13 +102,14 @@ function formatOutputSections(
   output: AdHocStructuredOutput,
   gate: BenchmarkGateEvaluation,
   gapsAreShown: boolean,
+  { pullRequest: { headings } }: TextRules,
 ): string[] {
   const remaining = gapsAreShown ? [] : output.remaining_work;
   return [
     ...formatSection("Not finished", toBullets(remaining.map(safeProse))),
-    ...formatSection(PR_SECTIONS.summary, [safeProseBlock(output.summary)]),
+    ...formatSection(headings.summary, [safeProseBlock(output.summary)]),
     ...formatSection("Changes", toBullets(output.changes.map(safeProse))),
-    ...formatSection(PR_SECTIONS.verification, formatChecks(output, gapsAreShown)),
+    ...formatSection(headings.verification, formatChecks(output, gapsAreShown)),
     ...(output.benchmark ? formatBenchmarkSection(output.benchmark, gate) : []),
     ...formatSection("Findings", toBullets(output.findings.map(formatFinding))),
     ...formatSection(
@@ -141,7 +140,12 @@ export function renderAdHocReportMarkdown(params: RenderAdHocReportInput): strin
       : []),
     ...(params.shouldPublishPr ? formatGaps(params.gaps) : []),
     ...(params.output
-      ? formatOutputSections(params.output, params.benchmarkGate, params.shouldPublishPr)
+      ? formatOutputSections(
+          params.output,
+          params.benchmarkGate,
+          params.shouldPublishPr,
+          params.textRules,
+        )
       : ["", "No valid structured agent output was produced."]),
     "",
     "## Harness Problems",
@@ -200,13 +204,16 @@ export function renderAdHocPrBody(params: RenderAdHocPrBodyInput): string {
   const source = runUrl ? `${linkRun(runUrl)} has the full report` : "the run has the full report";
   const notice = `\n\nThis text is shortened; ${source}.`;
   const risk = output?.risk;
-  return renderPrText({
-    summary: buildAdHocPrSummary(params),
-    verification: buildAdHocPrChecks(params),
-    unverified: [...gaps.unverified, ...(risk === undefined ? [RISK_NOT_REPORTED] : [])],
-    risk,
-    cleanRiskText: safeProse,
-    closingRefs: closesIssueNumber === undefined ? [] : [`#${closesIssueNumber}`],
-    shorten: (text, maxLength) => shortenText(text, maxLength, notice),
-  });
+  return renderPrText(
+    {
+      summary: buildAdHocPrSummary(params),
+      verification: buildAdHocPrChecks(params),
+      unverified: [...gaps.unverified, ...(risk === undefined ? [RISK_NOT_REPORTED] : [])],
+      risk,
+      cleanRiskText: safeProse,
+      closingRefs: closesIssueNumber === undefined ? [] : [`#${closesIssueNumber}`],
+      shorten: (text, maxLength) => shortenText(text, maxLength, notice),
+    },
+    params.textRules,
+  );
 }

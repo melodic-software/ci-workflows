@@ -1,5 +1,5 @@
 import { extractMarkdownHeading, parseMarkdownHeading } from "../runtime/string-scan.ts";
-import { sanitizeInlineText, textOutsideFences, textWithMarkedFences } from "./sanitizer.ts";
+import { sanitizeInlineText, textOutsideFences } from "./sanitizer.ts";
 
 export function parseMarkdownSections(
   markdown: string,
@@ -29,50 +29,9 @@ export function parseMarkdownSections(
   return sections;
 }
 
-export const ACCEPTANCE_CRITERIA_HEADINGS: readonly string[] = Object.freeze([
-  "Acceptance Criteria",
-  "Done when",
-]);
-
 export function isNonEmptySectionText(text: string): boolean {
   const trimmed = text.trim();
   return trimmed.length > 0 && trimmed.toLowerCase() !== "_no response_";
-}
-
-const LIST_MARKER = /^\s*(?:[-*+]|\d{1,3}[.)])\s+(?:\[[ x]\]\s+)?/iu;
-const PLACEHOLDER = /^(?:(?:unknown|undecided|no response)[.!]?$|unverified\b)/iu;
-const STEPS_LABEL = /^\s*(?:[-*+]\s+)?[*_]{0,2}steps[*_]{0,2}:[*_]{0,2}/iu;
-const STEPS_END =
-  /^\s*(?:#{1,6}\s|(?:[-*+]\s+)?(?:\*\*|__)[^*_:]{1,60}(?::(?:\*\*|__)|(?:\*\*|__):))/u;
-
-function isAnswer(text: string): boolean {
-  const plain = text.replace(LIST_MARKER, "").replaceAll(/[*_`]/gu, "").trim();
-  return plain !== "" && !PLACEHOLDER.test(plain);
-}
-
-export function isAnsweredSectionText(text: string): boolean {
-  const items = text.split("\n").filter((line) => LIST_MARKER.test(line));
-  const startsWithItem = LIST_MARKER.test(text.trimStart());
-  return (startsWithItem || isAnswer(text)) && (items.length === 0 || items.some(isAnswer));
-}
-
-function extractReproductionSteps(markdown: string): string {
-  const lines = extractMarkdownSectionByHeadings(markdown, ["Reproduction"]).split("\n");
-  const first = lines.findIndex((line) => STEPS_LABEL.test(line));
-  if (first === -1) return "";
-  const rest = lines.slice(first + 1);
-  const next = rest.findIndex((line) => STEPS_END.test(line));
-  const following = next === -1 ? rest : rest.slice(0, next);
-  return [lines[first]?.replace(STEPS_LABEL, ""), ...following].join("\n").trim();
-}
-
-export function hasCompleteBugReproSections(markdown: string): boolean {
-  const text = textWithMarkedFences(markdown);
-  const read = (heading: string): string => extractMarkdownSectionByHeadings(text, [heading]);
-  return (
-    [extractReproductionSteps(text), read("Steps to reproduce")].some(isAnsweredSectionText) &&
-    [read("Expected behavior"), read("Actual behavior")].every(isNonEmptySectionText)
-  );
 }
 
 function normalizeSectionHeading(heading: string): string {
@@ -88,6 +47,10 @@ function headingMatchesCandidate(normalizedHeading: string, normalizedCandidate:
   }
   const boundaryChar = normalizedHeading.charAt(normalizedCandidate.length);
   return boundaryChar.length > 0 && !/[\p{L}\p{N}_]/u.test(boundaryChar);
+}
+
+export function startsWithName(text: string, name: string): boolean {
+  return headingMatchesCandidate(normalizeSectionHeading(text), normalizeSectionHeading(name));
 }
 
 function parseHeadingLine(

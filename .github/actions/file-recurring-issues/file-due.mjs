@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 import { renderIssueBody } from "#automation-core/presentation";
+import { readTextRules } from "#automation-core/text-rules";
 
 import { budgetedClient } from "../_shared/github-rest.mjs";
 
@@ -19,15 +20,18 @@ const ID = /^[A-Za-z0-9._-]+$/u;
 
 export const issueTitle = (row) => row.title;
 
-export function issueBody(row) {
-  const body = renderIssueBody({
-    goal: `The recurring check "${row.title}" that came due on ${row.next_due} is complete, so that what it covers stays up to date.`,
-    constraints: row.precondition?.prompt ? `Precondition: ${row.precondition.prompt}` : "",
-    text: [
-      `Schedule row \`${row.id}\` (cadence ${row.cadence}) in \`.github/recurring-schedule.json\` came due on ${row.next_due}. Complete the check, update \`last_checked\` and \`next_due\` in \`.github/recurring-schedule.json\`, and close this issue.`,
-      ...(row.notes ? [row.notes] : []),
-    ].join("\n\n"),
-  });
+export function issueBody(row, issueRules) {
+  const body = renderIssueBody(
+    {
+      goal: `The recurring check "${row.title}" that came due on ${row.next_due} is complete, so that what it covers stays up to date.`,
+      constraints: row.precondition?.prompt ? `Precondition: ${row.precondition.prompt}` : "",
+      text: [
+        `Schedule row \`${row.id}\` (cadence ${row.cadence}) in \`.github/recurring-schedule.json\` came due on ${row.next_due}. Complete the check, update \`last_checked\` and \`next_due\` in \`.github/recurring-schedule.json\`, and close this issue.`,
+        ...(row.notes ? [row.notes] : []),
+      ].join("\n\n"),
+    },
+    issueRules,
+  );
   return `${body}\n\n<!-- recurring-schedule id=${row.id} -->`;
 }
 
@@ -114,7 +118,8 @@ async function loadCoveredIssues({ call, repo }) {
   return covered;
 }
 
-async function fileIssueRows({ dueIssue, call, repo, wait }) {
+async function fileIssueRows({ dueIssue, call, repo, wait, standardsDir }) {
+  const { issue: issueRules } = readTextRules(standardsDir);
   let covered;
   try {
     covered = await loadCoveredIssues({ call, repo });
@@ -141,7 +146,7 @@ async function fileIssueRows({ dueIssue, call, repo, wait }) {
       await wait();
       const issue = await call("POST", `/repos/${repo}/issues`, {
         title: issueTitle(row),
-        body: issueBody(row),
+        body: issueBody(row, issueRules),
         labels: [RECURRING],
         type: ISSUE_TYPE,
       });
@@ -165,6 +170,7 @@ export async function fileDue({
   call,
   repo,
   outputMode = "",
+  standardsDir,
   wait = () => delay(1000),
 }) {
   const scheduleMode = parseOptionalOutputMode(schedule?.outputMode);
@@ -209,7 +215,7 @@ export async function fileDue({
     }
   }
   if (dueIssue.length === 0) return results;
-  const issueResults = await fileIssueRows({ dueIssue, call, repo, wait });
+  const issueResults = await fileIssueRows({ dueIssue, call, repo, wait, standardsDir });
   return [...results, ...issueResults];
 }
 
@@ -303,6 +309,7 @@ export async function main({
     call: client,
     repo: env.REPOSITORY,
     outputMode: env.OUTPUT_MODE ?? "",
+    standardsDir: env.STANDARDS_DIR,
     wait,
   });
   for (const r of results) {

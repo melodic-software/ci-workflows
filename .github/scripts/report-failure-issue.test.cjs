@@ -5,6 +5,8 @@ const test = require("node:test");
 
 const { run } = require("../actions/report-failure-issue/report.cjs");
 
+require("./use-text-rules-fixture.cjs");
+
 const context = { repo: { owner: "o", repo: "r" }, serverUrl: "https://github.com", runId: 42 };
 const RUN = "https://github.com/o/r/actions/runs/42";
 
@@ -40,7 +42,14 @@ function fake(listed) {
 }
 
 const KEY = "Version bump failed";
-const env = (over) => ({ ISSUE_KEY: KEY, FAILED: "true", BODY: "", LABELS: "", ...over });
+const env = (over) => ({
+  STANDARDS_DIR: process.env.STANDARDS_DIR,
+  ISSUE_KEY: KEY,
+  FAILED: "true",
+  BODY: "",
+  LABELS: "",
+  ...over,
+});
 
 const PARITY = {
   ISSUE_TITLE: "Reconcile Windows and WSL pins for uv",

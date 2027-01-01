@@ -1,6 +1,5 @@
 import process from "node:process";
 
-import { renderPrBriefing } from "#automation-core/presentation";
 import { compareCodeUnits } from "#automation-core/types";
 
 import {
@@ -179,10 +178,7 @@ export const TIDY_LANE = {
   publication: "chore/tidy-code PR creation",
   branch: "chore/tidy-code",
   title: "chore(tidy): clean up dead code and duplication",
-  emptyBody: renderPrBriefing({
-    summaryLines: ["Removes dead code and duplication. The run wrote no description."],
-    verificationLines: [],
-  }),
+  emptySummary: "Removes dead code and duplication. The run wrote no description.",
   marker: TIDY_STICKY_MARKER,
 };
 

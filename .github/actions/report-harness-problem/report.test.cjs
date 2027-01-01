@@ -6,6 +6,8 @@ const test = require("node:test");
 const { issueTracker } = require("../report-failure-issue/issue-tracker-fixture.cjs");
 const { run } = require("./report.cjs");
 
+require("../../scripts/use-text-rules-fixture.cjs");
+
 const DAY_MS = 86_400_000;
 const NOW = Date.parse("2026-03-10T12:00:00Z");
 const PROBLEM = {
@@ -39,6 +41,7 @@ function repository({ threshold = 2 } = {}) {
       context: { ...tracker.client.context, runId },
       now: NOW - daysAgo * DAY_MS,
       env: {
+        STANDARDS_DIR: process.env.STANDARDS_DIR,
         COMMAND: "report",
         PROBLEM: JSON.stringify(problem),
         SETTINGS: JSON.stringify({ enabled: true, threshold, windowDays: 7 }),

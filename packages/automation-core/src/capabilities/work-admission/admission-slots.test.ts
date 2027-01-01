@@ -5,6 +5,7 @@ import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 import { asWorkItemId } from "#shared/kernel/index.ts";
 import { renderPrBriefing } from "#shared/presentation/index.ts";
 
+import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import { evaluateWorkAdmission } from "./index.ts";
 
 const policy = {
@@ -83,11 +84,10 @@ test("an item is claimed by an open PR that closes it in this repository", () =>
 });
 
 test("an item that a pull request only names in its summary stays free for work", () => {
-  const body = renderPrBriefing({
-    summaryLines: ["Fixes #21"],
-    verificationLines: [],
-    closingRefs: ["#22"],
-  });
+  const body = renderPrBriefing(
+    { summaryLines: ["Fixes #21"], verificationLines: [], closingRefs: ["#22"] },
+    TEXT_RULES,
+  );
   const { decisions } = evaluateWorkAdmission({
     policy: { ...policy, lowWater: 9, highWater: 9 },
     candidates: ["21", "22"].map((id) => ({

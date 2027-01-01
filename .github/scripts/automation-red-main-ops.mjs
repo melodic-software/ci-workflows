@@ -16,6 +16,7 @@ import {
   renderIssueBody,
   resolveRedMainRecoveryConfig,
 } from "#automation-core";
+import { readTextRules } from "#automation-core/text-rules";
 
 import { loadWorkspaceConfig } from "../actions/run-automation-core/commands/shared.ts";
 import {
@@ -168,6 +169,7 @@ async function ensureDemotionIssue({
   culpritSha,
   decision,
   reasons,
+  textRules,
 }) {
   const existing = await listOpenDemotionIssues(github, repo);
   const match = existing.find((issue) => parseDemotionSha(issue.body) === headSha.toLowerCase());
@@ -183,10 +185,13 @@ async function ensureDemotionIssue({
     `- Attributed culprit: ${culpritSha ? `\`${culpritSha.slice(0, 12)}\`` : "unattributed"}`,
     `- Recovery decision: \`${decision}\`${reasons.length > 0 ? ` (${reasons.join("; ")})` : ""}`,
   ].join("\n");
-  const body = renderIssueBody({
-    goal: `The default branch passes \`${workflowName}\` again, so that changes can merge onto a working state.`,
-    text,
-  });
+  const body = renderIssueBody(
+    {
+      goal: `The default branch passes \`${workflowName}\` again, so that changes can merge onto a working state.`,
+      text,
+    },
+    textRules.issue,
+  );
 
   const created = await github.rest.issues.create({
     ...repo,
@@ -243,6 +248,7 @@ async function evaluateCulpritPlan({
   canPushRevert,
   targetRun,
   headChecks,
+  textRules,
 }) {
   const culpritCommit = commits.find((c) => c.sha === culpritSha);
   const prMatch = /\(#(\d+)\)$/u.exec(culpritCommit?.subject || "");
@@ -284,6 +290,7 @@ async function evaluateCulpritPlan({
           failingRunUrl: String(targetRun?.html_url || ""),
           failingChecks: headChecks,
           baseBranch: branch,
+          textRules,
         })
       : null;
   return { decisionResult, plan, culpritPrNumber };
@@ -416,6 +423,7 @@ export async function assessRedMainRecovery({ github, context, core, env = proce
     core.setOutput("reason", reason);
     return;
   }
+  const textRules = readTextRules(env.STANDARDS_DIR);
   const headSha = targetRun?.head_sha ?? inputs.headSha;
   const gate = { ...scope, workflowId: targetRun?.workflow_id };
   const targetEvidence = await attemptEvidence(gate, targetRun);
@@ -449,6 +457,7 @@ export async function assessRedMainRecovery({ github, context, core, env = proce
           canPushRevert,
           targetRun,
           headChecks,
+          textRules,
         })
       : {
           decisionResult: {
@@ -474,6 +483,7 @@ export async function assessRedMainRecovery({ github, context, core, env = proce
     culpritSha: attribution.culpritSha,
     decision: decisionResult.decision,
     reasons: decisionResult.reasons,
+    textRules,
   });
 
   writeAssessmentOutputs({

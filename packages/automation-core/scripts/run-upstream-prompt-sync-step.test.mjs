@@ -15,6 +15,10 @@ import test from "node:test";
 
 import { UPSTREAM_PROMPT_CATALOG } from "../src/capabilities/ad-hoc/index.ts";
 import {
+  TEXT_RULES,
+  TEXT_RULES_STANDARDS_DIR,
+} from "../src/shared/text-rules/text-rules.fixture.ts";
+import {
   DEFAULT_BRANCH,
   DEFAULT_TITLE,
   renderUpstreamSyncPrBody,
@@ -86,6 +90,7 @@ function createSyncedWorkspace(t) {
     pinnedCommit,
     bodyPath,
     env: {
+      STANDARDS_DIR: TEXT_RULES_STANDARDS_DIR,
       WORKSPACE_DIR: workspaceDir,
       SOURCE_DIR: SOURCE_REL_DIR,
       CLEANUP_SOURCE_DIR: SOURCE_REL_DIR,
@@ -266,11 +271,14 @@ test("resolveCleanupDir refuses a path below a symlink that leaves the workspace
 });
 
 test("the PR body carries the required sections in order", () => {
-  const body = renderUpstreamSyncPrBody({
-    previousCommit: OLD_SHA,
-    sourceCommit: NEW_SHA,
-    changedPrompts: [promptPath(CHANGED_PROMPT)],
-  });
+  const body = renderUpstreamSyncPrBody(
+    {
+      previousCommit: OLD_SHA,
+      sourceCommit: NEW_SHA,
+      changedPrompts: [promptPath(CHANGED_PROMPT)],
+    },
+    TEXT_RULES,
+  );
 
   assert.deepEqual(body.match(/^## .+$/gmu), ["## Summary", "## Verification", "## Risk"]);
   assert.ok(body.includes(`\`${OLD_SHA}\` -> \`${NEW_SHA}\``));

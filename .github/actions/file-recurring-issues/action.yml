@@ -29,6 +29,10 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Download standards
+      id: standards
+      uses: $/.github/actions/download-standards
+
     - name: File due recurring issues
       shell: bash
       env:
@@ -37,4 +41,5 @@ runs:
         CALL_BUDGET: ${{ inputs.call-budget }}
         SCHEDULE_PATH: ${{ inputs.schedule-path }}
         OUTPUT_MODE: ${{ inputs.output-mode }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       run: node "$GITHUB_ACTION_PATH/file-due.mjs" "$SCHEDULE_PATH"

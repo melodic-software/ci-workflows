@@ -7,6 +7,7 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 const load = createRequire(import.meta.url);
 const { parseWorkflow } = load("../../scripts/workflow-yaml.cjs");

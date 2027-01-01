@@ -313,6 +313,7 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
     output,
   };
   const reportMarkdown = renderAdHocReportMarkdown({
+    textRules: input.textRules,
     capability: input.capability,
     mode: input.mode,
     hold,

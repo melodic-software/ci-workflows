@@ -1,9 +1,9 @@
 import { extractMarkdownHeading } from "../runtime/string-scan.ts";
+import type { TextRules } from "../text-rules/text-rules.ts";
 import { findMarkdownRanges, type MarkdownRange } from "./markdown-ranges.ts";
 import { parseMarkdownSections } from "./markdown-sections.ts";
 import {
   joinPrSections,
-  PR_SECTIONS,
   renderPrRisk,
   renderPrVerification,
   toProseBullets,
@@ -114,7 +114,12 @@ function splitWrittenSections(body: string): readonly WrittenSection[] {
   );
 }
 
-export function completePrText(written: string, completion: PrTextCompletion): string {
+export function completePrText(
+  written: string,
+  completion: PrTextCompletion,
+  rules: TextRules,
+): string {
+  const { headings } = rules.pullRequest;
   const { summary, verificationNote = "", unverified = [], risk, issueRef } = completion;
   const body = sanitizeMultilineText(written);
   const named = extractClosingIssueNumbers(body);
@@ -130,26 +135,30 @@ export function completePrText(written: string, completion: PrTextCompletion): s
       .filter((content) => visibleText(content).trim() !== "")
       .join("\n\n");
   const others = sections.filter(
-    (section) => !["", ...Object.values(PR_SECTIONS)].some((name) => isNamed(section, name)),
+    (section) => !["", ...Object.values(headings)].some((name) => isNamed(section, name)),
   );
-  const checked = take(PR_SECTIONS.verification);
+  const checked = take(headings.verification);
   const note = checked.includes(verificationNote) ? "" : toProseBullets([verificationNote]);
-  const writtenRisk = take(PR_SECTIONS.risk);
+  const writtenRisk = take(headings.risk);
   const isRiskUnknown = writtenRisk === "" && risk === undefined;
-  return joinPrSections({
-    summary: take("", PR_SECTIONS.summary) || toProseBullets([summary]),
-    otherSections: others
-      .filter(({ content }) => content !== "")
-      .map(({ heading, content }) => `## ${heading}\n\n${content}`)
-      .join("\n\n"),
-    verification: renderPrVerification(
-      [note, checked].filter(Boolean).join(checked.startsWith("- ") ? "\n" : "\n\n"),
-      isRiskUnknown ? [...unverified, RISK_NOT_REPORTED] : unverified,
-    ),
-    risk: writtenRisk || renderPrRisk(risk),
-    closingRefs,
-    shorten: (text, maxLength) => closeOpenFence(boundCommentBody(text, maxLength - 10)),
-  });
+  return joinPrSections(
+    {
+      summary: take("", headings.summary) || toProseBullets([summary]),
+      otherSections: others
+        .filter(({ content }) => content !== "")
+        .map(({ heading, content }) => `## ${heading}\n\n${content}`)
+        .join("\n\n"),
+      verification: renderPrVerification(
+        [note, checked].filter(Boolean).join(checked.startsWith("- ") ? "\n" : "\n\n"),
+        isRiskUnknown ? [...unverified, RISK_NOT_REPORTED] : unverified,
+        rules,
+      ),
+      risk: writtenRisk || renderPrRisk(risk, rules),
+      closingRefs,
+      shorten: (text, maxLength) => closeOpenFence(boundCommentBody(text, maxLength - 10)),
+    },
+    rules,
+  );
 }
 
 export function parsePrTemplateSections(markdown: string): ReadonlyMap<string, string> {

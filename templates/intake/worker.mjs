@@ -11,10 +11,17 @@ import {
   isGitHubAppInstallationToken,
   parseAllowedRepositories,
 } from "../../packages/automation-core/src/capabilities/feedback-ingress/index.ts";
+import {
+  ISSUE_RULES_FILE,
+  parseIssueTextRules,
+} from "../../packages/automation-core/src/shared/text-rules/text-rules.ts";
 
 const FALLBACK_MEMORY_LIMITERS = new Map();
 const KV_LIMITERS_BY_BINDING = new WeakMap();
 const APP_TOKEN_PROVIDERS = new Map();
+const ISSUE_RULES_URL = `https://raw.githubusercontent.com/melodic-software/standards/main/${ISSUE_RULES_FILE}`;
+const ISSUE_RULES_MAX_AGE_MS = 60 * 60 * 1_000;
+const ISSUE_RULES_TIMEOUT_MS = 10_000;
 const DEFAULT_FETCH = (url, init) => globalThis.fetch(url, init);
 
 function getIsolateMemoryLimiter(maxRequests) {
@@ -45,6 +52,21 @@ function getIsolateKvLimiter(kv, maxRequests) {
     byCap.set(maxRequests, limiter);
   }
   return limiter;
+}
+
+function createIssueRulesReader({ fetchImpl, now = Date.now }) {
+  let latest;
+  return async () => {
+    if (latest && now() - latest.readAt < ISSUE_RULES_MAX_AGE_MS) return latest.rules;
+    const response = await fetchImpl(ISSUE_RULES_URL, {
+      signal: AbortSignal.timeout(ISSUE_RULES_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      throw new Error(`${ISSUE_RULES_URL} cannot be read (HTTP ${response.status})`);
+    }
+    latest = { rules: parseIssueTextRules(await response.json()), readAt: now() };
+    return latest.rules;
+  };
 }
 
 function parseCsv(raw) {
@@ -223,6 +245,7 @@ function buildWorkerSinksAndStorage({
   const sinkMap = new Map();
   if (!overrides.sink && !overrides.resolveSink) {
     assertSingleOwnerForAppInstallation(env, allowedRepos);
+    const readIssueRules = createIssueRulesReader({ fetchImpl, now: overrides.now });
     for (const [repoKey, canonicalRepo] of allowedRepos) {
       const tokenProvider = buildTokenProviderForRepo({
         env,
@@ -233,7 +256,13 @@ function buildWorkerSinksAndStorage({
       if (!tokenProvider) return null;
       sinkMap.set(
         repoKey,
-        new GitHubIssueSink({ repository: canonicalRepo, tokenProvider, apiBaseUrl, fetchImpl }),
+        new GitHubIssueSink({
+          repository: canonicalRepo,
+          tokenProvider,
+          apiBaseUrl,
+          fetchImpl,
+          readIssueRules,
+        }),
       );
     }
   }

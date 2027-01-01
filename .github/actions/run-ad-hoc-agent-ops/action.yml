@@ -120,6 +120,11 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
+    - name: Download standards
+      id: standards
+      if: ${{ inputs.operation == 'evaluate' || inputs.operation == 'publish' }}
+      uses: $/.github/actions/download-standards
+
     - name: Run ad-hoc agent operation
       id: run
       shell: bash
@@ -127,6 +132,7 @@ runs:
         AD_HOC_OPERATION: ${{ inputs.operation }}
         GH_TOKEN: ${{ inputs.github-token }}
         HOLD_INPUT: ${{ inputs.hold }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       run: node "$GITHUB_ACTION_PATH/dispatch.mjs"
 
     - name: Keep the recording with the pull request

@@ -12,6 +12,7 @@ import {
 } from "#automation-core";
 
 import { executeCommandAsync } from "./cli.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const HEAD = "a".repeat(40);

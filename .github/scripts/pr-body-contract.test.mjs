@@ -12,11 +12,14 @@ import {
   planSignedRevert,
   renderAdHocPrBody,
 } from "#automation-core";
+import { readTextRules } from "#automation-core/text-rules";
+import { makeRenamedCheckout } from "#automation-core/text-rules/fixture";
 
 import { renderUpstreamSyncPrBody } from "../../packages/automation-core/scripts/run-upstream-prompt-sync-step.mjs";
 import { publishLanePullRequest } from "./automation-periodic-lane.mjs";
 import * as simplifyLane from "./automation-simplify-run.mjs";
 import * as tidyLane from "./automation-tidy-ops.mjs";
+import "./use-text-rules-fixture.cjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..");
 const CHECK = ".github/actions/pr-require-checks/check-contract/body-findings.sh";
@@ -24,6 +27,7 @@ const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "pr-body-contract-"));
 after(() => fs.rmSync(temporary, { recursive: true, force: true }));
 
 const NO_TEMPLATE = "{}";
+const readRules = () => readTextRules(process.env.STANDARDS_DIR);
 
 function contractFindings(body) {
   const scratch = fs.mkdtempSync(path.join(temporary, "case-"));
@@ -78,7 +82,7 @@ async function laneFallback(lane) {
   await publishLanePullRequest({
     github: { rest: { pulls } },
     repo: { owner: "o", repo: "r" },
-    env: { PUSHED: "true", TARGET_BRANCH: "topic" },
+    env: { STANDARDS_DIR: process.env.STANDARDS_DIR, PUSHED: "true", TARGET_BRANCH: "topic" },
     lane,
   });
   return body;
@@ -96,10 +100,12 @@ const revert = (extra, failingChecks) =>
     culprit: { ...culprit, ...extra },
     failingRunUrl: "https://github.com/o/r/actions/runs/1",
     failingChecks,
+    textRules: readRules(),
   }).prBody;
 
 const adHoc = (extra) =>
   renderAdHocPrBody({
+    textRules: readRules(),
     capability: "custom",
     mode: "draft-pr",
     output: null,
@@ -149,8 +155,9 @@ function syncBody({ refs = "", mappings = "- `a` -> `b`" }) {
 }
 
 function bumpBody(rows) {
-  const script = `import json, sys, github_pr
+  const script = `import json, os, sys, github_pr
 rows = json.loads(sys.argv[1])
+github_pr.policy_mod.standards_checkout = lambda: os.environ["STANDARDS_DIR"]
 sys.stdout.write(github_pr.pr_body({"paths": [], "targets": "t"}, rows, "u", "p", []))`;
   return execFileSync("python3", ["-B", "-c", script, JSON.stringify(rows)], {
     cwd: path.join(ROOT, ".github/actions/bump-versions"),
@@ -175,14 +182,19 @@ const GENERATORS = {
     bodies: () =>
       [{ prNumber: 3 }, {}, { rawOutput: agentOutput(nothing) }].map(
         (extra) =>
-          evaluateSimplifyResult({ rawOutput: agentOutput(), hasPatchArtifact: true, ...extra })
-            .prBody,
+          evaluateSimplifyResult({
+            textRules: readRules(),
+            rawOutput: agentOutput(),
+            hasPatchArtifact: true,
+            ...extra,
+          }).prBody,
       ),
   },
   "packages/automation-core/src/capabilities/code-tidying/tidy-planner.ts": {
     bodies: () =>
       [agentOutput(), agentOutput(nothing)].map(
-        (rawOutput) => evaluateTidyResult({ rawOutput, hasPatchArtifact: true }).prBody,
+        (rawOutput) =>
+          evaluateTidyResult({ textRules: readRules(), rawOutput, hasPatchArtifact: true }).prBody,
       ),
   },
   ".github/scripts/automation-simplify-run.mjs": {
@@ -223,7 +235,10 @@ const GENERATORS = {
   "packages/automation-core/scripts/run-upstream-prompt-sync-step.mjs": {
     bodies: () =>
       [["prompts/a.md"], []].map((changedPrompts) =>
-        renderUpstreamSyncPrBody({ previousCommit: "a", sourceCommit: "b", changedPrompts }),
+        renderUpstreamSyncPrBody(
+          { previousCommit: "a", sourceCommit: "b", changedPrompts },
+          readRules(),
+        ),
       ),
   },
   ".github/actions/build-sync-pr-body/build-body.sh": {
@@ -268,14 +283,51 @@ for (const [file, { bodies }] of Object.entries(GENERATORS)) {
   });
 }
 
-test("one place names the sections of a pull request text", () => {
-  const names = /(?<!#)## (?:Summary|Verification|Risk)\b|["'](?:Verification|Risk)["']/u;
-  const naming = sourceFiles().filter(([, text]) => names.test(text));
-  assert.deepEqual(
-    naming.map(([file]) => file),
-    ["packages/automation-core/src/shared/presentation/pr-briefing.ts"],
-  );
-});
+const risky = {
+  ...agentOutput(),
+  risk: {
+    door: "two-way",
+    rollback: "Revert it.",
+    blast_radius: "One script.",
+    loosened_checks: ["A check."],
+  },
+};
+const RENAMED = [
+  ["## Risk", "## Hazards"],
+  ["**Blast radius:**", "**Reach:**"],
+  ["None known", "No hazard known"],
+];
+
+async function withRenamedRules(run) {
+  const { STANDARDS_DIR } = process.env;
+  const { standardsDir, remove } = makeRenamedCheckout();
+  process.env.STANDARDS_DIR = standardsDir;
+  try {
+    return await run();
+  } finally {
+    process.env.STANDARDS_DIR = STANDARDS_DIR;
+    remove();
+  }
+}
+
+for (const [file, { bodies }] of Object.entries({
+  ...GENERATORS,
+  "the lanes with a known risk": {
+    bodies: () => [
+      evaluateSimplifyResult({ textRules: readRules(), rawOutput: risky, hasPatchArtifact: true })
+        .prBody,
+    ],
+  },
+})) {
+  test(`the bodies of ${file} follow a heading, a label and a state that standards renames`, async () => {
+    const before = await bodies();
+    const after = await withRenamedRules(bodies);
+    const follow = (body) =>
+      RENAMED.reduce((text, [name, renamed]) => text.replaceAll(name, renamed), body);
+    assert.deepEqual(after, before.map(follow));
+    assert.notDeepEqual(after, before);
+  });
+}
 
 test("a bump says what nobody checked and what was checked", () => {
   const body = bumpBody([{ ...bumpRow, unverified: "no checksum is published." }]);
@@ -320,10 +372,10 @@ const KNOWN_SITES = {
   ".github/actions/run-automation-core/commands/policy-classifier.ts": [1, CARRIES],
   ".github/actions/run-automation-core/commands/work-simplify.ts": [2, RUN_ABOVE],
   ".github/actions/setup-api-budget/api-budget.bash": [2, "only names gh commands"],
-  ".github/scripts/automation-periodic-lane.mjs": [2, CARRIES],
+  ".github/scripts/automation-periodic-lane.mjs": [3, CARRIES],
   ".github/scripts/automation-red-main-ops.mjs": [2, CARRIES],
-  ".github/scripts/automation-simplify-run.mjs": [2, RUN_ABOVE],
-  ".github/scripts/automation-tidy-ops.mjs": [2, RUN_ABOVE],
+  ".github/scripts/automation-simplify-run.mjs": [1, RUN_ABOVE],
+  ".github/scripts/automation-tidy-ops.mjs": [1, RUN_ABOVE],
   ".github/scripts/render-pr-text.mjs": [1, CARRIES],
   ".github/workflows/maintenance-sync-upstream-prompts.yml": [1, CARRIES],
   ".github/workflows/sync-standards.yml": [1, CARRIES],

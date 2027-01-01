@@ -1,3 +1,5 @@
+import type { TextRules } from "#shared/text-rules/index.ts";
+
 import { type AdHocCapability, type AdHocMode, isAdHocPrMode } from "./ad-hoc-context.ts";
 import { type AdHocGaps, type AgentStop, findGaps, NO_GAPS } from "./ad-hoc-gaps.ts";
 import {
@@ -11,6 +13,7 @@ export type AdHocPushStatus =
   "not-applicable" | "pushed" | "not-pushed" | "failed" | "skipped" | "pr-mint-skipped";
 
 export interface EvaluateAdHocResultInput extends AgentStop {
+  readonly textRules: TextRules;
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
   readonly hold?: boolean | undefined;

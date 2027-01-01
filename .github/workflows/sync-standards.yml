@@ -266,6 +266,7 @@ jobs:
         if: steps.merge-queue.outputs.queued != 'true'
         uses: $/.github/actions/build-sync-pr-body
         with:
+          standards-path: ${{ github.workspace }}/.standards-src
           lock-advances: >-
             ${{ steps.advance-lock.outputs.ci-workflows-advanced == 'true' && 'ci-workflows' || '' }}
             ${{ steps.advance-lock.outputs.official-advanced == 'true' && 'official' || '' }}

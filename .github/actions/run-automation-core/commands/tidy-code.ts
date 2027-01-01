@@ -9,6 +9,7 @@ import {
   planTidyTargets,
   type TidyAreaWatermark,
 } from "#automation-core";
+import { readTextRules } from "#automation-core/text-rules";
 import { compareCodeUnits } from "#automation-core/types";
 
 import { asRecord } from "./auto-merge-snapshot.ts";
@@ -179,6 +180,7 @@ function planTidyExecution(
 
 function evaluateTidyOutput(payload: Readonly<Record<string, unknown>>): CommandResult {
   const evaluated = evaluateTidyResult({
+    textRules: readTextRules(process.env.STANDARDS_DIR),
     rawOutput: readRawLaneOutput(payload),
     hasPatchArtifact: Boolean(payload.hasPatchArtifact),
     ...(typeof payload.headSha === "string" && payload.headSha !== ""

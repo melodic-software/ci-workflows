@@ -9,6 +9,8 @@ const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.
 const { issueTracker } = require("../report-failure-issue/issue-tracker-fixture.cjs");
 const { resolveOutputMode, run } = require("./report.cjs");
 
+require("../../scripts/use-text-rules-fixture.cjs");
+
 const TITLE = "Review the release of node outside its allowed line";
 const marker = (group) => `<!-- report-failure-issue: version-bump-outside-line: ${group} -->`;
 const row = (over) => ({
@@ -32,6 +34,7 @@ function tracker(openIssues, { outputMode = "issue" } = {}) {
     await run({
       ...client,
       env: {
+        STANDARDS_DIR: process.env.STANDARDS_DIR,
         OUTSIDE_LINE: JSON.stringify(outside),
         UNFINISHED_GROUPS: JSON.stringify(unfinished),
         LABELS: "recurring",

@@ -20,12 +20,18 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Download standards
+      id: standards
+      if: ${{ inputs.found == 'true' }}
+      uses: $/.github/actions/download-standards
+
     - name: Open, update or close the issue
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         ACTION_PATH: ${{ github.action_path }}
         FOUND: ${{ inputs.found }}
         BODY: ${{ inputs.body }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       with:
         github-token: ${{ inputs.github-token }}
         script: >-

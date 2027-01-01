@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
+import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import {
   detectAdvisoryClones,
   evaluateTidyResult,
@@ -95,6 +96,7 @@ test("planTidyTargets generalizes area selection with failure circuit breaker an
   assert.deepEqual(periodic.selectedTargets, ["packages/gamma", "packages/beta"]);
 
   const input = {
+    textRules: TEXT_RULES,
     rawOutput: {
       status: "changes-proposed",
       targets_reviewed: 2,

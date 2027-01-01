@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import {
   type AdHocMode,
   type EvaluateAdHocResultInput,
@@ -27,6 +28,7 @@ const REPORT = {
 
 function evaluate(mode: AdHocMode, input: Partial<EvaluateAdHocResultInput> = {}) {
   const result = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "custom",
     mode,
     agentOutcome: "success",
@@ -36,6 +38,7 @@ function evaluate(mode: AdHocMode, input: Partial<EvaluateAdHocResultInput> = {}
     ...input,
   });
   const body = renderAdHocPrBody({
+    textRules: TEXT_RULES,
     capability: "custom",
     mode,
     gaps: result.gaps,

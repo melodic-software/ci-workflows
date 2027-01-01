@@ -9,6 +9,7 @@ import { runOptIn, runStage } from "#actions/collect-review-standards/collect.mj
 import { executeCommandAsync } from "#actions/run-automation-core/cli.ts";
 import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 import { buildPolicyDiscoveryPlan, sha256Hex } from "#automation-core";
+import { readTextRules } from "#automation-core/text-rules";
 import { runPrPayloadAction } from "#scripts/stage-pr-payloads.mjs";
 
 import { laneSettings, SPEC_LANE } from "./lanes.mjs";
@@ -123,7 +124,7 @@ async function fetchMetadata(caseDef, api) {
 
 function assertCriterionIsInIssue({ fault }, linkedIssues) {
   const bodies = linkedIssues.map(({ body }) => body);
-  if (fault && !hasCriterion(bodies, fault.criterion)) {
+  if (fault && !hasCriterion(bodies, fault.criterion, readTextRules(process.env.STANDARDS_DIR))) {
     throw new StagingError(
       "source-drift",
       `no linked issue has the criterion of this case: ${fault.criterion}`,

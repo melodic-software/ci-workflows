@@ -1,0 +1,110 @@
+import type { IssueSectionId, TextRules, TextState } from "../text-rules/text-rules.ts";
+import {
+  extractMarkdownSectionByHeadings,
+  isNonEmptySectionText,
+  startsWithName,
+} from "./markdown-sections.ts";
+import { textWithMarkedFences } from "./sanitizer.ts";
+
+const OLD_HEADINGS = Object.freeze({
+  acceptanceCriteria: "Done when",
+  steps: "Steps to reproduce",
+});
+
+const LIST_MARKER = /^\s*(?:[-*+]|\d{1,3}[.)])\s+(?:\[[ x]\]\s+)?/iu;
+const EMPTY_FORM_FIELD = "no response";
+const LINE_LABEL = /^\s*(?:[-*+]\s+)?[*_]{0,2}([^*_:]{1,60})[*_]{0,2}:[*_]{0,2}/u;
+const LINE_END =
+  /^\s*(?:#{1,6}\s|(?:[-*+]\s+)?(?:\*\*|__)[^*_:]{1,60}(?::(?:\*\*|__)|(?:\*\*|__):))/u;
+
+const isSameName = (text: string, name: string): boolean =>
+  text.trim().toLowerCase() === name.toLowerCase();
+
+const isInState = (text: string, state: TextState): boolean =>
+  state.id === "unverified"
+    ? startsWithName(text, state.text)
+    : isSameName(text.replace(/[.!]$/u, ""), state.text);
+
+function isAnswer(text: string, { openStates }: TextRules): boolean {
+  const plain = text.replace(LIST_MARKER, "").replaceAll(/[*_`]/gu, "").trim();
+  return (
+    plain !== "" &&
+    !isSameName(plain.replace(/[.!]$/u, ""), EMPTY_FORM_FIELD) &&
+    !openStates.some((state) => isInState(plain, state))
+  );
+}
+
+export function isAnsweredSectionText(text: string, rules: TextRules): boolean {
+  const isAnswered = (part: string): boolean => isAnswer(part, rules);
+  const items = text.split("\n").filter((line) => LIST_MARKER.test(line));
+  const startsWithItem = LIST_MARKER.test(text.trimStart());
+  return (startsWithItem || isAnswered(text)) && (items.length === 0 || items.some(isAnswered));
+}
+
+const listCriteriaHeadings = ({ issue }: TextRules): readonly string[] => [
+  issue.headings["acceptance-criteria"],
+  OLD_HEADINGS.acceptanceCriteria,
+];
+
+export function extractAcceptanceCriteria(markdown: string, rules: TextRules): string {
+  return extractMarkdownSectionByHeadings(markdown, listCriteriaHeadings(rules));
+}
+
+function extractReproductionSteps(markdown: string, { issue }: TextRules): string {
+  const lines = extractMarkdownSectionByHeadings(markdown, [issue.headings.reproduction]).split(
+    "\n",
+  );
+  const first = lines.findIndex((line) =>
+    isSameName(LINE_LABEL.exec(line)?.[1] ?? "", issue.labels.steps),
+  );
+  if (first === -1) return "";
+  const rest = lines.slice(first + 1);
+  const next = rest.findIndex((line) => LINE_END.test(line));
+  const following = next === -1 ? rest : rest.slice(0, next);
+  return [lines[first]?.replace(LINE_LABEL, ""), ...following].join("\n").trim();
+}
+
+export function hasCompleteBugReproSections(markdown: string, rules: TextRules): boolean {
+  const text = textWithMarkedFences(markdown);
+  const read = (id: IssueSectionId): string =>
+    extractMarkdownSectionByHeadings(text, [rules.issue.headings[id]]);
+  const steps = [
+    extractReproductionSteps(text, rules),
+    extractMarkdownSectionByHeadings(text, [OLD_HEADINGS.steps]),
+  ];
+  return (
+    steps.some((part) => isAnsweredSectionText(part, rules)) &&
+    [read("expected-behavior"), read("actual-behavior")].every(isNonEmptySectionText)
+  );
+}
+
+export interface CriteriaNames {
+  readonly acceptance_criteria_sections: readonly string[];
+  readonly bug_report: {
+    readonly reproduction_section: string;
+    readonly steps_line: string;
+    readonly old_steps_section: string;
+    readonly expected_behavior_section: string;
+    readonly actual_behavior_section: string;
+  };
+  readonly open_states: readonly Readonly<Record<"text" | "covers", string>>[];
+}
+
+/** The names by which an agent finds the criteria in an issue. */
+export function describeCriteriaNames(rules: TextRules): CriteriaNames {
+  const { headings, labels } = rules.issue;
+  return {
+    acceptance_criteria_sections: listCriteriaHeadings(rules),
+    bug_report: {
+      reproduction_section: headings.reproduction,
+      steps_line: labels.steps,
+      old_steps_section: OLD_HEADINGS.steps,
+      expected_behavior_section: headings["expected-behavior"],
+      actual_behavior_section: headings["actual-behavior"],
+    },
+    open_states: rules.openStates.map(({ id, text }) => ({
+      text,
+      covers: id === "unverified" ? "a text that starts with it" : "a text that is only this",
+    })),
+  };
+}

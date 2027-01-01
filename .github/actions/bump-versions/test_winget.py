@@ -31,7 +31,7 @@ from test_bump import (
     dry_run_prepare,
     init_temp_git_repo,
 )
-from test_helpers import needs_yq
+from test_helpers import TextRulesTestCase, needs_yq
 
 WINGET = SCRIPT.parent / "fixtures" / "winget"
 EACH_YAML: dict[str, Any] = {
@@ -705,7 +705,7 @@ class DeferredOutcomeTest(WingetCase):
         self.assertIn("::error::Version bump failed for: w/jqlang.jq", err)
 
 
-class ChangedManifestTest(ReviewedLanesCase):
+class ChangedManifestTest(TextRulesTestCase, ReviewedLanesCase):
     def prepare(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         tools = {
             n: {

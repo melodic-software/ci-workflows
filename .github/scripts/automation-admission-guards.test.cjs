@@ -15,6 +15,8 @@ const {
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
+require("./use-text-rules-fixture.cjs");
+
 test("admission honors size:large, max-turns, exhausted attempts, cooldown, and explicit dep states", async () => {
   const admissionOps = await import("./automation-admission-ops.mjs");
   const tmpDir = makeTemporaryDirectory("admit-filters-");
@@ -327,7 +329,12 @@ test("publishSimplifyResult opens a pull request for pushed changes and records 
       },
       context: repoContext(),
       core: { ...silentCore, setOutput: (name, value) => (outputs[name] = value) },
-      env: { CHECKPOINT_FILE, HEAD_SHA: "a".repeat(40), ...env },
+      env: {
+        STANDARDS_DIR: process.env.STANDARDS_DIR,
+        CHECKPOINT_FILE,
+        HEAD_SHA: "a".repeat(40),
+        ...env,
+      },
     });
     const status = fs.existsSync(CHECKPOINT_FILE)
       ? JSON.parse(fs.readFileSync(CHECKPOINT_FILE, "utf8")).status

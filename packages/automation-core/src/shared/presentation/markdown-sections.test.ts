@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { TEXT_RULES } from "../text-rules/text-rules.fixture.ts";
 import {
-  ACCEPTANCE_CRITERIA_HEADINGS,
+  extractAcceptanceCriteria,
   extractClosingIssueNumbers,
-  extractMarkdownSectionByHeadings,
   hasCompleteBugReproSections,
   isAnsweredSectionText,
   parseIssueBodySections,
@@ -49,47 +49,35 @@ test("issue body sections split at levels 2 and 3 into a plain record", () => {
 
 test("extractMarkdownSectionByHeadings matches case-insensitively and preserves nested subheadings", () => {
   assert.equal(
-    extractMarkdownSectionByHeadings(
-      "## Summary\nHi\n\n## Acceptance criteria\n- exits 0",
-      ACCEPTANCE_CRITERIA_HEADINGS,
-    ),
+    extractAcceptanceCriteria("## Summary\nHi\n\n## Acceptance criteria\n- exits 0", TEXT_RULES),
     "- exits 0",
   );
 
   assert.equal(
-    extractMarkdownSectionByHeadings(
+    extractAcceptanceCriteria(
       "## Acceptance Criteria (v1)\n\n### CLI\n\n- [ ] CLI exits 0\n\n## Out of scope\n- other",
-      ACCEPTANCE_CRITERIA_HEADINGS,
+      TEXT_RULES,
     ),
     "### CLI\n\n- [ ] CLI exits 0",
   );
 
   assert.equal(
-    extractMarkdownSectionByHeadings(
-      "####   done   WHEN \n- tests pass",
-      ACCEPTANCE_CRITERIA_HEADINGS,
-    ),
+    extractAcceptanceCriteria("####   done   WHEN \n- tests pass", TEXT_RULES),
     "- tests pass",
   );
 
   assert.equal(
-    extractMarkdownSectionByHeadings(
-      "## Acceptance Criteria\n   \n## Done when\n- verified",
-      ACCEPTANCE_CRITERIA_HEADINGS,
-    ),
+    extractAcceptanceCriteria("## Acceptance Criteria\n   \n## Done when\n- verified", TEXT_RULES),
     "- verified",
   );
 
-  assert.equal(
-    extractMarkdownSectionByHeadings("## Summary\nNo checks listed", ACCEPTANCE_CRITERIA_HEADINGS),
-    "",
-  );
+  assert.equal(extractAcceptanceCriteria("## Summary\nNo checks listed", TEXT_RULES), "");
 });
 
 test("extractMarkdownSectionByHeadings scans pathological whitespace headings in linear time", () => {
   const adversarial = `#${" ".repeat(60_000)}\u2028a\n## Acceptance criteria ##\n- linear`;
   const before = process.threadCpuUsage();
-  const section = extractMarkdownSectionByHeadings(adversarial, ACCEPTANCE_CRITERIA_HEADINGS);
+  const section = extractAcceptanceCriteria(adversarial, TEXT_RULES);
   const { user, system } = process.threadCpuUsage(before);
   assert.equal(section, "- linear");
   assert.ok(user + system < 50_000, `took ${(user + system) / 1000} ms of CPU time`);
@@ -157,7 +145,7 @@ for (const [steps, isComplete] of [
   ["", false],
 ] as const) {
   test(`a bug ${isComplete ? "has" : "lacks"} steps with ${JSON.stringify(steps)}`, () => {
-    assert.equal(hasCompleteBugReproSections(`${steps}\n\n${OUTCOME}`), isComplete);
+    assert.equal(hasCompleteBugReproSections(`${steps}\n\n${OUTCOME}`, TEXT_RULES), isComplete);
   });
 }
 
@@ -171,7 +159,7 @@ test("a placeholder is no answer, and a sentence that only begins like one is", 
     "- [ ] Unverified: it may exit 0",
     "The list:\n- Unknown",
   ]) {
-    assert.equal(isAnsweredSectionText(text), false, text);
+    assert.equal(isAnsweredSectionText(text, TEXT_RULES), false, text);
   }
   for (const text of [
     "Unknown flags are refused.",
@@ -179,6 +167,6 @@ test("a placeholder is no answer, and a sentence that only begins like one is", 
     "- [ ] Unknown\n- [ ] Exits 0",
     "### CLI\n\n- [ ] Exits 0",
   ]) {
-    assert.equal(isAnsweredSectionText(text), true, text);
+    assert.equal(isAnsweredSectionText(text, TEXT_RULES), true, text);
   }
 });

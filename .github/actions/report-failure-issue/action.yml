@@ -35,16 +35,16 @@ inputs:
     required: true
   goal:
     description: >-
-      The `Goal` section of a new issue: the result and why it matters, in one
+      The section `goal` of a new issue: the result and why it matters, in one
       to three sentences. Empty says that the check has nothing to report any
       more. A `body` with
-      its own `Goal` section keeps that one.
+      its own section for the goal keeps that one.
     required: false
     default: ""
   body:
     description: >-
       Markdown for a new issue or a failure comment; the run link is appended.
-      A text without headings becomes the `Context` section of the issue.
+      A text without headings becomes the section `context` of the issue.
     required: false
     default: ""
   labels:
@@ -71,6 +71,11 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Download standards
+      id: standards
+      if: ${{ inputs.failed == 'true' }}
+      uses: $/.github/actions/download-standards
+
     - name: Open, update or close the issue
       id: report
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -83,6 +88,7 @@ runs:
         ISSUE_GOAL: ${{ inputs.goal }}
         BODY: ${{ inputs.body }}
         LABELS: ${{ inputs.labels }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       with:
         github-token: ${{ inputs.github-token }}
         script: >-

@@ -1,17 +1,11 @@
+import type { TextRules } from "../text-rules/text-rules.ts";
 import type { PrRisk } from "./pr-risk.ts";
 import { escapeTags, sanitizeProseLine } from "./prose-line.ts";
 import { sanitizeInlineText } from "./sanitizer.ts";
 import { boundCommentBody, GITHUB_COMMENT_LIMIT } from "./sticky-comment.ts";
 
-export const PR_SECTIONS = Object.freeze({
-  summary: "Summary",
-  verification: "Verification",
-  risk: "Risk",
-});
-
 const NO_SUMMARY = "The run reported no summary.";
 const NO_VERIFICATION = "Nothing was recorded as checked.";
-const NO_KNOWN_RISK = "None known";
 const DOOR_TEXT: Readonly<Record<PrRisk["door"], string>> = Object.freeze({
   "two-way": "Two-way door.",
   "one-way": "One-way door.",
@@ -65,35 +59,43 @@ export function toProseBullets(lines: readonly string[]): string {
     .join("\n");
 }
 
-export function renderPrVerification(checked: string, unverified: readonly string[] = []): string {
+export function renderPrVerification(
+  checked: string,
+  unverified: readonly string[],
+  { pullRequest: { labels } }: TextRules,
+): string {
   const open = unverified.map((text) => text.trim()).filter((text) => text !== "");
   const isEmpty = checked.trim() === "" && open.length === 0;
   return joinBlocks([
     checked,
-    ...(isEmpty ? [NO_VERIFICATION] : open).map((text) => labelText("Unverified", text)),
+    ...(isEmpty ? [NO_VERIFICATION] : open).map((text) => labelText(labels.unverified, text)),
   ]);
 }
 
 export function renderPrRisk(
   risk: PrRisk | null | undefined,
+  { pullRequest: { labels }, states }: TextRules,
   clean = (text: string): string => escapeTags(cleanLine(text)),
 ): string {
-  if (!risk) return NO_KNOWN_RISK;
+  if (!risk) return states["none-known"];
   return joinBlocks([
-    labelText("Reversibility", `${DOOR_TEXT[risk.door]} ${clean(risk.rollback)}`),
-    labelText("Blast radius", clean(risk.blastRadius)),
-    ...risk.loosenedChecks.map((text) => labelText("Loosened checks", clean(text))),
+    labelText(labels.reversibility, `${DOOR_TEXT[risk.door]} ${clean(risk.rollback)}`),
+    labelText(labels["blast-radius"], clean(risk.blastRadius)),
+    ...risk.loosenedChecks.map((text) => labelText(labels["loosened-checks"], clean(text))),
   ]);
 }
 
-export function joinPrSections({
-  summary,
-  otherSections = "",
-  verification,
-  risk,
-  closingRefs = [],
-  shorten = boundCommentBody,
-}: PrTextSections): string {
+export function joinPrSections(
+  {
+    summary,
+    otherSections = "",
+    verification,
+    risk,
+    closingRefs = [],
+    shorten = boundCommentBody,
+  }: PrTextSections,
+  { pullRequest: { headings } }: TextRules,
+): string {
   const references = [...new Set(closingRefs.map(sanitizeInlineText))];
   const closing = references
     .filter((reference) => ISSUE_REFERENCE.test(reference))
@@ -101,10 +103,10 @@ export function joinPrSections({
     .join("\n");
   const arrange = (parts: Readonly<Record<"summary" | "others" | "checks" | "risk", string>>) =>
     joinBlocks([
-      `## ${PR_SECTIONS.summary}\n\n${parts.summary}`,
+      `## ${headings.summary}\n\n${parts.summary}`,
       parts.others,
-      `## ${PR_SECTIONS.verification}\n\n${parts.checks}`,
-      `## ${PR_SECTIONS.risk}\n\n${parts.risk}`,
+      `## ${headings.verification}\n\n${parts.checks}`,
+      `## ${headings.risk}\n\n${parts.risk}`,
       closing,
     ]);
   const full = {
@@ -125,20 +127,19 @@ export function joinPrSections({
   return arrange({ ...cut, summary: shorten(full.summary, GITHUB_COMMENT_LIMIT - taken) });
 }
 
-export function renderPrText({
-  summary,
-  verification = "",
-  unverified,
-  risk,
-  cleanRiskText,
-  ...rest
-}: PrTextInput): string {
-  return joinPrSections({
-    ...rest,
-    summary,
-    verification: renderPrVerification(verification, unverified),
-    risk: renderPrRisk(risk, cleanRiskText),
-  });
+export function renderPrText(
+  { summary, verification = "", unverified = [], risk, cleanRiskText, ...rest }: PrTextInput,
+  rules: TextRules,
+): string {
+  return joinPrSections(
+    {
+      ...rest,
+      summary,
+      verification: renderPrVerification(verification, unverified, rules),
+      risk: renderPrRisk(risk, rules, cleanRiskText),
+    },
+    rules,
+  );
 }
 
 export function describeIsolatedCheck(check: {
@@ -155,16 +156,17 @@ export function describeIsolatedCheck(check: {
       };
 }
 
-export function renderPrBriefing({
-  summaryLines,
-  verificationLines,
-  unverified = [],
-  ...rest
-}: PrBriefingInput): string {
-  return renderPrText({
-    ...rest,
-    summary: toProseBullets(summaryLines),
-    verification: toProseBullets(verificationLines),
-    unverified: unverified.map(cleanLine),
-  });
+export function renderPrBriefing(
+  { summaryLines, verificationLines, unverified = [], ...rest }: PrBriefingInput,
+  rules: TextRules,
+): string {
+  return renderPrText(
+    {
+      ...rest,
+      summary: toProseBullets(summaryLines),
+      verification: toProseBullets(verificationLines),
+      unverified: unverified.map(cleanLine),
+    },
+    rules,
+  );
 }

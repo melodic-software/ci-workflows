@@ -1,5 +1,6 @@
 import { SHA_PATTERN } from "#shared/kernel/index.ts";
 import { renderPrText } from "#shared/presentation/index.ts";
+import type { TextRules } from "#shared/text-rules/index.ts";
 
 import type {
   ClearedDemotionResult,
@@ -151,6 +152,7 @@ export function planSignedRevert(params: {
   readonly failingRunUrl: string;
   readonly failingChecks: readonly string[];
   readonly baseBranch?: string | undefined;
+  readonly textRules: TextRules;
 }): SignedRevertPlan {
   const sha = params.culprit.sha.trim().toLowerCase();
   if (!SHA_PATTERN.test(sha)) {
@@ -180,14 +182,17 @@ export function planSignedRevert(params: {
   const failingLines = (
     params.failingChecks.length > 0 ? params.failingChecks : ["confirmed red-main failure"]
   ).map((check) => `- \`${inertSingleLine(check, 120)}\``);
-  const prText = renderPrText({
-    summary: [
-      `Automatically reverts ${prRef} (\`${sha}\`) to restore \`${baseBranch}\` after confirmed failing run ${params.failingRunUrl}. These checks failed:`,
-      failingLines.join("\n"),
-      `Label culprit ${prRef} with \`${POST_MERGE_REVERTED_LABEL}\` and reinstate it after the regression is corrected.`,
-    ].join("\n\n"),
-    unverified: ["The revert itself was not tested before this pull request opened."],
-  });
+  const prText = renderPrText(
+    {
+      summary: [
+        `Automatically reverts ${prRef} (\`${sha}\`) to restore \`${baseBranch}\` after confirmed failing run ${params.failingRunUrl}. These checks failed:`,
+        failingLines.join("\n"),
+        `Label culprit ${prRef} with \`${POST_MERGE_REVERTED_LABEL}\` and reinstate it after the regression is corrected.`,
+      ].join("\n\n"),
+      unverified: ["The revert itself was not tested before this pull request opened."],
+    },
+    params.textRules,
+  );
   const prBody = `${marker}\n\n${prText}`;
 
   return Object.freeze({

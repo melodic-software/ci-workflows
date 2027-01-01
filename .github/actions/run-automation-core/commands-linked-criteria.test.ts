@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 async function partition(
   tmp: string,

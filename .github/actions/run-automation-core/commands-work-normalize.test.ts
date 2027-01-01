@@ -7,6 +7,7 @@ import test from "node:test";
 import { extractClosingIssueNumbers } from "#automation-core";
 
 import { executeCommandAsync } from "./cli.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 async function run(
   command: string,

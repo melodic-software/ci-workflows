@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 2,
+  "body": {
+    "requiredSections": ["Summary", "Verification", "Risk"],
+    "optionalSections": ["Scope", "Alternatives considered"],
+    "sectionIds": {
+      "summary": "Summary",
+      "verification": "Verification",
+      "risk": "Risk",
+      "scope": "Scope",
+      "alternatives": "Alternatives considered"
+    },
+    "sectionLines": {
+      "Verification": [
+        { "description": "One table row per acceptance criterion." },
+        { "id": "unverified", "label": "Unverified" }
+      ],
+      "Risk": [
+        { "description": "No known risk: replace the three lines." },
+        { "id": "reversibility", "label": "Reversibility" },
+        { "id": "blast-radius", "label": "Blast radius" },
+        { "id": "loosened-checks", "label": "Loosened checks" }
+      ]
+    }
+  },
+  "states": [
+    { "id": "unknown", "text": "Unknown", "meaning": "Nobody knows it.", "isAnswer": false },
+    { "id": "undecided", "text": "Undecided", "meaning": "Nobody decided it.", "isAnswer": false },
+    {
+      "id": "unverified",
+      "text": "Unverified",
+      "meaning": "Nobody checked it.",
+      "isAnswer": false
+    },
+    { "id": "proposed", "text": "Proposed", "meaning": "Not agreed yet.", "isAnswer": true },
+    { "id": "met", "text": "Met", "meaning": "The criterion holds.", "isAnswer": true },
+    { "id": "not-met", "text": "Not met", "meaning": "The criterion fails.", "isAnswer": true },
+    { "id": "none-known", "text": "None known", "meaning": "No known risk.", "isAnswer": true }
+  ],
+  "refusedWords": ["N/A", "n.a.", "TBD"]
+}

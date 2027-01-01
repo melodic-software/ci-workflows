@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { renderPrText } from "#shared/presentation/index.ts";
 import { writeGithubOutputs } from "#shared/runtime/index.ts";
+import { readTextRules } from "#shared/text-rules/index.ts";
 
 import {
   UPSTREAM_PROMPT_LOCK_FILENAME,
@@ -90,7 +91,10 @@ function syncVerifiedSnapshots(sourceDir, targetDir) {
   };
 }
 
-export function renderUpstreamSyncPrBody({ previousCommit, sourceCommit, changedPrompts }) {
+export function renderUpstreamSyncPrBody(
+  { previousCommit, sourceCommit, changedPrompts },
+  textRules,
+) {
   const promptLines =
     changedPrompts.length > 0
       ? ["- Changed prompt files:", ...changedPrompts.map((path) => `  - \`${path}\``)]
@@ -101,15 +105,18 @@ export function renderUpstreamSyncPrBody({ previousCommit, sourceCommit, changed
     `- \`${UPSTREAM_LOCK_REL_PATH}\`: \`${previousCommit}\` -> \`${sourceCommit}\`.`,
     ...promptLines,
   ];
-  return `${renderPrText({
-    summary: summary.join("\n"),
-    verification: "- `verify:upstream-prompts` (`sync-upstream-prompts.mjs --check`): passed.",
-  })}\n`;
+  return `${renderPrText(
+    {
+      summary: summary.join("\n"),
+      verification: "- `verify:upstream-prompts` (`sync-upstream-prompts.mjs --check`): passed.",
+    },
+    textRules,
+  )}\n`;
 }
 
-function writePrBodyFile(bodyPath, details) {
+function writePrBodyFile(bodyPath, details, textRules) {
   mkdirSync(dirname(bodyPath), { recursive: true });
-  writeFileSync(bodyPath, renderUpstreamSyncPrBody(details), "utf8");
+  writeFileSync(bodyPath, renderUpstreamSyncPrBody(details, textRules), "utf8");
 }
 
 function readStepConfig(env) {
@@ -154,7 +161,11 @@ export function runUpstreamPromptSyncStep(env = process.env) {
     return 0;
   }
 
-  writePrBodyFile(config.bodyPath, { previousCommit, sourceCommit, changedPrompts });
+  writePrBodyFile(
+    config.bodyPath,
+    { previousCommit, sourceCommit, changedPrompts },
+    readTextRules(env.STANDARDS_DIR),
+  );
   writeGithubOutputs(
     {
       ...driftOutputs,

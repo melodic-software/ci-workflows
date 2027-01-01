@@ -161,6 +161,7 @@ async function run({ github, context, core, env = process.env }) {
         ISSUE_GOAL: `Each release of ${group} outside its allowed line is reviewed, so that the pin does not fall behind unnoticed.`,
         BODY: body,
         LABELS: env.LABELS,
+        STANDARDS_DIR: env.STANDARDS_DIR,
       },
     });
 
