@@ -5,12 +5,14 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { isReviewVerdictCheck } from "#automation-core";
+import { REVIEW_CALLER_PATH } from "#automation-core/code-hosting";
 
 import { executeCommandAsync } from "./cli.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const HEAD = "a".repeat(40);
 const OTHER = "b".repeat(40);
+const RUN_ID = 77;
 const load = createRequire(import.meta.url);
 const { makeTemporaryDirectory } = load(
   path.join(ROOT, ".github/scripts/temporary-directories.cjs"),
@@ -18,6 +20,10 @@ const { makeTemporaryDirectory } = load(
 const { collectUnblockContext } = load(
   path.join(ROOT, ".github/actions/collect-unblock-context/collect.cjs"),
 );
+const { LISTED_PERSON, STANDARDS_DIR } = load(
+  path.join(ROOT, ".github/scripts/trusted-list-fixture.cjs"),
+);
+const { parseWorkflow } = load(path.join(ROOT, ".github/scripts/workflow-yaml.cjs"));
 const VERDICT_JOB = "Review Pull Request / Publish Pipeline Verdict";
 const REVIEW_LEGS = ["Review Code", "Review Security", "Verify Spec"].map(
   (job) => `Review Pull Request / ${job} / Run Fallback (01, partition-01, context) / Run Agent`,
@@ -42,6 +48,16 @@ interface Setup {
   readonly reviews?: readonly object[];
   readonly enabled?: boolean;
   readonly fork?: boolean;
+  readonly draft?: boolean;
+  readonly sync?: boolean;
+  readonly pushedAt?: string;
+  readonly failedRun?: FailedRun;
+}
+
+interface FailedRun {
+  readonly approvals: readonly object[];
+  readonly path?: string;
+  readonly headSha?: string;
 }
 
 async function unblock({
@@ -52,6 +68,10 @@ async function unblock({
   reviews = [],
   enabled = true,
   fork = false,
+  draft = false,
+  sync = false,
+  pushedAt = "",
+  failedRun,
 }: Setup) {
   const tmp: string = makeTemporaryDirectory("unblock-hold-");
   const payloadFile = path.join(tmp, "eval.json");
@@ -59,16 +79,29 @@ async function unblock({
   const listComments = {};
   const listReviews = {};
   const core = { setOutput: () => {}, info: () => {}, warning: () => {} };
-  const context = { repo: { owner: "acme", repo: "demo" } };
+  const context = {
+    repo: { owner: "acme", repo: "demo" },
+    payload: failedRun && {
+      workflow_run: { id: RUN_ID, path: failedRun.path ?? REVIEW_CALLER_PATH },
+    },
+  };
   const github = {
+    request: async (route: string) => {
+      assert.equal(route, `GET /repos/acme/demo/actions/runs/${RUN_ID}/approvals`);
+      return { data: failedRun?.approvals };
+    },
     graphql: async () => ({
       repository: {
         pullRequest: {
           state: "OPEN",
-          isDraft: false,
+          isDraft: draft,
           isCrossRepository: fork,
           headRefOid: HEAD,
-          headRefName: "fix/x",
+          headRefName: sync ? "chore/standards-sync" : "fix/x",
+          author: { __typename: "Bot", login: sync ? "melodic-standards-sync" : "dev" },
+          commits: {
+            nodes: [{ commit: { oid: HEAD, committedDate: pushedAt, author: { name: "dev" } } }],
+          },
           baseRefName: "main",
           headRepository: repository,
           baseRepository: repository,
@@ -99,9 +132,19 @@ async function unblock({
     github,
     context,
     core,
-    env: { PR_NUMBER: "7", UNBLOCK_ENABLED: String(enabled), EVAL_PAYLOAD_FILE: payloadFile },
+    env: {
+      PR_NUMBER: "7",
+      UNBLOCK_ENABLED: String(enabled),
+      EVAL_PAYLOAD_FILE: payloadFile,
+      STANDARDS_DIR,
+      ...(failedRun && {
+        FAILED_RUN_ID: String(RUN_ID),
+        FAILED_HEAD_SHA: failedRun.headSha ?? HEAD,
+        TRIGGER_EVENT: "workflow_run",
+      }),
+    },
   });
-  const { outputs } = await executeCommandAsync({
+  const { outputs, summaryMarkdown } = await executeCommandAsync({
     command: "evaluate-unblock",
     workspaceDir: ROOT,
     payloadFile,
@@ -137,6 +180,9 @@ async function unblock({
     reason: outputs["unblock-reason"] ?? "",
     round: outputs["unblock-round"],
     prompt: outputs["unblock-prompt"] ?? "",
+    marker: outputs["unblock-marker"] ?? "",
+    summary: summaryMarkdown,
+    payloadFile,
     posts: staged["should-post"],
     label: staged["needs-human-label"],
     escalationLabel: staged["escalation-label"],
@@ -364,8 +410,149 @@ test("a rejected approval starts no round, because a person decided", async () =
   }
 });
 
+const callerJobs = parseWorkflow(readFileSync(path.join(ROOT, REVIEW_CALLER_PATH), "utf8")).jobs;
+const [, APPROVAL_ENVIRONMENT = ""] =
+  /"approval-environment":"([^"]+)"/u.exec(
+    callerJobs["review-pull-request"].with["options-json"],
+  ) ?? [];
+const COMMENT = `Use the "old" name, \`it's\` shorter.\r\n\n\${{ github.token }} $(id) @owner — <!-- x -->\n`;
+const answer = (state: string, comment: string, more: object = {}) => ({
+  state,
+  comment,
+  user: { id: LISTED_PERSON.databaseId },
+  environments: [{ name: APPROVAL_ENVIRONMENT }],
+  ...more,
+});
+const rejected = answer("rejected", COMMENT);
+const assertControlStarts = async () =>
+  assert.equal((await unblockRejected([rejected])).starts, true, "control");
+
+async function unblockRejected(approvals: readonly object[], setup: Partial<Setup> = {}) {
+  return unblock({
+    failing: ["Report Review Status / Approve Merge"],
+    failedRun: { approvals },
+    ...setup,
+    comments: [...(setup.comments ?? []), await verdictComment("hold")],
+  });
+}
+
+test("a rejection with a comment starts a round, and the agent gets the comment unchanged", async () => {
+  const result = await unblockRejected([rejected], { threads: [THREAD] });
+  assert.equal(result.starts, true);
+  assert.equal(result.round, "1");
+  assert.deepEqual(result.checks, []);
+
+  const contextDir = makeTemporaryDirectory("unblock-rejection-");
+  const { stageWorkflowPayload } = await import(
+    String(path.join(ROOT, ".github/scripts/stage-workflow-payload.mjs"))
+  );
+  stageWorkflowPayload("unblock-stage-context", {
+    CONTEXT_DIR: contextDir,
+    EVAL_PAYLOAD_FILE: result.payloadFile,
+    UNBLOCK_PROMPT: result.prompt,
+    GITHUB_OUTPUT: path.join(contextDir, "output"),
+    STANDARDS_DIR,
+    PR_NUMBER: "7",
+    RUN_ATTEMPT: "1",
+  });
+  const staged = JSON.parse(readFileSync(path.join(contextDir, "context.json"), "utf8"));
+  assert.equal(staged.rejectionComment, COMMENT);
+  assert.equal(staged.unresolvedThreads.length, 1);
+  assert.equal(staged.comments.length, 1);
+  const prompt = readFileSync(path.join(contextDir, "unblock-context.md"), "utf8");
+  assert.ok(prompt.includes(COMMENT));
+  assert.match(prompt, /## Decision of a maintainer\n.+ are advisory\./u);
+});
+
+test("a rejection with a comment starts a round soon after a push, because a person asks", async () => {
+  const result = await unblockRejected([rejected], { pushedAt: new Date().toISOString() });
+  assert.equal(result.starts, true);
+});
+
+test("the name of the approval environment may differ in case, as GitHub allows", async () => {
+  const environments = [{ name: APPROVAL_ENVIRONMENT.toUpperCase() }];
+  const result = await unblockRejected([answer("rejected", COMMENT, { environments })]);
+  assert.equal(result.starts, true);
+});
+
+test("a rejection without a comment starts no round and says what to do", async () => {
+  for (const comment of ["", " \n"]) {
+    const result = await unblockRejected([answer("rejected", comment)]);
+    assert.equal(result.starts, false);
+    assert.equal(result.posts, "false");
+    assert.ok(
+      result.summary.includes(
+        "The merge was rejected without a comment. Push a change, or reject with a comment to start a repair.",
+      ),
+    );
+  }
+});
+
+for (const [name, approvals] of [
+  ["an untrusted account", [answer("rejected", COMMENT, { user: { id: 999 } })]],
+  ["a trusted bot", [answer("rejected", COMMENT, { user: { id: 337595936 } })]],
+  ["a deleted account", [answer("rejected", COMMENT, { user: null })]],
+  [
+    "an untrusted account next to a trusted one",
+    [rejected, answer("rejected", "", { user: null })],
+  ],
+  [
+    "another environment",
+    [answer("rejected", COMMENT, { environments: [{ name: "production" }] })],
+  ],
+  ["an approval", [answer("approved", COMMENT)]],
+  ["an approval after a rejection", [rejected, answer("approved", "")]],
+] as const) {
+  test(`the comment of ${name} starts no round`, async () => {
+    await assertControlStarts();
+    const result = await unblockRejected(approvals);
+    assert.equal(result.starts, false);
+    assert.match(result.reason, /is on hold/u);
+  });
+}
+
+test("the answers of a run that is no review are not read", async () => {
+  await assertControlStarts();
+  const failedRun = { approvals: [rejected], path: ".github/workflows/pr-require-checks.yml" };
+  assert.equal((await unblockRejected([], { failedRun })).starts, false);
+});
+
+test("a rejected run gets one round, and the next rejected run on the commit gets its own", async () => {
+  const { marker } = await unblockRejected([rejected]);
+  const again = await unblockRejected([rejected], { comments: [{ user: BOT, body: marker }] });
+  assert.equal(again.starts, false);
+  assert.equal(again.status, "already-attempted-head");
+  const otherRun = marker.replace(`:${RUN_ID} `, ":78 ");
+  assert.notEqual(otherRun, marker);
+  const next = await unblockRejected([rejected], { comments: [{ user: BOT, body: otherRun }] });
+  assert.equal(next.starts, true);
+  assert.equal(next.round, "2");
+});
+
+test("a rejection does not count for a newer commit", async () => {
+  await assertControlStarts();
+  const failedRun = { approvals: [rejected], headSha: OTHER };
+  const result = await unblockRejected([], { failedRun });
+  assert.equal(result.starts, false);
+  assert.match(result.reason, /no longer the head/u);
+});
+
+for (const [name, setup, status] of [
+  ["a fork", { fork: true }, "skipped-fork"],
+  ["a draft", { draft: true }, "skipped"],
+  ["a sync", { sync: true }, "skipped"],
+  ["the label needs-human", { labels: ["needs-human"] }, "skipped"],
+  ["a used-up round limit", { comments: [roundComment(OTHER, 3)] }, "escalate-max-rounds"],
+] as const) {
+  test(`a rejection with a comment keeps the limit for ${name}`, async () => {
+    await assertControlStarts();
+    const result = await unblockRejected([rejected], setup);
+    assert.equal(result.starts, false);
+    assert.equal(result.status, status);
+  });
+}
+
 test("the review's jobs have the names that the lane looks for", () => {
-  const { parseWorkflow } = load(path.join(ROOT, ".github/scripts/workflow-yaml.cjs"));
   const { jobs } = parseWorkflow(
     readFileSync(path.join(ROOT, ".github/workflows/review-pull-request.yml"), "utf8"),
   );

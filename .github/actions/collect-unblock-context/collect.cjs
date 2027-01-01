@@ -9,6 +9,7 @@ const {
   isTrustedAccount,
   readTrustedList,
 } = require("./codex-request.mjs");
+const { readRejectionComment } = require("../resolve-review-status/approval.mjs");
 
 const MARKER_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
 const FAILING_CONCLUSIONS = new Set(["failure", "timed_out", "action_required"]);
@@ -525,7 +526,13 @@ async function collectFeedback({
     feedbackBots,
     people,
   );
-  return { configuredBots, comments, reviewFindings, unresolvedThreads };
+  const rejectionComment = await readRejectionComment({
+    get: async (route) => (await github.request(`GET ${route}`)).data,
+    repository: `${context.repo.owner}/${context.repo.repo}`,
+    workflowRun: context.payload?.workflow_run,
+    trustedPeople: people,
+  });
+  return { configuredBots, comments, reviewFindings, unresolvedThreads, rejectionComment };
 }
 
 function triggerDetails(effectiveEnv) {
@@ -605,16 +612,17 @@ async function collectUnblockContext({ github, context, core, env }) {
     return;
   }
 
-  const { configuredBots, comments, reviewFindings, unresolvedThreads } = await collectFeedback({
-    github,
-    context,
-    core,
-    effectiveEnv,
-    pr,
-    prNumber,
-    headSha,
-    authorLogin,
-  });
+  const { configuredBots, comments, reviewFindings, unresolvedThreads, rejectionComment } =
+    await collectFeedback({
+      github,
+      context,
+      core,
+      effectiveEnv,
+      pr,
+      prNumber,
+      headSha,
+      authorLogin,
+    });
   const trigger = triggerDetails(effectiveEnv);
   const failingChecks = await collectTriggeredChecks({
     github,
@@ -656,6 +664,7 @@ async function collectUnblockContext({ github, context, core, env }) {
       isBreakGlassPr,
       triggerEvent: effectiveEnv.TRIGGER_EVENT || "",
       ...trigger,
+      rejectionComment,
       headCommitTimestamp: headCommitMeta.headCommitTimestamp,
       headCommitAuthorLogin: headCommitMeta.headCommitAuthorLogin,
       headCommitAuthorIsBot: headCommitMeta.headCommitAuthorIsBot,
