@@ -9,6 +9,7 @@ import { commentsSinceBuildLabel } from "../../scripts/work-failure-markers.mjs"
 import { parkIssue, readBuildLabelAdditions, removeBuildLabel } from "./park-issue.mjs";
 import { resolvePublishEnv } from "./publish-env.mjs";
 import { publishReadyWork } from "./ready-work.mjs";
+import { describeHarnessProblems, resolveHarnessStop } from "./report-harness-problems.mjs";
 import {
   buildCheckpointComment,
   buildFailureComment,
@@ -16,6 +17,7 @@ import {
   buildLabelLeftComment,
   buildRunUrl,
   CHECKPOINT_COMMENT_MARKER,
+  HARNESS_PROBLEM_STATUS,
   INFRA_ESCALATED_COOLDOWN_MS,
   INFRA_ESCALATION_ATTEMPT_THRESHOLD,
   INFRA_FIRST_COOLDOWN_MS,
@@ -158,6 +160,7 @@ async function applyIssueOutcome({
   status,
   summary,
   issueAction,
+  stoppingProblems,
 }) {
   const escalationReason = String(data.escalation_reason || "").trim();
   const verificationCommands = Array.isArray(data.verification_commands)
@@ -196,7 +199,8 @@ async function applyIssueOutcome({
       core,
       env,
       issueNumber,
-      needsPerson: true,
+      needsPerson: status !== HARNESS_PROBLEM_STATUS,
+      isFinal: true,
     });
     if (isBuildLabelLeft(stop)) {
       await issueClient.rest.issues.createComment({
@@ -213,13 +217,14 @@ async function applyIssueOutcome({
       verificationCommands,
       runUrl,
       stop,
+      problemLines: describeHarnessProblems(stoppingProblems),
     });
     await issueClient.rest.issues.createComment({
       ...context.repo,
       issue_number: issueNumber,
       body,
     });
-    issueAction = "escalated";
+    issueAction = status === HARNESS_PROBLEM_STATUS ? "reported-harness-problem" : "escalated";
   }
 
   return issueAction;
@@ -329,6 +334,15 @@ export async function publishWork({
         rawSummary: summary,
       }));
     }
+    const harnessStop = await resolveHarnessStop({
+      status,
+      data,
+      github: issueClient,
+      context,
+      core,
+      issueNumber,
+    });
+    status = harnessStop.status;
     issueAction = await applyIssueOutcome({
       issueClient,
       context,
@@ -339,6 +353,7 @@ export async function publishWork({
       status,
       summary,
       issueAction,
+      stoppingProblems: harnessStop.problems,
     });
   } else if (issueNumber !== null && (pushWorkFailed || resolveOutcome !== "skipped")) {
     const recorded = await publishFailure({

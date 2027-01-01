@@ -14,10 +14,13 @@ export const INFRA_ESCALATION_ATTEMPT_THRESHOLD = 2;
 const ADD_AGAIN = `add the label \`${RUN_IMPLEMENT_LABEL}\` again.`;
 const REMOVE_AND_ADD = `remove the label \`${RUN_IMPLEMENT_LABEL}\` and add it again.`;
 
+export const HARNESS_PROBLEM_STATUS = "harness-problem";
+
 const ALLOWED_WORK_STATUSES = new Set([
   "ready",
   "already-fixed",
   "needs-human",
+  HARNESS_PROBLEM_STATUS,
   "blocked",
   "skipped",
 ]);
@@ -73,12 +76,14 @@ export function buildIssueOutcomeComment({
   verificationCommands,
   runUrl,
   stop,
+  problemLines = [],
 }) {
   const safeStatus = sanitizeCommentText(status) || "needs-human";
   const heading =
-    safeStatus === "already-fixed"
-      ? "### Automation Work: Already Fixed"
-      : `### Automation Work: Escalated (${safeStatus})`;
+    {
+      "already-fixed": "### Automation Work: Already Fixed",
+      [HARNESS_PROBLEM_STATUS]: "### Automation Work: Stopped by a Harness Problem",
+    }[safeStatus] ?? `### Automation Work: Escalated (${safeStatus})`;
   const actionLines =
     safeStatus === "already-fixed"
       ? ["Closing this issue as completed because the fix is already present."]
@@ -95,6 +100,7 @@ export function buildIssueOutcomeComment({
   ];
   if (runUrl) lines.push(`- **Run:** ${runUrl}`);
   for (const line of actionLines) lines.push("", line);
+  lines.push(...problemLines);
 
   const safeSummary = sanitizeCommentText(summary);
   if (safeSummary) lines.push("", "#### Summary", "", safeSummary);

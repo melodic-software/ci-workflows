@@ -190,6 +190,15 @@ test("allocateWipSlots skips size-large, parent-has-open-sub-issues, and blocked
   }
 });
 
+test("a build can end because of its environment without a person", () => {
+  assert.deepEqual(schema.properties.status.enum, [
+    "ready",
+    "needs-human",
+    "harness-problem",
+    "already-fixed",
+  ]);
+});
+
 test("the schema accepts a pull request text exactly as long as the one that is published whole", () => {
   const longest = "x".repeat(schema.properties.pr_body.maxLength);
   assert.equal(normalizePrBody(longest), longest);

@@ -54,8 +54,8 @@ async function assignNeededPerson(options) {
 }
 
 export async function parkIssue(options) {
-  const { needsPerson } = options;
-  const buildLabel = needsPerson ? await removeBuildLabel(options) : undefined;
+  const { needsPerson, isFinal = needsPerson } = options;
+  const buildLabel = isFinal ? await removeBuildLabel(options) : undefined;
   const status = await setTodoStatus(options);
   const assignment =
     needsPerson && status !== "closed" ? await assignNeededPerson(options) : undefined;
