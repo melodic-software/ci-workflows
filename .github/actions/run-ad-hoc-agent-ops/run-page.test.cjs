@@ -34,6 +34,7 @@ async function showRun({
   isPullRequestRefused = false,
   env = {},
   problems = [],
+  environmentProblems = JSON.stringify([problems, []]),
 }) {
   const { runPublish } = await import("./publish.mjs");
   const { readAssignments } = require("../../scripts/actions-expression.cjs");
@@ -77,7 +78,7 @@ async function showRun({
         result: "success",
         outputs: {
           "patch-artifact": hasPatch ? "a.patch" : "",
-          "environment-problems": JSON.stringify([problems, []]),
+          "environment-problems": environmentProblems,
         },
       },
       "push-ad-hoc-draft": { result: "success", outputs: { pushed: String(isPushed) } },
@@ -244,6 +245,16 @@ test("the page of a run with open points names them, then the environment proble
   const warnings = log.split("\n").filter((line) => line.includes("title=2 environment problems"));
   assert.equal(warnings.length, 1);
   assert.ok(warnings[0].includes(PROBLEM));
+});
+
+test("a problem that only the stored report names is redacted in the log and on the page", async () => {
+  const token = ["gh", "p_", "a1B2".repeat(9)].join("");
+  const report = { ...REPORT, harness_problems: [`${PROBLEM} ${token}`] };
+  const { page, log } = await showRun({ report, environmentProblems: "" });
+  for (const text of [page, log]) {
+    assert.ok(text.includes("the sandbox refused the host"), text);
+    assert.ok(!text.includes(token), text);
+  }
 });
 
 test("the page of a draft starts with the title of its change", async () => {

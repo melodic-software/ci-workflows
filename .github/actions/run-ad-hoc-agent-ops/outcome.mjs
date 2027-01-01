@@ -10,6 +10,10 @@ import {
   renderAdHocRunSummary,
 } from "#automation-core/capabilities/ad-hoc";
 import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
+import {
+  MAX_ENVIRONMENT_PROBLEM_CHARS,
+  sanitizeHarnessProblemLine,
+} from "#automation-core/telemetry";
 import workflowCommands from "#scripts/workflow-commands";
 
 import { buildPatchRecoverySteps } from "../publish-agent-output/patch-recovery.mjs";
@@ -103,7 +107,10 @@ function findPullRequest(number, env) {
 
 function collectEnvironmentProblems(agent, result) {
   const reported = readEnvironmentProblems(agent["environment-problems"]);
-  return reported.length > 0 ? reported : (result?.harnessProblems ?? []);
+  if (reported.length > 0) return reported;
+  return (result?.harnessProblems ?? [])
+    .map((problem) => sanitizeHarnessProblemLine(problem, MAX_ENVIRONMENT_PROBLEM_CHARS))
+    .filter(Boolean);
 }
 
 export async function runReportOutcome({ env = process.env } = {}) {
