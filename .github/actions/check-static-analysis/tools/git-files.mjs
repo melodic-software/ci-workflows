@@ -4,16 +4,17 @@ import path from "node:path";
 
 import { normalizeFindingPath } from "#automation-core/checks";
 
-import { SKIP_DIRS_PATTERN } from "./file-patterns.mjs";
+import { withTemporaryFolder } from "./temporary-folders.mjs";
 
 export const LINK_MODE = "120000";
+const NEVER_COMMITTED = [".git", "node_modules"];
 const MAX_GIT_LISTING_BYTES = 16 * 1024 * 1024;
 
 function collectWalkFiles(rootDir, relDir, out) {
   const absDir = relDir ? path.join(rootDir, relDir) : rootDir;
   for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
     const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
-    if (SKIP_DIRS_PATTERN.test(`${rel}/`)) continue;
+    if (NEVER_COMMITTED.includes(entry.name)) continue;
     if (entry.isDirectory()) collectWalkFiles(rootDir, rel, out);
     else if (entry.isFile()) out.push(rel);
   }
@@ -47,10 +48,11 @@ function collectStagedRepoEntries(rootDir, rawStdout) {
   return { repoFiles, symlinkFiles };
 }
 
-export function listRepoEntries(rootDir) {
+export function listRepoEntries(rootDir, env = process.env) {
   const res = spawnSync("git", ["ls-files", "-s", "-z"], {
     cwd: rootDir,
     encoding: "buffer",
+    env,
     maxBuffer: MAX_GIT_LISTING_BYTES,
   });
   if (res.status === 0 && res.stdout) {
@@ -65,10 +67,11 @@ export function listRepoFiles(rootDir) {
   return listRepoEntries(rootDir).repoFiles;
 }
 
-export function gitOutput(rootDir, args) {
+export function gitOutput(rootDir, args, env = process.env) {
   const res = spawnSync("git", args, {
     cwd: rootDir,
     encoding: "utf8",
+    env,
     maxBuffer: MAX_GIT_LISTING_BYTES,
   });
   if (res.status !== 0) {
@@ -89,12 +92,30 @@ export function listIgnoredTrackedFiles(rootDir, ignoreFile = ".gitignore") {
     .filter((file) => file !== "");
 }
 
-export function listChanges(rootDir, diffBaseRef) {
+const INDEX_PATH = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
+
+function addNewFiles(rootDir, newFilesList, env) {
+  const args = ["--literal-pathspecs", "add", "--intent-to-add", "--pathspec-file-nul"];
+  gitOutput(rootDir, [...args, `--pathspec-from-file=${newFilesList}`], env);
+}
+
+export function withOwnIndex(rootDir, newFilesList, run) {
+  if (repoPrefix(rootDir) === null) return run(process.env);
+  return withTemporaryFolder("index", (folder) => {
+    const index = gitOutput(rootDir, INDEX_PATH).replace(/\n$/u, "");
+    const ownIndex = path.join(folder, "index");
+    if (fs.existsSync(index)) fs.cpSync(index, ownIndex, { preserveTimestamps: true });
+    const env = { ...process.env, GIT_INDEX_FILE: ownIndex };
+    if (newFilesList) addNewFiles(rootDir, newFilesList, { ...env, GIT_OBJECT_DIRECTORY: folder });
+    return run(env);
+  });
+}
+
+export function listChangesInIndex(rootDir, diffBaseRef, env) {
   const renames = new Map();
   if (!diffBaseRef) return { changedAll: null, renames };
-  const fields = gitOutput(rootDir, ["diff", "--name-status", "--find-renames", "-z", diffBaseRef])
-    .split("\0")
-    .values();
+  const args = ["diff", "--name-status", "--find-renames", "-z", diffBaseRef];
+  const fields = gitOutput(rootDir, args, env).split("\0").values();
   const changedAll = [];
   for (const status of fields) {
     if (status === "") break;
@@ -107,6 +128,9 @@ export function listChanges(rootDir, diffBaseRef) {
   }
   return { changedAll, renames };
 }
+
+export const listChanges = (rootDir, diffBaseRef) =>
+  withOwnIndex(rootDir, undefined, (env) => listChangesInIndex(rootDir, diffBaseRef, env));
 
 export function repoPrefix(rootDir) {
   const res = spawnSync("git", ["rev-parse", "--show-prefix"], { cwd: rootDir, encoding: "utf8" });

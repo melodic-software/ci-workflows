@@ -41,11 +41,8 @@ if [[ ! $max_findings =~ ^([0-9]*|unlimited)$ ]]; then
   fail "max-findings '$max_findings' must be a non-negative integer or unlimited"
 fi
 
-if [[ $scope == diff ]]; then
-  if [[ -z ${HEAD_SHA:-} || -z ${BASE_REF:-} ]]; then
-    echo "::notice::check-comment-lint: no pull request head and base on a ${GITHUB_EVENT_NAME:-local} event; there is no change to lint."
-    exit 0
-  fi
+change=HEAD base=HEAD policy_at=HEAD
+if [[ -n ${HEAD_SHA:-} && -n ${BASE_REF:-} ]]; then
   if [[ $BASE_REF == refs/heads/* ]]; then
     raw_base_ref="$BASE_REF"
     BASE_REF="${BASE_REF#refs/heads/}"
@@ -55,6 +52,10 @@ if [[ $scope == diff ]]; then
   fi
   [[ $HEAD_SHA =~ ^[0-9a-f]{40}$ ]] || fail "head-sha '$HEAD_SHA' is not a full commit SHA"
   git check-ref-format "refs/heads/$BASE_REF" || fail "base-ref '$BASE_REF' is not a branch name"
+  change="$HEAD_SHA" base="origin/$BASE_REF" policy_at="the merge base with origin/$BASE_REF"
+elif [[ $scope == diff ]]; then
+  echo "::notice::check-comment-lint: no pull request head and base on a ${GITHUB_EVENT_NAME:-local} event; there is no change to lint."
+  exit 0
 fi
 
 root="${RUNNER_TEMP:?RUNNER_TEMP is not set}/ci-workflows-comment-lint"
@@ -77,7 +78,7 @@ fetch_change_then_base() {
 }
 
 fetch_change() {
-  if [[ $scope == repo ]]; then
+  if [[ $change == HEAD ]]; then
     return 0
   fi
   base_tracking="refs/remotes/origin/$BASE_REF"
@@ -106,26 +107,37 @@ fetch_change() {
   done
 }
 
-export_head_as_committed() {
-  local folder="$1" objects tree
+read_level() {
+  local status=0
+  level="$(bash "$engine/comment-lint-ci.sh" --level "$change" "$base")" || status=$?
+  ((status == 0)) || fail "comment-lint-ci.sh --level at $standards_sha exited $status"
+}
+
+stage_head_over_policy() {
+  local folder="$1" objects policy tree
   objects="$(git rev-parse --path-format=absolute --git-path objects)"
-  tree="$(git rev-parse 'HEAD^{tree}')"
+  policy="$(git merge-base "$base" "$change")"
+  tree="$(git rev-parse "$change^{tree}")"
   git -c init.defaultBranch=main init -q "$folder"
   mkdir -p "$folder/.git/info"
   printf '%s\n' "$objects" >"$folder/.git/objects/info/alternates"
   printf '* -text !working-tree-encoding !filter !ident\n' >"$folder/.git/info/attributes"
-  git -C "$folder" read-tree "$tree"
+  git -C "$folder" read-tree "$policy"
   git -C "$folder" checkout-index -a
+  git -C "$folder" read-tree "$tree"
 }
 
 run_repo_lint() {
-  local output_file status findings scratch
+  local output_file status findings scratch repair
   output_file="$root/repo-lint-output.txt"
   status=0
   scratch="$(mktemp -d "$root/repo-scan.XXXXXX")"
   trap 'rm -rf -- "$scratch"' RETURN
-  export_head_as_committed "$scratch"
-  (cd "$scratch" && AI_AGENT=ci sh "$engine/comment-lint.sh" --worktree) >"$output_file" 2>&1 || status=$?
+  stage_head_over_policy "$scratch"
+  repair="$root/repair-automation.json"
+  git show "$change:automation.json" >"$repair" 2>/dev/null || repair=""
+  read_level
+  (cd "$scratch" && COMMENT_SETTINGS_REPAIR="$repair" COMMENT_LEVEL_REPAIR="$level" AI_AGENT=ci sh "$engine/comment-lint.sh") >"$output_file" 2>&1 || status=$?
   cat "$output_file" >&2
   findings="$(grep -cE '^.+:[0-9]+: ' "$output_file" || true)"
   if ((status > 1)) || ((status != 0 && findings == 0)); then
@@ -153,10 +165,8 @@ case "${1:-}" in
     ;;
   prepare | lint)
     [[ -z ${GIT_TOKEN:-} ]] || fail "the lint step must run without the fetch token"
-    if [[ $scope == diff ]]; then
-      git merge-base "refs/remotes/origin/$BASE_REF" "$HEAD_SHA" >/dev/null 2>&1 ||
-        fail "the change and origin/$BASE_REF share no merge base here; run.sh fetch runs first"
-    fi
+    git merge-base "$base" "$change" >/dev/null 2>&1 ||
+      fail "the change and $base share no merge base here; run.sh fetch runs first"
     ;;
   *) fail "usage: run.sh fetch|prepare|lint" ;;
 esac
@@ -182,7 +192,7 @@ if [[ $1 == lint ]]; then
     exit $?
   fi
   status=0
-  bash "$engine/comment-lint-ci.sh" "$HEAD_SHA" "origin/$BASE_REF" || status=$?
+  bash "$engine/comment-lint-ci.sh" "$change" "$base" || status=$?
   if ((status <= 1)); then record_judged; fi
   exit "$status"
 fi
@@ -205,19 +215,10 @@ if [[ $scope == diff ]]; then
   fi
 fi
 
-status=0
 bt='`'
-if [[ $scope == repo ]]; then
-  level="$(bash "$engine/comment-lint-ci.sh" --level HEAD HEAD)" || status=$?
-  ((status == 0)) || fail "comment-lint-ci.sh --level at $standards_sha exited $status"
-  echo "check-comment-lint: comment lint of standards $standards_sha, scope repo, level $level at HEAD" >&2
-  summary "$(printf "Comment lint (repo scope): ${bt}%s${bt} at HEAD, run from melodic-software/standards at [${bt}%s${bt}](https://github.com/melodic-software/standards/tree/%s)." "$level" "$standards_sha" "$standards_sha")"
-else
-  level="$(bash "$engine/comment-lint-ci.sh" --level "$HEAD_SHA" "origin/$BASE_REF")" || status=$?
-  ((status == 0)) || fail "comment-lint-ci.sh --level at $standards_sha exited $status"
-  echo "check-comment-lint: comment lint of standards $standards_sha, level $level at the merge base with origin/$BASE_REF" >&2
-  summary "$(printf "Comment lint: ${bt}%s${bt} at the merge base, run from melodic-software/standards at [${bt}%s${bt}](https://github.com/melodic-software/standards/tree/%s)." "$level" "$standards_sha" "$standards_sha")"
-fi
+read_level
+echo "check-comment-lint: comment lint of standards $standards_sha, scope $scope, level $level at $policy_at" >&2
+summary "$(printf "Comment lint (%s scope): ${bt}%s${bt} at %s, run from melodic-software/standards at [${bt}%s${bt}](https://github.com/melodic-software/standards/tree/%s)." "$scope" "$level" "$policy_at" "$standards_sha" "$standards_sha")"
 case "$level" in
   off)
     echo "check-comment-lint: comment_lint is off; nothing to lint." >&2

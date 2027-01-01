@@ -11,6 +11,7 @@ const {
   readPrivateCallers,
   readTree,
 } = require("./caller-breaks.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 
 const DEFAULT_STATUS_CONTEXT = "Private Callers";
 const KNOWN_OPTION_KEYS = new Set(["report-status", "status-context", "detail-file"]);
@@ -162,8 +163,8 @@ function collectYamlScalarIndicators(set, document, targetPrefix) {
     if (!job || typeof job !== "object") continue;
     addCandidate(set, job.name, { minLength: 4 });
     collectWithBlockIndicators(set, job.with, targetPrefix);
-    for (const step of job.steps ?? []) {
-      collectWithBlockIndicators(set, step?.with, targetPrefix);
+    for (const step of flattenSteps(job.steps)) {
+      collectWithBlockIndicators(set, step.with, targetPrefix);
     }
   }
 }

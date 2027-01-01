@@ -8,8 +8,10 @@ const zlib = require("node:zlib");
 const VERSION = 1;
 const PAYLOAD = "transcript.json.gz";
 const TELEMETRY_PAYLOAD = "otel.jsonl.gz";
-// Constraint: the transcript puller skips artifacts over 64 MiB; 1 MiB stays free for zip framing.
-const MAX_ARTIFACT_BYTES = 63 * 1024 * 1024;
+const MIB = 1024 * 1024;
+const PULLER_LIMIT_BYTES = 64 * MIB;
+const ZIP_FRAMING_BYTES = MIB;
+const MAX_ARTIFACT_BYTES = PULLER_LIMIT_BYTES - ZIP_FRAMING_BYTES;
 const JOB_ID = /^[A-Za-z_][A-Za-z0-9_-]{0,99}$/u;
 const RUN_ID = /^[1-9][0-9]{0,19}$/u;
 const KEY_LINE = /^x25519 ([0-9a-f]{16}) ([A-Za-z0-9+/]{43}=)$/u;

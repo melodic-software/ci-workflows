@@ -13,17 +13,24 @@ import {
 import {
   assertHostedRunnerOnly,
   buildStageLimits,
+  standardsVariables,
   WORKSPACE_WRITE_EFFECTS,
 } from "../driver-common.ts";
 import {
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,
   harnessTempBase,
+  MISSING_COMMAND_VARIABLES,
 } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
+import {
+  MACHINE_ENVIRONMENT_FILE,
+  resolveRunnerRoot,
+  runnerRootDenyRead,
+} from "../runner-files.ts";
 import type { HarnessDriver, PreparedHarnessInvocation, PrepareHarnessInput } from "../types.ts";
 import { adaptSchemaForCodex, denormalizeCodexStructuredOutput } from "./schema-codex.ts";
-import { handleCodexEvent } from "./stream-codex.ts";
+import { handleCodexEvent, isCodexResultLine } from "./stream-codex.ts";
 
 const CODEX_FAILURE_POLICY: HarnessFailureClassificationPolicy = Object.freeze({
   suppressTextMatchForAuthAndMaxTurns: false,
@@ -34,28 +41,63 @@ const CLAUDE_MODEL_PATTERN = /^(?:haiku|sonnet|opus|best|claude-)/iu;
 
 const TRUSTED_OAUTH_FILE_STAGES: ReadonlySet<string> = new Set(["work-implementation"]);
 
-function buildCodexConfigToml(effort: string | undefined, deadlineEpochMs?: number): string {
-  const lines = ['web_search = "disabled"'];
-  if (effort !== undefined && effort.trim() !== "") {
-    lines.push(`model_reasoning_effort = ${JSON.stringify(effort.trim())}`);
-  }
+const PERMISSION_PROFILE = "automation";
+
+const RUNNER_VARIABLES_OF_THE_SHELL: ReadonlySet<string> = new Set([
+  "GITHUB_ACTIONS",
+  "PLAYWRIGHT_BROWSERS_PATH",
+]);
+
+type CodexPermissionBase = ":read-only" | ":workspace";
+
+// The network proxy refuses loopback, link-local and private destinations itself, also behind a public name. Azure's host agent has a public address.
+// https://learn.chatgpt.com/docs/permissions#network-policy
+function permissionProfileLines(base: CodexPermissionBase, hiddenFiles: readonly string[]) {
+  const files = [
+    ...(base === ":workspace" ? ['":slash_tmp" = "read"', '":tmpdir" = "read"'] : []),
+    ...hiddenFiles.map((file) => `${JSON.stringify(file)} = "deny"`),
+  ];
+  const table = `permissions.${PERMISSION_PROFILE}`;
+  return [
+    "[features]",
+    "network_proxy = true",
+    "",
+    `[${table}]`,
+    `extends = "${base}"`,
+    "",
+    `[${table}.filesystem]`,
+    ...files,
+    "",
+    `[${table}.network]`,
+    "enabled = true",
+    "",
+    `[${table}.network.domains]`,
+    '"*" = "allow"',
+    '"168.63.129.16" = "deny"',
+  ];
+}
+
+function buildCodexConfigToml(params: {
+  readonly effort: string | undefined;
+  readonly permissionBase: CodexPermissionBase;
+  readonly hiddenFiles: readonly string[];
+  readonly shellVariables: Readonly<Record<string, string>>;
+}): string {
+  const lines = ['web_search = "live"', `default_permissions = "${PERMISSION_PROFILE}"`];
+  const effort = params.effort?.trim() ?? "";
+  if (effort !== "") lines.push(`model_reasoning_effort = ${JSON.stringify(effort)}`);
   lines.push(
     "",
-    "[sandbox_workspace_write]",
-    "exclude_slash_tmp = true",
-    "exclude_tmpdir_env_var = true",
+    ...permissionProfileLines(params.permissionBase, params.hiddenFiles),
     "",
     "[shell_environment_policy]",
     'inherit = "core"',
     'exclude = ["CODEX_AUTH_JSON", "CODEX_HOME", "OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"]',
   );
-  if (deadlineEpochMs !== undefined && Number.isFinite(deadlineEpochMs)) {
-    lines.push(
-      "",
-      "[shell_environment_policy.set]",
-      `AUTOMATION_DEADLINE_EPOCH_MS = ${JSON.stringify(String(deadlineEpochMs))}`,
-    );
-  }
+  const settings = Object.entries(params.shellVariables).map(
+    ([name, value]) => `${name} = ${JSON.stringify(value)}`,
+  );
+  if (settings.length > 0) lines.push("", "[shell_environment_policy.set]", ...settings);
   lines.push("");
   return lines.join("\n");
 }
@@ -74,13 +116,13 @@ function collectUnsupportedRestrictions(input: PrepareHarnessInput): readonly st
   const { invocation } = input;
   const checks: readonly (readonly [boolean, string])[] = [
     [Boolean(invocation.blockOutsideReads), "blockOutsideReads"],
+    [invocation.maxSubagents !== undefined, "maxSubagents"],
     [Boolean(invocation.tools?.length), "tools"],
     [invocation.allowedTools.length > 0, "allowedTools"],
     [Boolean(invocation.disallowedTools?.length), "disallowedTools"],
     [Boolean(invocation.pluginDirs?.length), "pluginDirs"],
     [Boolean(invocation.skills?.length), "skills"],
     [invocation.sandbox.readOnlyPaths.length > 0, "sandbox.readOnlyPaths"],
-    [invocation.sandbox.allowNetworkHosts.length > 0, "sandbox.allowNetworkHosts"],
     [Boolean(input.mcpServers?.length), "mcpServers"],
     [invocation.toolProfile === "readonly-research", "toolProfile=readonly-research"],
   ];
@@ -97,10 +139,10 @@ function assertCodexSupportedRestrictions(input: PrepareHarnessInput): void {
   }
 }
 
-function resolveCodexSandboxMode(
+function resolveCodexPermissionBase(
   invocation: PrepareHarnessInput["invocation"],
   allowedEffects: readonly AllowedEffect[],
-): "read-only" | "workspace-write" {
+): CodexPermissionBase {
   if (invocation.permissionMode === "bypassPermissions") {
     throw new SecurityGuardError(
       "BYPASS_PERMISSIONS_FORBIDDEN",
@@ -111,13 +153,13 @@ function resolveCodexSandboxMode(
     invocation.toolProfile === "readonly-inspect" ||
     invocation.toolProfile === "readonly-verify"
   ) {
-    return "read-only";
+    return ":read-only";
   }
   const allowsWorkspaceWrite = allowedEffects.some((effect) => WORKSPACE_WRITE_EFFECTS.has(effect));
   if (!allowsWorkspaceWrite || invocation.permissionMode === "read-only") {
-    return "read-only";
+    return ":read-only";
   }
-  return "workspace-write";
+  return ":workspace";
 }
 
 function validateCodexAuthJson(raw: string): string {
@@ -163,6 +205,7 @@ function prepareCodexCredential(
 ): {
   readonly envInvocation: PrepareHarnessInput["invocation"];
   readonly extraDriverVars: Readonly<Record<string, string>>;
+  readonly loginFile?: string | undefined;
 } {
   const { credential } = invocation;
   const trimmedValue = credential.value.trim();
@@ -179,10 +222,11 @@ function prepareCodexCredential(
       );
     }
     const validatedAuth = validateCodexAuthJson(credential.value);
-    layout.writeFile(path.join("home", ".codex", "auth.json"), validatedAuth);
+    const loginFile = layout.writeFile(path.join("home", ".codex", "auth.json"), validatedAuth);
     return {
       envInvocation: { ...invocation, credential: { ...credential, envVar: "", value: "" } },
       extraDriverVars: {},
+      loginFile,
     };
   }
   if (credential.authMode === "metered-api-key" && trimmedValue !== "") {
@@ -204,12 +248,13 @@ export const codexDriver: HarnessDriver = Object.freeze({
   resolveTools(requestedTools: readonly string[]): readonly string[] {
     return resolveToolsWithMap(requestedTools);
   },
-  parseStream(stdout: string, stdoutCut = false) {
-    return parseJsonLinesStream(stdout, stdoutCut, {
+  parseStream(stdout: string, stdoutCut = false, resultKept = false) {
+    return parseJsonLinesStream(stdout, stdoutCut && !resultKept, {
       harness: "codex",
       handleEvent: handleCodexEvent,
     });
   },
+  isResultLine: isCodexResultLine,
   normalizeStructuredOutput(rawOutput: unknown, originalSchema: Readonly<Record<string, unknown>>) {
     return denormalizeCodexStructuredOutput(rawOutput, originalSchema);
   },
@@ -221,7 +266,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
     assertHostedRunnerOnly("codex", input);
     assertCodexModelCompatible(invocation.model);
     assertCodexSupportedRestrictions(input);
-    const sandboxMode = resolveCodexSandboxMode(invocation, allowedEffects);
+    const permissionBase = resolveCodexPermissionBase(invocation, allowedEffects);
 
     const layout = createIsolatedHomeLayout(input.tempRootDir ?? harnessTempBase());
 
@@ -254,8 +299,6 @@ export const codexDriver: HarnessDriver = Object.freeze({
         "--strict-config",
         "--model",
         invocation.model,
-        "--sandbox",
-        sandboxMode,
         "--cd",
         invocation.workingDir,
       ];
@@ -275,32 +318,51 @@ export const codexDriver: HarnessDriver = Object.freeze({
       const stdinText = input.promptText + limitsNotice;
       const codexHome = path.join(layout.homeDir, ".codex");
       fs.mkdirSync(codexHome, { recursive: true, mode: 0o700 });
-      const { envInvocation, extraDriverVars } = prepareCodexCredential(invocation, stage, layout);
+      const { envInvocation, extraDriverVars, loginFile } = prepareCodexCredential(
+        invocation,
+        stage,
+        layout,
+      );
       const deadlineEpochMs =
         discloseLimits.deadlineAt === undefined
           ? Number.NaN
           : Date.parse(discloseLimits.deadlineAt);
-      layout.writeFile(
-        path.join("home", ".codex", "config.toml"),
-        buildCodexConfigToml(
-          invocation.effort,
-          Number.isFinite(deadlineEpochMs) ? deadlineEpochMs : undefined,
-        ),
-      );
+      const deadlineVariable: Readonly<Record<string, string>> = Number.isFinite(deadlineEpochMs)
+        ? { AUTOMATION_DEADLINE_EPOCH_MS: String(deadlineEpochMs) }
+        : {};
       const env = buildIsolatedDriverEnv({
         baseEnv: input.baseEnv,
         layout,
         invocation: envInvocation,
         driverVars: {
           AUTOMATION_HARNESS_MANIFEST: manifestPath,
-          ...(Number.isFinite(deadlineEpochMs)
-            ? { AUTOMATION_DEADLINE_EPOCH_MS: String(deadlineEpochMs) }
-            : {}),
+          ...deadlineVariable,
           CODEX_HOME: codexHome,
           ...extraDriverVars,
         },
       });
 
+      const { standardsDir } = invocation;
+      layout.writeFile(
+        path.join("home", ".codex", "config.toml"),
+        buildCodexConfigToml({
+          effort: invocation.effort,
+          permissionBase,
+          hiddenFiles: [
+            ...(loginFile === undefined ? [] : [loginFile]),
+            MACHINE_ENVIRONMENT_FILE,
+            ...runnerRootDenyRead(resolveRunnerRoot("codex", input.runnerInstallRoot)),
+          ],
+          shellVariables: {
+            ...deadlineVariable,
+            ...MISSING_COMMAND_VARIABLES,
+            ...Object.fromEntries(
+              Object.entries(env).filter(([name]) => RUNNER_VARIABLES_OF_THE_SHELL.has(name)),
+            ),
+            ...(standardsDir === undefined ? {} : standardsVariables(standardsDir)),
+          },
+        }),
+      );
       return Object.freeze({
         harness: "codex" as const,
         command: "codex",

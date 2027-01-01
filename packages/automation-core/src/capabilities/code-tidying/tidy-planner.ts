@@ -215,6 +215,7 @@ function tidyBriefing(input: EvaluateTidyResultInput, parsed: TidyAgentOutput): 
       ? ""
       : `, ${input.advisoryCloneCount} advisory clone hint(s)`;
   return renderPrBriefing({
+    noIssueReason: "periodic code tidying.",
     summaryLines: [parsed.summary],
     fixLines:
       parsed.files_tidied.length > 0
@@ -223,7 +224,7 @@ function tidyBriefing(input: EvaluateTidyResultInput, parsed: TidyAgentOutput): 
     verificationLines: [
       parsed.verification_command
         ? `Ran \`${parsed.verification_command}\` inside isolated execution (passed=${String(parsed.verification_passed)}).`
-        : "Verified inside isolated execution prior to patch export.",
+        : "No verification command was reported, so nothing is recorded as checked.",
     ],
     relatedNotes: [
       `Periodic Loop 3 tidying targeting \`${input.baseBranch || "main"}\` (${formatShortSha(input.headSha ?? "") || "HEAD"}${hints})`,
@@ -233,7 +234,8 @@ function tidyBriefing(input: EvaluateTidyResultInput, parsed: TidyAgentOutput): 
 
 function tidyRejectionReason(parsed: TidyAgentOutput, hasPatchArtifact: boolean): string {
   if (parsed.status !== "changes-proposed") return "";
-  if (!hasPatchArtifact) return "Agent proposed changes but no patch artifact was exported";
+  if (!hasPatchArtifact)
+    return "Agent proposed changes, but no patch was stored: the change was empty, or the scan refused it. The job of the agent says which";
   return parsed.verification_passed
     ? ""
     : "Verification did not pass for proposed code tidying changes";

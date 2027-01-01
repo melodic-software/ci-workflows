@@ -74,13 +74,13 @@ jobs:
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
       allowed-harnesses: ${{ steps.config.outputs.allowed-harnesses }}
+      harness-settings: ${{ steps.config.outputs.harness-settings }}
       model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
       timeout-minutes: ${{ steps.config.outputs.timeout-minutes }}
       model-level: ${{ steps.config.outputs.model-level }}
       prompt-file: ${{ steps.config.outputs.prompt }}
-      check-tools: ${{ steps.config.outputs.check-tools }}
       pr-number: ${{ inputs.pr-number }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
@@ -149,7 +149,7 @@ jobs:
       - name: Collect simplification targets and window context
         id: prepare
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
           HAS_READ_TOKEN: ${{ steps.mint.outputs.token != '' }}
@@ -164,7 +164,7 @@ jobs:
           PLAN_PAYLOAD_FILE: ${{ runner.temp }}/simplify-plan-input.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: simplify:prepare-context
+          operation: simplify:prepare-context
 
       - name: Plan code simplification execution
         id: plan
@@ -205,7 +205,7 @@ jobs:
       stage: code-simplification
       role: ${{ needs.select-simplify-targets.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.select-simplify-targets.outputs.use-metered-api-keys }};partitions=1;provider=${{ needs.select-simplify-targets.outputs.provider }}
-      options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/code-simplification/simplify.schema.json","export-patch":true,"permission-mode":"auto","tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{1}}}', toJSON(needs.select-simplify-targets.outputs), toJSON(needs.select-simplify-targets.outputs.head-sha || github.sha)) }}
+      options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/code-simplification/simplify.schema.json","export-patch":true,"tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch\nEdit\nWrite\nBash\nSkill\nAgent","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","checkout-ref":{1}}}', toJSON(needs.select-simplify-targets.outputs), toJSON(needs.select-simplify-targets.outputs.head-sha || github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -215,7 +215,7 @@ jobs:
   push-simplification:
     name: Push Simplification
     needs: [select-simplify-targets, simplify-code]
-    if: ${{ always() && !cancelled() && needs.select-simplify-targets.outputs.can-publish == 'true' && needs.simplify-code.outputs.patch-artifact != '' }}
+    if: ${{ always() && !cancelled() && needs.select-simplify-targets.outputs.can-publish == 'true' && (needs.simplify-code.outputs.patch-artifact != '' || needs.simplify-code.outputs.patch-rejected-reason != '') }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -227,6 +227,14 @@ jobs:
       branch: ${{ steps.push.outputs.branch }}
       skip-status: ${{ steps.mint.outputs.skip-status }}
     steps:
+      - name: Stop when the change was not stored
+        if: ${{ needs.simplify-code.outputs.patch-rejected-reason != '' }}
+        env:
+          REJECTED_REASON: ${{ needs.simplify-code.outputs.patch-rejected-reason }}
+        run: |
+          echo "::error::Nothing was pushed: $REJECTED_REASON"
+          exit 1
+
       - name: Check out target revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -336,7 +344,7 @@ jobs:
       - name: Publish simplification PR or sticky comment
         id: publish
         if: ${{ (needs.push-simplification.result == 'success' || needs.push-simplification.result == 'skipped') && needs.push-simplification.outputs.skip-status != 'skipped-kill-switch' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           PR_NUMBER: ${{ needs.select-simplify-targets.outputs.pr-number }}
           PUSHED: ${{ needs.push-simplification.outputs.pushed || 'false' }}
@@ -351,7 +359,7 @@ jobs:
           CHECKPOINT_FILE: ${{ runner.temp }}/simplify-checkpoint.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: simplify:publish-result
+          operation: simplify:publish-result
 
       - name: Upload simplification checkpoint artifact
         if: ${{ !cancelled() && steps.publish.outputs.checkpoint-path != '' }}

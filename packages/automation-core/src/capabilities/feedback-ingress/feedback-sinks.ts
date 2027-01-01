@@ -1,4 +1,5 @@
 import { sanitizeInlineText } from "#shared/presentation/index.ts";
+import { RUN_IMPLEMENT_LABEL } from "#shared/work-tracking/index.ts";
 
 import {
   FEEDBACK_LIMITS,
@@ -10,7 +11,11 @@ import {
   type LocalFileSystemPort,
   type SanitizedFeedbackRecord,
 } from "./feedback-contract.ts";
-import { feedbackMarkerStart, renderUntrustedFeedbackMarkdown } from "./feedback-markdown.ts";
+import {
+  feedbackMarkerStart,
+  renderFeedbackIssueBody,
+  renderUntrustedFeedbackMarkdown,
+} from "./feedback-markdown.ts";
 
 const DEFAULT_GITHUB_API_BASE = "https://api.github.com";
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -21,6 +26,7 @@ const SAFE_FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 const DEFAULT_ISSUE_LABELS = Object.freeze(["feedback", "untrusted-input"] as const);
 const FORBIDDEN_AUTO_LABELS: ReadonlySet<string> = new Set([
   "agent-ready",
+  RUN_IMPLEMENT_LABEL,
   "automerge",
   "approved",
 ]);
@@ -167,11 +173,14 @@ export class GitHubIssueSink implements FeedbackSink {
   }
 
   async persist(record: SanitizedFeedbackRecord): Promise<FeedbackSinkResult> {
-    const body = renderUntrustedFeedbackMarkdown(record);
     const payload =
       record.targetNumber === null
-        ? { title: buildFeedbackIssueTitle(record), body, labels: [...this.defaultLabels] }
-        : { body };
+        ? {
+            title: buildFeedbackIssueTitle(record),
+            body: renderFeedbackIssueBody(record),
+            labels: [...this.defaultLabels],
+          }
+        : { body: renderUntrustedFeedbackMarkdown(record) };
     return this.resultFor(record, await this.request("POST", this.endpointFor(record), payload));
   }
 }

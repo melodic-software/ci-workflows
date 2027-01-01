@@ -38,7 +38,9 @@ export function resolveClaudeLoadedTools(
   return allowed.length > 0 ? allowed : DEFAULT_LOADED_TOOLS;
 }
 
-const TOOLS_TO_NAME = Object.freeze([CLAUDE_SHELL, "PowerShell", "WebFetch"]);
+const SHELL_TOOLS: readonly string[] = Object.freeze([CLAUDE_SHELL, "PowerShell"]);
+export const isShellTool = (rule: string): boolean => SHELL_TOOLS.includes(toolBaseName(rule));
+const TOOLS_TO_NAME: readonly string[] = Object.freeze([...SHELL_TOOLS, ...CLAUDE_TOOL_MAP.web]);
 
 export function assertPowerfulToolsNamed(
   invocation: Pick<AgentInvocation, "tools" | "allowedTools">,
@@ -63,9 +65,22 @@ export function loadsShell(
   invocation: Pick<AgentInvocation, "tools" | "allowedTools" | "disallowedTools">,
 ): boolean {
   const denied = resolveClaudeTools(invocation.disallowedTools ?? []);
-  return (
-    resolveClaudeLoadedTools(invocation).includes(CLAUDE_SHELL) && !denied.includes(CLAUDE_SHELL)
+  return resolveClaudeLoadedTools(invocation).some(
+    (tool) => isShellTool(tool) && !denied.includes(toolBaseName(tool)),
   );
+}
+
+export function opensAllHosts(
+  invocation: Pick<AgentInvocation, "permissionMode" | "sandbox">,
+): boolean {
+  return invocation.permissionMode === "auto" && invocation.sandbox.mode !== "external";
+}
+
+export function resolveClaudeAllowRules(
+  invocation: Pick<AgentInvocation, "allowedTools" | "permissionMode" | "sandbox">,
+): readonly string[] {
+  const rules = resolveClaudeTools(invocation.allowedTools);
+  return opensAllHosts(invocation) ? rules.filter((rule) => !isShellTool(rule)) : rules;
 }
 
 export function confinesReads(
@@ -84,13 +99,20 @@ export function limitEditsToDir(tools: readonly string[], dir: string): readonly
 
 const RESEARCH_PROFILE = "readonly-research";
 
-const researchesWeb = (invocation: AgentInvocation): boolean =>
-  invocation.toolProfile === RESEARCH_PROFILE;
+const isWebTool = (rule: string): boolean => CLAUDE_TOOL_MAP.web.includes(toolBaseName(rule));
 
-// WebFetch connects to private addresses unless a rule denies them. Rule syntax:
-// https://code.claude.com/docs/en/permissions#webfetch
-const PRIVATE_FETCH_DENY_RULES: readonly string[] = Object.freeze(
-  [
+function loadsWeb(
+  invocation: Pick<AgentInvocation, "tools" | "allowedTools" | "disallowedTools">,
+): boolean {
+  const denied = resolveClaudeTools(invocation.disallowedTools ?? []);
+  return resolveClaudeLoadedTools(invocation).some(
+    (tool) => isWebTool(tool) && !denied.includes(tool),
+  );
+}
+
+export const WEB_DENY_RULES: readonly string[] = Object.freeze([
+  "Agent(web-fetch)",
+  ...[
     "localhost",
     "*.localhost",
     "0.*.*.*",
@@ -99,70 +121,56 @@ const PRIVATE_FETCH_DENY_RULES: readonly string[] = Object.freeze(
     "127.*.*.*",
     "168.63.129.16",
     "169.254.*.*",
+    "169.254.169.254",
     "172.*.*.*",
     "192.168.*.*",
     "*.internal",
     "*.local",
   ].map((host) => `WebFetch(domain:${host})`),
-);
+]);
 
-export function resolveWebLimits(invocation: AgentInvocation): {
-  readonly denyRules: readonly string[];
-  readonly env: Readonly<Record<string, string>>;
-} {
-  if (!researchesWeb(invocation)) return { denyRules: [], env: {} };
-  return {
-    // Agent(web-fetch): https://code.claude.com/docs/en/tools-reference#turn-off-the-web-fetch-subagent
-    denyRules: ["Agent(web-fetch)", ...PRIVATE_FETCH_DENY_RULES],
-    env: {
-      // Why: the scrub turns auto mode off, and research has no shell or hook that needs it.
-      CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "0",
-      // Why: an artifact is a page that the agent publishes itself.
-      CLAUDE_CODE_DISABLE_ARTIFACT: "1",
-    },
-  };
-}
-
-function assertNoWebTools(invocation: AgentInvocation): void {
-  const requested = resolveClaudeTools([...(invocation.tools ?? []), ...invocation.allowedTools]);
-  const web = requested.filter((tool) => CLAUDE_TOOL_MAP.web.includes(toolBaseName(tool)));
-  if (web.length > 0) {
+function withCheckedWeb(invocation: AgentInvocation): AgentInvocation {
+  if (!loadsWeb(invocation)) return invocation;
+  const mode = invocation.permissionMode ?? "auto";
+  const allowed = resolveClaudeTools(invocation.allowedTools).filter(isWebTool);
+  const problems = [
+    ...(mode === "auto" ? [] : [`permission mode "${mode}"`]),
+    ...(allowed.length === 0 ? [] : [`allowedTools ${allowed.join(", ")}`]),
+    ...(loadsShell(invocation) && invocation.sandbox.mode === "external"
+      ? ["a shell without the sandbox"]
+      : []),
+  ];
+  if (problems.length > 0) {
     throw new SecurityGuardError(
-      "WEB_TOOLS_NEED_RESEARCH_PROFILE",
-      `claude-code driver refuses ${web.join(", ")}: only toolProfile "${RESEARCH_PROFILE}" may read the web, because it also removes the shell and has auto mode check each request`,
+      "WEB_TOOLS_NEED_AUTO_MODE",
+      `claude-code driver refuses web tools with ${problems.join(" and ")}: auto mode would not check the web requests`,
     );
   }
+  return { ...invocation, permissionMode: mode };
 }
 
 export function applyClaudeToolProfile(invocation: AgentInvocation): AgentInvocation {
+  const isResearch = invocation.toolProfile === RESEARCH_PROFILE;
   const hasExplicitTools =
     (invocation.tools?.length ?? 0) > 0 ||
     invocation.allowedTools.length > 0 ||
     (invocation.disallowedTools?.length ?? 0) > 0;
   if (invocation.toolProfile === undefined || hasExplicitTools) {
-    if (researchesWeb(invocation)) {
+    if (isResearch) {
       throw new SecurityGuardError(
         "RESEARCH_PROFILE_WITH_TOOL_LISTS",
         `claude-code driver refuses tool lists together with toolProfile "${RESEARCH_PROFILE}"`,
       );
     }
-    assertNoWebTools(invocation);
-    return invocation;
+    return withCheckedWeb(invocation);
   }
   const profile = TOOL_PROFILE_PERMISSIONS[invocation.toolProfile];
-  const allowed = resolveClaudeTools(profile.allow);
-  const resolved = {
+  const tools = resolveClaudeTools(profile.allow);
+  return withCheckedWeb({
     ...invocation,
-    tools: allowed,
-    allowedTools: allowed,
+    tools,
+    allowedTools: tools.filter((tool) => !isWebTool(tool)),
     disallowedTools: resolveClaudeTools(profile.deny),
-  };
-  if (!researchesWeb(invocation)) return resolved;
-  return {
-    ...resolved,
-    // An allowed tool skips the auto mode check: https://code.claude.com/docs/en/permission-modes
-    allowedTools: allowed.filter((tool) => !CLAUDE_TOOL_MAP.web.includes(tool)),
-    permissionMode: "auto",
-    blockOutsideReads: true,
-  };
+    ...(isResearch ? { blockOutsideReads: true } : {}),
+  });
 }

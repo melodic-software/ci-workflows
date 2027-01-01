@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
-import { changeFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { changeFixtureRepo, writeStandards } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const RULE_FILE = "components/ast-grep/rules/calls.yaml";
@@ -22,18 +22,25 @@ metadata:
   gate: new-only
 `;
 
-function check({ before = "", after, rules = RULES, mode = "enforcing", baseRef = "main" }) {
+function check({
+  file = "app.js",
+  before = "",
+  after,
+  rules = RULES,
+  mode = "enforcing",
+  baseRef = "main",
+}) {
   const standardsDir = makeTemporaryDirectory("sa-ast-grep-");
-  writeFiles(standardsDir, {
+  writeStandards(standardsDir, {
     "components/ast-grep/sgconfig.yaml": "ruleDirs: [rules]\n",
     [RULE_FILE]: rules,
   });
   const { dir, gitEnv } = changeFixtureRepo({
     base: {
-      "app.js": before,
+      [file]: before,
       ".github/static-analysis-ratchets.json": '{"tools":{"ast-grep":{"maxFindings":0}}}',
     },
-    edit: { "app.js": after },
+    edit: { [file]: after },
   });
   return runStaticAnalysisCheck({
     tool: "ast-grep",
@@ -91,6 +98,18 @@ test("report overrides the positive-condition-first fallback even on a new findi
   });
   assert.equal(result.ok, true, result.remedy.join("\n"));
   assert.equal(result.advisoryFindings[0].code, "positive-condition-first-js");
+});
+
+test("a Lua rule judges a changed Lua file", () => {
+  const result = check({
+    file: "app.lua",
+    after: "trace()\n",
+    rules: RULES.replaceAll("JavaScript", "Lua"),
+  });
+  assert.deepEqual(
+    result.blockingFindings.map(({ code, file }) => [code, file]),
+    [["avoid-trace", "app.lua"]],
+  );
 });
 
 test("a rule without a gate keeps the tool's mode alongside a report rule", () => {

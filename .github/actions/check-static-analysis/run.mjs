@@ -72,7 +72,7 @@ const TOOL_LISTS = {
     return [
       toolList(tools),
       toolList(unpinned),
-      `needs-standards=${tools.some((tool) => STATIC_ANALYSIS_TOOL_REGISTRY[tool].readsStandards === true)}`,
+      `needs-standards=${tools.length > 0}`,
       `needs-uv=${needsUv(tools, unpinned)}`,
       `base-ref=${normalizeBaseBranchName(env.BASE_REF)}`,
     ].join("\n");

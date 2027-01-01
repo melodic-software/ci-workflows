@@ -7,11 +7,12 @@ const path = require("node:path");
 
 const { stopInsideItself } = require("#scripts/program-wrappers.cjs");
 const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs");
+const { needsAbility } = require("#scripts/test-abilities.cjs");
 
 const SINK = ".automation-context/harness-problems.jsonl";
 
 const bwrapWorks = spawnSync("bwrap", ["--ro-bind", "/", "/", "true"]).status === 0;
-const withBwrap = { skip: !bwrapWorks && !process.env.CI && "bwrap cannot run here" };
+const withBwrap = needsAbility("run bwrap", bwrapWorks);
 
 const findCommand = (name) =>
   execFileSync("bash", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim();
@@ -33,6 +34,8 @@ function makePrograms(programs) {
   }
   return { bin, PATH: `${bin}:${process.env.PATH}` };
 }
+
+const failingGit = { git: 'echo "fatal: planted failure" >&2\nexit 128' };
 
 const oneSecondTimeout = `shift 2\nexec '${findCommand("timeout")}' 1 "$@"`;
 
@@ -94,8 +97,22 @@ function assertRefused(run, reason, left = []) {
   assert.equal(run.changed, "");
 }
 
+function assertLinksStayInside(temp, folder) {
+  const filled = path.join(temp, folder);
+  for (const entry of fs.readdirSync(filled, { recursive: true, withFileTypes: true })) {
+    if (!entry.isSymbolicLink()) continue;
+    const target = fs.realpathSync(path.join(entry.parentPath, entry.name));
+    assert.ok(
+      !target.startsWith(`${temp}/`) || target.startsWith(`${filled}/`),
+      `${folder} links to ${target}, which the agent cannot read`,
+    );
+  }
+}
+
 module.exports = {
+  assertLinksStayInside,
   assertRefused,
+  failingGit,
   findCommand,
   makeCheckout,
   makePrograms,

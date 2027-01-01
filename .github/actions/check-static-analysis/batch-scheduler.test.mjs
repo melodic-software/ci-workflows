@@ -7,7 +7,12 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
-import { changeFixtureRepo, initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
+import {
+  changeFixtureRepo,
+  initFixtureRepo,
+  writePinnedTool,
+  writeStandards,
+} from "./git-fixture.mjs";
 import { runStaticAnalysisBatch, runStaticAnalysisBatchConcurrent } from "./run.mjs";
 import {
   canRunConcurrently,
@@ -349,7 +354,7 @@ test("runStaticAnalysisBatchConcurrent matches sync batch results across worker 
 });
 
 function createHadolintAndYamllintStubs(binDir, standardsDir) {
-  writeFiles(standardsDir, {
+  writeStandards(standardsDir, {
     ".hadolint.yaml": "ignored: []\n",
     ".yamllint.yaml": "extends: default\n",
   });
@@ -595,7 +600,7 @@ async function waitForFile(filePath, timeoutMs = 5000) {
   return false;
 }
 
-test("parent defers SIGTERM until active worker restores swapped files before exiting", async (t) => {
+test("parent defers SIGTERM until the active worker finishes, and the change stays in the working folder", async (t) => {
   const { dir, gitEnv, git } = changeFixtureRepo({
     base: { Dockerfile: "FROM alpine:3.20\n", "config.yaml": "ok: true\n" },
     edit: { Dockerfile: "FROM alpine:latest\n", "config.yaml": "ok: false\n" },
@@ -610,7 +615,7 @@ test("parent defers SIGTERM until active worker restores swapped files before ex
   });
   git("add", "-A");
 
-  writeFiles(standardsDir, {
+  writeStandards(standardsDir, {
     ".hadolint.yaml": "ignored: []\n",
     ".yamllint.yaml": "extends: default\n",
   });
@@ -657,7 +662,7 @@ process.exit(0);
   });
 
   const sawSwap = await waitForFile(swapMarker);
-  assert.equal(sawSwap, true, "hadolint worker must have entered in-place base swap");
+  assert.equal(sawSwap, true, "hadolint worker must have read the base content");
   child.kill("SIGTERM");
 
   const { code, signal } = await exitPromise;
@@ -666,6 +671,6 @@ process.exit(0);
   assert.equal(
     fs.readFileSync(path.join(dir, "Dockerfile"), "utf8"),
     "FROM alpine:latest\n",
-    "PR head Dockerfile must already be restored before parent exits",
+    "PR head Dockerfile must never be replaced",
   );
 });

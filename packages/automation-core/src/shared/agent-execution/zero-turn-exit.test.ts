@@ -44,12 +44,7 @@ async function runWith(response: {
         model: "claude-opus-4-6",
         maxTurns: 10,
         allowedTools: ["read"],
-        sandbox: {
-          workspaceDir: tempRoot,
-          allowNetworkHosts: ["api.anthropic.com"],
-          readOnlyPaths: [],
-          mode: "external",
-        },
+        sandbox: { workspaceDir: tempRoot, readOnlyPaths: [], mode: "external" },
         traceparent: "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01",
         credential: {
           provider: "oidc-token-broker",

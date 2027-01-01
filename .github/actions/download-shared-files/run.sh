@@ -18,11 +18,9 @@ declare -a lists=()
 collect_paths "download-shared-files: git could not list the tracked files; its error is above. Fix that error: this action needs a readable checkout of the repository. Skipping this step is not a fix: the checks after it would miss the shared files." \
   lists git ls-files -z -- "$LIST" "**/$LIST"
 
-# Why: a pull request writes the list. A login or a local address in it could bring a private file into a public review.
 unset GH_TOKEN GITHUB_TOKEN
 export GH_CONFIG_DIR=/nonexistent HOME=/nonexistent GIT_ALLOW_PROTOCOL=https
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
-# Why: the settings that are left out can also say that this checkout may have another owner. Git has just read it with them.
 GIT_CONFIG_VALUE_0="$(pwd -P)"
 export GIT_CONFIG_VALUE_0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory
 
@@ -32,7 +30,6 @@ fail_list() {
   exit 1
 }
 
-# Why: Git runs hooks and settings from its own folder, and the tool accepts that folder as a target when .gitignore names it. The tool also deletes old files in its work folder, and a tracked link there leads out of the checkout.
 refuse_unsafe_folders() {
   local -a tracked=()
   jq -e '[.homes[]?.to? | strings | select(test("(^|[/\\\\])(\\.git|git~1)([/\\\\]|$)"; "i"))] == []' <"$1" >/dev/null ||
@@ -62,20 +59,22 @@ case "${1:-}" in
   changes)
     : "${MERGE_BASE:?}" "${COMPARE_TO:?}" "${TARGET_DIRS:?}"
     declare -a changed=() folders=()
-    # Why: the steps of a composite action have no time limit, and this one must not hold up a review.
     run_tool=(timeout 3m node --input-type=module --eval "$RUN_TOOL" "${STANDARDS_CHECKOUT:?STANDARDS_CHECKOUT is required}/$TOOL")
     collect_paths "download-shared-files: git could not compare the lists of $MERGE_BASE and $COMPARE_TO; its error is above." \
       changed git diff --name-only --diff-filter=M -z "$MERGE_BASE" "$COMPARE_TO" -- "$LIST" "**/$LIST"
+    ((${#changed[@]} > 0)) || exit 0
     mapfile -t folders <<<"$TARGET_DIRS"
-    changes="$(mktemp)"
-    trap 'rm -f -- "$changes"' EXIT
+    temporary_folder="$(mktemp -d)"
+    trap 'rm -rf -- "$temporary_folder"; git worktree prune' EXIT
+    changes="$temporary_folder/changes"
+    before="$temporary_folder/before"
+    git worktree add --quiet --detach --no-checkout "$before" "$MERGE_BASE"
+    git --literal-pathspecs -C "$before" checkout --quiet "$MERGE_BASE" -- "${changed[@]}"
     for list in "${changed[@]}"; do
-      [[ -f $list ]] || continue
       printf '# %s\n' "$list" >>"$changes"
-      "${run_tool[@]}" "$PWD/${list%"$LIST"}" changes "$COMPARE_TO" >>"$changes" ||
+      "${run_tool[@]}" "$before/${list%"$LIST"}" changes "$COMPARE_TO" >>"$changes" ||
         fail_list "$list" "the changes of the files that $list names could not be shown. The message above names the cause."
     done
-    [[ -s $changes ]] || exit 0
     for folder in "${folders[@]}"; do
       [[ ! -d $folder ]] || cp -- "$changes" "$folder/shared-files-changes.diff"
     done

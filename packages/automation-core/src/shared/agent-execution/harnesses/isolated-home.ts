@@ -12,7 +12,12 @@ import {
   SAFE_EXTRA_ENV_KEY_PATTERN,
   STRICT_ISOLATION_STRIPPED_BASE_ENV_KEYS,
 } from "../constants.ts";
-import { writeIsolatedOutputFile } from "../security.ts";
+import { assertSafeSyncOutPath, writeIsolatedOutputFile } from "../security.ts";
+import { removeFolder } from "./remove-folder.ts";
+
+export const MISSING_COMMAND_VARIABLES: Readonly<Record<string, string>> = Object.freeze({
+  npm_config_yes: "false",
+});
 
 export interface IsolatedHomeLayout {
   readonly rootDir: string;
@@ -60,6 +65,45 @@ export function assertSafeExtraEnv(extraEnv: Readonly<Record<string, string>> | 
   }
 }
 
+function shareGhExtensions(dataHomes: readonly string[]): void {
+  const toolsDir = (process.env.AUTOMATION_CHECK_TOOLS_DIR ?? "").trim();
+  const extensions = path.join(toolsDir, "share", "gh", "extensions");
+  if (!path.isAbsolute(toolsDir) || !fs.existsSync(extensions)) return;
+  for (const dataHome of dataHomes) {
+    const ghData = path.join(dataHome, "gh");
+    fs.mkdirSync(ghData, { recursive: true, mode: 0o700 });
+    fs.symlinkSync(extensions, path.join(ghData, "extensions"), "dir");
+  }
+}
+
+function removeOwnFiles(rootDir: string, ownFiles: readonly string[]): number {
+  let left = 0;
+  for (const file of ownFiles) {
+    try {
+      fs.rmSync(assertSafeSyncOutPath(rootDir, file), { force: true });
+    } catch {
+      left += 1;
+    }
+  }
+  return left;
+}
+
+function removeHomeOrWarn(rootDir: string, ownFiles: readonly string[]): void {
+  try {
+    removeFolder(rootDir);
+  } catch (error) {
+    const left = removeOwnFiles(rootDir, ownFiles);
+    const secrets =
+      left === 0
+        ? ""
+        : ` ${left} files with settings of the run stay too and can hold credentials: replace those if others use the machine.`;
+    const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
+    process.stderr.write(
+      `::warning title=Agent folder::${rootDir} was not deleted (${code}). The result of the run is kept, and so are files that the agent wrote to its home. Fix: on a self-hosted machine, delete the folder by hand.${secrets}\n`,
+    );
+  }
+}
+
 export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayout {
   const baseTemp = tempRootDir ?? os.tmpdir();
   const rootDir = fs.mkdtempSync(path.join(baseTemp, "automation-harness-"));
@@ -72,6 +116,7 @@ export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayo
   for (const dir of [homeDir, xdgConfigHome, xdgDataHome]) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
+  shareGhExtensions([xdgDataHome, path.join(homeDir, ".local", "share")]);
 
   const createdFiles: string[] = [];
 
@@ -92,7 +137,7 @@ export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayo
       return targetPath;
     },
     cleanup(): void {
-      fs.rmSync(rootDir, { recursive: true, force: true });
+      removeHomeOrWarn(rootDir, createdFiles);
     },
   };
 }
@@ -149,6 +194,7 @@ export function buildIsolatedDriverEnv(params: {
   env.XDG_CONFIG_HOME = params.layout.xdgConfigHome;
   env.XDG_DATA_HOME = params.layout.xdgDataHome;
   env.TRACEPARENT = params.invocation.traceparent;
+  Object.assign(env, MISSING_COMMAND_VARIABLES);
 
   applyCredentialToEnv(env, params.invocation.credential);
   Object.assign(env, params.driverVars);

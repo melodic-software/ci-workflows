@@ -42,7 +42,6 @@ test("the check detects no direct run-claude-cli lanes in active workflows", () 
   assert.deepEqual(lanes.sort(), []);
 });
 
-// Constraint: matches the lane-outcome puller's LANE_STEP step-name pattern.
 const LANE_STEP = /^(Record|Report) .*\b(leg|outcome)\b/u;
 
 function misnamedReports(workflow) {

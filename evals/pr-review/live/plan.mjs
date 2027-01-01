@@ -3,19 +3,24 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { createRequest } from "#actions/resolve-pr-review-trigger/resolve.mjs";
 import { compileSchemaFromFile, writeGithubOutputs } from "#automation-core/runtime";
+import { PR_LABELS } from "#automation-core/work-tracking";
 
 import { readBaseline } from "./baseline.mjs";
 import { readLaneCases } from "./cases.mjs";
-import { LANES } from "./lanes.mjs";
+import { ALL_LANES, LANES, SPEC_LANE } from "./lanes.mjs";
 import { findLanesThatStartDifferently } from "./start.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 const BASELINE_DIR = "evals/pr-review/baseline";
 const SCHEMA_FILE = "schemas/v1/live-review-eval.schema.json";
+const WORKFLOW_FILE = "maintenance-run-review-evals.yml";
 const BASE_OF_MERGE_COMMIT = "HEAD^1";
 const DEFAULT_REPS = 3;
+const SPEC_REPS = 1;
 const MAX_REPS = 5;
+const WITHOUT_RESULT = new Set(["cancelled", "skipped"]);
 
 export const MONTHLY_CRON = "41 7 1 * *";
 
@@ -53,10 +58,10 @@ function parseReps(text) {
 const caseIds = (lane) => readLaneCases(lane).map(({ id }) => id);
 
 function planDispatch({ lanes: requested, reps, cases }) {
-  if (!["none", "all", ...LANES].includes(requested)) {
+  if (!["none", "all", ...ALL_LANES].includes(requested)) {
     throw new Error(`Unknown lane "${requested}"`);
   }
-  const lanes = LANES.filter((lane) => ["all", lane].includes(requested));
+  const lanes = requested === "all" ? LANES : ALL_LANES.filter((lane) => lane === requested);
   const wanted = cases
     .split(",")
     .map((id) => id.trim())
@@ -96,21 +101,56 @@ export function planLanes({
   }
   return plan.map(({ lane, reps, cases = [] }) => ({
     lane,
-    reps: reps ?? baselines[lane]?.reps ?? DEFAULT_REPS,
+    reps: reps ?? baselines[lane]?.reps ?? (lane === SPEC_LANE ? SPEC_REPS : DEFAULT_REPS),
     cases: cases.join(","),
     baseline: baselines[lane] ? `${BASELINE_DIR}/${lane}.json` : "",
   }));
 }
 
-async function main(env = process.env) {
+export const liveJobName = (lane) => `Run Live Review Evals (${lane})`;
+
+function findHold({ state, draft, labels }) {
+  if (state !== "open") return "is not open";
+  if (draft) return "is a draft";
+  const isHeld = labels.some(({ name }) => name === PR_LABELS.NEEDS_HUMAN);
+  return isHeld ? `has the label ${PR_LABELS.NEEDS_HUMAN}` : "";
+}
+
+async function findStartedLanes({ readJson, headSha }) {
+  const query = `event=pull_request&head_sha=${headSha}&per_page=100`;
+  const { workflow_runs: runs } = await readJson(
+    `actions/workflows/${WORKFLOW_FILE}/runs?${query}`,
+  );
+  const answers = await Promise.all(
+    runs.map(({ id }) => readJson(`actions/runs/${id}/jobs?filter=all&per_page=100`)),
+  );
+  const started = answers
+    .flatMap(({ jobs }) => jobs)
+    .filter(({ conclusion }) => !WITHOUT_RESULT.has(conclusion))
+    .map(({ name }) => name);
+  return LANES.filter((lane) => started.includes(liveJobName(lane)));
+}
+
+async function findLanesToMeasure(env, { request, findChangedLanes }) {
+  const readJson = async (resource) =>
+    (await request(`/repos/${env.GITHUB_REPOSITORY}/${resource}`)).json();
+  const hold = findHold(await readJson(`pulls/${env.PULL_NUMBER}`));
+  if (hold) {
+    process.stdout.write(`::notice::No live review eval: the pull request ${hold}.\n`);
+    return [];
+  }
+  const started = await findStartedLanes({ readJson, headSha: env.HEAD_SHA });
+  const changed = await findChangedLanes();
+  return changed.filter((lane) => !started.includes(lane));
+}
+
+export async function selectLanes(env, { request, findChangedLanes, baselines }) {
   const event = env.GITHUB_EVENT_NAME;
   const disabled = env.EVALS_DISABLED;
   const sameRepository = env.HEAD_REPOSITORY === env.GITHUB_REPOSITORY;
   const mayRun = event === "pull_request" && disabled === "false" && sameRepository;
-  const changedLanes = mayRun
-    ? await findLanesThatStartDifferently(BASE_OF_MERGE_COMMIT, LANES)
-    : [];
-  const lanes = planLanes({
+  const changedLanes = mayRun ? await findLanesToMeasure(env, { request, findChangedLanes }) : [];
+  return planLanes({
     event,
     disabled,
     schedule: env.EVENT_SCHEDULE,
@@ -121,6 +161,14 @@ async function main(env = process.env) {
       cases: env.LIVE_CASES ?? "",
     },
     changedLanes,
+    baselines,
+  });
+}
+
+async function main(env = process.env) {
+  const lanes = await selectLanes(env, {
+    request: createRequest({ apiUrl: env.GITHUB_API_URL, token: env.GH_TOKEN }),
+    findChangedLanes: () => findLanesThatStartDifferently(BASE_OF_MERGE_COMMIT, LANES),
     baselines: loadBaselines(),
   });
   process.stdout.write(`Live review eval lanes: ${JSON.stringify(lanes)}\n`);

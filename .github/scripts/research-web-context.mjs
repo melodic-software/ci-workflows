@@ -41,7 +41,6 @@ const postedByApp = (item) => item?.performed_via_github_app !== null;
 
 async function selectPeopleText({ github, repo, issue, comments, trustedList }) {
   const posted = await fetchIssueCommentsByRest(github, repo, issue.number);
-  // Why: the edits are read after the text, so an edit in between is seen.
   const history = (
     await withBoundedRetry(() =>
       github.graphql(HISTORY_QUERY, { owner: repo.owner, repo: repo.repo, number: issue.number }),

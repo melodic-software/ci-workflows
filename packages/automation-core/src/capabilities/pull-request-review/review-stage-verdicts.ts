@@ -2,7 +2,12 @@ import { CODEX_FALLBACK_PROVENANCE, codexReviewFoundNothing } from "./codex-fall
 import { isDependabotCarryForwardDisallowed } from "./incremental-review.ts";
 import type { ReviewStatePayload } from "./incremental-review-types.ts";
 import { isReleasedByOwner } from "./owner-release-match.ts";
-import type { ReducePrPipelineVerdictsParams, ReviewFindingRecord } from "./verdict-types.ts";
+import type { ReviewWait } from "./review-wait.ts";
+import type {
+  PipelineOutcome,
+  ReducePrPipelineVerdictsParams,
+  ReviewFindingRecord,
+} from "./verdict-types.ts";
 
 export function failedContextStageState(ctxResult: string, failureReasons: string[]) {
   failureReasons.push(`resolve-pr-context ended with '${ctxResult}'`);
@@ -101,7 +106,8 @@ export function computePipelineOutcome(
     readonly specBlocking: boolean;
   },
   verifyHold: boolean,
-): "fail" | "hold" | "pass" {
+  waiting: ReviewWait | undefined,
+): PipelineOutcome {
   const { codeVerdict, securityVerdict, specStatus, specBlocking } = stages;
   const hasFail =
     ctxResult !== "success" ||
@@ -110,5 +116,7 @@ export function computePipelineOutcome(
     securityVerdict === "fail" ||
     (specStatus === "fail" && specBlocking);
   const hasHold = verifyHold || securityVerdict === "hold";
-  return hasFail ? "fail" : hasHold ? "hold" : "pass";
+  if (hasFail) return "fail";
+  if (hasHold) return "hold";
+  return waiting ? "waiting" : "pass";
 }

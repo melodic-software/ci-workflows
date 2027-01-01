@@ -22,7 +22,7 @@ inputs:
 
 outputs:
   work-status:
-    description: Effective work status (`ready`, `already-fixed`, `needs-human`, or `skipped`).
+    description: Effective work status (`ready`, `already-fixed`, `needs-human`, `harness-problem`, or `skipped`).
     value: ${{ steps.publish.outputs.work-status }}
   pr-number:
     description: Opened or updated pull request number, or empty.
@@ -71,7 +71,6 @@ runs:
         NORMALIZE_INPUT: ${{ runner.temp }}/work-pr-body-input.json
         NORMALIZED_BODY_FILE: ${{ runner.temp }}/work-pr-body.md
       with:
-        runner: bash
         script: stage-workflow-payload:work-push-payload
 
     - name: Normalize PR body
@@ -82,6 +81,11 @@ runs:
         payload-file: ${{ runner.temp }}/work-pr-body-input.json
         write-summary: "false"
 
+    - name: Download standards
+      id: standards
+      continue-on-error: true
+      uses: $/.github/actions/download-standards
+
     - name: Publish PR and outcome markers
       id: publish
       uses: $/.github/actions/publish-work-result
@@ -89,7 +93,19 @@ runs:
         github-token: ${{ inputs.github-token }}
         issue-token: ${{ inputs.github-token }}
         selected-issue: ${{ inputs.selected-issue }}
+        standards-path: ${{ steps.standards.outputs.path }}
         options-json: ${{ format('{{"slot-id":{0},"artifact-name":{1},"output-dir":{2},"pushed":{3},"branch":{4},"default-branch":{5},"normalized-body-file":{6},"summary-payload":{7},"resolve-outcome":{8},"resolve-failure-class":{9},"push-work-result":{10},"push-rejected-reason":{11},"patch-kind":{12},"patch-artifact":{13},"wip-branch-sha":{14},"harness-problems":{15},"harness-problems-json":{16}}}', toJSON(steps.opts.outputs.slot-id), toJSON(steps.opts.outputs.artifact-name), toJSON(format('{0}/work-out', runner.temp)), toJSON(steps.opts.outputs.pushed), toJSON(steps.opts.outputs.branch), toJSON(github.event.repository.default_branch || 'main'), toJSON(format('{0}/work-pr-body.md', runner.temp)), toJSON(format('{0}/work-summary.json', runner.temp)), toJSON(steps.opts.outputs.resolve-outcome), toJSON(steps.opts.outputs.resolve-failure-class), toJSON(steps.opts.outputs.push-work-result), toJSON(steps.opts.outputs.push-rejected-reason), toJSON(steps.opts.outputs.patch-kind), toJSON(steps.opts.outputs.patch-artifact), toJSON(steps.opts.outputs.wip-branch-sha), toJSON(steps.opts.outputs.harness-problems), toJSON(steps.opts.outputs.harness-problems-json)) }}
+
+    - name: Keep the recording with the pull request
+      if: ${{ !cancelled() && steps.opts.outputs.pushed == 'true' }}
+      continue-on-error: true
+      uses: $/.github/actions/publish-evidence
+      with:
+        pr-number: ${{ steps.publish.outputs.pr-number }}
+        structured-output-artifact: ${{ steps.opts.outputs.artifact-name }}
+        commit: ${{ steps.opts.outputs.commit }}
+        settings: ${{ steps.opts.outputs.evidence }}
+        github-token: ${{ inputs.github-token }}
 
     - name: Write work step summary
       if: ${{ !cancelled() }}

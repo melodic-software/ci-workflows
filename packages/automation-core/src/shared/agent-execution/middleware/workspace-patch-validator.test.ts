@@ -89,6 +89,20 @@ for (const [plant, leave] of Object.entries(PLANTS)) {
   }
 }
 
+test("a commit of the fixture starts no maintenance, which could change the repository during a copy", (t) => {
+  const repo = path.join(makeRootWithCheckout(t), "repo");
+  for (const [name, value] of [
+    ["maintenance.autoDetach", "false"],
+    ["maintenance.commit-graph.enabled", "true"],
+    ["maintenance.commit-graph.auto", "-1"],
+  ] as const) {
+    git(repo, "config", name, value);
+  }
+  write(repo, "edited.txt", "after\n");
+  commitAll(repo);
+  assert.equal(fs.existsSync(path.join(repo, ".git/objects/info/commit-graphs")), false);
+});
+
 test("git gets no credential from the environment", async (t) => {
   const root = makeRootWithCheckout(t);
   const log = path.join(root, "git-env");
@@ -180,6 +194,20 @@ for (const [name, change] of Object.entries(CHANGES)) {
     assert.equal(patch === "", name === "nothing");
   });
 }
+
+test("a run whose web requests were not checked exports no patch", async (t) => {
+  const change = (repo: string) => write(repo, "edited.txt", "after\n");
+  for (const [permissionMode, exported] of [
+    ["auto", true],
+    ["default", false],
+  ] as const) {
+    const { patch, status } = await runStage(makeRootWithCheckout(t), WRITE_STAGE, change, {
+      startEvent: { type: "system", subtype: "init", permissionMode, tools: ["WebFetch"] },
+    });
+    assert.equal(patch !== "", exported, permissionMode);
+    assert.equal(status, exported ? "pass" : "fail", permissionMode);
+  }
+});
 
 test("work that the agent committed is in the patch and counts as a change", async (t) => {
   const change = (repo: string) => {

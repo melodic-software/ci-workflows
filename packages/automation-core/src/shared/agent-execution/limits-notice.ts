@@ -15,7 +15,6 @@ const THOROUGH_STAGES: ReadonlySet<string> = new Set([
   "architecture-scanning",
   "work-implementation",
   "pull-request-unblocking",
-  "mutation-testing",
 ]);
 
 export function getStagePacingNotice(stage?: string | undefined): string {
@@ -86,7 +85,7 @@ function formatTimeoutLimitLine(config: DiscloseLimitsConfig): string | undefine
 export function formatLimitsNotice(
   config: DiscloseLimitsConfig | undefined,
   maxTurns: number,
-  options?: { readonly stage?: string | undefined },
+  options?: { readonly stage?: string | undefined; readonly maxSubagents?: number | undefined },
 ): string {
   if (config === undefined) {
     return "";
@@ -94,6 +93,11 @@ export function formatLimitsNotice(
   const lines: string[] = [];
   if (config.maxTurns === true) {
     lines.push(`Runtime limit: max_turns=${Math.max(1, Math.trunc(maxTurns))}.`);
+  }
+  if (options?.maxSubagents !== undefined) {
+    lines.push(
+      `Runtime limit: max_subagents=${options.maxSubagents}. Every subagent and every agent of a workflow counts, and the run is stopped when it asks for more. Merge what one writes in its own worktree before you finish.`,
+    );
   }
   const timeoutLine = formatTimeoutLimitLine(config);
   if (timeoutLine !== undefined) {

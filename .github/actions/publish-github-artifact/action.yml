@@ -22,6 +22,12 @@ inputs:
     description: Optional head commit SHA to anchor Pull Request Artifacts.
     required: false
     default: ""
+  unassociated:
+    description: >-
+      `true` publishes a Pull Request Artifact that is tied to no commit, so a later push does not
+      hide it. An empty `commit` alone ties it to the head commit. Excludes `commit`.
+    required: false
+    default: "false"
   repository:
     description: Target repository in OWNER/REPO format.
     required: false
@@ -41,7 +47,16 @@ runs:
   steps:
     - name: Install pinned gh-pr-artifact extension
       if: ${{ inputs.kind == 'pr' && env.GH_ARTIFACTS_DISABLED != 'true' }}
-      uses: $/.github/actions/install-gh-extension
+      shell: bash
+      env:
+        EXT_REPO: github/gh-pr-artifact
+        EXT_VERSION: 0.5.1
+        EXT_ASSET: linux-amd64
+        EXT_SHA256: 36d2307fb991d3752eb6c87ccfde1911288eb20faa1062cfdc5dc1a62990e126
+        EXT_ASSET_ARM64: linux-arm64
+        EXT_SHA256_ARM64: f4baf31594981adeaeb0e0dabeb606382feb15697ee1dbe72c29ea3105227d21
+        EXT_VERSION_CMD: --help
+      run: bash "$GITHUB_ACTION_PATH/install-gh-extension.sh"
 
     - name: Publish additive GitHub artifact
       id: publish
@@ -53,5 +68,6 @@ runs:
         ARTIFACT_NAME: ${{ inputs.name }}
         ARTIFACT_BODY_FILE: ${{ inputs.body-file }}
         ARTIFACT_COMMIT: ${{ inputs.commit }}
+        ARTIFACT_UNASSOCIATED: ${{ inputs.unassociated }}
         ARTIFACT_REPOSITORY: ${{ inputs.repository }}
       run: bash "$GITHUB_ACTION_PATH/publish.sh"

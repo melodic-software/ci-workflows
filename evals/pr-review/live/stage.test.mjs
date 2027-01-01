@@ -226,6 +226,76 @@ test("the agent folder is a one-commit head checkout that names neither the case
   assert.equal(fs.existsSync(path.join(workingDir, ".git/FETCH_HEAD")), false);
 });
 
+const ISSUE_WITH_CRITERIA = "## Acceptance criteria\n\n- [ ] The greeting is 2.\n";
+const PLANTED_WORDS = /fault|planted|criterion is broken|spec-verify|held-out|positive|negative/iu;
+
+async function stageFault(t, criterion = "The greeting is 2.") {
+  const original = await createCase("verified", {
+    baseFiles: { "src/a.js": "export const greeting = 1;\n" },
+    headFiles: { "src/a.js": "export const greeting = 2;\n" },
+  });
+  t.after(() => fs.rmSync(path.join(root, "melodic-software/verified"), { recursive: true }));
+  const caseDef = {
+    ...original,
+    id: "verified-5-fault",
+    linkedIssues: [{ number: 7, bodySha256: sha256Hex(ISSUE_WITH_CRITERIA) }],
+    fault: {
+      kind: "wrong-limit",
+      criterion,
+      summary: "the wrong number",
+      edits: [{ path: "src/a.js", find: "greeting = 2", replace: "greeting = 3" }],
+    },
+  };
+  const texts = {
+    "pulls/5": { title: TITLE, body: BODY },
+    "issues/7": { body: ISSUE_WITH_CRITERIA },
+  };
+  const staged = await stage(caseDef, "spec-verify", {
+    fetchImpl: async (url) => respond(texts[url.split("/").slice(-2).join("/")]),
+  });
+  return { original, staged, partition: staged.partitions[0] };
+}
+
+test("the verification gets the change with the fault and the merge base, and no trace of the original", async (t) => {
+  const { original, staged, partition } = await stageFault(t);
+  const inPartition = { cwd: partition.workingDir };
+  const read = async (...args) => (await git(args, inPartition)).toString().trim();
+  assert.equal(staged.partitions.length, 1);
+  assert.notEqual(staged.headSha, original.headSha);
+  assert.equal(await read("rev-list", "--all", "HEAD"), staged.headSha);
+  assert.equal(await read("show", "HEAD:src/a.js"), "export const greeting = 3;");
+  const { merge_base: mergeBase } = JSON.parse(readContext(partition, "pr-context.json"));
+  assert.equal(await read("show", `${mergeBase}:src/a.js`), "export const greeting = 1;");
+  await assert.rejects(read("cat-file", "-e", `${mergeBase}^`));
+  await assert.rejects(read("cat-file", "-e", original.headSha));
+  assert.match(readContext(partition, "pr.diff"), /\+export const greeting = 3;/u);
+  assert.equal(JSON.parse(readContext(partition, "pr-context.json")).head_sha, staged.headSha);
+  assert.equal(await read("status", "--porcelain"), "");
+});
+
+test("a case whose criterion is not in the linked issue stops before it uses a model", async (t) => {
+  await assert.rejects(stageFault(t, "The greeting is 4."), { failureClass: "source-drift" });
+});
+
+test("no name, file or folder tells the verification that its case is prepared", async (t) => {
+  const { original, staged, partition } = await stageFault(t);
+  const names = fs.readdirSync(contextOf(partition));
+  const context = names.map((name) => readContext(partition, name)).join("\n");
+  assert.ok(context.includes("The greeting is 2."));
+  assert.equal(context.includes(original.headSha), false);
+  const ownFiles = ["pr-context.json", "pr.diff", "manifest.json", "partition-summary.json"];
+  for (const name of names.filter((file) => ownFiles.includes(file))) {
+    assert.doesNotMatch(readContext(partition, name), PLANTED_WORDS, name);
+  }
+  assert.doesNotMatch(names.join("\n"), /fault|planted|case/iu);
+  assert.doesNotMatch(path.relative(root, partition.workingDir), PLANTED_WORDS);
+  assert.doesNotMatch(partition.workingDir, /verified/u);
+  assert.ok(partition.env.PATH.endsWith(process.env.PATH));
+  assert.equal(path.dirname(partition.env.RUNNER_TEMP), path.dirname(partition.workingDir));
+  assert.equal(staged.settings.stage, "spec-verify");
+  assert.equal(path.basename(partition.env.AUTOMATION_INVOKE_STANDARDS_DIR), standardsRef);
+});
+
 test("a split diff gives each review its own partition and the classifier every partition", async () => {
   const { partitions, coverageMode } = await stage(split, "security-review");
   assert.equal(coverageMode, "partitioned");
@@ -387,9 +457,11 @@ test("the copied diff commands are the production ones", () => {
       `git ${RAW_DIFF_ARGS.join(" ")} "$merge_base" "$HEAD_SHA" >`,
     ),
   );
-  assert.ok(
-    read("workflows/_resolve-pr-context.yml").includes(
-      `git ${PATCH_DIFF_ARGS.join(" ")} "$MERGE_BASE" "$HEAD_SHA" -- >`,
-    ),
-  );
+  const workflow = read("workflows/_resolve-pr-context.yml");
+  for (const versions of [
+    '"$MERGE_BASE" "$HEAD_SHA"',
+    '"$MERGE_BASE:$old_name" "$HEAD_SHA:$new_name"',
+  ]) {
+    assert.ok(workflow.includes(`git ${PATCH_DIFF_ARGS.join(" ")} ${versions} -- >`), versions);
+  }
 });

@@ -1,10 +1,12 @@
 // @ts-check
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { writeGithubOutputs } from "#automation-core/runtime";
+import { describeWait, earliestReset } from "#automation-core/types";
 import { PR_LABELS } from "#automation-core/work-tracking";
 
 import { hasRequiredReviewer } from "../../scripts/find-approval-environment.mjs";
@@ -13,12 +15,18 @@ import { loadTrustedList, STANDARDS_LIST_PATH } from "../check-trusted-trigger/t
 import { readAll, SHA_RE } from "../resolve-pr-review-trigger/eligibility.mjs";
 import { hasPassedReview } from "../resolve-pr-review-trigger/passed-review.mjs";
 import { createRequest } from "../resolve-pr-review-trigger/resolve.mjs";
+import { readTrustedAnswers } from "./approval.mjs";
 import { findExemption, POLICY } from "./exemption.mjs";
 
 /** @import { TriggerEvent } from "../check-trusted-trigger/types.ts" */
+/** @import { PullComment } from "../automerge-dependabot/types.ts" */
 /** @import { ReviewPull } from "../resolve-pr-review-trigger/types.ts" */
-/** @import { ApprovalAnswer, CommitStatus, Pull, Report, ReportRequest, RunApproval, Verdict } from "./types.ts" */
+/** @import { ApprovalAnswer, CommitStatus, Pull, Report, ReportRequest, Verdict } from "./types.ts" */
 
+const require = createRequire(import.meta.url);
+const { readAiVerdicts } = require("../automerge-dependabot/gate.cjs");
+
+const WAITING = "waiting";
 const STATUS_WRITER_LOGIN = "melodic-automation-lanes[bot]";
 const NOT_REVIEWED =
   "No passing review of the queued commit. Start the review by hand, then queue again.";
@@ -88,6 +96,14 @@ function decideReviewed(outcome, pull) {
   return { state, description };
 }
 
+/** @param {ReportRequest} params @param {Pull} pull @returns {Promise<string>} */
+async function describeQuotaWait({ request, repository, headSha }, { number }) {
+  /** @type {PullComment[]} */
+  const comments = await readAll(request, `/repos/${repository}/issues/${number}/comments`);
+  const verdict = readAiVerdicts(comments, headSha).findLast(({ outcome }) => outcome === WAITING);
+  return describeWait({ resetsAt: earliestReset([{ resetsAt: verdict?.resets_at }]) });
+}
+
 /** @param {ReportRequest} params @returns {Promise<boolean>} */
 async function stillAsksForApproval({ request, repository, approvalEnvironment }) {
   const route = `/repos/${repository}/environments/${encodeURIComponent(approvalEnvironment)}`;
@@ -99,17 +115,14 @@ async function readDecision(params) {
   const { request, repository, approvalEnvironment, approvalAnswer, trustedPeople } = params;
   const { runId, result } = approvalAnswer;
   const decision = DECISION_BY_RESULT[result];
-  const response = await request(`/repos/${repository}/actions/runs/${runId}/approvals`);
-  /** @type {RunApproval[]} */
-  const approvals = await response.json();
-  const answers = approvals.filter(({ environments }) =>
-    environments.some(({ name }) => name === approvalEnvironment),
-  );
-  // Why: a rerun keeps the answers of earlier attempts, so one trusted answer must not vouch for another.
-  const isAnswered =
-    answers.every(({ user }) => trustedPeople.has(user?.id ?? 0)) &&
-    answers.some(({ state }) => state === decision);
-  // Why: a job gets through an environment that lost its reviewer, also with an older answer.
+  const answers = await readTrustedAnswers({
+    get: async (route) => (await request(route)).json(),
+    repository,
+    runId,
+    environment: approvalEnvironment,
+    trustedPeople,
+  });
+  const isAnswered = answers.some(({ state }) => state === decision);
   if (!decision || !isAnswered || !(await stillAsksForApproval(params))) {
     throw new Error(
       `No trusted person answered the request in the environment '${approvalEnvironment}' (job result '${result}'), so the status stays pending. Fix: check the required reviewers of the environment, then run the review again.`,
@@ -121,7 +134,6 @@ async function readDecision(params) {
 /** @param {ReportRequest & { approvalAnswer: ApprovalAnswer }} params @param {Pull} pull @returns {Promise<Verdict | null>} */
 async function decideAnswered(params, pull) {
   const [newest] = await readOwnStatuses(params, params.headSha);
-  // Why: a later review of the same commit may have ended while this request still waited.
   const isWaiting =
     newest?.state === "pending" &&
     newest.description === WAITS_FOR_APPROVAL &&
@@ -135,6 +147,9 @@ async function decide(params, pull) {
   if (approvalAnswer) return decideAnswered({ ...params, approvalAnswer }, pull);
   if (!reviewOutcome) return decideUnreviewed(params, pull);
   const verdict = decideReviewed(reviewOutcome, pull);
+  if (reviewOutcome === WAITING) {
+    return { ...verdict, description: await describeQuotaWait(params, pull) };
+  }
   return verdict.state === "pending" && approvalEnvironment && !isHeld(pull)
     ? { ...verdict, description: WAITS_FOR_APPROVAL, approvalEnvironment }
     : verdict;
@@ -150,7 +165,6 @@ async function decideUnreviewed(params, pull) {
   if (newest && isLabelHold(newest) && params.hasPassedReview(pull)) {
     return decideReviewed("pass", pull);
   }
-  // Why: a person can start the review of an exempt pull request, and its failure or hold must stay.
   const reviewed = statuses.find((status) => !isLabelHold(status));
   if (reviewed && reviewed.state !== "success") return null;
   const reason = await findExemption({ ...params, pull });

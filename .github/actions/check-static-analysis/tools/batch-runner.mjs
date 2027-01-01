@@ -13,6 +13,8 @@ import {
   resolveActiveStaticAnalysisTools,
 } from "./batch-settings.mjs";
 import { createRepoSnapshot } from "./git-snapshots.mjs";
+import { readSkippedFolders } from "./skipped-folders.mjs";
+import { removeAbandonedFolders } from "./temporary-folders.mjs";
 import {
   ACTION_DIR,
   buildExecutionErrorResult,
@@ -26,17 +28,23 @@ const TOOL_WORKER_PATH = fileURLToPath(new URL("./tool-worker.mjs", import.meta.
 function prepareBatchContext(opts) {
   const rootDir = path.resolve(opts.rootDir || process.cwd());
   const env = opts.env || process.env;
+  removeAbandonedFolders();
   const enabledTools = resolveActiveStaticAnalysisTools(opts.tools, {
     rootDir,
     configPath: opts.configPath,
     detectResults: opts.detectResults,
     env,
   });
+  const standardsDir = (opts.standardsDir || "").trim();
   const repository =
-    enabledTools.length > 0 ? createRepoSnapshot(rootDir, opts.baseRef || "") : null;
+    enabledTools.length > 0
+      ? createRepoSnapshot(rootDir, opts.baseRef || "", {
+          skippedFolders: readSkippedFolders(standardsDir),
+          newFilesList: env.AUTOMATION_SA_NEW_FILES_LIST,
+        })
+      : null;
   const limitSources = repository && readLimitSources(rootDir, opts, repository);
   const snapshot = repository && { ...repository, hasChangedSettings: limitSources.hasChanged };
-  const standardsDir = (opts.standardsDir || "").trim();
   const includePlugins = typeof opts.includePlugins !== "boolean" || opts.includePlugins;
   const explicitKeys = parseExplicitOptionsKeys(env);
   return {

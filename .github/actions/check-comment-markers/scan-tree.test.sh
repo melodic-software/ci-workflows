@@ -132,13 +132,7 @@ init_repo "$fixme"
 printf '# FIXME(#12): use the shared parser\necho ok\n' >"$fixme/app.sh"
 commit_all "$fixme"
 run_case 'a FIXME that names its issue is still flagged' 1 "$fixme" ''
-expect_stderr 'the fix says what replaces a FIXME' 'replace the marker, also a FIXME, HACK or XXX, with TODO(#12)'
-
-followed="$temporary_directory/followed"
-init_repo "$followed"
-printf '# TODO(#12): use the shared parser\necho ok\n' >"$followed/app.sh"
-commit_all "$followed"
-run_case 'a TODO that names its issue, as the fix says, passes' 0 "$followed" ''
+expect_stderr 'the fix sends open work to an issue' 'put it in an issue, and delete the comment, also one that names an issue'
 
 run_case 'empty PATTERNS_FILE defaults to organization policy' 1 "$dirty" '   '
 expect_stdout 'defaulted policy emits rewritten path:lineno:kind:detail' 'app.sh:1:warning-marker:TODO'

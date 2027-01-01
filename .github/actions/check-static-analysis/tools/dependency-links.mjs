@@ -4,15 +4,6 @@ import path from "node:path";
 export const isReachedThroughLink = (rootDir, folder) =>
   fs.realpathSync(path.join(rootDir, folder)) !== path.join(fs.realpathSync(rootDir), folder);
 
-export function linkPackages(staged, linkPath) {
-  if (!fs.existsSync(staged)) return { reason: "" };
-  if (fs.lstatSync(linkPath, { throwIfNoEntry: false })?.isSymbolicLink()) {
-    fs.unlinkSync(linkPath);
-  }
-  fs.symlinkSync(staged, linkPath, "junction");
-  return { reason: "", links: [linkPath] };
-}
-
 export function linkInstalledPackages(installedDir, targetDir) {
   fs.mkdirSync(targetDir, { recursive: true });
   for (const entry of fs.readdirSync(installedDir, { withFileTypes: true })) {
@@ -35,25 +26,25 @@ export function isRealFolder(rootDir, folder) {
   );
 }
 
+export const lacksPackages = (rootDir, { installedDir, folder }) =>
+  fs.existsSync(installedDir) &&
+  isRealFolder(rootDir, folder) &&
+  !fs.existsSync(path.join(rootDir, folder, "node_modules"));
+
 export function linkPackageFolders(rootDir, folders) {
   const links = [];
   try {
-    for (const { installedDir, folder } of folders) {
+    for (const packages of folders) {
+      if (!lacksPackages(rootDir, packages)) continue;
+      const { installedDir, folder } = packages;
       const target = path.join(rootDir, folder, "node_modules");
-      const isMissing =
-        fs.existsSync(installedDir) && isRealFolder(rootDir, folder) && !fs.existsSync(target);
-      if (!isMissing) continue;
       fs.rmSync(target, { force: true });
       links.push(target);
       linkInstalledPackages(installedDir, target);
     }
   } catch (error) {
-    removeDependencyLinks(links);
+    for (const link of links) fs.rmSync(link, { force: true, recursive: true });
     throw error;
   }
   return links;
-}
-
-export function removeDependencyLinks(links) {
-  for (const link of links) fs.rmSync(link, { force: true, recursive: true });
 }

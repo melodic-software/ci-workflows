@@ -17,7 +17,7 @@ inputs:
     required: false
     default: "false"
   install-playwright:
-    description: Stage Playwright Chromium OS libraries and browser binary on Linux runners before sudo is removed.
+    description: Put the `playwright` command and its headless Chromium on `PATH` on Linux runners before sudo is removed. A failure only warns.
     required: false
     default: "false"
   options-json:
@@ -25,9 +25,19 @@ inputs:
     required: false
     default: "{}"
 
+outputs:
+  job-started-at:
+    description: Unix time in seconds at which this action started, close to the start of the job.
+    value: ${{ steps.job-start.outputs.at }}
+
 runs:
   using: composite
   steps:
+    - name: Record the start of the job
+      id: job-start
+      shell: bash
+      run: echo "at=$(date +%s)" >>"$GITHUB_OUTPUT"
+
     - name: Validate timeout budget
       shell: bash
       env:
@@ -51,3 +61,17 @@ runs:
         INSTALL_PLAYWRIGHT: ${{ inputs.install-playwright }}
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/stage-runtimes.sh"
+
+    - name: Read whether the agent gets a shell
+      id: options
+      if: ${{ runner.os == 'Linux' }}
+      shell: bash
+      env:
+        OPTIONS_JSON: ${{ inputs.options-json }}
+      run: jq -r '"has-shell=\(.["has-shell"] // false)"' <<<"$OPTIONS_JSON" >>"$GITHUB_OUTPUT"
+
+    - name: Install the system packages of the shared checks
+      if: ${{ steps.options.outputs.has-shell == 'true' }}
+      continue-on-error: true
+      uses: $/.github/actions/setup-check-tools
+      with: { part: system-packages }

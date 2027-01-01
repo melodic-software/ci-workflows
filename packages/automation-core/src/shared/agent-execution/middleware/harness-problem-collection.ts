@@ -148,7 +148,7 @@ export function collectScrubbedProblems(
       ? ["the harness output passed the size cap and was cut"]
       : []),
     ...(passDropped ? ["the leg did not succeed, so its passing review is not used"] : []),
-    ...ctx.workspaceViolations,
+    ...ctx.policyViolations,
     ...ctx.extraProblems,
     ...zeroTurnExitProblems(ctx, withhold),
     ...(ctx.schemaValidationError === undefined ? [] : [ctx.schemaValidationError]),

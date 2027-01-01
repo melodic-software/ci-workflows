@@ -138,9 +138,9 @@ test("a clean primary review publishes the trusted Codex advisory without waitin
 });
 
 const HARNESS_ORDER = ["codex", "gemini", "claude-code"];
+const HARNESS_SETTINGS = { "claude-code": { maxSubagents: 5 } };
 
-function resolveHarnessOutputs(job, harnesses) {
-  const key = "allowed-harnesses";
+function resolveConfigOutput(job, key, value) {
   const review = job.uses === "$/.github/workflows/_resolve-pr-context.yml";
   const context = review && readYaml(path.join(WORKFLOWS_DIR, "_resolve-pr-context.yml"));
   const resolver = review ? context.jobs["resolve-pr-context"] : job;
@@ -148,7 +148,7 @@ function resolveHarnessOutputs(job, harnesses) {
     (item) => item.with?.command === (review ? "batch" : "resolve-config"),
   );
   if (!step || !resolver.outputs[key]) return {};
-  const steps = { [step.id]: { outputs: { [key]: JSON.stringify(harnesses) } } };
+  const steps = { [step.id]: { outputs: { [key]: JSON.stringify(value) } } };
   const outputs = { [key]: evaluate(resolver.outputs[key], { steps }) };
   if (!review) return outputs;
   const jobs = { "resolve-pr-context": { outputs } };
@@ -158,8 +158,9 @@ function resolveHarnessOutputs(job, harnesses) {
   };
 }
 
-test("every partitioned stage forwards the repository harness order through its options", async () => {
+test("every partitioned stage forwards the harness order and settings through its options", async () => {
   const { resolveWorkflowOptions } = await import("#actions/resolve-workflow-options/resolve.ts");
+  const expected = { "allowed-harnesses": HARNESS_ORDER, "harness-settings": HARNESS_SETTINGS };
   const callers = [];
   for (const file of fs.globSync("*.{yml,yaml}", { cwd: WORKFLOWS_DIR })) {
     const { jobs } = readYaml(path.join(WORKFLOWS_DIR, file));
@@ -167,16 +168,34 @@ test("every partitioned stage forwards the repository harness order through its 
       if (!job.uses?.endsWith("/_partitioned-agent-stage.yml")) continue;
       callers.push(file);
       const needs = Object.fromEntries(
-        [job.needs]
-          .flat()
-          .map((name) => [name, { outputs: resolveHarnessOutputs(jobs[name], HARNESS_ORDER) }]),
+        [job.needs].flat().map((name) => {
+          const outputs = Object.entries(expected).map(([key, value]) =>
+            resolveConfigOutput(jobs[name], key, value),
+          );
+          return [name, { outputs: Object.assign({}, ...outputs) }];
+        }),
       );
       const optionsJson = evaluate(job.with["options-json"].replaceAll("\\", "\\\\"), { needs });
       const resolved = resolveWorkflowOptions({ optionsJson });
-      assert.equal(resolved["allowed-harnesses"], JSON.stringify(HARNESS_ORDER), `${file}#${id}`);
+      for (const [key, value] of Object.entries(expected)) {
+        assert.equal(resolved[key], JSON.stringify(value), `${file}#${id} ${key}`);
+      }
     }
   }
   assert.ok(callers.includes("ad-hoc-agent.yml"));
+  for (const action of ["run-automation-core", "resolve-workflow-options"]) {
+    const { outputs } = readYaml(path.join(WORKFLOWS_DIR, "../actions", action, "action.yml"));
+    for (const key of Object.keys(expected)) {
+      assert.match(outputs[key]?.value ?? "", new RegExp(`outputs\\.${key} `, "u"), action);
+    }
+  }
+  const agentStage = readYaml(path.join(WORKFLOWS_DIR, "_execute-agent.yml"));
+  const adapter = agentStage.jobs["run-agent"].steps.find(({ id }) => id === "adapter");
+  const steps = { opts: { outputs: { "harness-settings": JSON.stringify(HARNESS_SETTINGS) } } };
+  assert.equal(
+    evaluate(adapter.env.AUTOMATION_INVOKE_HARNESS_SETTINGS, { steps }),
+    JSON.stringify(HARNESS_SETTINGS),
+  );
 });
 
 test("a Codex primary follows the ad-hoc caller's harness order and metering switch", async () => {
@@ -187,7 +206,7 @@ test("a Codex primary follows the ad-hoc caller's harness order and metering swi
   const plan = (harnesses, metered) => {
     const vars = { METERED_API_KEYS_ENABLED: metered };
     const outputs = {
-      ...resolveHarnessOutputs(resolver, harnesses),
+      ...resolveConfigOutput(resolver, "allowed-harnesses", harnesses),
       provider: "openai",
       harness: "codex",
       mode: "readonly",
@@ -215,7 +234,7 @@ test("the partition selector passes the selected provider, matching model and cr
   const { resolveWorkflowOptions } = await import("#actions/resolve-workflow-options/resolve.ts");
   const { jobs } = readYaml(path.join(WORKFLOWS_DIR, "_partitioned-agent-stage.yml"));
   const agent = readYaml(path.join(WORKFLOWS_DIR, "_execute-agent.yml"));
-  const action = readYaml(path.join(ACTIONS_DIR, "run-automation-script/action.yml"));
+  const action = readYaml(path.join(ACTIONS_DIR, "run-github-operation/action.yml"));
   const select = jobs["select-fallback-partitions"];
   const plan = select.steps.find(({ id }) => id === "plan");
   const leg = jobs["run-fallback"];
@@ -310,6 +329,7 @@ test("the partition selector passes the selected provider, matching model and cr
     { STAGE_OPTIONS_JSON: JSON.stringify({ ...opts, "block-outside-reads": true }) },
     { STAGE_OPTIONS_JSON: JSON.stringify({ ...opts, "tool-profile": "readonly-verify" }) },
     { STAGE_OPTIONS_JSON: JSON.stringify({ ...opts, "tool-profile": "readonly-research" }) },
+    { STAGE_OPTIONS_JSON: JSON.stringify({ ...opts, "tool-profile": "workspace-edit" }) },
   ]) {
     const skipped = runSelector(restricted, overrides);
     assert.equal(skipped.run, "false", JSON.stringify(overrides));

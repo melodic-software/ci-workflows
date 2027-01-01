@@ -9,6 +9,7 @@ const { test } = require("node:test");
 const { evaluate } = require("./actions-expression.cjs");
 const { switchMatrixOutputs } = require("./switch-matrix-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const CORE_CLI = path.join(__dirname, "../actions/run-automation-core/cli.ts");
@@ -28,7 +29,7 @@ const LANES = fs
 
 const configStepOf = (file) =>
   Object.values(jobsOf(file))
-    .flatMap(({ steps }) => steps ?? [])
+    .flatMap(({ steps }) => flattenSteps(steps))
     .find((step) => step.with?.command === "resolve-config");
 
 function runCore(command, env, stage = "") {
@@ -57,7 +58,7 @@ function runCore(command, env, stage = "") {
 }
 
 test("every lane that runs an agent passes its kill switch to its configuration", () => {
-  assert.equal(LANES.length, 10);
+  assert.equal(LANES.length, 9);
   for (const file of LANES) {
     const { env } = configStepOf(file);
     for (const name of [KILL_SWITCH, "OPENAI_PROVIDER_DISABLED", "GOOGLE_PROVIDER_DISABLED"]) {
@@ -83,12 +84,14 @@ for (const file of LANES) {
     }
     const others = resolve({ OPENAI_PROVIDER_DISABLED: "true", GOOGLE_PROVIDER_DISABLED: "true" });
     assert.equal(others.output("stage-enabled"), unset.output("stage-enabled"));
+    assert.equal(others.output("kill-switch"), "");
   });
 
   test(`${file} does not start while its provider is off, and says why`, () => {
     for (const env of [{}, { AUTOMATION_WRITE_SUMMARY: "false" }]) {
       const { output, summary } = resolve({ ANTHROPIC_PROVIDER_DISABLED: "true", ...env });
       assert.equal(output("stage-enabled"), "false");
+      assert.equal(output("kill-switch"), KILL_SWITCH);
       assert.equal(output("investigation-enabled"), "false");
       assert.match(summary, /ANTHROPIC_PROVIDER_DISABLED/u);
     }
@@ -100,7 +103,6 @@ const ISSUE_SELECTED = "steps.allocate.outputs.selected-issue != ''";
 const ENABLED = ".outputs.enabled == 'true'";
 const SELECTED = ".outputs.selected-issue != ''";
 const SHOULD_RUN = ".outputs.should-run == 'true'";
-const HAS_PARTITIONS = ".outputs.partition-count != ''";
 const GATES = {
   "ad-hoc-agent.yml": {
     steps: [],
@@ -115,23 +117,18 @@ const GATES = {
     jobs: { "explore-issue": ".outputs.run-explore == 'true'", "publish-investigation": ENABLED },
   },
   "implement-work-item.yml": {
-    steps: [...Array(3).fill(STAGE_ON), ...Array(4).fill(ISSUE_SELECTED)],
-    jobs: { "implement-issue": SELECTED, "push-work": SELECTED, "publish-work": SELECTED },
+    steps: [...Array(3).fill(STAGE_ON), ...Array(5).fill(ISSUE_SELECTED)],
+    jobs: {
+      "report-stopped-orders": ".outputs.stopped-orders != ''",
+      "implement-issue": SELECTED,
+      "push-work": SELECTED,
+      "publish-work": SELECTED,
+      "return-cancelled-work": SELECTED,
+    },
   },
   "research.yml": {
     steps: Array(2).fill("steps.plan.outputs.run-research == 'true'"),
     jobs: { "research-issue": ".outputs.run-research == 'true'", "publish-investigation": ENABLED },
-  },
-  "run-mutation-tests.yml": {
-    steps: [STAGE_ON],
-    jobs: {
-      "generate-mutants": ENABLED,
-      "build-mutation-partitions": ENABLED,
-      "run-mutation-partition": HAS_PARTITIONS,
-      "resolve-survivor-triage": HAS_PARTITIONS,
-      "triage-survivors": ".outputs.diff-survivors-count != ''",
-      "publish-mutation-report": ENABLED,
-    },
   },
   "scan-architecture.yml": {
     steps: [STAGE_ON],
@@ -171,7 +168,6 @@ const GATES = {
     ],
     jobs: { "unblock-pr": ".outputs.eligible == 'true'" },
     agentGatedJobs: {
-      "verify-unblock": ["needs.unblock-pr.outputs.has-structured-patch == 'true'"],
       "push-unblock": [
         "needs.unblock-pr.outputs.has-structured-success == 'true'",
         "needs.unblock-pr.outputs.has-structured-patch == 'true'",
@@ -183,7 +179,20 @@ const PLANS_ONLY = "automation-investigation-plan-phases.sh";
 const PURE_LOCAL_SCRIPTS = new Set([PLANS_ONLY, "unblock:finalize-resolution", "work-triage:plan"]);
 const PICKS_WORK = ["allocate-wip-slots", "simplify-code", "tidy-code"];
 const RUNS_UNLESS_STAGE_IS_OFF = "publish-unblock";
-const isRequired = (condition, gate) => !condition.includes("||") && condition.includes(gate);
+const REPORTS_WITHOUT_TOKEN = "report-outcome";
+const isReadOnly = ({ permissions, secrets }) =>
+  !secrets && JSON.stringify(permissions) === '{"contents":"read"}';
+const isRequired = (condition, gate) => {
+  const conjunction = condition.replaceAll(/&& \([^()]*\)/gu, "");
+  return !conjunction.includes("||") && conjunction.includes(gate);
+};
+
+test("a gate counts only when nothing beside it can start the job", () => {
+  assert.ok(isRequired("gate && (one || two)", "gate"));
+  for (const condition of ["gate || one", "one && (gate || two)", "(gate || one) && two", "one"]) {
+    assert.ok(!isRequired(condition, "gate"), condition);
+  }
+});
 
 test("the gates cover every lane that runs an agent", () => {
   assert.deepEqual(Object.keys(GATES), LANES);
@@ -194,16 +203,20 @@ for (const [file, gates] of Object.entries(GATES)) {
     const jobs = jobsOf(file);
     const jobNames = Object.keys(jobs);
     const isConfigStep = ({ id }) => id === "config";
-    const resolverAt = jobNames.findIndex((job) => jobs[job].steps?.some(isConfigStep));
+    const resolverAt = jobNames.findIndex((job) =>
+      flattenSteps(jobs[job].steps).some(isConfigStep),
+    );
     const resolver = jobs[jobNames[resolverAt]];
-    const at = resolver.steps.findIndex(isConfigStep);
-    const conditions = resolver.steps
+    const steps = flattenSteps(resolver.steps);
+    const at = steps.findIndex(isConfigStep);
+    const conditions = steps
       .slice(at + 1)
       .filter(({ uses, with: inputs }) => {
         const acts =
-          /request-lane-token|run-automation-script|collect-investigation-context/u.test(uses) ||
-          PICKS_WORK.includes(inputs?.command);
-        return acts && !PURE_LOCAL_SCRIPTS.has(inputs?.script);
+          /request-lane-token|run-automation-script|run-github-operation|collect-investigation-context/u.test(
+            uses,
+          ) || PICKS_WORK.includes(inputs?.command);
+        return acts && !PURE_LOCAL_SCRIPTS.has(inputs?.script ?? inputs?.operation);
       })
       .map((step) => step.if ?? "");
     assert.equal(conditions.length, gates.steps.length);
@@ -227,6 +240,7 @@ for (const [file, gates] of Object.entries(GATES)) {
     const ungated = jobNames
       .slice(resolverAt + 1)
       .filter((job) => job !== RUNS_UNLESS_STAGE_IS_OFF && !agentGatedJobNames.has(job))
+      .filter((job) => job !== REPORTS_WITHOUT_TOKEN || !isReadOnly(jobs[job]))
       .filter(
         (job) => !Object.values(gates.jobs).some((gate) => (jobs[job].if ?? "").includes(gate)),
       );

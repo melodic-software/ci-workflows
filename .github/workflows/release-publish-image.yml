@@ -2,6 +2,7 @@ name: Release Publish Image
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "images/**"
       - ".github/workflows/release-publish-image.yml"
@@ -39,7 +40,7 @@ concurrency:
 jobs:
   validate-dockerfiles:
     name: Validate Dockerfiles
-    if: (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch')
+    if: ${{ (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') && !github.event.pull_request.draft }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 15
     cache-mode: none

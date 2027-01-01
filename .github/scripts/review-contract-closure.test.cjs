@@ -33,7 +33,7 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".github/actions/setup-agent-runner/action.yml",
     ".github/actions/install-subprocess-isolation/action.yml",
     ".github/actions/collect-pr-review-context/action.yml",
-    ".github/actions/run-automation-script/dispatch.mjs",
+    ".github/actions/run-github-operation/dispatch.mjs",
     ".github/actions/run-automation-script/dispatch-bash.sh",
     ".github/actions/run-automation-core/commands/pr-verdict-incremental.ts",
     ".github/actions/run-automation-core/commands/pr-diff.ts",
@@ -50,14 +50,10 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".github/scripts/stage-workflow-payload.mjs",
     ".github/scripts/review-contract-closure.mjs",
     ".node-version",
-    ".github/osv-scanner-pin.json",
     ".github/actions/install-claude-code/install.cjs",
-    ".github/actions/check-static-analysis/install-golangci.sh",
-    ".github/actions/check-static-analysis/install-sqruff.sh",
-    ".github/actions/check-static-analysis/tools/gdscript.mjs",
-    ".github/actions/install-golangci-lint/action.yml",
-    ".github/actions/install-golangci-lint/install-linux.sh",
-    ".github/actions/typos/action.yml",
+    ".github/actions/setup-check-tools/install.sh",
+    ".github/actions/setup-check-tools/install-git-hooks.sh",
+    ".github/actions/setup-check-tools/fetch-merge-base.sh",
     ".github/scripts/review-contract-code-paths.mjs",
     ".github/scripts/review-contract-shell-paths.mjs",
     ".github/actions/run-automation-core/command-modules.ts",
@@ -153,7 +149,7 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".github/actions/run-automation-core/install-provider-cli.sh":
       'node "$action_dir/../install-claude-code/install.cjs"\n',
     ".github/actions/install-claude-code/install.cjs": "module.exports = 1;\n",
-    ".github/actions/run-automation-core/install-check-tools.sh": `action_dir="$(cd "$(dirname "$\{BASH_SOURCE[0]}")" && pwd)"\nactions_root="$(cd "$action_dir/.." && pwd)"\nbash "$actions_root/check-static-analysis/install-golangci.sh"\n`,
+    ".github/actions/run-automation-core/run-cli.sh": `action_dir="$(cd "$(dirname "$\{BASH_SOURCE[0]}")" && pwd)"\nactions_root="$(cd "$action_dir/.." && pwd)"\nbash "$actions_root/check-static-analysis/install-golangci.sh"\n`,
     ".github/actions/check-static-analysis/install-golangci.sh": `installer_dir="$(cd -- "$(dirname -- "$\{BASH_SOURCE[0]}")/../install-golangci-lint" && pwd)"\naction_yml="$installer_dir/action.yml"\nexec bash "$installer_dir/install-linux.sh"\n`,
     ".github/actions/install-golangci-lint/action.yml": "name: golangci\n",
     ".github/actions/install-golangci-lint/install-linux.sh": "#!/bin/sh\n",
@@ -168,12 +164,13 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
       "export const cs = 1;\n",
     ".github/actions/run-automation-core/commands/unblock.ts": "export const u = 1;\n",
     ".github/actions/run-automation-script/action.yml": "name: run-script\n",
-    ".github/actions/run-automation-script/dispatch.mjs":
+    ".github/actions/run-github-operation/action.yml": "name: run-operation\n",
+    ".github/actions/run-github-operation/dispatch.mjs":
       'const state = () => import("../../scripts/automation-pr-review-state.mjs");\nconst other = () => import("../../scripts/unrelated-ops.mjs");\n\nexport const OPERATIONS = Object.freeze({\n  "pr-review:resolve-incremental-state": async (runtime) => (await state()).run(runtime),\n  "other:run": async (runtime) =>\n    (await other()).run(runtime),\n});\n',
     ".github/scripts/unrelated-ops.mjs": "export const un = 1;\n",
     ".github/actions/publish-pr-verdict/action.yml": "name: publish\n",
     ".github/actions/resolve-incremental-review/action.yml":
-      "name: resolve-inc\nruns:\n  steps:\n    - uses: $/.github/actions/run-automation-script\n      with:\n        script: pr-review:resolve-incremental-state\n",
+      "name: resolve-inc\nruns:\n  steps:\n    - uses: $/.github/actions/run-github-operation\n      with:\n        operation: pr-review:resolve-incremental-state\n",
     ".github/actions/collect-pr-review-context/action.yml": "name: collect\n",
     ".github/actions/setup-agent-runner/action.yml":
       "name: setup-runner\nruns:\n  steps:\n    - uses: $/.github/actions/setup-pinned-node\n",
@@ -233,7 +230,7 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".github/actions/collect-pr-review-context/action.yml",
     ".github/actions/setup-agent-runner/action.yml",
     ".github/actions/setup-pinned-node/action.yml",
-    ".github/actions/run-automation-script/dispatch.mjs",
+    ".github/actions/run-github-operation/dispatch.mjs",
     ".github/actions/run-automation-core/commands/pr-verdict-incremental.ts",
     ".github/actions/run-automation-core/commands/pr-diff.ts",
     ".github/actions/run-automation-core/commands/vendored-paths.ts",
@@ -264,7 +261,7 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
   const action = ".github/actions/publish-pr-verdict/action.yml";
   const runStep = (command) =>
     `name: publish\nruns:\n  steps:\n    - run: ${command}\n      shell: bash\n`;
-  const shell = ".github/actions/run-automation-core/install-check-tools.sh";
+  const shell = ".github/actions/run-automation-core/run-cli.sh";
   const ownDirectory = `here="$(cd "$(dirname -- "$\{BASH_SOURCE[0]}")" && pwd)"\n`;
   for (const [label, rel, content] of [
     ["a relative import", state, 'import "./gone.mjs";\n'],
@@ -322,7 +319,12 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ["an unknown command", reviewCaller, step("run-automation-core", "command: gone")],
     ["a missing command", reviewCaller, step("run-automation-core", "stage: code-review")],
     ["an empty batch", reviewCaller, step("run-automation-core", "command: batch")],
-    ["an unknown operation", reviewCaller, step("run-automation-script", "script: gone:run")],
+    ["an unknown operation", reviewCaller, step("run-github-operation", "operation: gone:run")],
+    [
+      "a computed operation",
+      reviewCaller,
+      step("run-github-operation", `operation: $\{{ inputs.operation }}`),
+    ],
     [
       "a computed script",
       reviewCaller,
@@ -346,10 +348,10 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
   assert.throws(() => computeReviewContractDigest(tmp), /Missing review capability contract file/u);
 });
 
-test("every run-automation-script operation resolves to its script module", async () => {
-  const { readScriptOperationModules } = await import("./review-contract-closure.mjs");
-  const { OPERATIONS } = await loadEsm(".github/actions/run-automation-script/dispatch.mjs");
-  const modules = readScriptOperationModules(REPO_ROOT);
+test("every run-github-operation operation resolves to its script module", async () => {
+  const { readGithubOperationModules } = await import("./review-contract-closure.mjs");
+  const { OPERATIONS } = await loadEsm(".github/actions/run-github-operation/dispatch.mjs");
+  const modules = readGithubOperationModules(REPO_ROOT);
   assert.deepEqual(new Set(modules.keys()), new Set(Object.keys(OPERATIONS)));
   for (const file of modules.values()) assert.ok(fs.existsSync(path.join(REPO_ROOT, file)), file);
 });

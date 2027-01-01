@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import {
   type AllowedEffect,
   type DiscloseLimitsConfig,
@@ -5,14 +7,21 @@ import {
 } from "#shared/kernel/index.ts";
 
 import { buildStageDiscloseLimits, formatLimitsNotice } from "../limits-notice.ts";
-import { findRunnerInstallRoot } from "./claude-code/runner-root.ts";
 import { type ResolvedMcpServerEntry, selectMcpServersForStage } from "./mcp-config.ts";
+import { findRunnerInstallRoot } from "./runner-files.ts";
 import type { PrepareHarnessInput } from "./types.ts";
 
 export const WORKSPACE_WRITE_EFFECTS: ReadonlySet<AllowedEffect> = new Set([
   "branch-push",
   "pull-request-write",
 ]);
+
+export function standardsVariables(standardsDir: string): Readonly<Record<string, string>> {
+  return {
+    STANDARDS_DIR: standardsDir,
+    GH_PREFLIGHT_PROVIDERS: path.join(standardsDir, "components/preflight-providers/manifest.json"),
+  };
+}
 
 export function assertHostedRunnerOnly(harnessName: string, input: PrepareHarnessInput): void {
   const hostEnv = input.baseEnv ?? process.env;
@@ -49,7 +58,9 @@ export function buildStageLimits(
   });
   return {
     discloseLimits,
-    limitsNotice: formatLimitsNotice(discloseLimits, input.invocation.maxTurns),
+    limitsNotice: formatLimitsNotice(discloseLimits, input.invocation.maxTurns, {
+      maxSubagents: input.invocation.maxSubagents,
+    }),
   };
 }
 

@@ -1,7 +1,9 @@
-export const WORK_STATUS_FIELD_NAME = "work status";
-export const HOLD_WORK_STATUS_OPTION = "needs-owner-decision";
-export const NEEDS_SPEC_WORK_STATUS_OPTION = "needs-spec";
-export const FIELD_API_VERSION = "2026-03-10";
+import { DEFAULT_MAX_FAILURE_ATTEMPTS } from "#automation-core/capabilities/work-admission";
+import { RUN_IMPLEMENT_LABEL, STATUS_FIELD_PLACEHOLDER } from "#automation-core/work-tracking";
+
+import { TODO_STATUS } from "../../scripts/issue-status.mjs";
+import { buildPatchCommands } from "../publish-agent-output/patch-recovery.mjs";
+
 export const OUTCOME_COMMENT_MARKER = "<!-- automation-work-outcome -->";
 export const CHECKPOINT_COMMENT_MARKER = "<!-- automation-checkpoint:v1 -->";
 export const REJECTED_REASON_PREFIX = "Nothing was pushed: ";
@@ -10,29 +12,29 @@ export const INFRA_FIRST_COOLDOWN_MS = 30 * 60 * 1000;
 export const INFRA_ESCALATED_COOLDOWN_MS = 2 * 60 * 60 * 1000;
 export const INFRA_ESCALATION_ATTEMPT_THRESHOLD = 2;
 
+const ADD_AGAIN = `add the label \`${RUN_IMPLEMENT_LABEL}\` again.`;
+const REMOVE_AND_ADD = `remove the label \`${RUN_IMPLEMENT_LABEL}\` and add it again.`;
+
+export const HARNESS_PROBLEM_STATUS = "harness-problem";
+
 const ALLOWED_WORK_STATUSES = new Set([
   "ready",
   "already-fixed",
   "needs-human",
+  HARNESS_PROBLEM_STATUS,
   "blocked",
   "skipped",
 ]);
-
-const ISSUE_WORK_STATUS_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { id issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { id name } } } } } } issueFields(first: 50) { nodes { ... on IssueFieldSingleSelect { id fullDatabaseId name options { id name } } } } } }";
-
-const UPDATE_ISSUE_FIELD_MUTATION =
-  "mutation($issueId: ID!, $fieldId: ID!, $optionId: ID!) { updateIssueFieldValue(input: { issueId: $issueId, issueField: { fieldId: $fieldId, singleSelectOptionId: $optionId } }) { issueFieldValue { ... on IssueFieldSingleSelectValue { name } } } }";
-
-const CREATE_ISSUE_FIELD_MUTATION =
-  "mutation($issueId: ID!, $fieldId: ID!, $optionId: ID!) { createIssueFieldValue(input: { issueId: $issueId, issueField: { fieldId: $fieldId, singleSelectOptionId: $optionId } }) { issueFieldValue { ... on IssueFieldSingleSelectValue { name } } } }";
 
 export function normalizeWorkStatus(raw) {
   const value = String(raw || "").trim();
   return ALLOWED_WORK_STATUSES.has(value) ? value : "needs-human";
 }
 
-export { normalizeFailureClass, parseFailureMarkers } from "../../scripts/work-failure-markers.mjs";
+export {
+  normalizeFailureClass,
+  parseFailureMarkers,
+} from "../../scripts/work-failure-markers.mjs";
 
 export function formatFailureMarker({ failureClass, attempt, nextAfter }) {
   const parts = ["automation-work-failure"];
@@ -60,6 +62,16 @@ export function buildRunUrl(context) {
   return `${serverUrl}/${owner}/${repo}/actions/runs/${runId}`;
 }
 
+export const isBuildLabelLeft = (stop) => stop?.buildLabel === "failed";
+
+export function buildLabelLeftComment({ status, stop }) {
+  const marker = formatFailureMarker({
+    failureClass: status,
+    attempt: DEFAULT_MAX_FAILURE_ATTEMPTS,
+  });
+  return `${marker}\n${describeBuildLabel(stop)}\n`;
+}
+
 export function buildIssueOutcomeComment({
   status,
   slotId,
@@ -67,23 +79,21 @@ export function buildIssueOutcomeComment({
   escalationReason,
   verificationCommands,
   runUrl,
-  workStatusTransition,
+  stop,
+  problemLines = [],
 }) {
   const safeStatus = sanitizeCommentText(status) || "needs-human";
   const heading =
+    {
+      "already-fixed": "### Automation Work: Already Fixed",
+      [HARNESS_PROBLEM_STATUS]: "### Automation Work: Stopped by a Harness Problem",
+    }[safeStatus] ?? `### Automation Work: Escalated (${safeStatus})`;
+  const actionLines =
     safeStatus === "already-fixed"
-      ? "### Automation Work: Already Fixed"
-      : `### Automation Work: Escalated (${safeStatus})`;
-  let actionLine = `Transitioned \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` so this issue is not re-queued automatically.`;
-  if (safeStatus === "already-fixed") {
-    actionLine = "Closing this issue as completed because the fix is already present.";
-  } else if (workStatusTransition?.reason === "already-needs-owner-decision") {
-    actionLine = `\`Work status\` is already \`${HOLD_WORK_STATUS_OPTION}\`; leaving this issue parked for owner review.`;
-  } else if (workStatusTransition?.reason === "transition-error") {
-    actionLine = `Could not transition \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` due to an API error.`;
-  } else if (workStatusTransition && !workStatusTransition.updated) {
-    actionLine = `Could not transition \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` because the repository field or option is unavailable.`;
-  }
+      ? ["Closing this issue as completed because the fix is already present."]
+      : [...describeStop(stop), isBuildLabelLeft(stop) ? "" : describeBuildLabel(stop)].filter(
+          Boolean,
+        );
 
   const lines = [
     OUTCOME_COMMENT_MARKER,
@@ -93,7 +103,8 @@ export function buildIssueOutcomeComment({
     `- **Slot:** \`${slotId || "none"}\``,
   ];
   if (runUrl) lines.push(`- **Run:** ${runUrl}`);
-  lines.push("", actionLine);
+  for (const line of actionLines) lines.push("", line);
+  lines.push(...problemLines);
 
   const safeSummary = sanitizeCommentText(summary);
   if (safeSummary) lines.push("", "#### Summary", "", safeSummary);
@@ -118,10 +129,30 @@ export function buildIssueOutcomeComment({
   return `${lines.join("\n")}\n`;
 }
 
+const formatStoppedOrderMarker = (code) => `<!-- automation-work-stopped reason=${code} -->`;
+
+export const isOrderReportedStopped = (botComments, code) =>
+  botComments.some((body) => body.includes(formatStoppedOrderMarker(code)));
+
+export function buildStoppedOrderComment({ code, why, nextStep, statusField, runUrl }) {
+  const fieldName = statusField.replaceAll(/[`\r\n]/gu, " ");
+  const lines = [
+    formatStoppedOrderMarker(code),
+    `### Automation Work: Not Started (${code})`,
+    "",
+    `- **Reason:** ${why}`,
+    `- **Next Step:** ${nextStep.replaceAll(STATUS_FIELD_PLACEHOLDER, fieldName)}`,
+  ];
+  if (runUrl) lines.push(`- **Run:** ${runUrl}`);
+  lines.push("", `To order the build of this issue again, ${REMOVE_AND_ADD}`);
+  return `${lines.join("\n")}\n`;
+}
+
 export function buildCheckpointComment({
   branch,
   patchArtifact,
   failureClass,
+  repository,
   runId,
   runUrl,
   pushed,
@@ -150,8 +181,7 @@ export function buildCheckpointComment({
     lines.push(`- **Run:** ${runUrl}`);
   }
   if (runId && safePatch && !safeRejected) {
-    const safeRunId = String(runId).replace(/[^0-9]/gu, "");
-    const safeFile = safePatch.replace(/[^A-Za-z0-9._-]/gu, "");
+    const commands = buildPatchCommands({ repository, runId, artifactName: safePatch });
     lines.push(
       "",
       "#### Resume Locally",
@@ -159,8 +189,8 @@ export function buildCheckpointComment({
       "Read the downloaded patch before you apply it:",
       "",
       "```bash",
-      `gh run download ${safeRunId} -n ${safeFile}`,
-      `git apply --stat ${safeFile} && git apply ${safeFile}`,
+      commands.download,
+      commands.apply,
       "```",
     );
   }
@@ -173,8 +203,8 @@ export function buildFailureComment({
   nextAfter,
   slotId,
   runUrl,
-  targetWorkStatus,
-  workStatusTransition,
+  needsPerson,
+  stop,
   rejectedReason,
 }) {
   const marker = formatFailureMarker({
@@ -185,7 +215,7 @@ export function buildFailureComment({
   let heading = `### Automation Work: Failure (${failureClass})`;
   let detailLine = `Work implementation failed on attempt ${attempt} (${failureClass}). Cooling down until \`${nextAfter}\` before automatic retry.`;
   if (failureClass === "max-turns") {
-    if (targetWorkStatus) {
+    if (needsPerson) {
       heading = "### Automation Work: Exhausted maxTurns Budget (Needs Review)";
       detailLine =
         "Work implementation exhausted its `maxTurns` budget without producing a completed patch. Audit whether `maxTurns` is undersized for this task or split the issue into smaller work items before re-queuing.";
@@ -195,13 +225,11 @@ export function buildFailureComment({
     }
   } else if (failureClass === "rate-limit") {
     heading = "### Automation Work: Rate-Limited (Cooldown)";
-    detailLine = `Work implementation hit a provider rate limit. Leaving \`Work status\` unchanged and cooling down until \`${nextAfter}\` before retrying.`;
-  } else if (targetWorkStatus) {
+    detailLine = `Work implementation hit a provider rate limit. Cooling down until \`${nextAfter}\` before retrying.`;
+  } else if (needsPerson) {
     heading = `### Automation Work: Circuit Breaker Escalated (${failureClass})`;
     detailLine = `Work implementation failed on attempt ${attempt} (${failureClass}) with cooldown until \`${nextAfter}\`.`;
   }
-
-  const transitionLine = describeFailureTransition(targetWorkStatus, workStatusTransition);
 
   const lines = [
     marker,
@@ -215,150 +243,38 @@ export function buildFailureComment({
   if (runUrl) lines.push(`- **Run:** ${runUrl}`);
   lines.push("", detailLine);
   if (rejectedReason) lines.push("", `${REJECTED_REASON_PREFIX}${rejectedReason}`);
-  if (transitionLine) lines.push("", transitionLine);
+  for (const line of describeStop(stop)) lines.push("", line);
+  if (isBuildLabelLeft(stop)) {
+    lines.push("", `Could not remove the label \`${RUN_IMPLEMENT_LABEL}\`.`);
+  }
+  if (needsPerson) lines.push("", describeRetry(stop));
   return `${lines.join("\n")}\n`;
 }
 
-function findByLowerName(items, selector, target) {
-  return (items || []).find(
-    (item) =>
-      String(selector(item) || "")
-        .trim()
-        .toLowerCase() === target,
-  );
+function describeRetry(stop) {
+  const step = isBuildLabelLeft(stop) ? REMOVE_AND_ADD : ADD_AGAIN;
+  return `After repeated failures, this issue waits for a person. To try once more, ${step}`;
 }
 
-export async function transitionWorkStatus({
-  github,
-  context,
-  core,
-  issueNumber,
-  targetOptionName = HOLD_WORK_STATUS_OPTION,
-}) {
-  const normalizedTarget = String(targetOptionName || "")
-    .trim()
-    .toLowerCase();
-  const data = await github.graphql(ISSUE_WORK_STATUS_QUERY, {
-    owner: context.repo.owner,
-    repo: context.repo.repo,
-    number: issueNumber,
-  });
-  const issueNode = data?.repository?.issue || null;
-  const existingWorkStatusNode = findByLowerName(
-    issueNode?.issueFieldValues?.nodes,
-    (node) => node?.field?.name,
-    WORK_STATUS_FIELD_NAME,
-  );
-  const currentValue = String(existingWorkStatusNode?.name || "")
-    .trim()
-    .toLowerCase();
-  if (currentValue === normalizedTarget) {
-    return { updated: false, reason: `already-${normalizedTarget}`, value: normalizedTarget };
+function describeBuildLabel(stop) {
+  if (isBuildLabelLeft(stop)) {
+    return `Could not remove the label \`${RUN_IMPLEMENT_LABEL}\`. This issue is not built again by itself. To start it, ${REMOVE_AND_ADD}`;
   }
-  const workStatusField = findByLowerName(
-    data?.repository?.issueFields?.nodes,
-    (f) => f?.name,
-    WORK_STATUS_FIELD_NAME,
-  );
-  const targetOption = findByLowerName(workStatusField?.options, (o) => o?.name, normalizedTarget);
-  if (!workStatusField || !targetOption) {
-    core?.warning?.(
-      `Could not transition issue #${issueNumber} Work status to ${normalizedTarget}: repository issue field or option not found.`,
-    );
-    return { updated: false, reason: "field-or-option-missing", value: "" };
-  }
-  return writeWorkStatus({
-    github,
-    context,
-    core,
-    issueNumber,
-    issueNode,
-    workStatusField,
-    targetOption,
-    existingWorkStatusNode,
-  });
+  if (!stop?.buildLabel) return "";
+  return `This issue is not built again until somebody adds the label \`${RUN_IMPLEMENT_LABEL}\`.`;
 }
 
-async function writeWorkStatus({
-  github,
-  context,
-  core,
-  issueNumber,
-  issueNode,
-  workStatusField,
-  targetOption,
-  existingWorkStatusNode,
-}) {
-  const numericFieldId = Number(workStatusField.fullDatabaseId);
-  const canRest =
-    Number.isSafeInteger(numericFieldId) &&
-    numericFieldId > 0 &&
-    typeof github.request === "function";
-  const issueId = issueNode?.id;
-  const canGraphql = Boolean(issueId && workStatusField.id && targetOption.id);
-  if (canRest) {
-    try {
-      await github.request("POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values", {
-        owner: context.repo.owner,
-        repo: context.repo.repo,
-        issue_number: issueNumber,
-        headers: { "X-GitHub-Api-Version": FIELD_API_VERSION },
-        issue_field_values: [{ field_id: numericFieldId, value: targetOption.name }],
-      });
-      return { updated: true, mechanism: "rest", value: targetOption.name };
-    } catch (restError) {
-      if (!canGraphql) throw restError;
-      core?.warning?.(
-        `REST issue-field-values write failed for issue #${issueNumber} (${restError?.message || restError}); falling back to GraphQL mutation.`,
-      );
-    }
-  }
-  if (!canGraphql) {
-    throw new Error(
-      `Cannot update Work status on issue #${issueNumber}: missing GraphQL IDs and REST field_id.`,
-    );
-  }
-  await github.graphql(
-    existingWorkStatusNode ? UPDATE_ISSUE_FIELD_MUTATION : CREATE_ISSUE_FIELD_MUTATION,
-    { issueId, fieldId: workStatusField.id, optionId: targetOption.id },
-  );
-  return {
-    updated: true,
-    mechanism: existingWorkStatusNode ? "graphql-update" : "graphql-create",
-    value: targetOption.name,
-  };
-}
-
-export async function safeTransitionWorkStatus({
-  github,
-  context,
-  core,
-  issueNumber,
-  targetOptionName,
-}) {
-  try {
-    return await transitionWorkStatus({ github, context, core, issueNumber, targetOptionName });
-  } catch (error) {
-    core?.warning?.(
-      `Could not transition issue #${issueNumber} Work status to ${targetOptionName}: ${error?.message || error}`,
-    );
-    return { updated: false, reason: "transition-error", value: "" };
-  }
-}
-
-function describeFailureTransition(targetWorkStatus, workStatusTransition) {
-  let transitionLine = "";
-  if (targetWorkStatus) {
-    if (workStatusTransition?.reason === `already-${targetWorkStatus}`) {
-      transitionLine = `\`Work status\` is already \`${targetWorkStatus}\`; leaving this issue parked.`;
-    } else if (workStatusTransition?.reason === "transition-error") {
-      transitionLine = `Could not transition \`Work status\` to \`${targetWorkStatus}\` due to an API error; the failure marker prevents automatic re-queuing.`;
-    } else if (workStatusTransition && !workStatusTransition.updated) {
-      transitionLine = `Could not transition \`Work status\` to \`${targetWorkStatus}\` because the repository field or option is unavailable.`;
-    } else {
-      transitionLine = `Transitioned \`Work status\` to \`${targetWorkStatus}\` so this issue is not re-queued automatically.`;
-    }
-  }
-
-  return transitionLine;
+function describeStop({ status, assignment } = {}) {
+  const statusLine = {
+    set: `Set the status of this issue to \`${TODO_STATUS}\`.`,
+    unset: `Could not set the status of this issue to \`${TODO_STATUS}\`.`,
+    closed: "This issue is closed, so its status is unchanged.",
+  }[status];
+  const assignmentLine = {
+    assigned: `Assigned \`${assignment?.login}\`.`,
+    failed: `Could not assign \`${assignment?.login}\`.`,
+    nobody:
+      "Nobody is assigned: the list of trusted accounts does not give exactly one person to choose.",
+  }[assignment?.outcome];
+  return [statusLine, assignmentLine].filter(Boolean);
 }

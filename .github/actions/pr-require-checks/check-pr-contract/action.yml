@@ -57,7 +57,7 @@ inputs:
     default: automation.json
   token:
     description: >-
-      Token for GitHub API reads and advisory linkage comments
+      Token for GitHub API reads and linkage comments
       (`contents: read` and `pull-requests: write`).
     required: false
     default: ${{ github.token }}

@@ -114,6 +114,28 @@ test("resolve-pr-template prefers a non-blank repository template, then the orga
   assert.equal(fallback["required-sections"], '["Summary","Changes","Verification"]');
 });
 
+test("a body that closes an issue does not keep the no-issue line of the default template", async () => {
+  const template = await run("resolve-pr-template", { repoTemplate: "", orgTemplate: "" });
+  const kept = template["pr-template-markdown"] ?? "";
+  assert.match(kept, /^No related issue:/);
+  for (const body of [kept, `Closes #7\n\n${kept}`]) {
+    const { "pr-body": normalized = "" } = await run("normalize-pr-body", {
+      body,
+      issueNumber: "7",
+    });
+    assert.match(normalized, /^Closes #7$/m);
+    assert.doesNotMatch(normalized, /no related issue/i);
+  }
+  const example = "```text\nNo related issue: an example.\n```";
+  const { "pr-body": withExample = "" } = await run("normalize-pr-body", {
+    body: `Closes #7\n\n${example}\n\n## Summary\n\nAdds it.`,
+    issueNumber: "7",
+  });
+  assert.ok(withExample.includes(example));
+  const { "pr-body": without = "" } = await run("normalize-pr-body", { body: kept });
+  assert.match(without, /^No related issue:/);
+});
+
 test("normalize-pr-body and render-unblock-comment write a requested output file and skip a blank one", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "work-output-file-"));
   try {
@@ -159,13 +181,16 @@ test("normalize-pr-body adds a verification note under the heading exactly as wr
     body: "## Summary\n- a\n\n## Verification\n- old",
     verificationNote: note,
   });
-  assert.equal(body, `## Summary\n- a\n\n## Verification\n\n- ${note}\n- old`);
+  assert.equal(
+    body,
+    `No related issue: work run without a selected issue.\n\n## Summary\n- a\n\n## Verification\n\n- ${note}\n- old\n\n## Fix\n\n- The run reported no description of the change.`,
+  );
 });
 
 test("normalize-pr-body keeps a long description whole and links its issue", async () => {
   const lines = Array.from({ length: 45 }, (_, index) => `- item ${index}`).join("\n");
   const { "pr-body": body } = await run("normalize-pr-body", { body: lines, issueNumber: 7 });
-  assert.equal(body, `Closes #7\n\n${lines}`);
+  assert.ok(body?.startsWith(`Closes #7\n\n${lines}\n\n## Summary\n`));
 });
 
 test("normalize-pr-body cuts a description at GitHub's limit, marks the cut and keeps the link", async () => {
@@ -203,7 +228,7 @@ test("normalize-pr-body puts a closing line first when the cut removes the writt
     issueNumber: 7,
   });
   assert.equal(body.length, 65_536);
-  assert.ok(body.startsWith("Closes #7\n\nx"));
+  assert.ok(body.startsWith("Closes #7\n\n## Summary\n"));
 });
 
 test("normalize-pr-body keeps a body composed from the summary whole up to GitHub's limit", async () => {
@@ -233,7 +258,7 @@ test("normalize-pr-body never leaves a shortened issue number at the cut", async
       issueNumber: 123_456,
       verificationNote: "tested",
     });
-    assert.ok(body.startsWith("Closes #123456\n\nx"));
+    assert.ok(body.startsWith("Closes #123456\n\n## Summary\n"));
     assert.doesNotMatch(body.slice(1), /Closes \S*\d/u);
   }
 });

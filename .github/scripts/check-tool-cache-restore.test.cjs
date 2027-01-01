@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
@@ -168,7 +169,7 @@ test("restore mode never saves", () => {
 test("setup-check-tool-cache computes key via compute-key.sh without calling ensure-node before restore", () => {
   const restoreIndex = action.runs.steps.findIndex((s) => s.name === RESTORE);
   assert.ok(restoreIndex > 0, "restore step exists after key computation");
-  for (const step of action.runs.steps.slice(0, restoreIndex)) {
+  for (const step of flattenSteps(action.runs.steps.slice(0, restoreIndex))) {
     assert.doesNotMatch(
       String(step.run ?? ""),
       /ensure-node\.sh/u,
@@ -206,7 +207,7 @@ test("compute-cache-key manifest covers zizmor and the Linux ARM64 digests", asy
     const { inputs, runs } = parseWorkflow(
       fs.readFileSync(path.join(REPO_ROOT, ".github", "actions", name, "action.yml"), "utf8"),
     );
-    const digests = runs.steps.flatMap(({ env }) => env?.SHA256_ARM64 ?? []);
+    const digests = flattenSteps(runs.steps).flatMap(({ env }) => env?.SHA256_ARM64 ?? []);
     return [name, inputs.version.default, [...new Set(digests)].join(",")];
   });
   assert.deepEqual(
@@ -232,6 +233,7 @@ test("compute-cache-key reports the first broken pin in manifest order", async (
     ".node-version",
     "package-lock.json",
     path.join(".github", "osv-scanner-pin.json"),
+    path.join(".github", "actions", "check-jsonschema", "requirements.txt"),
     ...[
       "actionlint",
       "check-comment-lint",

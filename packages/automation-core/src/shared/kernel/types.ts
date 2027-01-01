@@ -78,7 +78,6 @@ export interface AgentCredential {
 
 export interface SandboxPolicy {
   readonly workspaceDir: string;
-  readonly allowNetworkHosts: readonly string[];
   readonly readOnlyPaths: readonly string[];
   readonly mode?: "bwrap" | "external" | undefined;
 }
@@ -99,12 +98,14 @@ export interface AgentInvocation {
   readonly model: string;
   readonly effort?: EffortLevel | undefined;
   readonly maxTurns: number;
+  readonly maxSubagents?: number | undefined;
   readonly tools?: readonly string[] | undefined;
   readonly allowedTools: readonly string[];
   readonly disallowedTools?: readonly string[] | undefined;
   readonly toolProfile?: ToolProfile | undefined;
   readonly permissionMode?: string | undefined;
   readonly sandbox: SandboxPolicy;
+  readonly standardsDir?: string | undefined;
   readonly traceparent: string;
   readonly credential: AgentCredential;
   readonly pluginDirs?: readonly string[] | undefined;

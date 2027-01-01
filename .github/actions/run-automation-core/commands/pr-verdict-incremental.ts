@@ -94,6 +94,7 @@ function resolveSnapshotPartitionVerdict(params: {
   readonly entry: PartitionVerdictEntry | null;
   readonly stageVerdict: string;
   readonly stageProvenance: string;
+  readonly refused: boolean;
 }): { readonly verdict: string; readonly findings: readonly ReviewFindingRecord[] } {
   if (params.stageVerdict === "skip") {
     return { verdict: "skip", findings: [] };
@@ -106,8 +107,9 @@ function resolveSnapshotPartitionVerdict(params: {
     expectedCoverageMode: params.expectedCoverageMode,
   });
   const isMissingEntry = !params.entry?.data || typeof params.entry.data !== "object";
+  if (isMissingEntry && params.refused) return { verdict: "waiting", findings: [] };
   if (!validated.ok && isMissingEntry && params.stageProvenance === CODEX_FALLBACK_PROVENANCE) {
-    return { verdict: params.stageVerdict, findings: [] };
+    return { verdict: "pass", findings: [] };
   }
   return { verdict: validated.verdict, findings: validated.findings };
 }
@@ -122,6 +124,7 @@ function buildStagePartitionSnapshots(params: {
   readonly stageVerdict: string;
   readonly stageProvenance: string;
   readonly carriedForward: boolean;
+  readonly refused: boolean;
   readonly cachedProvenance?: string | undefined;
 }): readonly ReviewStatePartition[] {
   return params.partitions.map((part) => {
@@ -147,6 +150,7 @@ function buildStagePartitionSnapshots(params: {
       entry,
       stageVerdict: params.stageVerdict,
       stageProvenance: params.stageProvenance,
+      refused: params.refused,
     });
     const cached = entry?.leg === "carried-forward" ? params.cachedProvenance : undefined;
     const provenance = cached ?? String(entry?.leg ?? params.stageProvenance);
@@ -254,6 +258,7 @@ export function buildReviewStateIfRequested(params: {
   const contentHashes = collectPartitionContentHashes(params.partitionSummary, params.plan);
   const expectedCoverageMode = toCoverageMode(params.partitionSummary.coverage_mode);
   const securityReviewedSeparately = readSecurityReviewedSeparately(params.payload);
+  const refusedStages = params.reduced.waiting?.stages ?? [];
 
   const state: ReviewStatePayload = {
     schema_version: REVIEW_STATE_SCHEMA_VERSION,
@@ -296,6 +301,7 @@ export function buildReviewStateIfRequested(params: {
         stageVerdict: params.reduced.codeVerdict,
         stageProvenance: params.reduced.codeProvenance,
         carriedForward: Boolean(params.plan?.codeCarriedForward),
+        refused: refusedStages.includes("code-review"),
         cachedProvenance: params.plan?.cachedCodeProvenance
           ? formatCarriedForwardProvenance(params.plan.cachedCodeProvenance)
           : undefined,
@@ -316,6 +322,7 @@ export function buildReviewStateIfRequested(params: {
         stageVerdict: params.reduced.securityVerdict,
         stageProvenance: params.reduced.securityProvenance,
         carriedForward: Boolean(params.plan?.securityCarriedForward),
+        refused: refusedStages.includes("security-review"),
       }),
     },
   };

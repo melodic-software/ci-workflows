@@ -3,14 +3,18 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
 
-const { evaluate } = require("./actions-expression.cjs");
+const { evaluate, evaluateTemplate, readAssignments } = require("./actions-expression.cjs");
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 const { tiers } = require("../actions/reconcile-ci-budget-failover/runner-tiers.json");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
 const WORKFLOW_PATH = path.join(REPO_ROOT, ".github", "workflows", "ad-hoc-agent.yml");
+const OUTCOME_WORKFLOW_PATH = path.join(REPO_ROOT, ".github/workflows/_report-ad-hoc-outcome.yml");
 const LANES_ENABLED = { AUTOMATION_LANES_ENABLED: "true", AUTOMATION_LANES_REPO_ENABLED: "true" };
 
 test("the first runner tier, unblock policy and ad-hoc budget literal agree", async () => {
@@ -36,13 +40,15 @@ test("only a set, non-primary tier pauses private runs before the first runner",
       const allowed = !isPrivate || !tier || tier === tiers[0].id;
       assert.equal(evaluate(trigger.if, contexts), allowed, `private=${isPrivate} tier=${tier}`);
       if (!allowed) {
-        const jobs = { "verify-trigger": { result: "skipped" } };
-        const { outputs } = wf.on.workflow_call;
-        assert.equal(evaluate(outputs.outcome.value, { ...contexts, jobs }), "refused");
-        assert.match(
-          evaluate(outputs["refusal-reason"].value, { ...contexts, jobs }),
-          /ci-budget-paused.*Fix: .*Not a fix:/u,
-        );
+        const needs = { "verify-trigger": { result: "skipped" } };
+        for (const [event, runs] of [
+          ["workflow_dispatch", true],
+          ["schedule", false],
+        ]) {
+          const github = { ...contexts.github, event_name: event };
+          const reports = evaluate(wf.jobs["report-outcome"].if, { ...contexts, github, needs });
+          assert.equal(reports, runs, event);
+        }
       }
     }
   }
@@ -57,8 +63,37 @@ test("disabled automation switches still skip without reporting a budget pause",
       vars: { ...LANES_ENABLED, [name]: "false" },
     };
     assert.equal(evaluate(wf.jobs["verify-trigger"].if, contexts), false);
+    contexts.github.event_name = "workflow_dispatch";
+    contexts.needs = contexts.jobs;
+    assert.equal(evaluate(wf.jobs["report-outcome"].if, contexts), false);
     assert.equal(evaluate(wf.on.workflow_call.outputs.outcome.value, contexts), "skipped");
-    assert.equal(evaluate(wf.on.workflow_call.outputs["refusal-reason"].value, contexts), "");
+  }
+});
+
+test("the trusted job stages the named issues before it hands the context to the agent", () => {
+  const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const resolve = wf.jobs["resolve-ad-hoc"];
+  const order = ["Prepare", "Stage the issues", "Upload"].map((name) =>
+    resolve.steps.findIndex((step) => step.name?.startsWith(name)),
+  );
+  assert.ok(
+    order.every((index, at) => index > (order[at - 1] ?? 0)),
+    order.join(),
+  );
+  assert.deepEqual(resolve.permissions, {
+    contents: "read",
+    issues: "read",
+    "pull-requests": "read",
+  });
+  assert.deepEqual(wf.jobs["run-ad-hoc-agent"].permissions, { contents: "read" });
+  const prepare = { outputs: { hold: "false" } };
+  for (const [staged, hold] of [
+    ["true", "true"],
+    ["false", "false"],
+    [undefined, "false"],
+  ]) {
+    const steps = { prepare, "named-issues": { outputs: { hold: staged } } };
+    assert.equal(evaluateTemplate(resolve.outputs.hold, { steps }), hold);
   }
 });
 
@@ -85,13 +120,299 @@ test("a refused preparation stops the agent and returns a code and separate reas
     assert.equal(evaluate(wf.jobs[job].if, { needs }), false);
   }
   const { outcome, "refusal-reason": refusal } = wf.on.workflow_call.outputs;
-  assert.equal(evaluate(outcome.value, { jobs: needs }), "refused");
-  assert.equal(evaluate(refusal.value, { jobs: needs }), reason);
+  const jobs = { "report-outcome": { outputs: { outcome: "refused", "refusal-reason": reason } } };
+  assert.equal(evaluate(outcome.value, { jobs }), "refused");
+  assert.equal(evaluate(refusal.value, { jobs }), reason);
   assert.equal(evaluate(outcome.value, { jobs: {} }), "skipped");
-  assert.equal(evaluate(refusal.value, { jobs: {} }), "");
-  const jobs = { "publish-ad-hoc-result": { outputs: { outcome: "clean" } } };
+  jobs["publish-ad-hoc-result"] = { outputs: { outcome: "clean" } };
   assert.equal(evaluate(outcome.value, { jobs }), "clean");
-  assert.equal(evaluate(refusal.value, { jobs }), "");
+});
+
+function readScriptOutputs(needs) {
+  const dir = makeTemporaryDirectory("ad-hoc-outcome-");
+  const output = path.join(dir, "output");
+  spawnSync(
+    process.execPath,
+    [path.join(REPO_ROOT, ".github/actions/run-ad-hoc-agent-ops/dispatch.mjs")],
+    {
+      env: {
+        PATH: process.env.PATH,
+        AD_HOC_OPERATION: "report-outcome",
+        RUNNER_TEMP: dir,
+        GITHUB_OUTPUT: output,
+        GITHUB_STEP_SUMMARY: path.join(dir, "summary"),
+        RESULTS_JSON: JSON.stringify(needs),
+      },
+    },
+  );
+  return readAssignments(fs.readFileSync(output, "utf8"));
+}
+
+test("every run that started ends in a job that is named after its outcome", () => {
+  const caller = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["report-outcome"];
+  assert.equal(caller.uses, "$/.github/workflows/_report-ad-hoc-outcome.yml");
+  assert.deepEqual(caller.needs, ["verify-trigger", "resolve-ad-hoc", "publish-ad-hoc-result"]);
+  const { jobs } = parseWorkflow(fs.readFileSync(OUTCOME_WORKFLOW_PATH, "utf8"));
+  const job = jobs["report-ad-hoc-outcome"];
+  const [step] = job.steps;
+  assert.equal(step.with.operation, "report-outcome");
+  const trusted = { result: "success", outputs: { proceed: "true" } };
+  const ready = { result: "success", outputs: { "should-run": "true" } };
+  const stopped = { result: "success", outputs: { "skip-reason": "push-not-allowed" } };
+  const skipped = { result: "skipped", outputs: {} };
+  const broken = { result: "failure", outputs: {} };
+  const cancelled = { result: "cancelled", outputs: {} };
+  const draft = { result: "success", outputs: { outcome: "changes-unverified" } };
+  for (const [trigger, preparation, published, name] of [
+    [trusted, ready, draft, "changes-unverified"],
+    [trusted, ready, broken, "failed"],
+    [trusted, ready, cancelled, "failed"],
+    [trusted, stopped, skipped, "refused"],
+    [trusted, skipped, skipped, "refused"],
+    [skipped, skipped, skipped, "refused"],
+    [trusted, broken, skipped, "failed"],
+    [trusted, cancelled, skipped, "failed"],
+    [broken, skipped, skipped, "failed"],
+    [cancelled, skipped, skipped, "failed"],
+  ]) {
+    const needs = {
+      "verify-trigger": trigger,
+      "resolve-ad-hoc": preparation,
+      "publish-ad-hoc-result": published,
+    };
+    for (const event of ["workflow_dispatch", "schedule"]) {
+      const contexts = { vars: LANES_ENABLED, github: { event_name: event }, needs };
+      assert.equal(evaluate(caller.if, contexts), event !== "schedule" || trigger !== skipped);
+    }
+    const inputs = {
+      outcome: evaluate(caller.with.outcome, { needs }),
+      "results-json": evaluate(caller.with["results-json"], { needs }),
+    };
+    assert.equal(evaluate(job.name, { inputs }), name);
+    assert.equal(readScriptOutputs(needs).outcome, name);
+    assert.deepEqual(JSON.parse(evaluate(step.env.RESULTS_JSON, { inputs })), needs);
+  }
+});
+
+test("a provider that is switched off is not reported as an agent that automation.json turns off", () => {
+  const { outputs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["resolve-ad-hoc"];
+  const refusalWith = (killSwitch) => {
+    const steps = {
+      config: { outputs: { "stage-enabled": "false", "kill-switch": killSwitch } },
+      prepare: { outcome: "skipped", outputs: {} },
+    };
+    const preparation = { "skip-reason": evaluate(outputs["skip-reason"], { steps }) };
+    return readScriptOutputs({
+      "verify-trigger": { result: "success", outputs: { proceed: "true" } },
+      "resolve-ad-hoc": { result: "success", outputs: preparation },
+      "publish-ad-hoc-result": { result: "skipped", outputs: {} },
+    })["refusal-reason"];
+  };
+  const refusal = refusalWith("ANTHROPIC_PROVIDER_DISABLED");
+  assert.match(refusal, /^provider-disabled: .*ANTHROPIC_PROVIDER_DISABLED.*Fix: /u);
+  assert.doesNotMatch(refusal, /automation\.json/u);
+  assert.match(refusalWith(""), /^stage-disabled: automation\.json/u);
+});
+
+test("the name of the stored report reaches the caller, also after a refusal", () => {
+  const { on } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const reporter = parseWorkflow(fs.readFileSync(OUTCOME_WORKFLOW_PATH, "utf8"));
+  const job = reporter.jobs["report-ad-hoc-outcome"];
+  const contexts = {
+    inputs: { capability: "custom", mode: "draft-pr" },
+    github: { run_id: "42", run_attempt: "1" },
+  };
+  const env = { REPORT_ARTIFACT: evaluate(job.env.REPORT_ARTIFACT, contexts) };
+  assert.equal(evaluate(job.steps[0].with["report-artifact"], { env }), env.REPORT_ARTIFACT);
+  for (const [reportDir, name] of [
+    ["/tmp/ad-hoc-refusal", "automation-ad-hoc-report-custom-draft-pr-42-1"],
+    ["", ""],
+  ]) {
+    const steps = { report: { outputs: { "report-dir": reportDir } } };
+    const jobOutputs = {
+      "report-artifact": evaluate(job.outputs["report-artifact"], { env, steps }),
+    };
+    const outputs = {
+      "report-artifact": evaluate(reporter.on.workflow_call.outputs["report-artifact"].value, {
+        jobs: { "report-ad-hoc-outcome": { outputs: jobOutputs } },
+      }),
+    };
+    const jobs = { "report-outcome": { outputs } };
+    assert.equal(evaluate(on.workflow_call.outputs["report-artifact"].value, { jobs }) ?? "", name);
+  }
+});
+
+test("the report gets the reason of the scan, whether the export or the push refused the change", () => {
+  const { jobs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const { env } = jobs["publish-ad-hoc-result"].steps.find(({ id }) => id === "publish");
+  for (const [exportReason, pushReason, expected] of [
+    ["a.txt:1: rule", "", "a.txt:1: rule"],
+    ["", "b.txt:1: rule", "b.txt:1: rule"],
+    ["", "", ""],
+  ]) {
+    const needs = {
+      "run-ad-hoc-agent": { outputs: { "patch-rejected-reason": exportReason } },
+      "push-ad-hoc-draft": { result: "failure", outputs: { "rejected-reason": pushReason } },
+    };
+    assert.equal(evaluate(env.PUSH_REJECTED_REASON, { needs }), expected);
+    assert.equal(evaluate(env.PUSH_RESULT, { needs }), "failure");
+  }
+});
+
+test("a change of an agent that stopped early reaches the push of a draft, and only there", () => {
+  const { jobs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const template = jobs["run-ad-hoc-agent"].with["options-json"];
+  for (const [mode, exportsUnfinished, failureClass] of [
+    ["draft-pr", true, "max-turns"],
+    ["draft-pr", true, "timeout"],
+    ["pr", false, "max-turns"],
+    ["verify", false, "max-turns"],
+    ["readonly", false, "max-turns"],
+  ]) {
+    const stopped = {
+      result: "failure",
+      outputs: { outcome: "failure", "failure-class": failureClass, "patch-artifact": "a.patch" },
+    };
+    const needs = {
+      "resolve-ad-hoc": { outputs: { mode, "can-publish": "true", "max-turns": "45" } },
+      "run-ad-hoc-agent": stopped,
+    };
+    const options = JSON.parse(evaluate(template, { needs, github: { sha: "a".repeat(40) } }));
+    assert.equal(options["export-checkpoint"], exportsUnfinished, mode);
+    assert.equal(options["soft-fail"], exportsUnfinished, mode);
+    if (!exportsUnfinished) continue;
+    assert.equal(evaluate(jobs["push-ad-hoc-draft"].if, { needs }), true);
+    const gate = jobs["push-ad-hoc-draft"].steps.find(({ id }) => id === "evaluate");
+    const publish = jobs["publish-ad-hoc-result"].steps.find(({ id }) => id === "publish");
+    for (const { env } of [gate, publish]) {
+      assert.equal(evaluate(env.AGENT_FAILURE_CLASS, { needs }), failureClass);
+    }
+    assert.equal(evaluate(publish.env.AGENT_MAX_TURNS, { needs }), "45");
+  }
+});
+
+const readStage = () =>
+  parseWorkflow(
+    fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/_partitioned-agent-stage.yml"), "utf8"),
+  );
+
+function readStageInputs(mode) {
+  const caller = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["run-ad-hoc-agent"];
+  const prepared = { mode, provider: "claude", "use-metered-api-keys": "false" };
+  const needs = { "resolve-ad-hoc": { outputs: prepared } };
+  return Object.fromEntries(
+    ["stage-flags", "retry-outcome"].map((name) => [
+      name,
+      evaluateTemplate(caller.with[name], { needs }),
+    ]),
+  );
+}
+
+test("a stopped agent of a draft keeps its fallback although its job ends green, and a successful one starts no job to select it", async () => {
+  const { selectPendingPartitionsPlan } = await import("./partitioned-leg-ops.mjs");
+  const stage = readStage().jobs["select-fallback-partitions"];
+  const { env } = stage.steps.find(({ id }) => id === "plan");
+  for (const [mode, result, outcome, failureClass, hasFallback] of [
+    ["draft-pr", "success", "failure", "shell-failed", true],
+    ["draft-pr", "success", "failure", "max-turns", false],
+    ["draft-pr", "success", "success", "", false],
+    ["draft-pr", "failure", "", "", true],
+    ["pr", "failure", "", "", true],
+  ]) {
+    const inputs = readStageInputs(mode);
+    const needs = {
+      "run-primary": { result, outputs: { outcome, "failure-class": failureClass } },
+    };
+    const isPlanned = evaluate(stage.if, { inputs, needs });
+    assert.equal(isPlanned, outcome !== "success", `${mode} ${failureClass}`);
+    const { run } = selectPendingPartitionsPlan({
+      stage: "ad-hoc-draft",
+      stageFlags: inputs["stage-flags"],
+      priorLeg: "primary",
+      priorResult: evaluate(env.PRIOR_RESULT, { inputs, needs }),
+      priorFailureClass: evaluate(env.PRIOR_FAILURE_CLASS, { needs }) ?? "",
+      partitionMatrixJson: '{"partition":[{"id":"01"}]}',
+    });
+    assert.equal(isPlanned && String(run) === "true", hasFallback, `${mode} ${failureClass}`);
+  }
+});
+
+const REJECTED_REASON = "a.txt:1: rule";
+const agent = (outcome, patch, report, failureClass = "", patchKind = "none") => ({
+  outcome,
+  "patch-artifact": patch,
+  "patch-kind": patch ? { success: "final", failure: "checkpoint" }[outcome] : patchKind,
+  "patch-rejected-reason": patchKind === "rejected" ? REJECTED_REASON : "",
+  "structured-output-artifact": report,
+  "failure-class": failureClass,
+});
+const STOPPED = agent("failure", "primary.patch", "primary.json", "shell-failed");
+const SILENT = agent("failure", "primary.patch", "", "shell-failed");
+const DENIED = agent("failure", "primary.patch", "primary.json", "policy-denied");
+const WITHHELD = agent("failure", "", "primary.json", "shell-failed", "rejected");
+
+function readUnitOutputs(mode, primary, fallback) {
+  const { outputs } = readStage().on.workflow_call;
+  const jobs = { "run-primary": { outputs: primary }, "run-fallback": { outputs: fallback } };
+  const contexts = { inputs: readStageInputs(mode), jobs };
+  return Object.fromEntries(
+    Object.keys(primary).map((name) => [name, evaluate(outputs[name].value, contexts)]),
+  );
+}
+
+for (const [name, primary, fallback, isFallbackUsed] of [
+  ["a finished fallback", STOPPED, agent("success", "fallback.patch", "f.json"), true],
+  ["a finished fallback without a report", STOPPED, agent("success", "fallback.patch", ""), true],
+  ["a finished fallback without a change", STOPPED, agent("success", "", "f.json"), true],
+  [
+    "a fallback that broke a rule and has a patch",
+    STOPPED,
+    agent("failure", "fallback.patch", "", "policy-denied"),
+    true,
+  ],
+  [
+    "a fallback that broke a rule and has no patch",
+    STOPPED,
+    agent("failure", "", "", "policy-denied", ""),
+    false,
+  ],
+  [
+    "a fallback with an invalid report and no patch",
+    STOPPED,
+    agent("failure", "", "", "schema-invalid"),
+    false,
+  ],
+  [
+    "a silent primary and a fallback without a patch",
+    SILENT,
+    agent("failure", "", "f.json", "timeout"),
+    false,
+  ],
+  [
+    "a primary that broke a rule and a fallback without a patch",
+    DENIED,
+    agent("failure", "", "f.json", "timeout"),
+    false,
+  ],
+  [
+    "a withheld change of the primary and a fallback without a patch",
+    WITHHELD,
+    agent("failure", "", "", "policy-denied", ""),
+    true,
+  ],
+  ["no fallback", STOPPED, {}, false],
+  ["no fallback and a withheld change", WITHHELD, {}, false],
+]) {
+  test(`a draft takes its report only from the agent that supplied the patch: ${name}`, () => {
+    const actual = readUnitOutputs("draft-pr", primary, fallback);
+    assert.deepEqual(actual, isFallbackUsed ? fallback : primary);
+  });
+}
+
+test("outside of a draft, a fallback without a report keeps the report of the primary", () => {
+  const actual = readUnitOutputs("pr", STOPPED, agent("success", "fallback.patch", ""));
+  assert.equal(actual["patch-artifact"], "fallback.patch");
+  assert.equal(actual["structured-output-artifact"], "primary.json");
 });
 
 test("validation errors cannot pass raw caller text into a refusal", () => {
@@ -167,7 +488,7 @@ test("ad-hoc-agent.yml enforces verify-trigger without raw options-json, default
   }
 
   for (const job of Object.values(wf.jobs)) {
-    for (const step of job.steps ?? []) {
+    for (const step of flattenSteps(job.steps)) {
       if (typeof step.run === "string") {
         assert.doesNotMatch(
           step.run,
@@ -269,7 +590,9 @@ test("ad-hoc-agent.yml gates branch push and PR open on can-publish, enforces ex
   );
   assert.equal(publishStep.env.FINAL_REPORT, "true");
 
-  const uploadStep = publishJob.steps.find(
+  assert.match(publishStep.with["report-artifact"], /automation-ad-hoc-report-/u);
+  const opsFile = path.join(REPO_ROOT, ".github/actions/run-ad-hoc-agent-ops/action.yml");
+  const uploadStep = parseWorkflow(fs.readFileSync(opsFile, "utf8")).runs.steps.find(
     (s) => s.name === "Upload canonical ad-hoc report and evidence artifact",
   );
   assert.ok(uploadStep);
@@ -315,28 +638,6 @@ test("ad-hoc-agent.yml renders valid options-json with capability tool-profile f
   }
 });
 
-test("only a Claude Code run with a shell gets the check tools", () => {
-  const { outputs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["resolve-ad-hoc"];
-  const configured = '["biome","knip"]';
-  for (const [mode, harness, expected] of [
-    ["verify", "claude-code", configured],
-    ["draft-pr", "claude-code", configured],
-    ["pr", "claude-code", configured],
-    ["verify", "", configured],
-    ["draft-pr", "", configured],
-    ["pr", "", configured],
-    ["readonly", "claude-code", "[]"],
-    ["draft-pr", "codex", "[]"],
-    ["draft-pr", "gemini", "[]"],
-  ]) {
-    const steps = {
-      config: { outputs: { harness, "check-tools": configured } },
-      prepare: { outputs: { mode } },
-    };
-    assert.equal(evaluate(outputs["check-tools"], { steps }), expected, `${mode} ${harness}`);
-  }
-});
-
 test("ad-hoc-agent.yml supports verify mode with readonly-verify profile, install-packages, report-only publishing, and parallel draft-pr concurrency", () => {
   const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
   const runJob = wf.jobs["run-ad-hoc-agent"];
@@ -365,9 +666,6 @@ test("ad-hoc-agent.yml supports verify mode with readonly-verify profile, instal
   const renderedVerify = render("verify");
   assert.equal(renderedVerify["tool-profile"], "readonly-verify");
   assert.equal(renderedVerify["export-patch"], false);
-  assert.equal(renderedVerify["permission-mode"], "dontAsk");
-  for (const mode of ["draft-pr", "pr"])
-    assert.equal(render(mode)["permission-mode"], "auto", mode);
   assert.equal(renderedVerify["block-outside-reads"], true);
 
   assert.equal(
@@ -445,16 +743,12 @@ test("a caller's options pass, and an option that the run does not know is refus
       topLevelOnlyKeysJson: step.with["top-level-only-keys"],
     });
 
-  for (const [file, job] of [
-    ["on-ad-hoc-agent.yml", "run-ad-hoc-agent"],
-    ["_automation-gardening-schedule.yml", "run-gardening-schedule"],
-  ]) {
-    const caller = parseWorkflow(
-      fs.readFileSync(path.join(REPO_ROOT, ".github", "workflows", file), "utf8"),
-    );
-    const options = evaluate(caller.jobs[job].with["options-json"], { inputs: {}, vars: {} });
-    assert.equal(resolve(options).role, "automations", file);
-  }
+  const caller = parseWorkflow(
+    fs.readFileSync(path.join(REPO_ROOT, ".github", "workflows", "on-ad-hoc-agent.yml"), "utf8"),
+  );
+  const { "options-json": optionsJson } = caller.jobs["run-ad-hoc-agent"].with;
+  const options = evaluate(optionsJson, { inputs: {}, vars: {} });
+  assert.equal(resolve(options).role, "automations");
   assert.equal(resolve('{"closes-issue":7}')["closes-issue"], "7");
   for (const key of ["closes_issue", "close-issue"]) {
     assert.throws(() => resolve(JSON.stringify({ [key]: "7" })), new RegExp(`: ${key}\\.`, "u"));

@@ -223,10 +223,12 @@ export function buildResolvedConfigOutputs(params: {
   return {
     "result-json": JSON.stringify(params.config),
     "stage-enabled": String(params.enabled),
+    "kill-switch": params.killSwitch ?? "",
     "stage-mode": params.effectiveMode,
     provider: params.providerMeta.id,
     harness: params.harness,
     "allowed-harnesses": JSON.stringify(params.config.execution.harnesses),
+    "harness-settings": JSON.stringify(params.config.execution.harnessSettings),
     "provider-credential-env": params.providerMeta.defaultEnvVar,
     model: params.model,
     effort: params.effort,
@@ -246,6 +248,7 @@ export function buildResolvedConfigOutputs(params: {
       params.config.investigation.enabled && params.killSwitch === undefined,
     ),
     "investigation-branch-prefix": params.config.investigation.branchPrefix,
+    evidence: JSON.stringify(params.config.evidence),
     "discovery-cross-repo-read": String(params.config.discovery.crossRepoRead),
     "ad-hoc-allowed-prefetch-hosts": JSON.stringify(
       params.config.capabilities["ad-hoc-agent"]?.allowedPrefetchHosts ?? [],
@@ -269,8 +272,6 @@ export function buildResolvedConfigOutputs(params: {
       ? JSON.stringify(params.config.telemetry.harnessProblemIssues)
       : "",
     "reviewers-trusted-bots": JSON.stringify(params.config.reviewers.trustedBots),
-    "check-tools": JSON.stringify(params.config.checks.tools),
-    "checks-pre-pr-command": params.config.checks.prePrCommand ?? "",
     "setup-pre-sandbox-command": params.setup.preSandboxCommand,
     "setup-pre-sandbox-script-sha256": params.setup.scriptSha256,
     "setup-trusted-ref": params.setup.trustedRef,

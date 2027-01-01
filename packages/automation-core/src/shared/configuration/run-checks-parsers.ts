@@ -146,7 +146,6 @@ const RUN_CHECKS_READERS: FieldReaders<RunChecksConfig> = {
   typosPaths: readString,
   editorconfigExclude: readString,
   machineSpecificPathsExclude: readString,
-  commentHygieneExclude: readString,
   lycheeOfflineExclude: readString,
   commentLintMaxFindings: readMaxFindings,
   commentLintScope: readOneOf(["diff", "repo"]),

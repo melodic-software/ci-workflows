@@ -23,7 +23,6 @@ SCHEMAFILE="${SCHEMAFILE:-}"
 NO_CACHE="${NO_CACHE:-false}"
 OUTPUT_FORMAT="${OUTPUT_FORMAT:-}"
 DEFAULT_FILETYPE="${DEFAULT_FILETYPE:-}"
-: "${VERSION:?}"
 
 if [[ -z "${FILES// /}" ]]; then
   echo '::error::files is required.'
@@ -62,4 +61,7 @@ if [[ ${#targets[@]} -eq 0 ]]; then
   exit 1
 fi
 
-uvx "check-jsonschema@${VERSION}" "${args[@]}" "${targets[@]}"
+venv="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/check-jsonschema.XXXXXX")"
+trap 'rm -rf -- "$venv"' EXIT
+bash "$_action_dir/create-venv.sh" "$venv"
+"$venv/bin/check-jsonschema" "${args[@]}" "${targets[@]}"

@@ -1,12 +1,12 @@
 name: Run Ad Hoc Agent Ops
 description: >-
   Prepare bounded context, evaluate structured outputs (including exclude_paths,
-  perf-hill-climb benchmark gates, and mandatory harnessProblems), and publish
-  draft pull requests for ad-hoc-agent.yml.
+  perf-hill-climb benchmark gates, and mandatory harnessProblems), publish
+  pull requests, and report the outcome of the run for ad-hoc-agent.yml.
 
 inputs:
   operation:
-    description: Operation to run (`prepare`, `stage-repos`, `evaluate`, or `publish`).
+    description: Operation to run (`prepare`, `stage-repos`, `evaluate`, `publish`, or `report-outcome`, which fails when the task failed or the run was refused).
     required: true
   github-token:
     description: Scoped GitHub token for API reads or pull request publication.
@@ -14,6 +14,22 @@ inputs:
     default: ""
   hold:
     description: Optional boolean (`true`/`false`) to apply the `needs-human` hold label when opening a non-draft PR (`mode=pr`).
+    required: false
+    default: ""
+  report-artifact:
+    description: Name of the artifact that keeps the report for 7 days, or empty to upload no report.
+    required: false
+    default: ""
+  structured-output-artifact:
+    description: Structured output artifact name of the agent, for `publish-evidence`. Read by `publish`.
+    required: false
+    default: ""
+  commit:
+    description: Commit SHA that the recording of the agent shows. Read by `publish`.
+    required: false
+    default: ""
+  evidence:
+    description: The resolved `evidence` settings as JSON. Read by `publish`.
     required: false
     default: ""
 
@@ -64,13 +80,16 @@ outputs:
     description: Number of the issue that the merge of the pull request closes, or empty.
     value: ${{ steps.run.outputs.closes-issue }}
   outcome:
-    description: Evaluated ad-hoc run outcome (`changes-proposed`, `clean`, `findings-reported`, `skipped`, or `failed`).
+    description: Outcome of the run. The README lists the values.
     value: ${{ steps.run.outputs.outcome }}
+  refusal-reason:
+    description: Reason and corrective action of a refused run, or empty.
+    value: ${{ steps.run.outputs.refusal-reason }}
   task-result:
     description: Normalized telemetry task result (`success`, `skipped`, or `failure`).
     value: ${{ steps.run.outputs.task-result }}
   should-publish:
-    description: "`true` when mode is `draft-pr` or `pr` and verified patch passes all policy and benchmark gates."
+    description: "`true` when the change may be published: any change that breaks no path or push rule in mode `draft-pr`, and only a finished change whose checks and benchmark passed in mode `pr`."
     value: ${{ steps.run.outputs.should-publish }}
   pr-title:
     description: Validated title for the commit and pull request, or empty to use their defaults.
@@ -85,7 +104,7 @@ outputs:
     description: Bounded JSON array of redacted harness problems persisted in result.json.
     value: ${{ steps.run.outputs.harness-problems-json }}
   report-dir:
-    description: Local directory containing canonical `result.json` and `report.md` artifacts.
+    description: Local directory with `result.json` and `report.md`, or with only `result.json` after a refusal.
     value: ${{ steps.run.outputs.report-dir }}
   pr-number:
     description: Opened or reused pull request number, or empty.
@@ -109,3 +128,24 @@ runs:
         GH_TOKEN: ${{ inputs.github-token }}
         HOLD_INPUT: ${{ inputs.hold }}
       run: node "$GITHUB_ACTION_PATH/dispatch.mjs"
+
+    - name: Keep the recording with the pull request
+      if: ${{ !cancelled() && inputs.operation == 'publish' }}
+      continue-on-error: true
+      uses: $/.github/actions/publish-evidence
+      with:
+        pr-number: ${{ steps.run.outputs.pr-number }}
+        structured-output-artifact: ${{ inputs.structured-output-artifact }}
+        commit: ${{ inputs.commit }}
+        settings: ${{ inputs.evidence }}
+        github-token: ${{ inputs.github-token }}
+
+    - name: Upload canonical ad-hoc report and evidence artifact
+      if: ${{ !cancelled() && inputs.report-artifact != '' && steps.run.outputs.report-dir != '' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.report-artifact }}
+        path: ${{ steps.run.outputs.report-dir }}
+        retention-days: 7
+        if-no-files-found: error
+        overwrite: false

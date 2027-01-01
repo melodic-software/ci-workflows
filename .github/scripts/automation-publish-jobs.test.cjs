@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
+const { isDeepStrictEqual } = require("node:util");
 const vm = require("node:vm");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
@@ -24,10 +25,10 @@ const SPLITS = [
     publish: "publish-unblock",
     pushActivity: "unblock",
     pushIf:
-      "(needs.unblock-pr.outputs.has-structured-success == 'true' || (needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.has-structured-patch == 'true'))",
+      "(needs.unblock-pr.outputs.patch-rejected-reason != '' || needs.unblock-pr.outputs.has-structured-success == 'true' || (needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.has-structured-patch == 'true'))",
     pushOutputs: {
       "rejected-reason":
-        "steps.push.outputs.rejected-reason || needs.verify-unblock.outputs.rejected-reason",
+        "steps.push.outputs.rejected-reason || needs.unblock-pr.outputs.patch-rejected-reason",
       "head-sha": "steps.push.outputs.head-sha",
     },
     expectedHead: "needs.resolve-unblock.outputs.head-sha",
@@ -40,8 +41,12 @@ const SPLITS = [
     publish: "publish-tidying",
     pushActivity: "tidy-code",
     pushIf:
-      "needs.select-tidy-targets.outputs.can-publish == 'true' && needs.tidy-code.outputs.patch-artifact != ''",
-    pushOutputs: { branch: "branch", "rejected-reason": "rejected-reason" },
+      "needs.select-tidy-targets.outputs.can-publish == 'true' && (needs.tidy-code.outputs.patch-artifact != '' || needs.tidy-code.outputs.patch-rejected-reason != '')",
+    pushOutputs: {
+      branch: "branch",
+      "rejected-reason":
+        "steps.push.outputs.rejected-reason || needs.tidy-code.outputs.patch-rejected-reason",
+    },
     expectedHead: undefined,
     publishScripts: ["tidy:publish-result"],
   },
@@ -52,13 +57,91 @@ const SPLITS = [
     publish: "publish-simplification",
     pushActivity: "simplify-code",
     pushIf:
-      "needs.select-simplify-targets.outputs.can-publish == 'true' && needs.simplify-code.outputs.patch-artifact != ''",
+      "needs.select-simplify-targets.outputs.can-publish == 'true' && (needs.simplify-code.outputs.patch-artifact != '' || needs.simplify-code.outputs.patch-rejected-reason != '')",
     pushOutputs: { branch: "branch" },
     expectedHead:
       "needs.select-simplify-targets.outputs.pr-number != '' && needs.select-simplify-targets.outputs.head-sha || ''",
     publishScripts: ["simplify:publish-result"],
   },
 ];
+
+const AGENT_WORKFLOWS = [
+  "implement-work-item.yml",
+  "unblock-pull-request.yml",
+  "ad-hoc-agent.yml",
+  "review-pull-request.yml",
+];
+
+const JOB_PERMISSIONS = {
+  "implement-work-item.yml:select-work-slot": { contents: "read", "id-token": "write" },
+  "implement-work-item.yml:report-stopped-orders": {},
+  "implement-work-item.yml:implement-issue": { contents: "read" },
+  "implement-work-item.yml:push-work": { contents: "read", "id-token": "write" },
+  "implement-work-item.yml:publish-work": { contents: "read", "id-token": "write" },
+  "implement-work-item.yml:return-cancelled-work": { contents: "read", "id-token": "write" },
+  "unblock-pull-request.yml:resolve-pr": {
+    actions: "read",
+    contents: "read",
+    "pull-requests": "read",
+  },
+  "unblock-pull-request.yml:resolve-unblock": {
+    actions: "read",
+    checks: "read",
+    contents: "read",
+    "id-token": "write",
+    "pull-requests": "read",
+  },
+  "unblock-pull-request.yml:unblock-pr": { contents: "read" },
+  "unblock-pull-request.yml:push-unblock": { contents: "read", "id-token": "write" },
+  "unblock-pull-request.yml:publish-unblock": { contents: "read", "id-token": "write" },
+  "ad-hoc-agent.yml:verify-trigger": { actions: "read", contents: "read", issues: "read" },
+  "ad-hoc-agent.yml:resolve-ad-hoc": { contents: "read", issues: "read", "pull-requests": "read" },
+  "ad-hoc-agent.yml:stage-context-repos": { contents: "read", "id-token": "write" },
+  "ad-hoc-agent.yml:run-ad-hoc-agent": { contents: "read" },
+  "ad-hoc-agent.yml:push-ad-hoc-draft": { contents: "read", "id-token": "write" },
+  "ad-hoc-agent.yml:publish-ad-hoc-result": { contents: "read", "id-token": "write" },
+  "ad-hoc-agent.yml:report-outcome": { contents: "read" },
+  "review-pull-request.yml:resolve-pr-context": {
+    actions: "read",
+    checks: "read",
+    contents: "read",
+    issues: "read",
+    "pull-requests": "read",
+  },
+  "review-pull-request.yml:review-code": { contents: "read" },
+  "review-pull-request.yml:review-security": { contents: "read" },
+  "review-pull-request.yml:verify-spec": { contents: "read" },
+  "review-pull-request.yml:assess-merge-risk": { contents: "read" },
+  "review-pull-request.yml:publish-pipeline-verdict": {
+    actions: "read",
+    contents: "read",
+    "id-token": "write",
+    issues: "write",
+    "pull-requests": "write",
+  },
+  "review-pull-request.yml:collect-harness-problems": { contents: "read" },
+  "review-pull-request.yml:report-harness-problem": {
+    actions: "read",
+    contents: "read",
+    issues: "write",
+  },
+  "review-pull-request.yml:merge-pull-request": { contents: "read", "id-token": "write" },
+  "_partitioned-agent-stage.yml:run-primary": { contents: "read" },
+  "_partitioned-agent-stage.yml:select-fallback-partitions": { contents: "read" },
+  "_partitioned-agent-stage.yml:run-fallback": { contents: "read" },
+  "_unblock-resolve-pr.yml:resolve": { actions: "read", contents: "read", "pull-requests": "read" },
+  "verify-trigger.yml:verify-trigger": { actions: "read", contents: "read", issues: "read" },
+  "_resolve-pr-context.yml:resolve-pr-context": {
+    actions: "read",
+    checks: "read",
+    contents: "read",
+    issues: "read",
+    "pull-requests": "read",
+  },
+  "merge-pull-request.yml:merge-pull-request": { contents: "read", "id-token": "write" },
+  "_execute-agent.yml:run-agent": { contents: "read" },
+  "_report-ad-hoc-outcome.yml:report-ad-hoc-outcome": { contents: "read" },
+};
 
 const parsedFiles = new Map();
 
@@ -94,6 +177,39 @@ function expandStepsWithComposites(steps, seen = new Set()) {
 }
 
 const usesAction = (name) => (step) => step.uses?.includes(`/actions/${name}`);
+
+function readJobPermissions(files) {
+  const queue = [...files];
+  const permissions = {};
+  for (const file of queue) {
+    const workflow = loadWorkflow(file);
+    for (const [id, job] of Object.entries(workflow.jobs)) {
+      permissions[`${file}:${id}`] = job.permissions ?? workflow.permissions ?? null;
+      const [, called] = /^\$\/\.github\/workflows\/(.+)$/u.exec(job.uses ?? "") ?? [];
+      if (called && !queue.includes(called)) queue.push(called);
+    }
+  }
+  return permissions;
+}
+
+function describePermissionProblem(job, actual) {
+  const line = `"${job}": ${JSON.stringify(actual[job])},`;
+  if (!Object.hasOwn(actual, job)) {
+    return `${job}: the job is gone or renamed. Fix: remove or rename its entry in JOB_PERMISSIONS.`;
+  }
+  if (!Object.hasOwn(JOB_PERMISSIONS, job)) {
+    return `${job}: the job has no entry in JOB_PERMISSIONS. Fix: if the job needs each of these permissions, add this line: ${line}`;
+  }
+  return `${job}: the job has ${JSON.stringify(actual[job])}, but JOB_PERMISSIONS lists ${JSON.stringify(JOB_PERMISSIONS[job])}. Fix: undo the change in the workflow, or, if the job needs each of these permissions, change the entry to: ${line}`;
+}
+
+test("every job of the agent workflows and the workflows they call has exactly the permissions listed for it", () => {
+  const actual = readJobPermissions(AGENT_WORKFLOWS);
+  const problems = [...new Set([...Object.keys(actual), ...Object.keys(JOB_PERMISSIONS)])]
+    .filter((job) => !isDeepStrictEqual(actual[job], JOB_PERMISSIONS[job]))
+    .map((job) => describePermissionProblem(job, actual));
+  assert.equal(problems.length, 0, problems.join("\n"));
+});
 
 for (const split of SPLITS) {
   test(`${split.file} pushes in one job and writes comments and pull requests in the next`, () => {
@@ -139,7 +255,7 @@ for (const split of SPLITS) {
     for (const step of tokenSteps) {
       assert.equal(step.with["github-token"], expectedScriptToken, step.name);
     }
-    const scripts = tokenSteps.filter((step) => step.with.script).map((step) => step.with.script);
+    const scripts = tokenSteps.map((step) => step.with.operation).filter(Boolean);
     assert.deepEqual(scripts, split.publishScripts);
     assert.deepEqual(publishCaller.permissions, { contents: "read", "id-token": "write" });
     assert.deepEqual(push.permissions, publishCaller.permissions);
@@ -248,9 +364,9 @@ test("unblock resolves threads with the shared unblock job token and drops concu
   const { jobs } = wf;
   assert.equal(jobs["close-threads"], undefined);
   const step = jobs["push-unblock"].steps.find(({ id }) => id === "resolve-threads");
-  assert.equal(step.with.script, "unblock:resolve-threads");
+  assert.equal(step.with.operation, "unblock:resolve-threads");
   assert.equal(step.with["github-token"], MINT_TOKEN);
-  const action = loadAction("run-automation-script");
+  const action = loadAction("run-github-operation");
   for (const name of ["failed-thread-count", "resolved-thread-count", "resolved-threads-json"]) {
     assert.equal(action.outputs[name].value, `\${{ steps.js.outputs.${name} }}`);
   }
@@ -435,13 +551,13 @@ test("a rejected tidying patch counts toward the area's failure streak", async (
 test("publish-investigation publishes GitHub Issue Artifacts with zero branch pushes or pruning", () => {
   const { steps } = loadAction("publish-investigation").runs;
   const usesList = steps.map((step) => step.uses || "");
-  const scriptList = steps.map((step) => step.with?.script || "");
+  const operations = steps.map((step) => step.with?.operation || "");
   assert.ok(
     !usesList.some((uses) => uses.includes("publish-verified-commit")),
     "publish-investigation must not push investigation branches",
   );
   assert.ok(
-    !scriptList.includes("investigation:prune-branch"),
+    !operations.includes("investigation:prune-branch"),
     "publish-investigation must not prune retired investigation branches",
   );
 
@@ -504,7 +620,7 @@ test("a rejected work patch reaches the issue comment with its reason", async ()
   const { jobs } = loadWorkflow("implement-work-item.yml");
   assert.equal(
     jobs["push-work"].outputs["rejected-reason"],
-    `\${{ steps.push.outputs.rejected-reason }}`,
+    `\${{ steps.push.outputs.rejected-reason || needs.implement-issue.outputs.patch-rejected-reason }}`,
   );
   for (const [step, source] of [
     [stepById(jobs["publish-work"].steps, "publish"), "needs.push-work.outputs.rejected-reason"],
@@ -692,9 +808,9 @@ function listStepScopes() {
   return [...jobs, ...actions];
 }
 
-function listAutomationScriptReads({ label, scope, steps }) {
+function listOutputReads(action, { label, scope, steps }) {
   const ids = flattenSteps(steps)
-    .filter(({ id, uses }) => id && /run-automation-script(@|$)/.test(uses))
+    .filter(({ id, uses }) => id && uses === `$/.github/actions/${action}`)
     .map(({ id }) => id);
   const reads = JSON.stringify(scope).matchAll(/steps\.([\w-]+)\.outputs\.([\w-]+)/g);
   return [...reads]
@@ -702,12 +818,14 @@ function listAutomationScriptReads({ label, scope, steps }) {
     .map(([text, , output]) => ({ label: `${label}: ${text}`, output }));
 }
 
-test("every output read from run-automation-script is one it declares", () => {
-  const declared = loadAction("run-automation-script").outputs;
-  const reads = listStepScopes().flatMap(listAutomationScriptReads);
-  assert.ok(reads.length > 0);
-  assert.deepEqual(
-    reads.filter(({ output }) => !Object.hasOwn(declared, output)).map(({ label }) => label),
-    [],
-  );
-});
+for (const action of ["run-automation-script", "run-github-operation"]) {
+  test(`every output read from ${action} is one it declares`, () => {
+    const declared = loadAction(action).outputs;
+    const reads = listStepScopes().flatMap((scope) => listOutputReads(action, scope));
+    assert.ok(reads.length > 0);
+    assert.deepEqual(
+      reads.filter(({ output }) => !Object.hasOwn(declared, output)).map(({ label }) => label),
+      [],
+    );
+  });
+}

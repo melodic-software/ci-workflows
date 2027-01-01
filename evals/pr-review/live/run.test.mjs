@@ -280,6 +280,34 @@ test("both partitions of a split diff make one run", async (t) => {
   assert.deepEqual(row.scores, { judge: 1, location: 1 });
 });
 
+test("a run reports its longest pause over all partitions, in the log without the command", async (t) => {
+  const waitFor = (command, seconds) => {
+    const at = (after) => new Date(Date.now() + after * 1000).toISOString();
+    const call = { type: "tool_use", id: "a", name: "Bash", input: { command } };
+    const answer = { type: "tool_result", tool_use_id: "a" };
+    return [
+      { timestamp: at(0), message: { content: [call] } },
+      { timestamp: at(seconds), message: { content: [answer] } },
+    ];
+  };
+  const second = { ...PASS.output, partition_id: "partition-02" };
+  const lane = setUp(
+    t,
+    {
+      "code-review:clean-01": [{ ...PASS, transcript: waitFor("ls", 1000) }],
+      "code-review:clean-02": [{ output: second, transcript: waitFor("npm test", 6000) }],
+    },
+    { partitionsOf: () => ["01", "02"] },
+  );
+  const printed = [];
+  await lane.run({ cases: ["clean"] }, { print: (text) => printed.push(text) });
+  const [{ longestPause }] = lane.results();
+  assert.equal(longestPause.command, "npm test");
+  assert.ok(longestPause.seconds > 5000, `${longestPause.seconds} s`);
+  assert.equal(printed.length, 1);
+  assert.match(printed[0], /^clean, run 1: scored, \d+ s, 4 turns, longest pause \d+ s \(Bash\)$/u);
+});
+
 test("the model's own failures score 0 without a retry", async (t) => {
   for (const failureClass of ["schema-invalid", "max-turns", "timeout", ""]) {
     const lane = setUp(t, plan([{ failureClass }], [{ failureClass }]));

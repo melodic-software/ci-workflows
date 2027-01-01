@@ -6,7 +6,6 @@ import {
   createBaseFileReader,
   isSameContent,
   repoPrefix,
-  SKIP_DIRS_PATTERN,
 } from "./git-snapshots.mjs";
 import { parseManifest } from "./json-config.mjs";
 import {
@@ -89,13 +88,15 @@ function withoutCodeOfRemovedPackage(configs, pkg) {
   return isRemoved ? configs.filter(({ name }) => !CODE_CONFIG_PATTERN.test(name)) : configs;
 }
 
-function openKnipBase(rootDir, { resolvedBaseRef }) {
+function openKnipBase(rootDir, { resolvedBaseRef, diffBaseRef }) {
   const prefix = repoPrefix(rootDir);
   const reader = createBaseFileReader(rootDir, resolvedBaseRef);
+  const mergeBaseReader = createBaseFileReader(rootDir, diffBaseRef);
   const pathOnBase = (folder, name) => `${prefix ?? ""}${path.posix.join(folder, name)}`;
   return {
     prefix,
     read: (folder, name) => reader.read(pathOnBase(folder, name)),
+    readAtMergeBase: (folder, name) => mergeBaseReader.read(pathOnBase(folder, name)),
     load: (folders) =>
       reader.load(
         folders.flatMap((folder) =>
@@ -104,6 +105,9 @@ function openKnipBase(rootDir, { resolvedBaseRef }) {
       ),
   };
 }
+
+const unlessOnlyBaseChanged = (head, onBase, readAtMergeBase) =>
+  isSameContent(head, onBase) || !isSameContent(head, readAtMergeBase()) ? onBase : head;
 
 export function compareKnipConfig(
   rootDir,
@@ -128,12 +132,17 @@ export function compareKnipConfig(
   if (isAnyPartLinked(rootDir, base.prefix, folder))
     return refuse("the checked folder is reached through a symbolic link. Fix: pass its real path");
   base.load([folderOnBase]);
+  const readAtMergeBase = (name) => base.readAtMergeBase(folderOnBase, name);
   const read = (name) => ({
     name,
     head: workingFile(rootDir, path.posix.join(folder, name)),
     base: base.read(folderOnBase, name),
   });
-  const configs = KNIP_CONFIG_FILES.map(read);
+  const configs = KNIP_CONFIG_FILES.map(read).map(({ name, head, base: onBase }) => ({
+    name,
+    head,
+    base: unlessOnlyBaseChanged(head, onBase, () => readAtMergeBase(name)),
+  }));
   const pkg = read("package.json");
   const differing = configs.filter(({ head, base }) => !isSameContent(head, base));
   const irregular = [...differing, pkg].filter(
@@ -150,12 +159,16 @@ export function compareKnipConfig(
       `this change edits ${listNames(editedCode)}, and knip would run that code to judge the change it is part of. ${USE_JSON_CONFIG}`,
     );
   }
+  const fieldOnBase = (field) =>
+    unlessOnlyBaseChanged(packageField(pkg.head, field), packageField(pkg.base, field), () =>
+      packageField(readAtMergeBase("package.json"), field),
+    );
   const headField = packageField(pkg.head, "knip");
   if (headField === null) return refuse("package.json is not valid JSON. Fix: correct it");
   const usesCode = configs.some(
     ({ name, head }) => head !== null && CODE_CONFIG_PATTERN.test(name),
   );
-  if (usesCode && packageField(pkg.head, "type") !== packageField(pkg.base, "type")) {
+  if (usesCode && packageField(pkg.head, "type") !== fieldOnBase("type")) {
     return refuse(
       `this change edits the type field of package.json, which decides how the code of the knip configuration loads. ${USE_JSON_CONFIG}`,
     );
@@ -165,7 +178,7 @@ export function compareKnipConfig(
       `the knip configuration imports modules, and an edit of those would go unseen. ${USE_JSON_CONFIG}`,
     );
   }
-  const baseField = packageField(pkg.base, "knip");
+  const baseField = fieldOnBase("knip");
   const comparable = withoutCodeOfRemovedPackage(differing, pkg);
   const edited = comparable.map(({ name, base }) => ({ file: name, name, content: base }));
   if (headField !== baseField) edited.push(...restoreKnipField(pkg, baseField, configs));
@@ -210,11 +223,10 @@ function listFoldersWithoutTheirPackage(rootDir, snapshot) {
     .filter((folder) => isRealFolder(rootDir, folder));
 }
 
-export const movedManifests = ({ renames }) =>
+export const movedManifests = ({ renames, isSkipped }) =>
   [...renames].filter(
     ([former, current]) =>
-      [former, current].every((file) => MANIFEST_PATTERN.test(file)) &&
-      !SKIP_DIRS_PATTERN.test(current),
+      [former, current].every((file) => MANIFEST_PATTERN.test(file)) && !isSkipped(current),
   );
 
 export function listFormerFolders({ rootDir, snapshot }, base = undefined) {

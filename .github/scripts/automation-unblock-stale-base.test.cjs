@@ -271,7 +271,7 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
     "automation-unblock-ops.mjs",
   );
   const { dispatchAutomationScript } = await loadEsm(
-    "../actions/run-automation-script/dispatch.mjs",
+    "../actions/run-github-operation/dispatch.mjs",
   );
 
   for (const [label, overrides, [eligible, evalStatus, shouldEscalate, shouldPublish]] of [

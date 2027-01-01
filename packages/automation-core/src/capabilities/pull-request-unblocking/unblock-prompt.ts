@@ -22,6 +22,7 @@ export interface UnblockPromptInput {
   readonly failingChecks: readonly NormalizedFailingCheck[];
   readonly unresolvedThreadNotes?: readonly string[];
   readonly extraContext?: string;
+  readonly rejectionComment?: string;
   readonly maxBytes?: number;
 }
 
@@ -60,6 +61,16 @@ export function buildUnblockPrompt(input: UnblockPromptInput): UnblockPromptArti
     `Unblock pull request #${input.snapshot.number} at HEAD ${sanitizeInlineText(input.snapshot.headSha)} (base: ${sanitizeInlineText(input.snapshot.baseRef)}, mode: ${input.targetMode}).`,
   ];
 
+  if (input.rejectionComment !== undefined) {
+    sections.push(
+      `## Decision of a maintainer\nA maintainer rejected the merge with the comment below. It is the finding to solve; the other findings and threads of the review are advisory.\n\n${input.rejectionComment}`,
+    );
+  }
+
+  if (input.extraContext !== undefined && input.extraContext.trim().length > 0) {
+    sections.push(`## Notes\n${sanitizeMultilineText(input.extraContext)}`);
+  }
+
   if (input.unresolvedThreadNotes !== undefined && input.unresolvedThreadNotes.length > 0) {
     const items = input.unresolvedThreadNotes.map((note) => `- ${sanitizeInlineText(note)}`);
     sections.push(`## Unresolved review threads\n${items.join("\n")}`);
@@ -75,10 +86,6 @@ export function buildUnblockPrompt(input: UnblockPromptInput): UnblockPromptArti
     sections.push(
       `## Failing check: ${sanitizeInlineText(check.name)}${sourceSuffix}\n\`\`\`\n${logBlock}\n\`\`\``,
     );
-  }
-
-  if (input.extraContext !== undefined && input.extraContext.trim().length > 0) {
-    sections.push(`## Notes\n${sanitizeMultilineText(input.extraContext)}`);
   }
 
   const rawPrompt = sections.join("\n\n");

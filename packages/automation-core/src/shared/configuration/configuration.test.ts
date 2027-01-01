@@ -72,14 +72,13 @@ test("canonical defaults use automation.json and never default any stage to fast
   assert.equal(overridden.stages["merge-risk"]?.semanticClassifier?.mode, "off");
 });
 
-test("switches share one canonical 10-switch catalog without legacy aliases", () => {
+test("switches share one canonical 9-switch catalog without legacy aliases", () => {
   assert.equal(CONFIGURATION_SWITCHES, KERNEL_CONFIGURATION_SWITCHES);
   assert.equal(ROOT_CONFIGURATION_SWITCHES, KERNEL_CONFIGURATION_SWITCHES);
   assert.deepEqual(CONFIGURATION_SWITCH_NAMES, [
     "AUTOMATION_LANES_ENABLED",
     "AUTOMATION_LANES_REPO_ENABLED",
     "DEPENDABOT_REVIEW_ENABLED",
-    "QUEUE_REUSE_ENABLED",
     "METERED_API_KEYS_ENABLED",
     "PR_REVIEW_DISABLED",
     "SECURITY_REVIEW_DISABLED",
@@ -100,7 +99,6 @@ test("switches honor canonical exact true matching and fail-closed defaults", ()
   assert.equal(defaultSwitches.automationLanesEnabled, false);
   assert.equal(defaultSwitches.automationLanesRepoEnabled, false);
   assert.equal(defaultSwitches.dependabotReviewEnabled, false);
-  assert.equal(defaultSwitches.queueReuseEnabled, false);
   assert.equal(defaultSwitches.meteredApiKeysEnabled, false);
   assert.equal(defaultSwitches.prReviewDisabled, false);
   assert.equal(defaultSwitches.securityReviewDisabled, false);
@@ -115,7 +113,6 @@ test("switches honor canonical exact true matching and fail-closed defaults", ()
     AUTOMATION_LANES_ENABLED: "true",
     AUTOMATION_LANES_REPO_ENABLED: "true",
     DEPENDABOT_REVIEW_ENABLED: "true",
-    QUEUE_REUSE_ENABLED: "true",
     METERED_API_KEYS_ENABLED: "true",
     PR_REVIEW_DISABLED: "true",
     SECURITY_REVIEW_DISABLED: "true",
@@ -126,7 +123,6 @@ test("switches honor canonical exact true matching and fail-closed defaults", ()
   assert.equal(canonicalEnabled.automationLanesEnabled, true);
   assert.equal(canonicalEnabled.automationLanesRepoEnabled, true);
   assert.equal(canonicalEnabled.dependabotReviewEnabled, true);
-  assert.equal(canonicalEnabled.queueReuseEnabled, true);
   assert.equal(canonicalEnabled.meteredApiKeysEnabled, true);
   assert.equal(canonicalEnabled.prReviewDisabled, true);
   assert.equal(canonicalEnabled.securityReviewDisabled, true);
@@ -140,15 +136,12 @@ test("switches honor canonical exact true matching and fail-closed defaults", ()
   const nonTrueIgnored = resolveEffectiveSwitches({
     AUTOMATION_LANES_ENABLED: "1",
     DEPENDABOT_REVIEW_ENABLED: "yes",
-    QUEUE_REUSE_ENABLED: "false",
     METERED_API_KEYS_ENABLED: "false",
   });
   assert.equal(nonTrueIgnored.automationLanesEnabled, false);
   assert.equal(nonTrueIgnored.dependabotReviewEnabled, false);
-  assert.equal(nonTrueIgnored.queueReuseEnabled, false);
   assert.equal(nonTrueIgnored.meteredApiKeysEnabled, false);
   assert.equal(nonTrueIgnored.resolvedFrom.DEPENDABOT_REVIEW_ENABLED, "canonical");
-  assert.equal(nonTrueIgnored.resolvedFrom.QUEUE_REUSE_ENABLED, "canonical");
   assert.equal(nonTrueIgnored.resolvedFrom.METERED_API_KEYS_ENABLED, "canonical");
 });
 
@@ -171,7 +164,7 @@ test("loader parses canonical automation.json matching kernel ResolvedAutomation
         customChecks: [{ id: "smoke", command: "npm run smoke" }],
         statefulVerification: { command: "npm run verify:tui", mode: "tui", seedFlag: "--seed" },
       },
-      stages: { specVerify: { mode: "enforcing", skipPaths: ["README.md"] } },
+      stages: { specVerify: { mode: "enforcing" } },
       "x-customVendor": { enabled: true },
     },
   });

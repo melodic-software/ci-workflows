@@ -5,7 +5,7 @@ import { STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
 import { CHECK_TOGGLES } from "./check-defaults.ts";
-import { listEntries, MODES_BY_STRICTNESS } from "./strictest-settings.ts";
+import { MODES_BY_STRICTNESS } from "./strictest-settings.ts";
 import { listUnexplainedSwitches } from "./unexplained-switches.ts";
 
 export type CheckMode = (typeof MODES_BY_STRICTNESS)[number];
@@ -16,7 +16,7 @@ const VALID_MODES = new Set<CheckMode>(MODES_BY_STRICTNESS);
 const FORBIDDEN_KEYS = new Set(["token", "github-token", "gh-token"]);
 const VALID_COMMENT_LINT_SCOPES = new Set(["diff", "repo"]);
 
-export const BASE_MARKDOWN_GLOB = "**/*.md";
+export const BASE_MARKDOWN_GLOB = "**/*.md **/*.markdown";
 export const DEFAULT_TYPOS_PATHS = ".";
 
 function camelToKebab(name: string): string {
@@ -56,6 +56,7 @@ const TOOL_MAP_ALIASES: Readonly<Record<string, string>> = {
 };
 
 const CALLER_ONLY_OPTIONS: ReadonlySet<string> = new Set([
+  "comment-hygiene-exclude",
   "managed-files-guard",
   "managed-files-guard-standards-ref",
   "max-file-lines",
@@ -271,12 +272,7 @@ export function extractRepositoryLayer(
   );
   const layer: Record<string, unknown> = Object.fromEntries(ownSettings);
   const policyExclude = commentPolicyExclude(doc);
-  if (policyExclude === undefined) return layer;
-  const ownExclude = layer["comment-hygiene-exclude"];
-  layer["comment-hygiene-exclude"] =
-    Array.isArray(policyExclude) && typeof ownExclude === "string"
-      ? [...policyExclude, ...listEntries(ownExclude)]
-      : policyExclude;
+  if (policyExclude !== undefined) layer["comment-hygiene-exclude"] = policyExclude;
   return layer;
 }
 

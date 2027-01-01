@@ -144,7 +144,6 @@ test("file-dead-links update-rollup.sh names the fix and what is not a fix, with
           CALLS: calls,
           GH_TOKEN: "unused",
           GITHUB_REPOSITORY: "melodic-software/target",
-          WORK_STATUS_FIELD_NAME: "",
           DEMOTION_PATH: demotionUrl,
           LINKS: JSON.stringify([
             {
@@ -157,6 +156,10 @@ test("file-dead-links update-rollup.sh names the fix and what is not a fix, with
       },
     );
     const issue = fs.readFileSync(calls, "utf8");
+    assert.match(
+      issue,
+      /rollup -->\n\n## Goal\n\nEvery link in this repository leads to a live source/u,
+    );
     assert.match(issue, /`https:\/\/example\.com\/gone`, status 404: `a\.md` line 3/u);
     assert.match(issue, /^Fix: .*live source.*\.lycheeignore.* Not a fix: .*closing this issue/mu);
     assert.equal(issue.includes("(https://example.com/demotion)"), demotionUrl !== "");
@@ -187,8 +190,6 @@ test("file-dead-links update-rollup.sh states a fix for each step that GitHub re
     assert.equal(status, 1);
     return stdout;
   };
-  const opensIssue = '*"-f title="*) echo 7 ;;';
-  const namesField = `*graphql*) echo '{"data":{"repository":{"issueFields":{"nodes":[{"name":"Work status","fullDatabaseId":5}]}}}}' ;;`;
   assert.match(
     failWhen("*--paginate*) exit 1 ;;"),
     /::error::.*nothing was written.* Fix: .* Not a fix: /u,
@@ -197,10 +198,57 @@ test("file-dead-links update-rollup.sh states a fix for each step that GitHub re
     failWhen('*"-f title="*) echo oops ;;'),
     /::error::.*no issue number.* Fix: .* Not a fix: /u,
   );
-  assert.match(
-    failWhen(`${opensIssue}\n${namesField}\n*issue-field-values*) exit 1 ;;`),
-    /::error::.*#7 .*Work status could not be set.* Fix: .* Not a fix: /u,
+});
+
+function recordRollupCalls(listing) {
+  const dir = makeTemporaryDirectory("dead-links-calls-");
+  const calls = path.join(dir, "calls");
+  fs.writeFileSync(
+    path.join(dir, "gh"),
+    `#!/usr/bin/env bash
+printf '%s\\0' "$*" >>"$CALLS"
+case "$*" in
+*--paginate*) printf '%s' "$LISTING" ;;
+*"-f title="*) echo 7 ;;
+esac
+`,
+    { mode: 0o755 },
   );
+  execFileSync("bash", [path.join(REPO_ROOT, ".github/actions/file-dead-links/update-rollup.sh")], {
+    env: {
+      PATH: `${dir}:${process.env.PATH}`,
+      CALLS: calls,
+      LISTING: listing,
+      GH_TOKEN: "unused",
+      GITHUB_REPOSITORY: "melodic-software/target",
+      LINKS: JSON.stringify([{ url: "https://example.com/gone", locations: [] }]),
+    },
+  });
+  return fs.readFileSync(calls, "utf8").split("\0").filter(Boolean);
+}
+
+test("file-dead-links update-rollup.sh opens the issue without reading or writing an issue field", () => {
+  const [list, create, label, ...rest] = recordRollupCalls("");
+  assert.match(list, /^api --paginate repos\/melodic-software\/target\/issues\?/u);
+  assert.match(
+    create,
+    /^api -X POST repos\/melodic-software\/target\/issues -f type=Task -f title=Dead links found by the online link check -f body=<!-- link-check-dead-pointer rollup -->/u,
+  );
+  assert.equal(
+    label,
+    "api -X POST repos/melodic-software/target/issues/7/labels -f labels[]=recurring",
+  );
+  assert.deepEqual(rest, []);
+});
+
+test("file-dead-links update-rollup.sh rewrites an open issue and reopens a closed one", () => {
+  const patch = "api -X PATCH repos/melodic-software/target/issues/4 ";
+  const [, rewrite, ...afterRewrite] = recordRollupCalls("4 open none\n");
+  assert.ok(rewrite.startsWith(`${patch}-f body=`));
+  assert.deepEqual(afterRewrite, []);
+  const [, reopen, ...afterReopen] = recordRollupCalls("4 closed completed\n");
+  assert.ok(reopen.startsWith(`${patch}-f state=open -f body=`));
+  assert.deepEqual(afterReopen, []);
 });
 
 test("label-outside-actor shouldProcessEvent replaces workflow fromJSON expression cleanly", async () => {
@@ -294,6 +342,12 @@ test("file-recurring-issues files due items and skips covered or future rows", a
   assert.equal(byId.get("audit-a")?.outcome, "filed");
   assert.equal(byId.get("audit-a")?.issue, 42);
   assert.equal(byId.get("audit-b")?.outcome, "not-due");
+  const { body } = calls.find(({ method }) => method === "POST");
+  assert.match(
+    body.body,
+    /^## Goal\n\nThe recurring check "Audit A" .+2026-12-01.+\n\n## Context\n\n/u,
+  );
+  assert.match(body.body, /^<!-- recurring-schedule id=audit-a -->$/mu);
 });
 
 test("file-recurring-issues supports per-row, schedule-level, and workflow-input digest mode with zero GitHub API calls", async () => {

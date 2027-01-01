@@ -35,6 +35,7 @@ name="${ARTIFACT_NAME:?publish-github-artifact: ARTIFACT_NAME is required}"
 body_file="${ARTIFACT_BODY_FILE:?publish-github-artifact: ARTIFACT_BODY_FILE is required}"
 artifact_type="${ARTIFACT_TYPE:-}"
 commit="${ARTIFACT_COMMIT:-}"
+unassociated="${ARTIFACT_UNASSOCIATED:-false}"
 repo="${ARTIFACT_REPOSITORY:-}"
 gh_bin="${GH_BIN:-gh}"
 
@@ -67,7 +68,15 @@ case "$kind" in
     fi
     cmd=("$gh_bin" pr-artifact publish "$target" --name "$name" --body-file "$body_file")
     [[ -n "$artifact_type" ]] && cmd+=(--type "$artifact_type")
-    [[ -n "$commit" ]] && cmd+=(--commit "$commit")
+    if [[ "$unassociated" == "true" ]]; then
+      if [[ -n "$commit" ]]; then
+        echo "publish-github-artifact: ARTIFACT_UNASSOCIATED excludes ARTIFACT_COMMIT" >&2
+        exit 2
+      fi
+      cmd+=(--commit "")
+    elif [[ -n "$commit" ]]; then
+      cmd+=(--commit "$commit")
+    fi
     [[ -n "$repo" ]] && cmd+=(-R "$repo")
     ;;
   issue)

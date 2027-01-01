@@ -2,6 +2,7 @@ import { collectSecretValues } from "#shared/secrets/index.ts";
 
 import { createLiveLogCollector, type LiveLogCollector } from "../live-log.ts";
 import { scrubCredentials } from "../security.ts";
+import { resolveMaxOutputBytes } from "../transport.ts";
 import type { ExecutionContext, ExecutionMiddleware } from "./types.ts";
 
 function collectAllSecrets(ctx: ExecutionContext): readonly string[] {
@@ -23,11 +24,19 @@ function attachLiveLogCollector(ctx: ExecutionContext): LiveLogCollector | undef
     write: ctx.liveLog ? (ctx.liveLogWriter ?? ((text) => process.stdout.write(text))) : undefined,
   });
   const existingOnLine = ctx.transportRequest.onStdoutLine;
+  let bytesLeft = resolveMaxOutputBytes(ctx.transportRequest.maxOutputBytes);
+  let logFailed = false;
   ctx.transportRequest = Object.freeze({
     ...ctx.transportRequest,
     onStdoutLine: (line: string) => {
       existingOnLine?.(line);
-      collector.onLine(line);
+      bytesLeft -= Buffer.byteLength(line);
+      if (bytesLeft < 0 || logFailed) return;
+      try {
+        collector.onLine(line);
+      } catch {
+        logFailed = true;
+      }
     },
   });
   return collector;

@@ -14,12 +14,7 @@ function makeInvocation(workingDir: string, overrides?: Partial<AgentInvocation>
     model: TEST_MODELS.claude,
     maxTurns: 10,
     allowedTools: ["read", "search"],
-    sandbox: {
-      workspaceDir: workingDir,
-      allowNetworkHosts: ["api.anthropic.com"],
-      readOnlyPaths: [],
-      mode: "external",
-    },
+    sandbox: { workspaceDir: workingDir, readOnlyPaths: [], mode: "external" },
     traceparent: "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01",
     credential: {
       provider: "oidc-token-broker",

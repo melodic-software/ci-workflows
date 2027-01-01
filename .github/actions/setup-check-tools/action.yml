@@ -1,0 +1,51 @@
+name: Setup Check Tools
+description: >-
+  Give an agent the tools, versions and settings of the shared checks from the
+  one list in melodic-software/standards, before its sandbox starts. A tool that
+  cannot be installed stops nothing: the prompt and the result of the run name it.
+  A tool that has no build for the machine is only a notice in the log.
+
+inputs:
+  part:
+    description: >-
+      `system-packages` installs the packages that need sudo, so use it before
+      sudo is removed. `tools` installs the tools and fetches the history that the
+      checks compare with; use setup-uv before it. `git-hooks` names an author for commits, runs `lefthook
+      install` in a bwrap sandbox and keeps only the hooks of a commit, because
+      git would run any other hook of the checkout outside the sandbox of the
+      agent; use it as the last step before the agent.
+    required: false
+    default: tools
+  base-ref:
+    description: Branch that the checks compare with; the default branch when it is empty or not on origin.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Find the standards checkout of this job
+      id: standards
+      shell: bash
+      env:
+        STANDARDS_REF: main
+        CHECKOUT: "true"
+      run: bash "$GITHUB_ACTION_PATH/../download-standards/run.sh"
+
+    - name: Install
+      continue-on-error: true
+      shell: bash
+      env:
+        PART: ${{ inputs.part }}
+        STANDARDS_CHECKOUT: ${{ steps.standards.outputs.path }}
+      run: bash "$GITHUB_ACTION_PATH/install.sh" "$PART"
+
+    - name: Fetch the history back to the merge base
+      if: ${{ inputs.part == 'tools' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        BASE_REF: ${{ inputs.base-ref }}
+        FETCH_TOKEN: ${{ github.token }}
+        STANDARDS_CHECKOUT: ${{ steps.standards.outputs.path }}
+      run: bash "$GITHUB_ACTION_PATH/install.sh" history

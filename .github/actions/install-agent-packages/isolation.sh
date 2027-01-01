@@ -14,7 +14,7 @@ stop() {
 }
 
 isolate() {
-  # shellcheck disable=SC2034 # false-positive: npm.sh and nuget.sh, which source this file, read it
+  # shellcheck disable=SC2034 # false-positive: the scripts that source this file read it
   isolated=(env -i "PATH=$PATH" "HOME=$home" "TMPDIR=$home" timeout --kill-after=10 "$1"
     bwrap --die-with-parent --ro-bind / / --dev /dev --ro-bind-try /dev/shm /dev/shm
     --bind "$home" "$home" "${@:2}")
