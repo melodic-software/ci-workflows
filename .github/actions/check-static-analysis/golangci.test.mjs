@@ -172,7 +172,7 @@ function golangciRun(baseFiles, changedFiles, rootOf = (dir) => dir) {
 const golangciAfter = (...change) => golangciRun(...change).result;
 
 const complexFunction = (complexity, name = "Step") =>
-  `// finding gocyclo cyclomatic complexity ${String(complexity)} of func \`${name}\` is high (> 15)\nfunc ${name}() {}`;
+  `// finding gocognit cognitive complexity ${String(complexity)} of func \`${name}\` is high (> 15)\nfunc ${name}() {}`;
 const UNUSED = "// finding unused func Step is unused";
 const GO_MOD = { "go.mod": "module example.com/demo\n" };
 
@@ -189,9 +189,9 @@ for (const [layout, moduleDir] of [
       { [file]: `package internal\n${complexFunction(17)}\n` },
     );
     assert.equal(result.ok, false);
-    assert.deepEqual(blockedPaths(result), [[file, "gocyclo"]]);
+    assert.deepEqual(blockedPaths(result), [[file, "gocognit"]]);
     assert.ok(
-      result.remedy.includes(`  ${file} [gocyclo]: 0 before, 1 now`),
+      result.remedy.includes(`  ${file} [gocognit]: 0 before, 1 now`),
       result.remedy.join("\n"),
     );
   });
@@ -245,7 +245,7 @@ for (const [change, current, before, now, risen] of [
       [risen],
     );
     assert.ok(
-      result.remedy.includes(`  main.go:${String(risen)} [gocyclo]: ${before} before, ${now} now`),
+      result.remedy.includes(`  main.go:${String(risen)} [gocognit]: ${before} before, ${now} now`),
       result.remedy.join("\n"),
     );
   });
@@ -265,41 +265,21 @@ test("golangci blocks an old function that grew while it moved to another file",
     { "main.go": "package main\n", "part.go": withFunctions(complexFunction(31)) },
   );
   assert.ok(
-    result.remedy.includes("  part.go:3 [gocyclo]: Step was 30 before, Step is 31 now"),
+    result.remedy.includes("  part.go:3 [gocognit]: Step was 30 before, Step is 31 now"),
     result.remedy.join("\n"),
   );
 });
 
-test("golangci compares the cognitive complexity of a function with the base branch", () => {
-  const withComplexity = (complexity) =>
-    withFunctions(
-      `// finding gocognit cognitive complexity ${String(complexity)} of func \`(*Tree).Walk\` is high (> 15)`,
-    );
-  const changeFrom30To = (complexity) =>
-    golangciAfter(
-      { ...GO_MOD, "main.go": withComplexity(30) },
-      { "main.go": withComplexity(complexity) },
-    );
-  assert.equal(changeFrom30To(29).ok, true);
-  assert.ok(
-    changeFrom30To(31).remedy.includes(
-      "  main.go:3 [gocognit]: (*Tree).Walk was 30 before, (*Tree).Walk is 31 now",
-    ),
+test("golangci fails on a gocognit finding whose value it cannot read", () => {
+  assert.throws(
+    () =>
+      golangciAfter(
+        { ...GO_MOD, "main.go": "package main\n" },
+        { "main.go": "package main\n// finding gocognit Step is too complex\nfunc Step() {}\n" },
+      ),
+    /cannot read the function and its complexity.*Fix: .*Not a fix: /u,
   );
 });
-
-for (const linter of ["gocyclo", "gocognit"]) {
-  test(`golangci fails on a ${linter} finding whose value it cannot read`, () => {
-    assert.throws(
-      () =>
-        golangciAfter(
-          { ...GO_MOD, "main.go": "package main\n" },
-          { "main.go": `package main\n// finding ${linter} Step is too complex\nfunc Step() {}\n` },
-        ),
-      /cannot read the function and its complexity.*Fix: .*Not a fix: /u,
-    );
-  });
-}
 
 test("golangci blocks the fourth identical finding in a file", () => {
   const withErrors = (count) => `package main\n${`${UNCHECKED_ERROR}\n`.repeat(count)}`;
@@ -336,7 +316,7 @@ test("golangci scans a changed file only in its nearest module", () => {
     },
     { "a/a.go": `package a\n${complexFunction(17)}\n` },
   );
-  assert.deepEqual(blockedPaths(result), [["a/a.go", "gocyclo"]]);
+  assert.deepEqual(blockedPaths(result), [["a/a.go", "gocognit"]]);
 });
 
 test("golangci counts every finding on a line that has several", () => {
@@ -384,8 +364,8 @@ test("golangci scans the whole base module before it blocks", () => {
     { "a/a.go": `package a\n${complexFunction(21)}\n${complexFunction(17)}\n` },
   );
   assert.deepEqual(blockedPaths(result), [
-    ["a/a.go", "gocyclo"],
-    ["a/a.go", "gocyclo"],
+    ["a/a.go", "gocognit"],
+    ["a/a.go", "gocognit"],
   ]);
   assert.deepEqual(baseScans, [["./a"], EVERY_PACKAGE]);
 });
@@ -407,8 +387,8 @@ for (const [change, apply] of [
         { [file]: `${old}${complexFunction(17, "Added")}\n`, [ignored]: apply },
       );
       assert.deepEqual(blockedPaths(result), [
-        [file, "gocyclo"],
-        [file, "gocyclo"],
+        [file, "gocognit"],
+        [file, "gocognit"],
       ]);
     }
   });
@@ -420,7 +400,7 @@ test("golangci blocks a complex function moved out of a directory that Go ignore
     { ...GO_MOD, "a/a.go": "package a\n", "_old/x.go": content },
     { "_old/x.go": null, "a/x.go": content },
   );
-  assert.deepEqual(blockedPaths(result), [["a/x.go", "gocyclo"]]);
+  assert.deepEqual(blockedPaths(result), [["a/x.go", "gocognit"]]);
 });
 
 test("golangci scans the whole base module when no compared package exists there for this platform", () => {
@@ -458,7 +438,7 @@ test("golangci passes a renamed file and blocks what the rename adds", () => {
     "old.go": null,
     "new.go": `${original}${complexFunction(17, "Added")}\n`,
   });
-  assert.ok(worse.remedy.includes("  new.go [gocyclo]: 1 before, 2 now"), worse.remedy.join("\n"));
+  assert.ok(worse.remedy.includes("  new.go [gocognit]: 1 before, 2 now"), worse.remedy.join("\n"));
 });
 
 test("golangci passes a function moved unchanged to its own file and blocks what is added beside it", () => {
@@ -472,7 +452,7 @@ test("golangci passes a function moved unchanged to its own file and blocks what
     "big.go": `package main\n${FILLER}${complexFunction(17, "Added")}\n`,
     ...moved,
   });
-  assert.deepEqual(blockedPaths(swapped), [["big.go", "gocyclo"]]);
+  assert.deepEqual(blockedPaths(swapped), [["big.go", "gocognit"]]);
 });
 
 test("golangci blocks a finding that the change causes in an unchanged file", () => {
@@ -480,7 +460,7 @@ test("golangci blocks a finding that the change causes in an unchanged file", ()
     { ...GO_MOD, "gen.go": "package main\n", "main.go": "package main\n" },
     { "main.go": `package main\n//line gen.go:1\n${complexFunction(21)}\n` },
   );
-  assert.deepEqual(blockedPaths(result), [["gen.go", "gocyclo"]]);
+  assert.deepEqual(blockedPaths(result), [["gen.go", "gocognit"]]);
 });
 
 test("golangci fails on a finding outside its module", () => {
@@ -528,7 +508,7 @@ test("golangci names files relative to a root reached through a symbolic link", 
         return link;
       },
     );
-    assert.deepEqual(blockedPaths(result), [["main.go", "gocyclo"]]);
+    assert.deepEqual(blockedPaths(result), [["main.go", "gocognit"]]);
   } finally {
     fs.rmSync(linkParent, { recursive: true, force: true });
   }
