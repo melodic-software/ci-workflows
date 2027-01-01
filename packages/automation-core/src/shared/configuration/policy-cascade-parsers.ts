@@ -1,4 +1,5 @@
 import { readOptionalStringArray } from "./list-readers.ts";
+import { DEFAULT_REVIEW_POLICY } from "./review-policy.ts";
 import type {
   PolicyCascadeConfig,
   Rejection,
@@ -52,7 +53,7 @@ export const DEFAULT_POLICY_CASCADE_CONFIG: PolicyCascadeConfig = Object.freeze(
 export const DEFAULT_SEMANTIC_CLASSIFIER_CONFIG: SemanticClassifierConfig = Object.freeze({
   enabled: true,
   mode: "enforcing",
-  confidenceThreshold: 0.7,
+  confidenceThreshold: DEFAULT_REVIEW_POLICY.riskConfidence,
   allowScopeDeltaCarryForward: true,
 });
 

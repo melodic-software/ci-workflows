@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import process from "node:process";
 
 import { isPostContextReviewJob } from "#automation-core/code-hosting";
+import { DEFAULT_REVIEW_POLICY } from "#automation-core/config";
 
 import { matchesReferencedWorkflow, SHARED_REVIEW } from "../_review-verdict/pass-file.mjs";
 import { readAll } from "./eligibility.mjs";
@@ -24,7 +25,6 @@ const {
 
 const PAGE_SIZE = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
-export const DAILY_HEAD_LIMIT = 30;
 
 /** @param {string} reason @returns {Stop} */
 const stop = (reason) => ({ proceed: false, reason });
@@ -93,13 +93,13 @@ async function hasStartedReview({ request, repository, run }) {
 /** @param {Reader & { runs: WorkflowRun[] }} params */
 async function isBelowDailyLimit({ request, repository, runs }) {
   const heads = new Set(runs.map((run) => run.display_title));
-  if (heads.size < DAILY_HEAD_LIMIT) return true;
+  if (heads.size < DEFAULT_REVIEW_POLICY.dependabotReviewsPerDay) return true;
   /** @type {Set<string>} */
   const reviewed = new Set();
   for (const run of runs) {
     if (reviewed.has(run.display_title)) continue;
     if (await hasStartedReview({ request, repository, run })) reviewed.add(run.display_title);
-    if (reviewed.size >= DAILY_HEAD_LIMIT) return false;
+    if (reviewed.size >= DEFAULT_REVIEW_POLICY.dependabotReviewsPerDay) return false;
   }
   return true;
 }
@@ -123,7 +123,7 @@ async function findSpentReview({ request, repository, workflowRun, runId, now, i
   const isListComplete = total <= runs.length;
   if (isListComplete && (await isBelowDailyLimit({ request, repository, runs: others }))) return "";
   warn(
-    `No review of ${workflowRun.head_sha}: in 24 hours, ${DAILY_HEAD_LIMIT} other Dependabot commits here got a review, or this workflow ran more than ${PAGE_SIZE} times. Nothing starts it later. Review and merge this update by hand, or comment \`@dependabot recreate\` on another day.`,
+    `No review of ${workflowRun.head_sha}: in 24 hours, ${DEFAULT_REVIEW_POLICY.dependabotReviewsPerDay} other Dependabot commits here got a review, or this workflow ran more than ${PAGE_SIZE} times. Nothing starts it later. Review and merge this update by hand, or comment \`@dependabot recreate\` on another day.`,
   );
   return "daily-limit";
 }

@@ -1,4 +1,5 @@
 import { readOptionalStringArray } from "./list-readers.ts";
+import { DEFAULT_REVIEW_POLICY } from "./review-policy.ts";
 import type {
   ArchitectureScanningConfig,
   IncrementalFollowUpMode,
@@ -84,7 +85,7 @@ export const DEFAULT_STAGE_INCREMENTAL_CONFIG: StageIncrementalConfig = Object.f
   carryForwardSecurityOnNonSensitiveDelta: true,
   allowTestOnlyDelta: false,
   followUpMode: "delta-focused",
-  convergeAfterRound: 2,
+  convergeAfterRound: DEFAULT_REVIEW_POLICY.convergeAfterRound,
 });
 
 export function parseStageIncrementalConfig(
