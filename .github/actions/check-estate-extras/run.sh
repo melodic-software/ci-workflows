@@ -121,17 +121,20 @@ run_systemd() {
     record_setup_failure systemd "systemd-analyze is missing, so ${#files[@]} systemd unit file(s) were not checked"
     return 0
   fi
-  local file output unit_name escaped_unit
+  local file output status unit_name escaped_unit
   local missing_here=': (Command .+ is not executable: No such file or directory|service .+ not loaded, socket cannot be started\.)$'
   local never_started='^Failed to (initialize manager|set unit load path): '
   for file in "${files[@]}"; do
     [[ -f "$file" ]] || continue
-    output="$(LC_ALL=C systemd-analyze verify --man=no --recursive-errors=no "$file" 2>&1)" && continue
+    status=0
+    output="$(LC_ALL=C systemd-analyze verify --man=no --recursive-errors=no "$file" 2>&1)" || status=$?
+    ((status != 0)) || continue
+    if ((status != 1)) || grep -Eq "$never_started" <<<"$output"; then
+      record_setup_failure systemd "systemd-analyze did not run (exit $status), so the systemd unit files were not checked: $output"
+      return 0
+    fi
     if [[ -z "$output" ]]; then
       output="systemd-analyze rejects $file"
-    elif grep -Eq "$never_started" <<<"$output"; then
-      record_setup_failure systemd "systemd-analyze could not start, so the systemd unit files were not checked: $output"
-      return 0
     else
       unit_name="${file##*/}"
       escaped_unit="$(printf '%s' "$unit_name" | sed 's/[][\.^$*+?(){}|]/\\&/g')"

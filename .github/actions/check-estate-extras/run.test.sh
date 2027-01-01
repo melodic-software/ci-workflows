@@ -121,12 +121,15 @@ if (cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_s
   echo "expected a systemd-analyze failure without output to fail" >&2
   exit 1
 fi
-for message in 'Failed to initialize manager: No medium found' 'Failed to set unit load path: Permission denied'; do
-  make_stub "$bins" systemd-analyze "echo '$message'; exit 1"
+for failure in '1|Failed to initialize manager: No medium found' '1|Failed to set unit load path: Permission denied' \
+  '127|systemd-analyze: error while loading shared libraries: libsystemd-shared.so'; do
+  exit_code="${failure%%|*}" message="${failure#*|}"
+  make_stub "$bins" systemd-analyze "echo '$message'; exit $exit_code"
+  : >"$tmp/output"
   start_status=0
-  start_out="$(cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh")" || start_status=$?
-  [[ "$start_status" == 1 ]]
-  [[ "$start_out" == *"::error title=estate-extras systemd::systemd-analyze could not start, so the systemd unit files were not checked: $message. Fix: "* ]]
+  start_out="$(cd "$repo3" && PATH="$bins:$PATH" GITHUB_OUTPUT="$tmp/output" CHECKS=systemd MODE=enforcing bash "$run_sh")" || start_status=$?
+  [[ "$start_status" == 1 && ! -s "$tmp/output" ]]
+  [[ "$start_out" == *"::error title=estate-extras systemd::systemd-analyze did not run (exit $exit_code), so the systemd unit files were not checked: $message. Fix: "* ]]
 done
 printf '[Unit]\nDescription=Template\n' >"$repo3/demo@.service"
 git -C "$repo3" add 'demo@.service'
