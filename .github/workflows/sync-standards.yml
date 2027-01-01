@@ -23,10 +23,9 @@ on:
         description: >-
           Optional comma- or newline-separated issue references (for example
           `melodic-software/standards#1`, or `#1` when
-          `targets` selects a single repository) to emit as `Refs: <ref>` lines
-          at the top of the sync PR body when a sync carries an authorized
-          change. Multi-target syncs require `owner/repo#N`. Empty emits
-          `No related issue: ...`.
+          `targets` selects a single repository) that stay open. The sync PR
+          body names each in a sentence when a sync carries an authorized
+          change. Multi-target syncs require `owner/repo#N`.
         type: string
         default: ""
       environment:

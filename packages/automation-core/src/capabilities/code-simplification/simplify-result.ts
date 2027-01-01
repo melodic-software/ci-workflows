@@ -1,6 +1,9 @@
 import type { HarnessProblemEntry, StageReport } from "#shared/kernel/index.ts";
 import {
+  describeIsolatedCheck,
   formatShortSha,
+  type PrRisk,
+  parsePrRisk,
   renderPrBriefing,
   renderStageStepSummary,
   renderStickyCard,
@@ -15,6 +18,7 @@ export interface SimplifyAgentOutput {
   readonly verification_command: string;
   readonly verification_passed: boolean;
   readonly summary: string;
+  readonly risk: PrRisk | null;
   readonly harness_problems?: readonly HarnessProblemEntry[] | undefined;
 }
 
@@ -62,6 +66,8 @@ function parseRawAgentOutput(raw: unknown): SimplifyAgentOutput | null {
   if (typeof rec.verification_command !== "string") return null;
   if (typeof rec.verification_passed !== "boolean") return null;
   if (typeof rec.summary !== "string" || rec.summary.trim() === "") return null;
+  const risk = parsePrRisk(rec.risk);
+  if (risk === undefined) return null;
   return {
     status,
     commits_reviewed: commitsReviewed,
@@ -71,6 +77,7 @@ function parseRawAgentOutput(raw: unknown): SimplifyAgentOutput | null {
     verification_command: rec.verification_command.trim(),
     verification_passed: rec.verification_passed,
     summary: rec.summary.trim(),
+    risk,
   };
 }
 
@@ -81,23 +88,17 @@ function buildSimplifyPrBody(params: {
   readonly prNumber?: number | undefined;
 }): string {
   const { parsed } = params;
-  const verificationLine = parsed.verification_command
-    ? `Ran \`${parsed.verification_command}\` inside isolated execution (passed=${String(parsed.verification_passed)}).`
-    : "No verification command was reported, so nothing is recorded as checked.";
-  const fixLines =
-    parsed.files_simplified.length > 0
-      ? parsed.files_simplified.slice(0, 8).map((file) => `Simplified \`${file}\``)
-      : ["Behavior-preserving structural simplification."];
+  const base = params.baseBranch || "main";
   return renderPrBriefing({
-    noIssueReason: "periodic code simplification.",
-    summaryLines: [parsed.summary],
-    fixLines,
-    verificationLines: [verificationLine],
-    relatedNotes: [
+    summaryLines: [
+      parsed.summary,
+      ...parsed.files_simplified.slice(0, 8).map((file) => `Simplified \`${file}\``),
       params.prNumber === undefined
-        ? `Batch simplification targeting \`${params.baseBranch || "main"}\` (${formatShortSha(params.headSha ?? "") || "HEAD"})`
-        : `Target PR #${params.prNumber} (${params.baseBranch || "main"})`,
+        ? `Periodic simplification of recent changes on \`${base}\` (${formatShortSha(params.headSha ?? "") || "HEAD"})`
+        : `Simplifies pull request #${params.prNumber} (${base})`,
     ],
+    ...describeIsolatedCheck(parsed),
+    risk: parsed.risk,
   });
 }
 

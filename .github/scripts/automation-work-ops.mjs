@@ -388,7 +388,7 @@ export async function stageWorkContext({
     explicitNode,
   });
   const selectedComments = selectWorkContextComments(rawComments, corePkg, trustedList);
-  let requiredSections = ["Summary", "Fix", "Verification", "Related"];
+  let requiredSections = Object.values(corePkg.PR_SECTIONS);
   try {
     const parsed = JSON.parse(env.REQUIRED_SECTIONS || "[]");
     if (Array.isArray(parsed) && parsed.length > 0) requiredSections = parsed;

@@ -15,7 +15,7 @@ inputs:
     description: Repository-relative sync manifest path inside .standards-src.
     required: true
   refs:
-    description: Optional comma- or newline-separated issue references to emit as Refs lines.
+    description: Optional comma- or newline-separated references of issues that stay open, each named in a sentence of the summary.
     required: false
     default: ""
   standards-ref:
@@ -34,6 +34,9 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Ensure Node
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
     - name: Build reviewed sync PR body
       shell: bash
       env:

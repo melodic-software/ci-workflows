@@ -60,6 +60,11 @@ export function textOutsideFences(markdown: string): string {
   return replaceRanges(markdown, { comment: "", fence: "", fenceInHtml: "" });
 }
 
+export function textWithMarkedFences(markdown: string): string {
+  const mark = OBJECT_REPLACEMENT_CHARACTER;
+  return replaceRanges(markdown, { comment: "", fence: mark, fenceInHtml: mark });
+}
+
 export function sanitizeInlineText(text: string): string {
   return neutralizeMentions(neutralizeHtmlComments(toSafeLine(text)));
 }

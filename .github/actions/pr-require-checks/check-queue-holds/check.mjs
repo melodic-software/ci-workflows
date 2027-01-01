@@ -20,8 +20,6 @@ import {
 
 export { extractQueueScope, parseMergeGroupRef };
 
-const REFS_ISSUE_RE = /^\s*Refs:\s*#([1-9][0-9]*)\s*$/gmu;
-
 const QUEUE_HOLDS_QUERY = `query($o: String!, $r: String!, $b: String!) {
   repository(owner: $o, name: $r) {
     mergeQueue(branch: $b) {
@@ -31,7 +29,6 @@ const QUEUE_HOLDS_QUERY = `query($o: String!, $r: String!, $b: String!) {
           position
           pullRequest {
             number
-            body
             labels(first: 100) {
               totalCount
               nodes {
@@ -142,14 +139,6 @@ export function parseOptions(optionsJson, holdLabelsRaw) {
   };
 }
 
-export function extractRefsIssues(body) {
-  const found = new Set();
-  for (const match of String(body ?? "").matchAll(REFS_ISSUE_RE)) {
-    found.add(Number(match[1]));
-  }
-  return [...found];
-}
-
 function loadTrustedHumans(options) {
   const ids = new Set(options.trustedHumanIds);
   if (options.trustedActorsFile) {
@@ -176,7 +165,7 @@ function checkBaselineOnly({ gh, repository, prNumber, baselineOnlyFiles }) {
   );
 }
 
-function resolveLinkedIssues({ gh, repository, prObj }) {
+function resolveLinkedIssues({ repository, prObj }) {
   const closing = prObj.closingIssuesReferences;
   if (!isPlainObject(closing) || closing.totalCount !== (closing.nodes?.length ?? -1)) {
     throw new Error(`closing issues of #${prObj.number} could not all be read`);
@@ -193,14 +182,6 @@ function resolveLinkedIssues({ gh, repository, prObj }) {
       number: node.number,
       labels: labelsOk ? node.labels.nodes.map((l) => String(l.name ?? "")) : null,
     });
-  }
-  if (closing.totalCount === 0) {
-    for (const num of extractRefsIssues(prObj.body)) {
-      const labelObjects = flattenPages(
-        gh.rest(`repos/${repository}/issues/${num}/labels?per_page=100`, { paginate: true }),
-      );
-      issues.push({ number: num, labels: labelObjects.map((l) => String(l.name ?? "")) });
-    }
   }
   return { totalClosing: closing.totalCount, issues };
 }
@@ -274,7 +255,7 @@ function evaluateBotIssuePolicies({
     return reasons;
   }
   const prNumber = prObj.number;
-  const { totalClosing, issues } = resolveLinkedIssues({ gh, repository, prObj });
+  const { totalClosing, issues } = resolveLinkedIssues({ repository, prObj });
   if (
     options.requireLinkedIssueForApp &&
     isAutomationApp &&

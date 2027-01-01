@@ -232,6 +232,7 @@ export function ${name}(limitCount, initialMs, seedArg) {
           verification_command: "npm test",
           verification_passed: true,
           summary: "Deduplicated branch logic.",
+          risk: null,
         },
       },
     });

@@ -20,6 +20,7 @@ import {
   toCandidate,
   toWorkItemIds,
 } from "./automation-work-eligibility.mjs";
+import { addLinkedIssues } from "./automation-work-linked-issues.mjs";
 import {
   getCandidateSkipReason,
   parseLatestFailureMarker,
@@ -712,7 +713,11 @@ export async function fetchCandidateQueue({
   const policyConfig = loadQueuePolicyConfig(env, core);
   const { repo } = context;
   const trustedList = requireTrustedList(env);
-  const openPullRequests = await listAllOpenPullRequests(github, repo, trustedList);
+  const openPullRequests = await addLinkedIssues(github, repo, {
+    openPullRequests: await listAllOpenPullRequests(github, repo, trustedList),
+    maxPages: MAX_OPEN_PR_PAGES,
+    retry: withBoundedRetry,
+  });
   const activeWork = await listActiveWork({ github, context, core });
   const repository = `${repo.owner}/${repo.repo}`;
   const { claimedIds } = resolveOccupiedState(openPullRequests, activeWork, [], [], repository);

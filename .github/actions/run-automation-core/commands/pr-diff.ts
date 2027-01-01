@@ -7,6 +7,7 @@ import {
   combineDiffNumstat,
   extractMarkdownSectionByHeadings,
   hasCompleteBugReproSections,
+  isAnsweredSectionText,
   MAX_PARTITIONS,
   parseGitDiffNumstat,
   parseGitDiffRaw,
@@ -97,7 +98,7 @@ function handleSelectDiffPaths(ctx: CommandExecutionContext): CommandResult {
 
 function hasStructuredAcceptanceCriteriaInBody(body: string): boolean {
   const section = extractMarkdownSectionByHeadings(body, ACCEPTANCE_CRITERIA_HEADINGS);
-  if (section.length === 0) {
+  if (!isAnsweredSectionText(section)) {
     return false;
   }
   return /^\s*(?:[-*]|\d+\.)\s+(?:\[[ xX]\]\s+)?\S/mu.test(section);

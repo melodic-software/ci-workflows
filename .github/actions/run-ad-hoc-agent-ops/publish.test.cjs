@@ -337,11 +337,12 @@ test("publish.mjs creates mode=pr hold PR directly with draft:false, closes fail
 
   const prReq = requests.find((r) => r.method === "POST" && r.url.endsWith("/pulls"));
   assert.equal(prReq.body.draft, false, "new mode=pr PR must be created directly with draft:false");
-  assert.match(prReq.body.body, /^## Summary$/mu);
-  assert.match(prReq.body.body, /^## Changes$/mu);
-  assert.match(prReq.body.body, /^## Verification$/mu);
-  assert.match(prReq.body.body, /^## Related$/mu);
-  assert.match(prReq.body.body, /Refs: #42/u);
+  assert.deepEqual(prReq.body.body.match(/^## .+$/gmu), [
+    "## Summary",
+    "## Verification",
+    "## Risk",
+  ]);
+  assert.match(prReq.body.body, /comes from #42, which stays open/u);
 
   const labelReq = requests.find(
     (r) => r.method === "POST" && r.url.endsWith("/issues/321/labels"),
@@ -476,8 +477,8 @@ test("publish.mjs renders bare #N for same-repo ISSUE_ARTIFACT_REF and qualified
       },
     });
   }
-  assert.match(bodies[0], /^Refs: #42$/mu);
-  assert.match(bodies[1], /^Refs: other-org\/other-repo#42$/mu);
+  assert.match(bodies[0], / #42, which stays open/u);
+  assert.match(bodies[1], / other-org\/other-repo#42, which stays open/u);
 });
 
 test("publish.mjs closes only the issue named by CLOSES_ISSUE", async () => {

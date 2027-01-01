@@ -16,10 +16,11 @@ export interface AgentStop {
 
 export interface AdHocGaps {
   readonly unfinished: readonly string[];
-  readonly unproven: readonly string[];
+  readonly failed: readonly string[];
+  readonly unverified: readonly string[];
 }
 
-export const NO_GAPS: AdHocGaps = Object.freeze({ unfinished: [], unproven: [] });
+export const NO_GAPS: AdHocGaps = Object.freeze({ unfinished: [], failed: [], unverified: [] });
 
 const REPORT_FAILURES = new Set(["schema-invalid", "review-unposted"]);
 
@@ -59,17 +60,20 @@ function describeCheck({ command, result, detail }: AdHocCheck): string {
     : `Checks not run: ${check}, because ${reason || "the agent gave no reason"}`;
 }
 
-function listUnproven(
+function listChecks(
+  output: AdHocStructuredOutput | null,
+  wanted: AdHocCheck["result"],
+): readonly string[] {
+  return (output?.checks ?? []).filter(({ result }) => result === wanted).map(describeCheck);
+}
+
+function listUnverified(
   output: AdHocStructuredOutput | null,
   benchmarkGate: BenchmarkGateEvaluation,
 ): string[] {
   const checks = output?.checks ?? [];
-  const open = [
-    ...checks.filter(({ result }) => result === "failed"),
-    ...checks.filter(({ result }) => result === "not-run"),
-  ];
   return [
-    ...open.map(describeCheck),
+    ...listChecks(output, "not-run"),
     ...(checks.length === 0 ? ["Checks not run: the agent reported none."] : []),
     ...(benchmarkGate.passed ? [] : [`Speedup not proven: ${safeProse(benchmarkGate.reason)}`]),
     ...(output && output.status !== "changes-proposed"
@@ -85,6 +89,7 @@ export function findGaps(
 ): AdHocGaps {
   return {
     unfinished: listUnfinished(stop, output),
-    unproven: listUnproven(output, benchmarkGate),
+    failed: listChecks(output, "failed"),
+    unverified: listUnverified(output, benchmarkGate),
   };
 }

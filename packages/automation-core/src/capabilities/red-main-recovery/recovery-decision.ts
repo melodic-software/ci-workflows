@@ -1,4 +1,5 @@
 import { SHA_PATTERN } from "#shared/kernel/index.ts";
+import { renderPrText } from "#shared/presentation/index.ts";
 
 import type {
   ClearedDemotionResult,
@@ -176,34 +177,18 @@ export function planSignedRevert(params: {
     marker,
   ].join("\n");
 
-  const prBody = [
-    marker,
-    "",
-    "No related issue: automatic revert to restore a failing branch.",
-    "",
-    "## Summary",
-    "",
-    `Automatically reverts ${prRef} (\`${shortSha}\`) to restore \`${baseBranch}\` after confirmed failing run ${params.failingRunUrl}.`,
-    "",
-    "## Fix",
-    "",
-    `Reverts commit \`${sha}\`.`,
-    "",
-    "## Verification",
-    "",
-    "The revert itself was not tested before this pull request opened.",
-    "",
-    "## Failing Checks",
-    "",
-    ...(params.failingChecks.length > 0
-      ? params.failingChecks
-      : ["confirmed red-main failure"]
-    ).map((c) => `- \`${inertSingleLine(c, 120)}\``),
-    "",
-    "## Follow-up",
-    "",
-    `Label culprit ${prRef} with \`${POST_MERGE_REVERTED_LABEL}\` and reinstate after fixing the regression.`,
-  ].join("\n");
+  const failingLines = (
+    params.failingChecks.length > 0 ? params.failingChecks : ["confirmed red-main failure"]
+  ).map((check) => `- \`${inertSingleLine(check, 120)}\``);
+  const prText = renderPrText({
+    summary: [
+      `Automatically reverts ${prRef} (\`${sha}\`) to restore \`${baseBranch}\` after confirmed failing run ${params.failingRunUrl}. These checks failed:`,
+      failingLines.join("\n"),
+      `Label culprit ${prRef} with \`${POST_MERGE_REVERTED_LABEL}\` and reinstate it after the regression is corrected.`,
+    ].join("\n\n"),
+    unverified: ["The revert itself was not tested before this pull request opened."],
+  });
+  const prBody = `${marker}\n\n${prText}`;
 
   return Object.freeze({
     branchName: `red-main-revert/${shortSha}`,

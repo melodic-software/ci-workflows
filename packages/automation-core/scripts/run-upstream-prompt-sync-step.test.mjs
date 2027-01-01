@@ -265,18 +265,14 @@ test("resolveCleanupDir refuses a path below a symlink that leaves the workspace
   assert.equal(resolveCleanupDir(workspaceDir, ""), "");
 });
 
-test("the PR body carries the no-issue marker and the required sections in order", () => {
+test("the PR body carries the required sections in order", () => {
   const body = renderUpstreamSyncPrBody({
     previousCommit: OLD_SHA,
     sourceCommit: NEW_SHA,
     changedPrompts: [promptPath(CHANGED_PROMPT)],
   });
 
-  assert.equal(
-    body.split("\n")[0],
-    "No related issue: Scheduled upstream prompt snapshot sync from melodic-software/agent-prompts.",
-  );
-  assert.deepEqual(body.match(/^## .+$/gmu), ["## Summary", "## Fix", "## Verification"]);
+  assert.deepEqual(body.match(/^## .+$/gmu), ["## Summary", "## Verification", "## Risk"]);
   assert.ok(body.includes(`\`${OLD_SHA}\` -> \`${NEW_SHA}\``));
   assert.match(body, /`verify:upstream-prompts`.*passed/u);
 });

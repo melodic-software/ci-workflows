@@ -5,9 +5,10 @@ import {
   ACCEPTANCE_CRITERIA_HEADINGS,
   extractClosingIssueNumbers,
   extractMarkdownSectionByHeadings,
+  hasCompleteBugReproSections,
+  isAnsweredSectionText,
   parseIssueBodySections,
   parsePrTemplateSections,
-  resolvePrTemplateMarkdown,
 } from "./index.ts";
 
 const BODY = [
@@ -94,29 +95,6 @@ test("extractMarkdownSectionByHeadings scans pathological whitespace headings in
   assert.ok(user + system < 50_000, `took ${(user + system) / 1000} ms of CPU time`);
 });
 
-test("every PR template section takes its bullets from the briefing", () => {
-  assert.equal(
-    resolvePrTemplateMarkdown(
-      "## Summary\n\n## Changes\n\n## Verification\n\n## Related\n\n## Other\nkept",
-      {
-        noIssueReason: "fixture run.",
-        summaryLines: ["s1", "s2"],
-        fixLines: ["f"],
-        verificationLines: ["v"],
-        closingRefs: ["#1", "#2"],
-        relatedNotes: ["n1", "n2"],
-      },
-    ),
-    [
-      "## Summary\n- s1\n- s2",
-      "## Changes\n- f",
-      "## Verification\n- v",
-      "## Related\nCloses #1, Closes #2\n- n1\n- n2",
-      "## Other\nkept",
-    ].join("\n\n"),
-  );
-});
-
 const TEXT_BETWEEN_CODE_MARKERS = "Escape `<!--`.\n## Related\nCloses #7\nand `-->`.";
 
 test("comment markers in code hide neither a section nor a closing reference", () => {
@@ -159,4 +137,48 @@ test("a fence in an HTML block hides its headings and closing references, but no
   assert.deepEqual(extractClosingIssueNumbers(body), []);
   const fenceInComment = "<div>\n<!--\n```\n-->\n## Fix\ntext";
   assert.deepEqual([...parsePrTemplateSections(fenceInComment)], [["Fix", "text"]]);
+});
+
+const OUTCOME = "## Expected behavior\nExits 0.\n\n## Actual behavior\nCrashes.";
+
+for (const [steps, isComplete] of [
+  ["## Steps to reproduce\n1. Run it", true],
+  ["## Steps to reproduce\n```sh\nnpm test\n```", true],
+  ["## Reproduction\n\n**Steps:** Run `npm test`.", true],
+  ["## Reproduction\n\n- **Steps**: Run it.\n- **Version:** Unknown", true],
+  ["### Reproduction\n**Steps:**\n\n1. Run it\n2. Wait\n\n**Version:** 1.2", true],
+  ["## Reproduction\n**Steps:**\n```sh\nnpm test\n```", true],
+  ["## Reproduction\n**Steps:** Unknown\n**Version:** 1.2", false],
+  ["## Reproduction\n**Version:** 1.2", false],
+  ["## Reproduction\n**Steps:** Undecided.", false],
+  ["## Reproduction\n**Steps:** **Unverified:** it may need two runs", false],
+  ["## Steps to reproduce\nUnverified, read in the code", false],
+  ["## Steps to reproduce\n_No response_", false],
+  ["", false],
+] as const) {
+  test(`a bug ${isComplete ? "has" : "lacks"} steps with ${JSON.stringify(steps)}`, () => {
+    assert.equal(hasCompleteBugReproSections(`${steps}\n\n${OUTCOME}`), isComplete);
+  });
+}
+
+test("a placeholder is no answer, and a sentence that only begins like one is", () => {
+  for (const text of [
+    "",
+    "Unknown",
+    "**Undecided.**",
+    "- [ ] Unknown\n- [ ] Undecided",
+    "Unverified: it may exit 0",
+    "- [ ] Unverified: it may exit 0",
+    "The list:\n- Unknown",
+  ]) {
+    assert.equal(isAnsweredSectionText(text), false, text);
+  }
+  for (const text of [
+    "Unknown flags are refused.",
+    "- [ ] Undecided votes count as no",
+    "- [ ] Unknown\n- [ ] Exits 0",
+    "### CLI\n\n- [ ] Exits 0",
+  ]) {
+    assert.equal(isAnsweredSectionText(text), true, text);
+  }
 });

@@ -70,7 +70,8 @@ function unpublished(outcome: AdHocOutcome): AdHocPublication {
 }
 
 function published(gaps: AdHocGaps): AdHocPublication {
-  const unproven = gaps.unproven.length > 0 ? "changes-unverified" : "changes-proposed";
+  const unproven =
+    gaps.failed.length + gaps.unverified.length > 0 ? "changes-unverified" : "changes-proposed";
   return {
     outcome: gaps.unfinished.length > 0 ? "changes-unfinished" : unproven,
     shouldPublishPr: true,

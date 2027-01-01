@@ -37,7 +37,7 @@
         ".github/actions/setup-check-tool-cache/compute-cache-key.mjs",
         ".github/actions/setup-pinned-node/release-signer-fixture.mjs",
         ".github/scripts/check-private-callers.cjs",
-        ".github/scripts/{agent-stage-scan-patch,check-dockerfile-pins,check-osv-image-report,validate-prior-patch}.mjs"
+        ".github/scripts/{agent-stage-scan-patch,check-dockerfile-pins,check-osv-image-report,render-pr-text,validate-prior-patch}.mjs"
       ],
       "project": [".github/{actions,scripts}/**/*.{js,cjs,mjs,ts,mts}"],
       "ignore": [".github/scripts/standards-engines/**"],

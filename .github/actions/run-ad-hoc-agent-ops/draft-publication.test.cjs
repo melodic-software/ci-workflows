@@ -77,16 +77,13 @@ test("a change with a failed check becomes a draft, and result.json tells it fro
   const { requests, outputs, result } = await publish();
   assert.equal(requests.length, 1);
   assert.equal(requests[0].draft, true);
-  assert.match(
-    requests[0].body,
-    /^## Not proven\n\n- Checks failed: `npm test`: 3 of 28 tests fail/u,
-  );
+  assert.match(requests[0].body, /^- `npm test`: failed \(3 of 28 tests fail/mu);
   assert.ok(requests[0].body.includes("(https://github.com/acme/demo/actions/runs/42)"));
   assert.equal(outputs["pr-number"], "7");
   assert.equal(outputs["task-result"], "success");
   assert.equal(result.schemaVersion, 2);
   assert.equal(result.outcome, "changes-unverified");
-  assert.deepEqual(result.gaps.unproven, ["Checks failed: `npm test`: 3 of 28 tests fail."]);
+  assert.deepEqual(result.gaps.failed, ["Checks failed: `npm test`: 3 of 28 tests fail."]);
 });
 
 test("a change of an agent that stopped at its limit of turns becomes a draft without its report", async () => {
@@ -98,7 +95,7 @@ test("a change of an agent that stopped at its limit of turns becomes a draft wi
   assert.equal(requests[0].title, "chore(ad-hoc): custom (42)");
   assert.match(
     requests[0].body,
-    /^## Not finished\n\n- The agent stopped at its limit of 45 turns\./u,
+    /^## Summary\n\nThis change is not finished:\n\n- The agent stopped at its limit of 45 turns\./u,
   );
   assert.equal(outputs["task-result"], "failure");
   assert.equal(result.outcome, "changes-unfinished");
@@ -110,7 +107,10 @@ test("a change of an agent that stopped at its time limit becomes a draft that s
     env: { AGENT_OUTCOME: "failure", AGENT_FAILURE_CLASS: "timeout" },
   });
   assert.equal(requests[0].draft, true);
-  assert.match(requests[0].body, /^## Not finished\n\n- The agent stopped at its time limit\./u);
+  assert.match(
+    requests[0].body,
+    /^## Summary\n\nThis change is not finished:\n\n- The agent stopped at its time limit\./u,
+  );
   assert.equal(outputs["task-result"], "failure");
   assert.equal(result.outcome, "changes-unfinished");
 });
@@ -127,10 +127,11 @@ test("a change of an agent that its limit of subagents stopped becomes a draft, 
     },
   });
   const reason =
-    "## Not finished\n\n- The agent was stopped by its limit of 30 subagents, the setting `execution.harnessSettings.claude-code.maxSubagents` of `automation.json`.";
+    "- The agent was stopped by its limit of 30 subagents, the setting `execution.harnessSettings.claude-code.maxSubagents` of `automation.json`.";
   assert.equal(requests[0].draft, true);
-  assert.ok(requests[0].body.startsWith(reason), requests[0].body);
-  assert.ok(fs.readFileSync(summary, "utf8").includes(reason));
+  const opening = `## Summary\n\nThis change is not finished:\n\n${reason}`;
+  assert.ok(requests[0].body.startsWith(opening), requests[0].body);
+  assert.ok(fs.readFileSync(summary, "utf8").includes(`## Not finished\n\n${reason}`));
   assert.equal(outputs["task-result"], "failure");
   assert.equal(result.outcome, "changes-unfinished");
 });

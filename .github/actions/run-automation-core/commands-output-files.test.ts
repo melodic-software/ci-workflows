@@ -93,6 +93,7 @@ export function retry(limitCount, initialMs, seedArg) {
     verification_command: "npm test",
     verification_passed: true,
     summary: "Tidied.",
+    risk: null,
   });
   const evaluated = await run(tmp, "tidy-code", {
     structuredOutputFile: ` ${structuredOutputFile} `,

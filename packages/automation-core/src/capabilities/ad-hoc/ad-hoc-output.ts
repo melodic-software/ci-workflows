@@ -1,3 +1,5 @@
+import type { PrRisk } from "#shared/presentation/index.ts";
+
 import type { AdHocCapability, AdHocMode } from "./ad-hoc-context.ts";
 
 export interface AdHocFinding {
@@ -34,6 +36,7 @@ export interface AdHocStructuredOutput {
   readonly files_changed: readonly string[];
   readonly checks: readonly AdHocCheck[];
   readonly remaining_work: readonly string[];
+  readonly risk: PrRisk | null | undefined;
   readonly benchmark?: PerfBenchmarkMetrics | undefined;
   readonly harness_problems: readonly string[];
 }

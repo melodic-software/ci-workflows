@@ -1,6 +1,9 @@
 import type { HarnessProblemEntry, StageReport } from "#shared/kernel/index.ts";
 import {
+  describeIsolatedCheck,
   formatShortSha,
+  type PrRisk,
+  parsePrRisk,
   renderPrBriefing,
   renderStageStepSummary,
   renderStickyCard,
@@ -41,6 +44,7 @@ export interface TidyAgentOutput {
   readonly verification_command: string;
   readonly verification_passed: boolean;
   readonly summary: string;
+  readonly risk: PrRisk | null;
   readonly advisory_clones_addressed?: number | undefined;
   readonly harness_problems?: readonly HarnessProblemEntry[] | undefined;
 }
@@ -169,6 +173,8 @@ function parseRawTidyOutput(raw: unknown): TidyAgentOutput | null {
   if (typeof rec.verification_command !== "string") return null;
   if (typeof rec.verification_passed !== "boolean") return null;
   if (typeof rec.summary !== "string" || rec.summary.trim() === "") return null;
+  const risk = parsePrRisk(rec.risk);
+  if (risk === undefined) return null;
   return {
     status,
     targets_reviewed: targetsReviewed,
@@ -178,6 +184,7 @@ function parseRawTidyOutput(raw: unknown): TidyAgentOutput | null {
     verification_command: rec.verification_command.trim(),
     verification_passed: rec.verification_passed,
     summary: rec.summary.trim(),
+    risk,
   };
 }
 
@@ -215,20 +222,13 @@ function tidyBriefing(input: EvaluateTidyResultInput, parsed: TidyAgentOutput): 
       ? ""
       : `, ${input.advisoryCloneCount} advisory clone hint(s)`;
   return renderPrBriefing({
-    noIssueReason: "periodic code tidying.",
-    summaryLines: [parsed.summary],
-    fixLines:
-      parsed.files_tidied.length > 0
-        ? parsed.files_tidied.slice(0, 8).map((f) => `Tidied \`${f}\``)
-        : ["Removed dead code and normalized duplicate helpers."],
-    verificationLines: [
-      parsed.verification_command
-        ? `Ran \`${parsed.verification_command}\` inside isolated execution (passed=${String(parsed.verification_passed)}).`
-        : "No verification command was reported, so nothing is recorded as checked.",
+    summaryLines: [
+      parsed.summary,
+      ...parsed.files_tidied.slice(0, 8).map((f) => `Tidied \`${f}\``),
+      `Periodic Loop 3 tidying of \`${input.baseBranch || "main"}\` (${formatShortSha(input.headSha ?? "") || "HEAD"}${hints})`,
     ],
-    relatedNotes: [
-      `Periodic Loop 3 tidying targeting \`${input.baseBranch || "main"}\` (${formatShortSha(input.headSha ?? "") || "HEAD"}${hints})`,
-    ],
+    ...describeIsolatedCheck(parsed),
+    risk: parsed.risk,
   });
 }
 

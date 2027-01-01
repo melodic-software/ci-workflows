@@ -101,6 +101,7 @@ test("planTidyTargets generalizes area selection with failure circuit breaker an
       files_tidied: ["packages/gamma/src/util.ts"],
       verification_command: "npm test",
       verification_passed: true,
+      risk: null,
       summary: "Removed unused export and merged duplicated backoff helper.",
       advisory_clones_addressed: 1,
     },

@@ -5,6 +5,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { renderPrText } from "#shared/presentation/index.ts";
 import { writeGithubOutputs } from "#shared/runtime/index.ts";
 
 import {
@@ -94,23 +95,16 @@ export function renderUpstreamSyncPrBody({ previousCommit, sourceCommit, changed
     changedPrompts.length > 0
       ? ["- Changed prompt files:", ...changedPrompts.map((path) => `  - \`${path}\``)]
       : ["- Repaired invalid lockfile metadata (vendored prompt files already matched upstream)."];
-  const lines = [
-    `No related issue: Scheduled upstream prompt snapshot sync from ${SOURCE_REPO}.`,
-    "",
-    "## Summary",
-    "",
+  const summary = [
     `Synchronizes the vendored prompt snapshots with \`${SOURCE_REPO}@${sourceCommit}\`.`,
-    "",
-    "## Fix",
     "",
     `- \`${UPSTREAM_LOCK_REL_PATH}\`: \`${previousCommit}\` -> \`${sourceCommit}\`.`,
     ...promptLines,
-    "",
-    "## Verification",
-    "",
-    "- `verify:upstream-prompts` (`sync-upstream-prompts.mjs --check`): passed.",
   ];
-  return `${lines.join("\n")}\n`;
+  return `${renderPrText({
+    summary: summary.join("\n"),
+    verification: "- `verify:upstream-prompts` (`sync-upstream-prompts.mjs --check`): passed.",
+  })}\n`;
 }
 
 function writePrBodyFile(bodyPath, details) {

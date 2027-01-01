@@ -56,6 +56,7 @@ const agentOutput = (extra) => ({
   verification_command: "npm test",
   verification_passed: true,
   summary: "Removes a duplicate helper.",
+  risk: null,
   ...extra,
 });
 const nothing = {
@@ -102,7 +103,7 @@ const adHoc = (extra) =>
     capability: "custom",
     mode: "draft-pr",
     output: null,
-    gaps: { unfinished: [], unproven: [] },
+    gaps: { unfinished: [], failed: [], unverified: [] },
     ...extra,
   });
 const adHocOutput = {
@@ -111,12 +112,14 @@ const adHocOutput = {
   changes: ["Removes the helper."],
   checks: [{ command: "npm test", result: "passed", detail: "" }],
   remaining_work: [],
+  risk: null,
   findings: [],
   files_changed: ["src/a.ts"],
 };
 const adHocGaps = {
   unfinished: ["The agent stopped at its time limit."],
-  unproven: ["Checks not run: the agent reported none."],
+  failed: [],
+  unverified: ["Checks not run: the agent reported none."],
 };
 
 function syncBody({ refs = "", mappings = "- `a` -> `b`" }) {
@@ -165,7 +168,7 @@ const bumpRow = {
   verification: "checksum matched",
 };
 
-const writtenBody = "## Summary\n\nAdds it.\n\n## Fix\n\nAdds it.\n\n## Verification\n\nTests.";
+const writtenBody = "## Summary\n\nAdds it.\n\n## Verification\n\nTests.";
 
 const GENERATORS = {
   "packages/automation-core/src/capabilities/code-simplification/simplify-result.ts": {
@@ -194,7 +197,7 @@ const GENERATORS = {
   "packages/automation-core/src/capabilities/ad-hoc/ad-hoc-report.ts": {
     bodies: () => [
       adHoc({ output: adHocOutput, closesIssueNumber: 5 }),
-      adHoc({ output: adHocOutput, relatedIssueNumber: 5 }),
+      adHoc({ output: adHocOutput, relatedIssueRef: "#5" }),
       adHoc({ output: adHocOutput }),
       adHoc({ output: adHocOutput, gaps: adHocGaps }),
       adHoc({ gaps: adHocGaps }),
@@ -208,7 +211,7 @@ const GENERATORS = {
           { body: "Text" },
           { body: `Refs #12\n\n${writtenBody}` },
           { body: `Refs: #12 and some prose\n\n${writtenBody}` },
-          { body: "## Summary\n\n## Fix\n\n## Verification\n" },
+          { body: "## Summary\n\n## Verification\n\n## Risk\n" },
           { body: "```\nnever closed" },
           { body: "", summary: "Adds it." },
           { body: "" },
@@ -227,26 +230,67 @@ const GENERATORS = {
     bodies: () => [syncBody({ refs: "#5" }), syncBody({}), syncBody({ mappings: "" })],
   },
   ".github/actions/bump-versions/github_pr.py": {
-    bodies: () => [bumpBody([bumpRow]), bumpBody([])],
+    bodies: () => [
+      bumpBody([bumpRow]),
+      bumpBody([{ ...bumpRow, unverified: "no checksum is published." }]),
+      bumpBody([{ ...bumpRow, verification: "" }]),
+      bumpBody([]),
+    ],
   },
 };
 
+const ONLY_IN_THE_OLD_FORM = /^Missing (?:a "## Fix" section|a native closing keyword) /u;
+const OLD_LINES =
+  /^(?:#+ (?:Fix|Changes|Related|Follow-ups?|Not verified|Loosened checks)\b|[-*\s]*(?:No (?:related|linked) issue|Refs:? |Relates to:? ))/imu;
+
 test("the check rejects a body without the sections", () => {
-  assert.notEqual(contractFindings("No related issue: periodic code simplification."), "");
+  const findings = contractFindings("Adds it.").split("\n");
+  assert.ok(findings.some((finding) => finding && !ONLY_IN_THE_OLD_FORM.test(finding)));
 });
 
 for (const [file, { bodies }] of Object.entries(GENERATORS)) {
-  test(`the bodies of ${file} pass the pull request contract`, async () => {
+  test(`the bodies of ${file} have the new form and pass the rest of the check`, async () => {
     for (const body of await bodies()) {
-      assert.equal(contractFindings(body ?? ""), "", `body:\n${body}`);
+      const findings = contractFindings(body ?? "")
+        .split("\n")
+        .filter(Boolean);
+      const unexpected = findings.filter((finding) => !ONLY_IN_THE_OLD_FORM.test(finding));
+      assert.deepEqual(unexpected, [], `body:\n${body}`);
+      assert.deepEqual(
+        body.match(/^## .+$/gmu),
+        ["## Summary", "## Verification", "## Risk"],
+        body,
+      );
+      assert.doesNotMatch(body, OLD_LINES);
+      const [, afterRisk] = body.split("## Risk\n\nNone known");
+      assert.match(afterRisk ?? "", /^(?:\n\nCloses #\d+)?(?:\n\n<!-- .+ -->)?\n?$/u, body);
     }
   });
 }
 
+test("one place names the sections of a pull request text", () => {
+  const names = /(?<!#)## (?:Summary|Verification|Risk)\b|["'](?:Verification|Risk)["']/u;
+  const naming = sourceFiles().filter(([, text]) => names.test(text));
+  assert.deepEqual(
+    naming.map(([file]) => file),
+    ["packages/automation-core/src/shared/presentation/pr-briefing.ts"],
+  );
+});
+
+test("a bump says what nobody checked and what was checked", () => {
+  const body = bumpBody([{ ...bumpRow, unverified: "no checksum is published." }]);
+  assert.ok(body.includes("- t: checksum matched\n\n**Unverified:** t: no checksum is published."));
+  assert.ok(
+    bumpBody([{ ...bumpRow, verification: "" }]).includes("**Unverified:** t: nothing was"),
+  );
+});
+
 const WRITES_A_BODY = new RegExp(
   [
     String.raw`renderPrBriefing\(`,
-    String.raw`resolvePrTemplateMarkdown\(`,
+    String.raw`renderPrText\(`,
+    String.raw`completePrText\(`,
+    String.raw`render-pr-text\.mjs`,
     String.raw`ensureOpenPullRequest\(`,
     String.raw`publishLanePullRequest\(`,
     String.raw`renderAdHocPrBody\(`,
@@ -258,7 +302,6 @@ const WRITES_A_BODY = new RegExp(
     String.raw`publish-sync-pr\s*$`,
     String.raw`["'\x60](?:\\n)*## (Summary|Verification)\b`,
     String.raw`^## (Summary|Verification)\b`,
-    'return f"""No related issue',
   ].join("|"),
   "gm",
 );
@@ -267,8 +310,8 @@ const RUN_ABOVE = "a generator in GENERATORS";
 const CARRIES = "sends or passes on a body that a generator above wrote";
 
 const KNOWN_SITES = {
-  ".github/actions/build-sync-pr-body/build-body.sh": [2, RUN_ABOVE],
-  ".github/actions/bump-versions/github_pr.py": [3, RUN_ABOVE],
+  ".github/actions/build-sync-pr-body/build-body.sh": [1, RUN_ABOVE],
+  ".github/actions/bump-versions/github_pr.py": [1, RUN_ABOVE],
   ".github/actions/bump-versions/publish.py": [2, CARRIES],
   ".github/actions/publish-sync-pr/publish-pr.cjs": [3, CARRIES],
   ".github/actions/publish-work-result/ready-work.mjs": [1, CARRIES],
@@ -281,46 +324,51 @@ const KNOWN_SITES = {
   ".github/scripts/automation-red-main-ops.mjs": [2, CARRIES],
   ".github/scripts/automation-simplify-run.mjs": [2, RUN_ABOVE],
   ".github/scripts/automation-tidy-ops.mjs": [2, RUN_ABOVE],
+  ".github/scripts/render-pr-text.mjs": [1, CARRIES],
   ".github/workflows/maintenance-sync-upstream-prompts.yml": [1, CARRIES],
   ".github/workflows/sync-standards.yml": [1, CARRIES],
-  "packages/automation-core/scripts/run-upstream-prompt-sync-step.mjs": [2, RUN_ABOVE],
-  "packages/automation-core/src/capabilities/ad-hoc/ad-hoc-report.ts": [1, RUN_ABOVE],
+  "packages/automation-core/scripts/run-upstream-prompt-sync-step.mjs": [1, RUN_ABOVE],
+  "packages/automation-core/src/capabilities/ad-hoc/ad-hoc-report.ts": [2, RUN_ABOVE],
   "packages/automation-core/src/capabilities/code-simplification/simplify-result.ts": [
     1,
     RUN_ABOVE,
   ],
   "packages/automation-core/src/capabilities/code-tidying/tidy-planner.ts": [1, RUN_ABOVE],
   "packages/automation-core/src/capabilities/red-main-recovery/recovery-decision.ts": [
-    3,
+    2,
     RUN_ABOVE,
   ],
   "packages/automation-core/src/shared/code-hosting/github-comments.ts": [2, CARRIES],
   "packages/automation-core/src/shared/presentation/pr-briefing.ts": [
-    1,
+    3,
     "the renderer that the generators share",
   ],
   "packages/automation-core/src/shared/presentation/pr-template.ts": [
-    3,
-    "the template and completion helpers that the generators share",
+    1,
+    "completes a written body for the generators",
   ],
 };
 
-function sites() {
+function sourceFiles() {
   const listed = execFileSync(
     "git",
     ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", ".github", "packages"],
     { cwd: ROOT, encoding: "utf8" },
   );
-  const found = {};
-  for (const file of listed.split("\0")) {
-    if (!/\.(?:[cm]?[jt]s|py|sh|bash|ps1|ya?ml)$/u.test(file)) continue;
-    if (/(?:\.test\.|(?:^|\/)test_|fixtures|test-helpers|\/dist\/)/u.test(file)) continue;
-    const full = path.join(ROOT, file);
-    if (!fs.existsSync(full)) continue;
-    const count = fs.readFileSync(full, "utf8").match(WRITES_A_BODY)?.length ?? 0;
-    if (count > 0) found[file] = count;
-  }
-  return found;
+  return listed
+    .split("\0")
+    .filter((file) => /\.(?:[cm]?[jt]s|py|sh|bash|ps1|ya?ml)$/u.test(file))
+    .filter((file) => !/(?:\.test\.|(?:^|\/)test_|fixtures|test-helpers|\/dist\/)/u.test(file))
+    .filter((file) => fs.existsSync(path.join(ROOT, file)))
+    .map((file) => [file, fs.readFileSync(path.join(ROOT, file), "utf8")]);
+}
+
+function sites() {
+  return Object.fromEntries(
+    sourceFiles()
+      .map(([file, text]) => [file, text.match(WRITES_A_BODY)?.length ?? 0])
+      .filter(([, count]) => count > 0),
+  );
 }
 
 test("every generator is a known site", () => {

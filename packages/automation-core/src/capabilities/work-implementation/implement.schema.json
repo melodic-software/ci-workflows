@@ -10,7 +10,8 @@
     "verification_commands",
     "pr_title",
     "pr_body",
-    "escalation_reason"
+    "escalation_reason",
+    "risk"
   ],
   "properties": {
     "status": {
@@ -29,12 +30,13 @@
       "items": { "type": "string", "minLength": 1, "maxLength": 300 }
     },
     "pr_title": { "type": "string", "maxLength": 120 },
-    "pr_body": { "type": "string", "maxLength": 65536 },
+    "pr_body": { "type": "string", "maxLength": 60000 },
     "escalation_reason": {
       "type": "string",
       "maxLength": 600,
       "description": "What a person has to decide. Empty when nothing is to decide."
     },
+    "risk": { "$ref": "../../shared/presentation/pr-risk.schema.json" },
     "harness_problems": { "$ref": "../../shared/telemetry/harness-problems.schema.json" }
   }
 }

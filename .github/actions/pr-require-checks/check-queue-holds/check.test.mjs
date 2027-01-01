@@ -121,8 +121,8 @@ describe("check-queue-holds", () => {
     assert.equal(res.held, false);
   });
 
-  test("rejects automation PR with multiple Refs fallback lines under require-linked-issue-for-app", () => {
-    const body = "Refs: #10\nRefs: #11\n";
+  test("an issue that the text of an automation PR only names is no linked issue", () => {
+    const body = "Refs: #10";
     const res = check([makeNode(1, { number: 20, body, author: APP_AUTHOR })], {
       options: APP_NEEDS_ISSUE,
     });

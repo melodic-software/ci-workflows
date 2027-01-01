@@ -547,14 +547,11 @@ test("file-recurring-issues rejects invalid row, schedule, and input outputMode 
   assert.match(badInput[0]?.reason, /output-mode must be "digest" or "issue"/u);
 });
 
-test("delete-stale-branches rules exclude protected prefixes and parse linked issues", async () => {
-  const { excluded, linkedIssues } = await loadEsm(
-    ".github/actions/delete-stale-branches/rules.mjs",
-  );
+test("delete-stale-branches rules exclude protected prefixes", async () => {
+  const { excluded } = await loadEsm(".github/actions/delete-stale-branches/rules.mjs");
   assert.ok(excluded("main", "main"));
   assert.ok(excluded("release/v1.0", "main"));
   assert.equal(excluded("feat/stale", "main"), null);
-  assert.deepEqual(linkedIssues("Fixes #12 and closes org/repo#34", "org/repo"), [12, 34]);
 });
 
 test("detect-silent-revert write-summary.sh writes a concise domain outcome table", () => {

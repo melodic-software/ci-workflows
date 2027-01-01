@@ -7,26 +7,24 @@ export {
 } from "./issue-body.ts";
 export {
   ACCEPTANCE_CRITERIA_HEADINGS,
-  BUG_REPRO_HEADING_GROUPS,
   extractMarkdownSectionByHeadings,
   hasCompleteBugReproSections,
-  isNonEmptySectionText,
+  isAnsweredSectionText,
 } from "./markdown-sections.ts";
 export {
-  MAX_PR_BRIEFING_LINES,
+  describeIsolatedCheck,
+  PR_SECTIONS,
   type PrBriefingInput,
   renderPrBriefing,
+  renderPrText,
 } from "./pr-briefing.ts";
+export { type PrRisk, parsePrRisk, RISK_NOT_REPORTED } from "./pr-risk.ts";
 export {
-  boundPrBody,
-  completePrContract,
+  completePrText,
   containsNegatedClosingKeyword,
   extractClosedIssueIds,
   extractClosingIssueNumbers,
-  normalizePrBody,
   parsePrTemplateSections,
-  resolvePrTemplateMarkdown,
-  withoutContradictingNoIssueLine,
 } from "./pr-template.ts";
 export {
   composePrompt,

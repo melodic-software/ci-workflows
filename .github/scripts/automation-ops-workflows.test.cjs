@@ -118,7 +118,7 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
             {
               number: 71,
               head: { ref: "feat/human-wip", repo: null },
-              body: "Fixes #102",
+              body: "Human work",
               user: { login: "maintainer", type: "User" },
               author_association: "MEMBER",
               draft: true,
@@ -144,6 +144,18 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
         issues: {
           pageInfo: { hasNextPage: false, endCursor: null },
           nodes: [readyIssue(101), readyIssue(102), readyIssue(103, [{ name: "priority: high" }])],
+        },
+        pullRequests: {
+          pageInfo: { hasNextPage: false },
+          nodes: [
+            { number: 70, closingIssuesReferences: { nodes: [] } },
+            {
+              number: 71,
+              closingIssuesReferences: {
+                nodes: [{ number: 102, repository: { nameWithOwner: "acme/demo" } }],
+              },
+            },
+          ],
         },
       },
     }),

@@ -75,6 +75,18 @@ function githubWith(
       return [...restComments, ...posted.filter(({ number }) => number === issue_number)];
     },
     graphql: async (query, { cursor } = {}) => {
+      if (query.includes("closingIssuesReferences")) {
+        const nodes = pulls.map(({ number, linked = [] }) => ({
+          number,
+          closingIssuesReferences: {
+            nodes: linked.map(([repo, issueNumber]) => ({
+              number: issueNumber,
+              repository: { nameWithOwner: repo },
+            })),
+          },
+        }));
+        return { repository: { pullRequests: { pageInfo: { hasNextPage: false }, nodes } } };
+      }
       if (query.includes("issues(states: OPEN")) {
         return {
           repository: {

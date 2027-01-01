@@ -51,6 +51,20 @@ test("the delete stage refuses a candidate list over the cap", async () => {
   );
 });
 
+test("a dry run reads through GraphQL and refuses every change", async (t) => {
+  const { client } = await load("cleanup.mjs");
+  const fetched = t.mock.method(globalThis, "fetch", async () => Response.json({ data: {} }));
+  const call = client({}, { pace: async () => {}, dryRun: true });
+  await call("POST", "/graphql", { query: "query { viewer { login } }" });
+  for (const [method, apiPath, body] of [
+    ["POST", "/graphql", { query: "mutation { updateRefs }" }],
+    ["DELETE", `/repos/${REPO}/git/refs/heads/a`],
+  ]) {
+    await assert.rejects(call(method, apiPath, body), /dry-run refuses/u);
+  }
+  assert.equal(fetched.mock.callCount(), 1);
+});
+
 test("laneIssue reads the issue number of a lane branch only", async () => {
   const { laneIssue } = await load("rules.mjs");
   const names = [
@@ -113,10 +127,19 @@ test("a refused delete is reported as moved or failed from the tip read after it
 const MOVED = "b".repeat(40);
 const LANE = candidate.name;
 
+function linkedAnswer(pulls, { query, variables }) {
+  assert.match(query, /^query\b/u);
+  const { linked } = pulls.find(({ number }) => number === variables.number);
+  const nodes = linked.map(([repo, number]) => ({ number, repository: { nameWithOwner: repo } }));
+  const closingIssuesReferences = { totalCount: nodes.length, nodes };
+  return { data: { repository: { pullRequest: { closingIssuesReferences } } } };
+}
+
 async function verdictOf(branch, answers = {}) {
   const { evaluate } = await load("evaluate.mjs");
   const { pulls = [], issues = {}, ahead = 0, rules = [] } = answers;
-  const call = async (_method, apiPath) => {
+  const call = async (_method, apiPath, body) => {
+    if (apiPath === "/graphql") return linkedAnswer(pulls, body);
     if (apiPath.includes("/pulls?")) return pulls;
     if (apiPath.includes("/compare/")) return { ahead_by: ahead };
     if (apiPath.includes("/rules/")) return rules;
@@ -131,7 +154,12 @@ const pullOf = (over) => ({
   state: "closed",
   merged_at: "2026-01-01T00:00:00Z",
   head: { sha: SHA },
-  body: "Fixes #5 and refs #6",
+  body: "Refs: #8",
+  linked: [
+    [REPO, 5],
+    ["acme/other", 7],
+    [REPO.toUpperCase(), 6],
+  ],
   ...over,
 });
 const closedIssues = { 5: { state: "closed" }, 6: { state: "closed" }, 12: { state: "closed" } };
@@ -206,11 +234,11 @@ test("evaluate names the rule that lets a branch go", async () => {
     [{}, "pr-merged"],
     [moved, "pr-merged-no-commits-ahead"],
     [{ merged_at: null }, "pr-closed"],
-    [{ body: null }, "pr-merged"],
+    [{ linked: [] }, "pr-merged"],
   ];
   for (const [over, rule] of pullCases) {
     const verdict = await verdictOf({}, { pulls: [pullOf(over)], issues: closedIssues });
-    const issue = over.body === null ? null : 5;
+    const issue = over.linked ? null : 5;
     assert.deepEqual(verdict, { verdict: "delete", rule, issue, pr: 34 });
   }
   assert.deepEqual(await verdictOf({ name: LANE }, { issues: closedIssues }), {
@@ -224,12 +252,13 @@ test("evaluate names the rule that lets a branch go", async () => {
 async function planOf(names, { env = {}, remaining, failing } = {}) {
   const { plan } = await load("cleanup.mjs");
   const logged = [];
-  const call = async (_method, apiPath) => {
+  const call = async (_method, apiPath, body) => {
     if (apiPath === `/repos/${REPO}`) return { default_branch: "main" };
+    if (apiPath === "/graphql") return linkedAnswer([pullOf({ linked: [] })], body);
     if (apiPath.includes("/branches?"))
       return names.map((name) => ({ name, commit: { sha: SHA } }));
     if (failing && apiPath.includes(failing)) throw new Error("down");
-    if (apiPath.includes("/pulls?")) return [pullOf({ body: null })];
+    if (apiPath.includes("/pulls?")) return [pullOf({ linked: [] })];
     return [];
   };
   if (remaining !== undefined) call.remaining = () => remaining;
@@ -278,10 +307,10 @@ test("plan stops at the cap and says how many branches are left", async () => {
 test("plan stops when its call budget is spent and starts elsewhere in the next run", async () => {
   const names = ["a", "b", "c", "d", "e"];
   const env = { MAX_DELETES_PER_RUN: "0" };
-  const first = await planOf(names, { env, remaining: 9 });
+  const first = await planOf(names, { env, remaining: 12 });
   assert.deepEqual(first.order, ["a", "b", "c"]);
   assert.equal(first.unevaluated, 2);
-  const second = await planOf(names, { env: { ...env, GITHUB_RUN_NUMBER: "1" }, remaining: 9 });
+  const second = await planOf(names, { env: { ...env, GITHUB_RUN_NUMBER: "1" }, remaining: 12 });
   assert.deepEqual(second.order, ["c", "d", "e"]);
   await assert.rejects(planOf(names, { env, remaining: 1 }), /does not cover 0 deletes/u);
 });

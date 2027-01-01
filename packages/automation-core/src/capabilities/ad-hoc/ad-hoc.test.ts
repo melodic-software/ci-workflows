@@ -401,7 +401,7 @@ test("an excluded folder covers a file whose name holds a line break", () => {
 });
 
 test("only a named closes-issue number closes an issue in the PR body", () => {
-  const gaps = { unfinished: [], unproven: [] };
+  const gaps = { unfinished: [], failed: [], unverified: [] };
   const context = { capability: "custom", mode: "draft-pr", gaps, output: null } as const;
   const closing = (params: Parameters<typeof renderAdHocPrBody>[0]) =>
     extractClosingIssueNumbers(renderAdHocPrBody(params));
@@ -411,16 +411,16 @@ test("only a named closes-issue number closes an issue in the PR body", () => {
   assert.deepEqual(closing(context), []);
 
   const sameIssue = renderAdHocPrBody({ ...context, closesIssueNumber: 7, relatedIssueRef: "#7" });
-  assert.match(sameIssue, /^Closes #7$/mu);
-  assert.doesNotMatch(sameIssue, /Refs:|No related issue/u);
+  assert.ok(sameIssue.endsWith("\n\nCloses #7"));
+  assert.doesNotMatch(sameIssue, /stays open/u);
 
   const otherSource = renderAdHocPrBody({
     ...context,
     closesIssueNumber: 7,
     relatedIssueRef: "#42",
   });
-  assert.match(otherSource, /^Closes #7$/mu);
-  assert.match(otherSource, /^Refs: #42$/mu);
+  assert.ok(otherSource.endsWith("\n\nCloses #7"));
+  assert.ok(otherSource.includes("The task comes from #42, which stays open."));
 });
 
 test("closes_issue accepts an issue number and is refused when a merge could not close it", () => {
@@ -506,6 +506,7 @@ for (const text of [
         { command: text, result: "not-run", detail: text },
       ],
       remaining_work: [text],
+      risk: { door: "two-way", rollback: text, blastRadius: text, loosenedChecks: [text] },
       harness_problems: [text],
     } as const;
     const context = { capability: "custom", mode: "draft-pr" } as const;

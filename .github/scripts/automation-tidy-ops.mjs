@@ -180,9 +180,7 @@ export const TIDY_LANE = {
   branch: "chore/tidy-code",
   title: "chore(tidy): clean up dead code and duplication",
   emptyBody: renderPrBriefing({
-    noIssueReason: "periodic Loop 3 code tidying.",
     summaryLines: ["Removes dead code and duplication. The run wrote no description."],
-    fixLines: ["See the diff of this pull request."],
     verificationLines: [],
   }),
   marker: TIDY_STICKY_MARKER,

@@ -197,6 +197,35 @@ for (const [picker, file, step] of PICKERS) {
   });
 }
 
+test("the work queue takes the issues of a pull request from the link of GitHub", async () => {
+  const pull = (number, linked) => ({
+    number,
+    linked,
+    body: "Refs: #9",
+    head: { ref: `topic-${number}`, repo: { full_name: "acme/demo" } },
+    user: { login: MEMBER.login, type: "User" },
+    author_association: "MEMBER",
+  });
+  const { openPullRequests } = await runStep(
+    "automation-work-queue.mjs",
+    "fetchCandidateQueue",
+    readyIssue(),
+    {
+      pulls: [
+        pull(1, [
+          ["Acme/Demo", 7],
+          ["acme/other", 8],
+        ]),
+        pull(2, []),
+      ],
+    },
+  );
+  assert.deepEqual(
+    openPullRequests.map(({ workItemIds }) => workItemIds),
+    [["7"], []],
+  );
+});
+
 for (const [name, author, association, body, shown, expected, left = 0] of [
   [
     "our bots without their own markers",

@@ -196,6 +196,8 @@ test("work triage admission accepts sentence-case Acceptance criteria, level-3 f
   for (const missingBody of [
     "## Summary\nNo criteria section",
     "## Acceptance criteria\n   \n## Out of scope\nNothing",
+    "## Acceptance criteria\nUndecided\n\n## Out of scope\nNothing",
+    "## Acceptance criteria\n- [ ] Unverified: exits 0",
   ]) {
     const decision = evaluateWorkTriageAdmission(makeTrusted(missingBody));
     assert.equal(decision.admitted, false, missingBody);
@@ -240,6 +242,17 @@ test("work triage admission accepts Bug issues with Steps to reproduce + Expecte
   const rejectedBug = evaluateWorkTriageAdmission(incompleteBug);
   assert.equal(rejectedBug.admitted, false);
   assert.equal(rejectedBug.outcome, "needs-clarification");
+
+  const newForm = (steps: string) =>
+    bugBody.replace(/^.*\n.*/u, `## Reproduction\n**Steps:** ${steps}`);
+  for (const [steps, outcome] of [
+    ["Run `npm test`", "ready"],
+    ["Unknown", "needs-clarification"],
+    ["Unverified: run `npm test`", "needs-clarification"],
+  ]) {
+    const decision = evaluateWorkTriageAdmission({ ...nativeBug, body: newForm(steps ?? "") });
+    assert.equal(decision.outcome, outcome, steps);
+  }
 
   const taskWithBugBody = { ...nativeBug, issueTypeName: "Task" };
   const rejectedTask = evaluateWorkTriageAdmission(taskWithBugBody);

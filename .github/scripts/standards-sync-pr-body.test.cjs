@@ -55,37 +55,22 @@ function runBuildBody({ refs = "", targetCount = "1", lockAdvances = "" } = {}) 
   }
 }
 
-test("default sync PR body opens with a contract No related issue line before Summary", () => {
-  const body = runBuildBody();
-  const lines = body.split("\n");
-  assert.equal(
-    lines[0],
-    "No related issue: recurring automated distribution, not tied to a tracked change.",
-  );
-  assert.equal(lines[1], "");
-  assert.equal(lines[2], "## Summary");
-  assert.doesNotMatch(body, /No linked issue —/u);
-  for (const heading of ["## Summary", "## Fix", "## Verification", "## Related"]) {
-    assert.ok(body.includes(heading), `missing ${heading}`);
-  }
-});
-
-test("refs input emits Refs: linkage lines on the top lines instead of No related issue", () => {
+test("the sync body names each issue that stays open in a sentence of its summary", () => {
+  assert.doesNotMatch(runBuildBody(), /stays open/u);
   for (const [input, expected] of [
-    ["#18899", ["Refs: #18899"]],
-    ["18899", ["Refs: #18899"]],
-    ["melodic-software/example#18899", ["Refs: melodic-software/example#18899"]],
+    ["#18899", ["#18899"]],
+    ["18899", ["#18899"]],
     [
       " #18899, melodic-software/standards#42 \n 77 ",
-      ["Refs: #18899", "Refs: melodic-software/standards#42", "Refs: #77"],
+      ["#18899", "melodic-software/standards#42", "#77"],
     ],
   ]) {
-    const body = runBuildBody({ refs: input });
-    const lines = body.split("\n");
-    assert.deepEqual(lines.slice(0, expected.length), expected);
-    assert.equal(lines[expected.length], "");
-    assert.equal(lines[expected.length + 1], "## Summary");
-    assert.doesNotMatch(body, /No related issue:/u);
+    const [summary] = runBuildBody({ refs: input }).split("## Verification");
+    const named = [...summary.matchAll(/carries a change of (\S+), which stays open\./gu)];
+    assert.deepEqual(
+      named.map(([, issue]) => issue),
+      expected,
+    );
   }
 });
 
@@ -100,10 +85,10 @@ test("multi-target sync rejects bare refs and accepts qualified owner/repo#N ref
     );
   }
   const body = runBuildBody({ refs: "melodic-software/example#18899", targetCount: 3 });
-  assert.equal(body.split("\n")[0], "Refs: melodic-software/example#18899");
+  assert.ok(body.includes("a change of melodic-software/example#18899, which stays open."));
 });
 
-test("invalid refs input fails closed instead of writing a malformed linkage line", () => {
+test("invalid refs input fails closed instead of naming a malformed issue", () => {
   for (const bad of ["Refs #18899", "#abc", "foo#123", "#18899 extra"]) {
     assert.throws(
       () => runBuildBody({ refs: bad }),

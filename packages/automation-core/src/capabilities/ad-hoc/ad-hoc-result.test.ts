@@ -430,20 +430,8 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
     gaps,
     output: evalPrHold.output,
   });
-  assert.match(bodyNoIssue, /^## Summary$/mu);
-  assert.match(bodyNoIssue, /^## Changes$/mu);
-  assert.match(bodyNoIssue, /^## Verification$/mu);
-  assert.match(bodyNoIssue, /^## Related$/mu);
-  assert.match(bodyNoIssue, /No related issue: ad-hoc dispatch \(tidy-code\)/u);
-
-  const bodyWithIssue = renderAdHocPrBody({
-    capability: "simplify-code",
-    mode: "draft-pr",
-    gaps,
-    output: evalPrHold.output,
-    relatedIssueNumber: 99,
-  });
-  assert.match(bodyWithIssue, /Refs: #99/u);
+  assert.deepEqual(bodyNoIssue.match(/^## .+$/gmu), ["## Summary", "## Verification", "## Risk"]);
+  assert.match(bodyNoIssue, /`needs-human` holds this pull request/u);
 
   const unPublishedHold = evaluateAdHocResult({
     capability: "tidy-code",

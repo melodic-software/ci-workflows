@@ -3,7 +3,7 @@ import {
   ACCEPTANCE_CRITERIA_HEADINGS,
   extractMarkdownSectionByHeadings,
   hasCompleteBugReproSections,
-  isNonEmptySectionText,
+  isAnsweredSectionText,
 } from "#shared/presentation/index.ts";
 import { hasIssueHoldLabel, type WorkItemSnapshot } from "#shared/work-tracking/index.ts";
 
@@ -76,7 +76,7 @@ export function evaluateWorkTriageAdmission(
     workItem.body,
     ACCEPTANCE_CRITERIA_HEADINGS,
   );
-  const hasAcceptanceCriteria = isNonEmptySectionText(criteriaText);
+  const hasAcceptanceCriteria = isAnsweredSectionText(criteriaText);
   const bugIssue = isBugWorkItem(workItem);
   const hasBugRepro = bugIssue && hasCompleteBugReproSections(workItem.body);
   if ((options.requireAcceptanceCriteria ?? true) && !hasAcceptanceCriteria && !hasBugRepro) {
@@ -85,7 +85,7 @@ export function evaluateWorkTriageAdmission(
       outcome: "needs-clarification",
       reasons: [
         bugIssue
-          ? "Missing non-empty Acceptance Criteria or Bug reproduction sections (Steps to reproduce, Expected behavior, Actual behavior)"
+          ? "Missing non-empty Acceptance Criteria or Bug reproduction sections (Reproduction with a line Steps, Expected behavior, Actual behavior)"
           : "Missing non-empty Acceptance Criteria section",
       ],
       hasAcceptanceCriteria,

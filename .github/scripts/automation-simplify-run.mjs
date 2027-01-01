@@ -207,9 +207,7 @@ export const SIMPLIFY_LANE = {
   branch: "",
   title: "chore(simplify): simplify recent changes",
   emptyBody: renderPrBriefing({
-    noIssueReason: "periodic code simplification.",
     summaryLines: ["Simplifies recent changes. The run wrote no description."],
-    fixLines: ["See the diff of this pull request."],
     verificationLines: [],
   }),
   marker: SIMPLIFY_STICKY_MARKER,

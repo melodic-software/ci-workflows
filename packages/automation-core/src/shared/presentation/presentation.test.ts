@@ -8,8 +8,6 @@ import {
   formatOutcomeBadge,
   formatSeverityBadge,
   formatShortSha,
-  MAX_PR_BRIEFING_LINES,
-  parsePrTemplateSections,
   parseStickyCardMeta,
   readStickyMarker,
   renderIssueBody,
@@ -18,7 +16,6 @@ import {
   renderStageStepSummary,
   renderStickyCard,
   renderUnblockStickyComment,
-  resolvePrTemplateMarkdown,
   sanitizeBoundedWorkItemComment,
   shouldExpandStickyDetails,
   stripBiDiControlChars,
@@ -169,18 +166,20 @@ test("step summary renders badges, 7-char SHA, partitions, and frontier without 
   assert.match(frontier, /#42/);
 });
 
-test("PR briefing enforces <= 40 lines and PR template respects closing and negated keywords", () => {
-  const longInput = Array.from({ length: 45 }, (_, i) => `Summary item ${i}`);
-  const briefing = renderPrBriefing({
-    noIssueReason: "fixture run.",
-    summaryLines: longInput,
-    fixLines: ["Adjusted parser"],
-    verificationLines: ["Ran unit tests"],
-    closingRefs: ["#42", "owner/other#7"],
-  });
-  assert.ok(briefing.split("\n").length <= MAX_PR_BRIEFING_LINES);
-  assert.match(briefing, /Closes #42, Closes owner\/other#7/);
+test("a pull request text names each issue that it closes on a line after the last section", () => {
+  assert.equal(
+    renderPrBriefing({
+      summaryLines: ["Adds it"],
+      verificationLines: ["Ran `npm test`"],
+      unverified: ["Windows was not tested."],
+      risk: null,
+      closingRefs: ["#42", "owner/other#7", "#42", "no issue"],
+    }),
+    "## Summary\n\n- Adds it\n\n## Verification\n\n- Ran `npm test`\n\n**Unverified:** Windows was not tested.\n\n## Risk\n\nNone known\n\nCloses #42\nCloses owner/other#7",
+  );
+});
 
+test("closing and negated keywords are read as GitHub and people read them", () => {
   const prText = [
     "Does not close #10 because more work remains.",
     "Fixes #20",
@@ -200,29 +199,6 @@ test("PR briefing enforces <= 40 lines and PR template respects closing and nega
     ),
     ["#35"],
   );
-
-  const template = "## Summary\n\n## Fix\n\n## Verification\n\n## Related\n";
-  const resolved = resolvePrTemplateMarkdown(template, {
-    noIssueReason: "fixture run.",
-    summaryLines: ["Added sanitizer"],
-    fixLines: ["Updated sticky comment renderer"],
-    verificationLines: ["node --test"],
-    closingRefs: ["#55"],
-  });
-  assert.equal(parsePrTemplateSections(template).size, 4);
-  assert.deepEqual(
-    extractClosingIssueNumbers(
-      resolvePrTemplateMarkdown(template, {
-        noIssueReason: "fixture run.",
-        summaryLines: ["Fixes #12"],
-        fixLines: ["Closes #13"],
-        verificationLines: ["Resolves #14"],
-        closingRefs: ["#55"],
-      }),
-    ),
-    ["#55"],
-  );
-  assert.match(resolved, /Closes #55/);
 });
 
 const GOAL = "The run passes again.";
