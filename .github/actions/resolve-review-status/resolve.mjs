@@ -41,7 +41,11 @@ const NO_PASSING_REVIEW =
 const WAITS_FOR_REVIEW_DECISION = "Waits for a person: see the review";
 const WAITS_FOR_APPROVAL = "Waits for approval";
 const REJECTED = "Review outcome: rejected";
-const EARLIER_HOLD = "earlier commit was held";
+/** @type {Readonly<Record<string, string>>} */
+const EARLIER_CAUSES = Object.freeze({
+  held: "earlier commit was held",
+  unknown: "history was rewritten",
+});
 /** @type {Readonly<Record<Exclude<ReportRequest["noReview"], "">, string>>} */
 const NO_REVIEW_REASONS = Object.freeze({
   paused: "workflows are paused",
@@ -145,17 +149,20 @@ const isOutage = ({ description }) =>
 /** @param {Pick<CommitStatus, "description">} status */
 const isReviewResult = (status) => !isLabelHold(status) && !isOutage(status);
 
-/** @param {ReportRequest} params @param {Pull} pull @returns {Promise<"held" | "failed" | "">} what the last review of an earlier commit left open */
+/** @param {ReportRequest} params @param {Pull} pull @returns {Promise<"held" | "unknown" | "failed" | "">} what the last review of an earlier commit left open */
 async function readEarlierResult(params, pull) {
-  const { statuses, isComplete } = await readEarlierStatuses({
+  const { statuses, isPartial, rewrittenAt } = await readEarlierStatuses({
     ...params,
     number: pull.number,
     context: POLICY.context,
   });
   const last = statuses.find(
-    (status) => !isOutage(status) || status.description?.includes(EARLIER_HOLD),
+    (status) =>
+      !isOutage(status) ||
+      Object.values(EARLIER_CAUSES).some((cause) => status.description?.includes(cause)),
   );
-  if (!isComplete || last?.state === "PENDING" || last?.description === REJECTED) return "held";
+  if (last ? last.createdAt <= rewrittenAt : isPartial || rewrittenAt) return "unknown";
+  if (last?.state === "PENDING" || last?.description === REJECTED) return "held";
   return last?.state === "FAILURE" ? "failed" : "";
 }
 
@@ -171,14 +178,14 @@ async function decideOutage(params, pull) {
   const reason = describeOutage({ resetsAt: earliestReset([{ resetsAt: verdict?.resets_at }]) });
   if (isHeld(pull)) return HELD_BY_LABEL;
   const earlier = params.needsApproval ? "" : await readEarlierResult(params, pull);
-  if (!params.needsApproval && earlier !== "held") {
+  const cause = params.needsApproval ? "security-sensitive change" : EARLIER_CAUSES[earlier];
+  if (!cause) {
     const verdict = allowUnreviewed(reason, pull);
     return earlier === "failed" && verdict.state === "success"
       ? { ...verdict, description: `${verdict.description} The last review failed.` }
       : verdict;
   }
   const waitsFor = approvalEnvironment ? WAITS_FOR_APPROVAL : "Waits for the AI review";
-  const cause = earlier ? EARLIER_HOLD : "security-sensitive change";
   return {
     state: "pending",
     description: `${waitsFor}: ${cause}, ${NOT_REVIEWED}, ${reason}`,

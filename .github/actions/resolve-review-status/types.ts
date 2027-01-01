@@ -51,8 +51,8 @@ interface EarlierCommit {
 interface EarlierReviews {
   repository: {
     pullRequest: {
-      commits: { nodes: { commit: EarlierCommit }[] };
-      timelineItems: { nodes: { beforeCommit: EarlierCommit | null }[] };
+      commits: { nodes: { commit: EarlierCommit }[]; pageInfo: { hasPreviousPage: boolean } };
+      timelineItems: { nodes: { createdAt: string }[] };
     };
   };
 }

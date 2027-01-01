@@ -6,22 +6,24 @@ const EARLIER_REVIEWS = `
     repository(owner: $owner, name: $name) {
       pullRequest(number: $number) {
         commits(last: 100) {
-          nodes { commit { ...Review } }
+          pageInfo { hasPreviousPage }
+          nodes {
+            commit {
+              oid
+              status {
+                context(name: $context) {
+                  state
+                  description
+                  createdAt
+                  creator { ... on Bot { databaseId } }
+                }
+              }
+            }
+          }
         }
-        timelineItems(last: 100, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) {
-          nodes { ... on HeadRefForcePushedEvent { beforeCommit { ...Review } } }
+        timelineItems(last: 1, itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT]) {
+          nodes { ... on HeadRefForcePushedEvent { createdAt } }
         }
-      }
-    }
-  }
-  fragment Review on Commit {
-    oid
-    status {
-      context(name: $context) {
-        state
-        description
-        createdAt
-        creator { ... on Bot { databaseId } }
       }
     }
   }
@@ -43,25 +45,25 @@ export function createGraphql({ url, token }) {
 }
 
 /**
- * The statuses of the other commits of a pull request, also of commits that a
- * force-push replaced, newest first.
+ * The statuses of the other commits of a pull request, newest first. Commits
+ * that a force-push replaced are missing, so the time of the last one counts.
  *
  * @param {{ graphql: GraphqlQuery, repository: string, number: number, headSha: string, context: string, statusWriterId: number }} params
- * @returns {Promise<{ statuses: EarlierStatus[], isComplete: boolean }>} incomplete when GitHub no longer has a replaced commit
+ * @returns {Promise<{ statuses: EarlierStatus[], isPartial: boolean, rewrittenAt: string }>} `isPartial` when the pull request has more commits than were read
  */
 export async function readEarlierStatuses(params) {
   const { graphql, repository, number, headSha, context, statusWriterId } = params;
   const [owner, name] = repository.split("/");
   const data = await graphql(EARLIER_REVIEWS, { owner, name, number, context });
   const { commits, timelineItems } = data.repository.pullRequest;
-  const replaced = timelineItems.nodes.map(({ beforeCommit }) => beforeCommit);
-  const found = [...commits.nodes.map(({ commit }) => commit), ...replaced].flatMap(
-    (commit) => commit ?? [],
-  );
-  const statuses = found
-    .filter(({ oid }) => oid !== headSha)
-    .flatMap(({ status }) => status?.context ?? [])
+  const statuses = commits.nodes
+    .filter(({ commit }) => commit.oid !== headSha)
+    .flatMap(({ commit }) => commit.status?.context ?? [])
     .filter(({ creator }) => creator?.databaseId === statusWriterId)
     .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return { statuses, isComplete: replaced.every(Boolean) };
+  return {
+    statuses,
+    isPartial: commits.pageInfo.hasPreviousPage,
+    rewrittenAt: timelineItems.nodes[0]?.createdAt ?? "",
+  };
 }

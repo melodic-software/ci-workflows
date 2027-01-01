@@ -112,7 +112,7 @@ const report = async ({
   commits = [],
   files = [],
   statuses = [],
-  earlier = { commits: [], replaced: [] },
+  earlier: { commits: earlierCommits = [], rewrittenAt = "", isPartial = false } = {},
   reviewOutcome = "",
   approvalEnvironment = "",
   approvalAnswer = null,
@@ -141,12 +141,15 @@ const report = async ({
     const [, body] = answer;
     return { json: async () => (page ? body.slice((page - 1) * 100, page * 100) : body) };
   };
-  const commitNodes = [...earlier.commits, { oid: HEAD, status: null }];
+  const commitNodes = [...earlierCommits, { oid: HEAD, status: null }];
   const graphql = async () => ({
     repository: {
       pullRequest: {
-        commits: { nodes: commitNodes.map((commit) => ({ commit })) },
-        timelineItems: { nodes: earlier.replaced.map((beforeCommit) => ({ beforeCommit })) },
+        commits: {
+          nodes: commitNodes.map((commit) => ({ commit })),
+          pageInfo: { hasPreviousPage: isPartial },
+        },
+        timelineItems: { nodes: rewrittenAt ? [{ createdAt: rewrittenAt }] : [] },
       },
     },
   });
@@ -277,8 +280,8 @@ describe("the status on the head commit", () => {
     oid: "c".repeat(40),
     status: { context: { state, description, createdAt: at, creator: { databaseId: by } } },
   });
-  const afterEarlier = (commits, replaced = []) =>
-    report({ ...down, earlier: { commits, replaced }, approvalEnvironment: "merge-approval" });
+  const afterEarlier = (commits, history = {}) =>
+    report({ ...down, earlier: { commits, ...history }, approvalEnvironment: "merge-approval" });
 
   for (const [name, state, text] of [
     ["was held", "PENDING", "Waits for a person: see the review"],
@@ -292,16 +295,14 @@ describe("the status on the head commit", () => {
     ["was rejected", "FAILURE", "Review outcome: rejected"],
   ]) {
     test(`a new commit waits for approval while the AI review is down and the earlier one ${name}`, async () => {
-      const commit = earlierCommit(state, text);
-      for (const decided of [await afterEarlier([commit]), await afterEarlier([], [commit])]) {
-        assert.equal(decided.state, "pending");
-        assert.match(
-          decided.description,
-          /^Waits for approval: earlier commit was held, NOT reviewed/u,
-        );
-        assert.ok(decided.description.length <= 140);
-        assert.equal(decided.approvalEnvironment, "merge-approval");
-      }
+      const decided = await afterEarlier([earlierCommit(state, text)]);
+      assert.equal(decided.state, "pending");
+      assert.match(
+        decided.description,
+        /^Waits for approval: earlier commit was held, NOT reviewed/u,
+      );
+      assert.ok(decided.description.length <= 140);
+      assert.equal(decided.approvalEnvironment, "merge-approval");
     });
   }
 
@@ -318,13 +319,36 @@ describe("the status on the head commit", () => {
     });
   }
 
-  test("the newest earlier review counts, only from the status App, and a lost commit counts as held", async () => {
+  test("the newest earlier review counts, and only one of the status App", async () => {
     const held = earlierCommit("PENDING", "Waits for approval");
     const approved = (options) => earlierCommit("SUCCESS", "Review outcome: approved", options);
     const later = { at: "2026-12-10T09:00:00Z" };
-    assert.equal((await afterEarlier([approved(later)], [held])).state, "success");
-    assert.equal((await afterEarlier([approved({ ...later, by: 999 })], [held])).state, "pending");
-    assert.equal((await afterEarlier([], [null])).state, "pending");
+    assert.equal((await afterEarlier([held, approved(later)])).state, "success");
+    assert.equal((await afterEarlier([held, approved({ ...later, by: 999 })])).state, "pending");
+  });
+
+  test("a change waits for approval when its history was rewritten after the last review", async () => {
+    const passed = earlierCommit("SUCCESS", "Review outcome: pass");
+    const before = { rewrittenAt: "2026-12-10T07:00:00Z" };
+    const afterwards = { rewrittenAt: "2026-12-10T08:30:00Z" };
+    assert.equal((await afterEarlier([passed], before)).state, "success");
+    for (const decided of [
+      await afterEarlier([passed], afterwards),
+      await afterEarlier([], before),
+      await afterEarlier([], { isPartial: true }),
+    ]) {
+      assert.equal(decided.state, "pending");
+      assert.match(
+        decided.description,
+        /^Waits for approval: history was rewritten, NOT reviewed/u,
+      );
+    }
+    const waits = `Waits for approval: history was rewritten, NOT reviewed, ${UNKNOWN}`;
+    const later = { at: "2026-12-10T09:00:00Z" };
+    const next = await afterEarlier([earlierCommit("PENDING", waits, later)], afterwards);
+    assert.equal(next.state, "pending", "the next commit still waits");
+    const approved = earlierCommit("SUCCESS", "Review outcome: approved", later);
+    assert.equal((await afterEarlier([approved], afterwards)).state, "success");
   });
 
   test("replaces an earlier pass while a new review of the commit is down", async () => {
