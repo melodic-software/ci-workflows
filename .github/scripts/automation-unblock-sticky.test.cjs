@@ -191,7 +191,6 @@ test("a round that could not close its threads is tried once more", async () => 
   assert.match(comments[0].body, /needs-session/u);
   assert.doesNotMatch(comments[0].body, /needs-human/u);
   assert.deepEqual(second.addedLabels, ["needs-session"]);
-  assert.equal(second.outputs["needs-human-label"], "false");
   assert.equal(second.outputs["escalation-label"], "needs-session");
 });
 
@@ -351,11 +350,6 @@ test("escalation routing applies needs-session to mechanical/infra blockers and 
     const result = await postWithDetails(comments, buildEnv());
     assert.equal(result.outputs["unblock-status"], expectedStatus, name);
     assert.equal(result.outputs["escalation-label"], expectedLabel, name);
-    assert.equal(
-      result.outputs["needs-human-label"],
-      String(expectedLabel === "needs-human"),
-      name,
-    );
     assert.deepEqual(result.addedLabels, [expectedLabel], name);
   }
 
@@ -370,7 +364,6 @@ test("escalation routing applies needs-session to mechanical/infra blockers and 
   const secondFail = await postWithDetails(agentFailComments, agentFailEnv);
   assert.equal(secondFail.outputs["unblock-status"], "needs-session");
   assert.equal(secondFail.outputs["escalation-label"], "needs-session");
-  assert.equal(secondFail.outputs["needs-human-label"], "false");
   assert.deepEqual(secondFail.addedLabels, ["needs-session"]);
 });
 

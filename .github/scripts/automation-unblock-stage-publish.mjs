@@ -158,7 +158,6 @@ function writePublishPayloads({
   core.setOutput("round-marker", roundMarker);
   core.setOutput("push-failure-marker", final.pushFailureMarker);
   core.setOutput("existing-comment-id", String(existing?.id ?? ""));
-  core.setOutput("needs-human-label", String(escalationLabel === "needs-human"));
   core.setOutput("escalation-label", escalationLabel);
 }
 
