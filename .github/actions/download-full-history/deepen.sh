@@ -21,7 +21,7 @@ if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
   elif [[ "$REPO_VISIBILITY" == "public" ]]; then
     git fetch --prune --unshallow --no-tags --filter=blob:none
   else
-    git fetch --prune --unshallow --no-tags
+    git fetch --prune --unshallow --no-tags --filter=blob:limit=100k
   fi
 fi
 
