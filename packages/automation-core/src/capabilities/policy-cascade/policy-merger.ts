@@ -96,7 +96,7 @@ export function mergePolicyCascade(input: MergePolicyCascadeInput): MergedPolicy
   if (input.selfEdit.policySelfEdit) {
     sections.push(
       "",
-      `> **CHANGES REVIEW RULES:** ${input.selfEdit.reason}. The rules below come from the default branch and apply to this pull request. Judge what the change means: only a looser review rule or merge rule waits for the owner, a changed path does not. Break-glass is disabled.`,
+      `> **CHANGES REVIEW RULES:** ${input.selfEdit.reason}. The rules below come from the default branch and apply to this pull request. Judge what the change means: only a looser review rule or merge rule waits for the owner, a changed path does not.`,
     );
   }
 
