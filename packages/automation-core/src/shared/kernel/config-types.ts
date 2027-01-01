@@ -210,8 +210,14 @@ export interface StageExecutionConfig extends ArchitectureScanningConfig {
   readonly prePushSimplify?: boolean | undefined;
 }
 
+export interface ClaudeCodeEnvironment {
+  readonly CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS?: string | undefined;
+  readonly CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS?: string | undefined;
+}
+
 export interface ClaudeCodeSettings {
-  readonly maxSubagents?: number | undefined;
+  readonly env?: ClaudeCodeEnvironment | undefined;
+  readonly workflowSizeGuideline?: "unrestricted" | "small" | "medium" | "large" | undefined;
 }
 
 export interface HarnessSettings {

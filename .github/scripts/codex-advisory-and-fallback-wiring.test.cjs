@@ -138,7 +138,7 @@ test("a clean primary review publishes the trusted Codex advisory without waitin
 });
 
 const HARNESS_ORDER = ["codex", "gemini", "claude-code"];
-const HARNESS_SETTINGS = { "claude-code": { maxSubagents: 5 } };
+const HARNESS_SETTINGS = { "claude-code": { workflowSizeGuideline: "small" } };
 
 function resolveConfigOutput(job, key, value) {
   const review = job.uses === "$/.github/workflows/_resolve-pr-context.yml";

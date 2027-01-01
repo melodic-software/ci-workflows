@@ -177,12 +177,27 @@
             "claude-code": {
               "type": "object",
               "additionalProperties": false,
+              "description": "Lets agents start subagents and workflows. Holds the allowed part of Claude Code's own settings, merged over the defaults; an empty object uses the defaults. Without it, runs load no workflow tool.",
               "properties": {
-                "maxSubagents": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 256,
-                  "description": "Lets agents start subagents and workflows, and sets how many one run may start; the agents of a workflow count too. A run that asks for more is stopped. Without it, runs load no workflow tool and nothing limits the subagents of the stages that name the Agent tool."
+                "env": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]*$",
+                      "description": "How many subagents may work at the same time. Default: the one of Claude Code."
+                    },
+                    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": {
+                      "type": "string",
+                      "pattern": "^(?:[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-6])$",
+                      "description": "How many agents of one workflow may work at the same time, from 1 to 256. Default: 12."
+                    }
+                  }
+                },
+                "workflowSizeGuideline": {
+                  "enum": ["unrestricted", "small", "medium", "large"],
+                  "description": "The number of agents that Claude Code aims for in a workflow. It is advice, not a limit. Default: medium."
                 }
               }
             }

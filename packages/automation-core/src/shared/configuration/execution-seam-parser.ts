@@ -12,6 +12,8 @@ import {
 } from "./stage-normalization.ts";
 import { HARNESS_SPEC, parseSingleExecutionStage } from "./stage-parsers.ts";
 import type {
+  ClaudeCodeEnvironment,
+  ClaudeCodeSettings,
   ConfigWarning,
   HarnessSettings,
   McpServerConfig,
@@ -21,14 +23,19 @@ import type {
 } from "./types.ts";
 import {
   acceptsObject,
+  DEFAULT_THEN_APPLIES,
   definedOptions,
+  type FieldReader,
+  type FieldReaders,
   isAddress,
   KEBAB_CASE,
+  parseSection,
   readEnumValue,
+  readOneOf,
   readOptionalEnumValue,
-  readOptionalInteger,
   readOptionalString,
   readRequiredText,
+  readWhen,
   rejectFound,
   rejectKeysOutside,
   rejectUnknownKeys,
@@ -48,9 +55,33 @@ const HARNESSES_WITH_SETTINGS: ReadonlySet<string> = new Set([
   "claude-code",
 ] satisfies (keyof HarnessSettings)[]);
 
-const CLAUDE_CODE_KEYS: ReadonlySet<string> = new Set(["maxSubagents"] satisfies (keyof NonNullable<
-  HarnessSettings["claude-code"]
->)[]);
+const digitsReader = (pattern: RegExp, expected: string): FieldReader<string> =>
+  readWhen((value): value is string => typeof value === "string" && pattern.test(value), {
+    expected,
+    fix: 'write its digits in quotes, such as "12"',
+    notAFix: DEFAULT_THEN_APPLIES,
+    code: "invalid-string",
+  });
+
+const CLAUDE_CODE_ENV_READERS: FieldReaders<ClaudeCodeEnvironment> = {
+  CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: digitsReader(
+    /^[1-9][0-9]*$/u,
+    "a whole number of 1 or more as text",
+  ),
+  CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS: digitsReader(
+    /^(?:[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-6])$/u,
+    "a whole number from 1 to 256 as text",
+  ),
+};
+
+const refusedSettingMessage = (key: string): string =>
+  `The Claude Code setting "${key}" is refused, because a repository may set only workflowSizeGuideline and, in env, ${Object.keys(CLAUDE_CODE_ENV_READERS).join(" and ")}. Fix: delete it. Not a fix: moving it elsewhere in the file`;
+
+const CLAUDE_CODE_READERS: FieldReaders<ClaudeCodeSettings> = {
+  env: (value, path, rejections) =>
+    parseSection(value, path, CLAUDE_CODE_ENV_READERS, refusedSettingMessage, rejections),
+  workflowSizeGuideline: readOneOf(["unrestricted", "small", "medium", "large"]),
+};
 
 const MCP_SERVER_KEYS: ReadonlySet<string> = new Set([
   "name",
@@ -244,23 +275,15 @@ function parseHarnessSettings(raw: unknown, rejections: Rejection[]): HarnessSet
     return DEFAULT_AUTOMATION_CONFIG.execution.harnessSettings;
   }
   rejectKeysOutside(raw, HARNESSES_WITH_SETTINGS, path, rejections, harnessWithoutSettingsMessage);
-  const claudeCode = raw["claude-code"];
-  const claudePath = `${path}.claude-code`;
-  if (
-    claudeCode === undefined ||
-    !acceptsObject(claudeCode, claudePath, "claude-code settings", rejections)
-  ) {
-    return {};
-  }
-  rejectUnknownKeys(claudeCode, CLAUDE_CODE_KEYS, claudePath, rejections, "claude-code setting");
-  return {
-    "claude-code": definedOptions({
-      maxSubagents: readOptionalInteger(claudeCode, "maxSubagents", claudePath, rejections, {
-        min: 1,
-        max: 256,
-      }),
-    }),
-  };
+  return definedOptions({
+    "claude-code": parseSection(
+      raw["claude-code"],
+      `${path}.claude-code`,
+      CLAUDE_CODE_READERS,
+      refusedSettingMessage,
+      rejections,
+    ),
+  });
 }
 
 function applyStageMap(params: {

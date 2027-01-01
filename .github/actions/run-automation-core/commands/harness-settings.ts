@@ -1,5 +1,5 @@
 import { loadConfig } from "#automation-core/config";
-import { type HarnessId, SecurityGuardError } from "#automation-core/types";
+import { type AgentInvocation, type HarnessId, SecurityGuardError } from "#automation-core/types";
 
 function parseHarnessSettings(raw: string): unknown {
   try {
@@ -9,9 +9,12 @@ function parseHarnessSettings(raw: string): unknown {
   }
 }
 
-export function maxSubagentsFor(harness: HarnessId, raw: unknown): number | undefined {
+export function harnessSettingsFor(
+  harness: HarnessId,
+  raw: unknown,
+): AgentInvocation["harnessSettings"] {
   if (harness !== "claude-code" || raw === undefined || raw === "") return undefined;
   const harnessSettings = typeof raw === "string" ? parseHarnessSettings(raw) : raw;
   const { execution } = loadConfig({ raw: { schemaVersion: 1, execution: { harnessSettings } } });
-  return execution.harnessSettings["claude-code"]?.maxSubagents;
+  return execution.harnessSettings["claude-code"];
 }

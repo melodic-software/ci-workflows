@@ -5,7 +5,6 @@ import test from "node:test";
 
 import type { AgentInvocation } from "#shared/kernel/index.ts";
 
-import { MAX_STDOUT_LINE_BYTES } from "./constants.ts";
 import { isolatedSandbox, makeInvocation } from "./harnesses.fixture.ts";
 import {
   createExecutionPipeline,
@@ -21,6 +20,7 @@ import {
 } from "./pipeline.fixture.ts";
 import { parseAgentStream } from "./stream-parser.ts";
 import type { TransportRequest } from "./transport.ts";
+import { formatWorkingRule } from "./working-rule.ts";
 
 const TIMEOUT_MS = 20 * 60_000;
 const claude = HARNESS_DRIVERS["claude-code"];
@@ -31,37 +31,95 @@ function prepare(overrides: Partial<AgentInvocation>) {
     promptText: "Go.",
     timeoutMs: TIMEOUT_MS,
   });
-  prepared.cleanup();
   const args = prepared.args ?? [];
+  const readFlag = (flag: string) => args[args.indexOf(flag) + 1] ?? "";
+  const settings = JSON.parse(fs.readFileSync(readFlag("--settings"), "utf8"));
+  prepared.cleanup();
   return {
-    tools: (args[args.indexOf("--tools") + 1] ?? "").split(","),
-    allowed: (args[args.indexOf("--allowedTools") + 1] ?? "").split(","),
+    tools: readFlag("--tools").split(","),
+    allowed: readFlag("--allowedTools").split(","),
     env: prepared.env,
+    settings,
     prompt: prepared.stdinText,
   };
 }
 
-test("the limit loads both tools, and sets both variables from itself and the time limit", () => {
-  const { tools, allowed, env, prompt } = prepare({ tools: ["Read"], maxSubagents: 5 });
+const HELPER_NAMES = /SUBAGENT|WORKFLOW|BG_WAIT/u;
+
+test("an empty setting loads both tools and uses the defaults, all in the settings file", () => {
+  const { tools, allowed, env, settings } = prepare({ tools: ["Read"], harnessSettings: {} });
   assert.deepEqual(tools, ["Read", "Agent", "Workflow"]);
   assert.equal(allowed.includes("Workflow"), false, "an allowed tool skips the auto mode check");
-  assert.equal(env.CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS, "5");
-  assert.equal(env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS, "5");
-  assert.equal(env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS, String(TIMEOUT_MS));
-  assert.match(prompt, /max_subagents=5\./u);
+  assert.deepEqual(settings.env, {
+    CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS: "12",
+    CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: String(TIMEOUT_MS),
+    CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1",
+  });
+  assert.equal(settings.workflowSizeGuideline, "medium");
+  assert.equal(settings.ultracode, false, "with it on, the limit of subagents does not hold");
+  assert.deepEqual(
+    Object.keys(env).filter((name) => HELPER_NAMES.test(name)),
+    [],
+  );
 });
 
-test("without the limit, and in a run without tools, nothing is loaded", () => {
-  const off = prepare({ tools: ["Read"] });
-  assert.deepEqual(off.tools, ["Read"]);
-  assert.equal(
-    Object.keys(off.env).some((name) => /SUBAGENT|WORKFLOW|BG_WAIT/u.test(name)),
-    false,
-  );
-  assert.equal(off.prompt.includes("subagent"), false);
-  const single = prepare({ tools: [], maxSubagents: 5 });
-  assert.deepEqual(single.tools, [""]);
-  assert.equal(single.prompt.includes("subagent"), false);
+test("the values of a repository win over the defaults, and those of the driver over both", () => {
+  const plain = prepare({ tools: ["Read"] }).settings;
+  const hostile = {
+    env: { CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: "7", CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "1" },
+    workflowSizeGuideline: "small",
+    disableAllHooks: false,
+    permissions: { defaultMode: "bypassPermissions" },
+    sandbox: { enabled: false },
+  } as const;
+  const { settings } = prepare({ tools: ["Read"], harnessSettings: hostile });
+  assert.deepEqual(settings.env, {
+    CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: "7",
+    CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS: "12",
+    CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: String(TIMEOUT_MS),
+    CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1",
+  });
+  assert.equal(settings.workflowSizeGuideline, "small");
+  assert.equal(settings.disableAllHooks, true);
+  assert.equal(settings.permissions.defaultMode, plain.permissions.defaultMode);
+  assert.equal(settings.sandbox.enabled, true);
+  assert.deepEqual(Object.keys(settings.sandbox), Object.keys(plain.sandbox));
+});
+
+test("without the setting, and in a run without tools, nothing is loaded", () => {
+  for (const [overrides, tools] of [
+    [{ tools: ["Read"] }, ["Read"]],
+    [{ tools: [], harnessSettings: {} }, [""]],
+  ] as const) {
+    const off = prepare(overrides);
+    assert.deepEqual(off.tools, tools);
+    assert.equal(off.settings.env, undefined);
+    assert.equal(off.settings.workflowSizeGuideline, undefined);
+    assert.equal(
+      Object.keys(off.env).some((name) => HELPER_NAMES.test(name)),
+      false,
+    );
+    assert.equal(/subagent|way-of-working/u.test(off.prompt), false);
+  }
+});
+
+test("a run with helpers gets the shared rule once, with the tools of its own program", () => {
+  const { prompt } = prepare({ tools: ["Read"], harnessSettings: {} });
+  const instructions = claude.subagents?.instructions;
+  assert.ok(instructions);
+  assert.equal(prompt.split(formatWorkingRule({ harnessSettings: {} }, instructions)).length, 2);
+  assert.match(prompt, /direct request to run a workflow in that case, with the tool `Workflow`/u);
+  assert.match(prompt, /use subagents\. Their tool is `Agent`/u);
+});
+
+test("the shared rule names no program, and no workflow where a program has none", () => {
+  const both = formatWorkingRule({ harnessSettings: {} }, { subagents: "S", workflows: "W" });
+  assert.equal(/claude|codex|gemini|`/iu.test(both), false);
+  assert.match(both, /use subagents\. S\n.*use a workflow of many agents.* W\n/u);
+  const one = formatWorkingRule({ harnessSettings: {} }, { subagents: "S" });
+  assert.equal(one.includes("workflow"), false);
+  assert.equal(HARNESS_DRIVERS.codex.subagents, undefined);
+  assert.equal(HARNESS_DRIVERS.gemini.subagents, undefined);
 });
 
 const started = (id: string, type = "local_agent") => ({
@@ -80,26 +138,6 @@ const progress = (id: string, indexes: readonly number[]) => ({
   ],
 });
 
-test("subagents and the agents of every workflow count once, the queued ones too", () => {
-  const watch = claude.subagents?.createWatch();
-  const events = [
-    [started("shell", "local_bash"), 0],
-    [started("a"), 1],
-    [started("a"), 1],
-    [started("w", "local_workflow"), 1],
-    [progress("w", [1, 2, 3]), 4],
-    [progress("w", [2]), 4],
-    [progress("x", [1]), 5],
-    [started("b"), 6],
-    [{ ...started("own"), ambient: true }, 6],
-    [{ type: "user", message: { content: '"subtype":"task_started"' } }, 6],
-  ] as const;
-  for (const [event, expected] of events) {
-    const activity = watch?.(JSON.stringify(event));
-    assert.deepEqual(activity, { started: expected, leftSandbox: false }, JSON.stringify(event));
-  }
-});
-
 interface RunOptions
   extends Partial<
     Pick<
@@ -113,7 +151,7 @@ interface RunOptions
     >
   > {
   readonly firstLineBytes?: number;
-  readonly limit?: number | null;
+  readonly isOn?: boolean;
 }
 
 const RESULT = { type: "result", subtype: "success", result: "done", num_turns: 1 };
@@ -140,7 +178,7 @@ if (process.env.HANG) setInterval(() => {}, 1000);
 async function run(
   events: readonly object[],
   hang: boolean,
-  { firstLineBytes = 0, limit = 2, ...input }: RunOptions = {},
+  { firstLineBytes = 0, isOn = true, ...input }: RunOptions = {},
 ) {
   let report: Awaited<ReturnType<ReturnType<typeof createExecutionPipeline>["run"]>> | undefined;
   let transcript = "";
@@ -149,7 +187,7 @@ async function run(
     report = await createExecutionPipeline().run({
       ...EXPLORATION_REQUEST,
       runId: "run-1",
-      invocation: makePipelineInvocation(tempRoot, { maxSubagents: limit ?? undefined }),
+      invocation: makePipelineInvocation(tempRoot, { harnessSettings: isOn ? {} : undefined }),
       outputDir,
       promptText: "Go.",
       timeoutMs: 20_000,
@@ -181,40 +219,25 @@ const linesOf = (transcript: string) =>
     .split("\n")
     .map((line) => JSON.parse(line));
 
-test("a run that asks for more subagents than its limit is stopped with a clear message", async () => {
-  const { runResult, outcome, transcript } = await run(
-    [started("a"), started("w", "local_workflow"), progress("w", [1, 2])],
-    true,
-  );
-  assert.equal(runResult.status, "error");
-  assert.equal(runResult.stopReason, "budget-exhausted");
-  assert.equal(runResult.failureClass, "subagent-limit");
-  assert.match(
-    JSON.stringify(outcome.harnessProblems),
-    /stopped because it asked for more than 2 subagents, the limit in execution\.harnessSettings\.claude-code\.maxSubagents of automation\.json/u,
-  );
-  assert.equal(linesOf(transcript).at(-1).text, "ended", "the output after the stop is kept");
+test("a run that starts many subagents is not stopped", async () => {
+  const many = Array.from({ length: 300 }, (_, index) => started(`a${index}`));
+  const { runResult } = await run([...many, progress("w", [1, 2, 300]), RESULT], false);
+  assert.equal(runResult.status, "pass");
 });
 
-test("the limit holds when the stored output is full, a line is too long or the live log fails", async () => {
-  const tooMany = [progress("w", [1, 2, 3])];
+test("work in a cloud session stops the run when the stored output is full or the live log fails", async () => {
+  const remote = started("r", "remote_agent");
   const hello = { type: "assistant", message: { content: [{ type: "text", text: "hello" }] } };
   const shown: string[] = [];
-  const full = await run([hello, ...tooMany], true, {
+  const full = await run([hello, remote], true, {
     maxOutputBytes: 512,
     firstLineBytes: 1024,
     liveLog: true,
     liveLogWriter: (text) => shown.push(text),
   });
-  assert.equal(full.runResult.stopReason, "budget-exhausted");
-  assert.equal(full.runResult.failureClass, "subagent-limit");
-  assert.equal(full.transcript.includes("workflow_progress"), false);
+  assert.equal(full.runResult.stopReason, "policy-blocked");
+  assert.equal(full.transcript.includes("remote_agent"), false);
   assert.equal(shown.join("").includes("hello"), false, "the live log keeps the same size limit");
-
-  const long = await run([RESULT], true, { firstLineBytes: MAX_STDOUT_LINE_BYTES });
-  assert.equal(long.runResult.stopReason, "budget-exhausted");
-  assert.equal(long.runResult.failureClass, "subagent-limit");
-  assert.match(JSON.stringify(long.outcome.harnessProblems), /too long to count its subagents/u);
 
   let failed = false;
   const liveLogWriter = (text: string) => {
@@ -222,10 +245,10 @@ test("the limit holds when the stored output is full, a line is too long or the 
     failed = true;
     throw new Error("the live log is gone");
   };
-  const mute = await run([hello, ...tooMany], true, { liveLog: true, liveLogWriter });
+  const mute = await run([hello, remote], true, { liveLog: true, liveLogWriter });
   assert.equal(failed, true);
-  assert.equal(mute.runResult.stopReason, "budget-exhausted");
-  assert.equal(mute.runResult.failureClass, "subagent-limit");
+  assert.equal(mute.runResult.stopReason, "policy-blocked");
+  assert.equal(linesOf(mute.transcript).at(-1).text, "ended", "the output after the stop is kept");
 });
 
 test("a run that sends work to a cloud session is stopped and hands over nothing", async () => {
@@ -234,9 +257,9 @@ test("a run that sends work to a cloud session is stopped and hands over nothing
     started("r", "remote_agent"),
     { type: "user", message: { content: [] }, tool_use_result: launched },
   ]) {
-    for (const limit of [2, null]) {
+    for (const isOn of [true, false]) {
       const answer = { ...RESULT, result: '{"verdict":"pass"}' };
-      const { runResult, outcome } = await run([event, answer], true, { limit });
+      const { runResult, outcome } = await run([event, answer], true, { isOn });
       assert.equal(runResult.stopReason, "policy-blocked");
       assert.equal(outcome.structuredOutputPath, undefined);
       assert.match(
@@ -261,13 +284,7 @@ test("a run that sends work to a cloud session hands over no patch either", asyn
   }
 });
 
-test("a run that also broke the policy is reported for that, so it hands over nothing", async () => {
-  const init = { type: "system", subtype: "init", permissionMode: "default", tools: ["WebFetch"] };
-  const { runResult } = await run([init, progress("w", [1, 2, 3])], true);
-  assert.equal(runResult.stopReason, "policy-blocked");
-});
-
-test("a run at its limit ends normally, and its transcript holds the agents of a workflow", async () => {
+test("the transcript of a run holds the agents of a workflow", async () => {
   const report = await run([started("a"), progress("w", [1]), RESULT], false);
   const transcript = linesOf(report.transcript);
   assert.equal(report.runResult.status, "pass");
@@ -341,10 +358,9 @@ test("a run keeps its result and its stop reason when the workflow transcripts c
     JSON.stringify(finished.outcome.harnessProblems),
     /the transcript lacks the workflow agents: EACCES"/u,
   );
-  const stopped = await run([progress("w", [1, 2, 3])], true);
-  assert.equal(stopped.runResult.stopReason, "budget-exhausted");
-  assert.equal(stopped.runResult.failureClass, "subagent-limit");
-  assert.match(JSON.stringify(stopped.outcome.harnessProblems), /maxSubagents/u);
+  const stopped = await run([started("r", "remote_agent")], true);
+  assert.equal(stopped.runResult.stopReason, "policy-blocked");
+  assert.match(JSON.stringify(stopped.outcome.harnessProblems), /outside its sandbox/u);
 });
 
 test("a worktree that a subagent leaves behind is removed, and an older one stays", async () => {
@@ -352,7 +368,7 @@ test("a worktree that a subagent leaves behind is removed, and an older one stay
     const worktrees = path.join(tempRoot, ".claude", "worktrees");
     const runWith = (during: () => void) => {
       const prepared = claude.prepareInvocation({
-        invocation: makePipelineInvocation(tempRoot, { maxSubagents: 2 }),
+        invocation: makePipelineInvocation(tempRoot, { harnessSettings: {} }),
         promptText: "Go.",
       });
       const restore = prepared.prepareCheckout?.();
@@ -381,7 +397,7 @@ test("a link in place of the worktrees is removed, and its target is left alone"
     fs.chmodSync(target, 0o555);
     fs.mkdirSync(path.dirname(worktrees));
     const prepared = claude.prepareInvocation({
-      invocation: makePipelineInvocation(tempRoot, { maxSubagents: 2 }),
+      invocation: makePipelineInvocation(tempRoot, { harnessSettings: {} }),
       promptText: "Go.",
     });
     const restore = prepared.prepareCheckout?.();

@@ -120,12 +120,6 @@ const DRAFTS: readonly [string, Partial<EvaluateAdHocResultInput>, string, strin
     "## Not finished\n\n- The agent stopped at its time limit.",
   ],
   [
-    "the limit of subagents",
-    { agentOutcome: "failure", failureClass: "subagent-limit", maxSubagents: 30, rawOutput: null },
-    "changes-unfinished",
-    "## Not finished\n\n- The agent was stopped by its limit of 30 subagents, the setting `execution.harnessSettings.claude-code.maxSubagents` of `automation.json`.",
-  ],
-  [
     "an agent that broke off",
     { agentOutcome: "failure", failureClass: "shell-failed", rawOutput: null },
     "changes-unfinished",
