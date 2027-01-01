@@ -492,3 +492,23 @@ test("same-repository reusable workflows match only when unchanged between base 
   wrongOwnSha.answers[`${REPO}/actions/runs/8`].referenced_workflows[0].sha = id("9");
   await assert.rejects(find(wrongOwnSha), /shared workflows changed/u);
 });
+
+test("no step looks for an earlier run unless the merge queue uses selective CI", () => {
+  const { steps } = parseWorkflow(
+    readFileSync(new URL("action.yml", import.meta.url), "utf8"),
+  ).runs;
+  const runsWith = (selectiveCi, eventName = "merge_group") =>
+    steps.map((step) =>
+      Boolean(
+        evaluate(step.if, {
+          github: { event_name: eventName },
+          inputs: { "merge-queue-selective-ci": selectiveCi },
+        }),
+      ),
+    );
+  const everyStep = (answer) => steps.map(() => answer);
+
+  for (const off of ["", "false", "1"]) assert.deepEqual(runsWith(off), everyStep(false), off);
+  assert.deepEqual(runsWith("true"), everyStep(true));
+  assert.deepEqual(runsWith("true", "pull_request"), everyStep(false));
+});
