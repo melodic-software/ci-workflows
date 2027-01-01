@@ -445,6 +445,7 @@ jobs:
           AGENT_OUTCOME: ${{ needs.run-ad-hoc-agent.outputs.outcome }}
           AGENT_FAILURE_CLASS: ${{ needs.run-ad-hoc-agent.outputs.failure-class }}
           AGENT_MAX_TURNS: ${{ needs.resolve-ad-hoc.outputs.max-turns }}
+          AGENT_HARNESS_SETTINGS: ${{ needs.resolve-ad-hoc.outputs.harness-settings }}
           EXCLUDE_PATHS_JSON: ${{ needs.resolve-ad-hoc.outputs.exclude-paths }}
           PUSHED: ${{ needs.push-ad-hoc-draft.outputs.pushed || 'false' }}
           VALIDATED_PR_TITLE: ${{ needs.push-ad-hoc-draft.outputs.pr-title }}
