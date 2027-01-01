@@ -24,6 +24,7 @@ const FILES_AT_PROTECTED_NAMES = {
   ".gitmodules": '[submodule "x"]\n\tpath = x\n\turl = https://example.com/x.git\n',
   ".mcp.json": '{"mcpServers":{}}\n',
 };
+const standardsDir = downloadStandards();
 const LEFT_BY_A_KILLED_SANDBOX = { ".claude/agents": "", ".zshrc": "" };
 
 function startAgent(stage) {
@@ -64,7 +65,6 @@ function startAgent(stage) {
 }
 
 function listExportedFiles(agent, stage) {
-  const standardsDir = stage === "ad-hoc-draft" ? downloadStandards() : "";
   const { log, patch } = exportPatch(agent, { stage, standardsDir });
   assert.notEqual(patch, "", log);
   return [...patch.matchAll(/^diff --git a\/.+ b\/(.+)$/gmu)].map(([, name]) => name);
@@ -111,6 +111,7 @@ test("only an on-demand draft keeps the change of a run without a valid report, 
   for (const [outcome, failureClass, isClean, exportsFinal, exportsWork, exportsDraft] of [
     ["success", "", "true", true, true, true],
     ["failure", "max-turns", "true", false, true, true],
+    ["failure", "timeout", "true", false, true, true],
     ["failure", "review-unposted", "true", false, true, true],
     ["failure", "schema-invalid", "false", false, false, true],
     ["failure", "policy-denied", "false", false, false, false],

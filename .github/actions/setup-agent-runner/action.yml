@@ -25,9 +25,19 @@ inputs:
     required: false
     default: "{}"
 
+outputs:
+  job-started-at:
+    description: Unix time in seconds at which this action started, close to the start of the job.
+    value: ${{ steps.job-start.outputs.at }}
+
 runs:
   using: composite
   steps:
+    - name: Record the start of the job
+      id: job-start
+      shell: bash
+      run: echo "at=$(date +%s)" >>"$GITHUB_OUTPUT"
+
     - name: Validate timeout budget
       shell: bash
       env:

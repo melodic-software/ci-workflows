@@ -89,6 +89,9 @@ on:
       patch-kind:
         description: Exported patch classification (`final`, `checkpoint`, `none`, or `rejected` when the content scan withheld the change), or empty.
         value: ${{ jobs.run-agent.outputs.patch-kind }}
+      patch-rejected-reason:
+        description: Reason why the content scan withheld the change, or empty.
+        value: ${{ jobs.run-agent.outputs.patch-rejected-reason }}
       traceparent:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.run-agent.outputs.traceparent }}
@@ -132,6 +135,7 @@ jobs:
       structured-output-artifact: ${{ steps.publish-output.outputs.artifact-name }}
       patch-artifact: ${{ steps.export-patch.outputs.artifact-name }}
       patch-kind: ${{ steps.export-patch.outputs.patch-kind }}
+      patch-rejected-reason: ${{ steps.export-patch.outputs.patch-rejected-reason }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.prepare.outputs.traceparent }}
       otel-artifact: ${{ steps.emit-telemetry.outputs.artifact-name }}
       harness-problems: ${{ steps.publish-output.outputs.harness-problems }}
@@ -147,6 +151,7 @@ jobs:
           defaults-json: '{"credential-kind":"primary","permission-mode":"auto","block-outside-reads":false,"sandbox":"true","otel-receiver":"true","cli-version":"latest","timeout-minutes":"45","trusted-prompts-only":true,"export-patch":false,"soft-fail":"false","config-path":"automation.json","install-pwsh":"false","install-playwright":"false","pre-sandbox-command":"","pre-sandbox-script-sha256":"","pre-sandbox-trusted-ref":""}'
 
       - name: Prepare agent runner environment
+        id: runner
         uses: $/.github/actions/setup-agent-runner
         with:
           timeout-minutes: ${{ steps.opts.outputs.timeout-minutes }}
@@ -193,17 +198,13 @@ jobs:
       - name: Start from an empty workspace when the checkout is withheld
         if: ${{ steps.checkout.outcome == 'skipped' }}
         uses: $/.github/actions/run-automation-script
-        with:
-          runner: bash
-          script: agent-stage-empty-workspace.sh
+        with: { runner: bash, script: agent-stage-empty-workspace.sh }
 
       - name: Remove setup outputs that the target commit does not ignore
         id: clean-setup
         if: ${{ steps.pre-sandbox-setup.outcome == 'success' }}
         uses: $/.github/actions/run-automation-script
-        with:
-          runner: bash
-          script: agent-stage-remove-unignored-setup-outputs.sh
+        with: { runner: bash, script: agent-stage-remove-unignored-setup-outputs.sh }
 
       - name: Record checkout base SHA
         id: base-sha
@@ -231,9 +232,7 @@ jobs:
       - name: Exclude staged context folder from git status
         if: ${{ steps.opts.outputs.context-artifact != '' }}
         uses: $/.github/actions/run-automation-script
-        with:
-          runner: bash
-          script: agent-stage-exclude-context.sh
+        with: { runner: bash, script: agent-stage-exclude-context.sh }
 
       - name: Flatten partition context directory
         if: ${{ steps.opts.outputs.context-artifact != '' && steps.opts.outputs.context-subdir != '' }}
@@ -247,9 +246,7 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           SHARED_FILES_OUTCOME: ${{ steps.shared-files.outcome }}
-        with:
-          runner: bash
-          script: agent-stage-describe-shared-files.sh
+        with: { runner: bash, script: agent-stage-describe-shared-files.sh }
 
       - name: Resolve stage prompt, trace context, and provider
         id: prepare
@@ -364,6 +361,8 @@ jobs:
           AUTOMATION_INVOKE_EFFORT: ${{ steps.opts.outputs.effort }}
           AUTOMATION_INVOKE_MAX_TURNS: ${{ steps.opts.outputs.max-turns }}
           AUTOMATION_INVOKE_TIMEOUT_MINUTES: ${{ steps.opts.outputs.timeout-minutes }}
+          AUTOMATION_INVOKE_JOB_STARTED_AT: ${{ steps.runner.outputs.job-started-at }}
+          AUTOMATION_INVOKE_JOB_TIMEOUT_MINUTES: "90"
           AUTOMATION_INVOKE_PERMISSION_MODE: ${{ steps.opts.outputs.permission-mode }}
           AUTOMATION_INVOKE_TOOL_PROFILE: ${{ steps.opts.outputs.tool-profile }}
           AUTOMATION_INVOKE_TOOLS: ${{ steps.opts.outputs.tools }}

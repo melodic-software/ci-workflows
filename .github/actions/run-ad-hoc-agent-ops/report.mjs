@@ -80,7 +80,6 @@ function parseExcludePathsJson(raw) {
 }
 
 function resolvePushStatus(env, mode) {
-  if (env.PUSH_RESULT === "withheld") return "withheld";
   if (!isAdHocPrMode(mode) || env.FINAL_REPORT !== "true") return "not-applicable";
   if (env.PUSHED === "true") {
     const operation = (env.AD_HOC_OPERATION ?? "evaluate").trim();
@@ -185,6 +184,7 @@ export function evaluateReport({ env, capability, mode, hold }) {
     failureClass: (env.AGENT_FAILURE_CLASS ?? "").trim(),
     maxTurns: (env.AGENT_MAX_TURNS ?? "").trim(),
     pushStatus: resolvePushStatus(env, mode),
+    rejectedReason: env.PUSH_REJECTED_REASON,
   });
 
   const branch = env.PUSHED === "true" ? (env.TARGET_BRANCH ?? "") : "";

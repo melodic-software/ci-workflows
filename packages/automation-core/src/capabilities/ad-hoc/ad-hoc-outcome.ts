@@ -8,13 +8,7 @@ import {
 import { findExcludedPatchPaths, inspectPatchPaths } from "./ad-hoc-patch.ts";
 
 export type AdHocPushStatus =
-  | "not-applicable"
-  | "pushed"
-  | "not-pushed"
-  | "failed"
-  | "skipped"
-  | "pr-mint-skipped"
-  | "withheld";
+  "not-applicable" | "pushed" | "not-pushed" | "failed" | "skipped" | "pr-mint-skipped";
 
 export interface EvaluateAdHocResultInput extends AgentStop {
   readonly capability: AdHocCapability;
@@ -25,6 +19,7 @@ export interface EvaluateAdHocResultInput extends AgentStop {
   readonly patchText?: string | undefined;
   readonly excludePaths?: readonly string[] | undefined;
   readonly pushStatus?: AdHocPushStatus | undefined;
+  readonly rejectedReason?: string | undefined;
 }
 
 export const AD_HOC_RESULT_SCHEMA_VERSION = 2;
@@ -195,11 +190,11 @@ export function resolveOutcomeAndPublish(
   output: AdHocStructuredOutput | null,
   benchmarkGate: BenchmarkGateEvaluation,
 ): AdHocPublication {
-  if (input.pushStatus === "withheld") {
+  if (input.rejectedReason) {
     return blocked(
       "failed",
-      "the content scan found a secret, a path of one machine, an entry it does not accept (link, submodule or path outside the repository) or a file that is too large to read, or it could not run, so the change was not stored",
-      "Read the error of the step Export workspace patch in the job of the agent. Then start the run again with instructions that avoid the finding.",
+      `Nothing was pushed: ${input.rejectedReason}`,
+      "Start the run again with instructions that avoid the finding.",
     );
   }
   const keepsUnprovenChange = input.mode === "draft-pr" && input.hasNonEmptyPatch;

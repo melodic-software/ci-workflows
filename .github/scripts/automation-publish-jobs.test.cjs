@@ -25,9 +25,10 @@ const SPLITS = [
     publish: "publish-unblock",
     pushActivity: "unblock",
     pushIf:
-      "(needs.unblock-pr.outputs.has-structured-success == 'true' || (needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.has-structured-patch == 'true'))",
+      "(needs.unblock-pr.outputs.patch-rejected-reason != '' || needs.unblock-pr.outputs.has-structured-success == 'true' || (needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.has-structured-patch == 'true'))",
     pushOutputs: {
-      "rejected-reason": "steps.push.outputs.rejected-reason",
+      "rejected-reason":
+        "steps.push.outputs.rejected-reason || needs.unblock-pr.outputs.patch-rejected-reason",
       "head-sha": "steps.push.outputs.head-sha",
     },
     expectedHead: "needs.resolve-unblock.outputs.head-sha",
@@ -40,8 +41,12 @@ const SPLITS = [
     publish: "publish-tidying",
     pushActivity: "tidy-code",
     pushIf:
-      "needs.select-tidy-targets.outputs.can-publish == 'true' && needs.tidy-code.outputs.patch-artifact != ''",
-    pushOutputs: { branch: "branch", "rejected-reason": "rejected-reason" },
+      "needs.select-tidy-targets.outputs.can-publish == 'true' && (needs.tidy-code.outputs.patch-artifact != '' || needs.tidy-code.outputs.patch-rejected-reason != '')",
+    pushOutputs: {
+      branch: "branch",
+      "rejected-reason":
+        "steps.push.outputs.rejected-reason || needs.tidy-code.outputs.patch-rejected-reason",
+    },
     expectedHead: undefined,
     publishScripts: ["tidy:publish-result"],
   },
@@ -52,7 +57,7 @@ const SPLITS = [
     publish: "publish-simplification",
     pushActivity: "simplify-code",
     pushIf:
-      "needs.select-simplify-targets.outputs.can-publish == 'true' && needs.simplify-code.outputs.patch-artifact != ''",
+      "needs.select-simplify-targets.outputs.can-publish == 'true' && (needs.simplify-code.outputs.patch-artifact != '' || needs.simplify-code.outputs.patch-rejected-reason != '')",
     pushOutputs: { branch: "branch" },
     expectedHead:
       "needs.select-simplify-targets.outputs.pr-number != '' && needs.select-simplify-targets.outputs.head-sha || ''",
@@ -615,7 +620,7 @@ test("a rejected work patch reaches the issue comment with its reason", async ()
   const { jobs } = loadWorkflow("implement-work-item.yml");
   assert.equal(
     jobs["push-work"].outputs["rejected-reason"],
-    `\${{ steps.push.outputs.rejected-reason }}`,
+    `\${{ steps.push.outputs.rejected-reason || needs.implement-issue.outputs.patch-rejected-reason }}`,
   );
   for (const [step, source] of [
     [stepById(jobs["publish-work"].steps, "publish"), "needs.push-work.outputs.rejected-reason"],

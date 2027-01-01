@@ -12,6 +12,13 @@ const { commitFiles, git, writeFiles } = gitFixtures;
 const PLANTED_TOKEN = ["gh", "p_", "a1B2c3".repeat(6)].join("");
 const ALLOW_MARKER = ["gitleaks", "allow"].join(":");
 const DRAFT = "ad-hoc-draft";
+const STAGES = [
+  DRAFT,
+  "work-implementation",
+  "pull-request-unblocking",
+  "code-tidying",
+  "code-simplification",
+];
 const standardsDir = downloadStandards();
 
 function startWithChange(files) {
@@ -26,7 +33,10 @@ function startWithChange(files) {
 
 function assertNothingStored({ status, log, outputs, storedPatches }) {
   assert.equal(status, 0, log);
-  assert.deepEqual(outputs, { "patch-kind": "rejected" });
+  const { "patch-rejected-reason": reason, ...rest } = outputs;
+  assert.deepEqual(rest, { "patch-kind": "rejected" });
+  assert.notEqual(reason, "", log);
+  assert.ok(!reason.includes(PLANTED_TOKEN));
   assert.deepEqual(storedPatches, []);
   assert.ok(!log.includes(PLANTED_TOKEN));
 }
@@ -51,6 +61,12 @@ test("a draft with a link stores no patch, because the scan does not read its ta
   assert.match(run.log, /^::error .*symlink mode 120000 \(link\)/mu);
 });
 
+test("a link whose own name holds a secret is refused without that name", () => {
+  const change = startWithChange({});
+  fs.symlinkSync("notes.txt", path.join(change.repo, `link-${PLANTED_TOKEN}`));
+  assertNothingStored(exportPatch(change, { stage: DRAFT, standardsDir }));
+});
+
 test("a draft with a file over the size limit of the scan stores no patch and names the file", () => {
   const overLimit = 1024 * 1024 + 1;
   for (const [name, content] of [
@@ -69,10 +85,21 @@ test("a draft that cannot be scanned stores no patch", () => {
   assert.match(run.log, /^::error .*content scan did not run/mu);
 });
 
-test("a clean draft is stored, and another stage is stored as before without a scan", () => {
-  for (const options of [{ stage: DRAFT, standardsDir }, { stage: "work-implementation" }]) {
-    const run = exportPatch(startWithChange({ "notes.txt": "clean\n" }), options);
-    assert.equal(run.outputs["patch-kind"], "final", run.log);
-    assert.match(run.patch, /^\+clean$/mu);
-  }
+test("a clean change is stored", () => {
+  const change = startWithChange({ "notes.txt": "clean\n" });
+  const { log, outputs, patch } = exportPatch(change, { stage: DRAFT, standardsDir });
+  assert.equal(outputs["patch-kind"], "final", log);
+  assert.equal(outputs["patch-rejected-reason"], undefined);
+  assert.match(patch, /^\+clean$/mu);
+});
+
+test("every stage that exports a change gets the same scan and the same reason", () => {
+  const reasons = STAGES.map((stage) => {
+    const change = startWithChange({ "notes.txt": `value=${PLANTED_TOKEN}\n` });
+    const refused = exportPatch(change, { stage, standardsDir });
+    assertNothingStored(refused);
+    return refused.outputs["patch-rejected-reason"];
+  });
+  assert.match(reasons[0], /notes\.txt:1: .*GitHub PAT/u);
+  assert.deepEqual(new Set(reasons), new Set([reasons[0]]));
 });
