@@ -56,7 +56,6 @@ const WARNING_ANNOTATION_CODES: ReadonlySet<string> = new Set([
   ALERT_CODES.WORKFLOWS_ENABLED_AGAIN,
 ]);
 
-// Why: a requeue is a manual start, which the switch lets through. A repository with its own routing may be paused on its own.
 function planRequeues(
   policy: FailoverPolicy,
   options: CliRunOptions,

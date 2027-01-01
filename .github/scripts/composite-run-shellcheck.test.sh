@@ -93,10 +93,7 @@ intact=fixtures/composite-action/unterminated-expression/action.fixture.yml.step
 findings_at "$intact" 4 "$unterminated" | grep -F 'SC1073'
 
 stubs="$(mktemp -d "$temp/composite-run-shellcheck-stubs.XXXXXXXX")"
-cat >"$stubs/shellcheck" <<'STUB'
-#!/usr/bin/env bash
-kill -KILL "$PPID"
-STUB
+printf '#!/usr/bin/env bash\nkill -KILL "%s"\n' "\$PPID" >"$stubs/shellcheck"
 chmod +x "$stubs/shellcheck"
 killed="$temp/composite-run-shellcheck-killed.txt"
 PATH="$stubs:$PATH" expect_check_failure "$killed" \
@@ -127,6 +124,11 @@ expect_check_failure "$empty" \
   'A file set containing no composite run: block unexpectedly passed.' \
   .github/workflows/pr-require-checks.yml
 grep -F 'no bash/sh run: block was extracted' "$empty"
+
+unlisted="$temp/composite-run-shellcheck-unlisted.txt"
+GIT_DIR="$temp/composite-run-shellcheck-no-repository" expect_check_failure "$unlisted" \
+  'A failed listing of the action files unexpectedly passed.'
+grep -F 'git cannot list the action files' "$unlisted"
 
 expect_nothing_to_check() {
   local repository="$1" reason="$2" output

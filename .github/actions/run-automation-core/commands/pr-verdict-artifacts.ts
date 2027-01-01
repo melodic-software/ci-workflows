@@ -290,7 +290,6 @@ export function resolveSemanticClassifierOutcomeFromPayload(
   }
   const raw = asRecord(payload.semanticClassifier);
   const isWholeReview = (payload.stage ?? "all") === "all";
-  // Why: without an answer, nobody has compared the changed review rules, so a person decides.
   if (!raw?.run && !(raw?.policySelfEdit && isWholeReview)) return undefined;
   return evaluateSemanticClassifierGate({
     mode: resolveSemanticClassifierMode(raw.mode),

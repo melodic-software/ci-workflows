@@ -2,6 +2,7 @@
 
 const fs = require("node:fs");
 const { escapeData } = require("../../scripts/workflow-commands.cjs");
+const { flattenSteps } = require("../../scripts/workflow-steps.cjs");
 const { parseWorkflowDocument } = require("../../scripts/workflow-yaml.cjs");
 
 const REVIEW_WORKFLOW = ".github/workflows/on-pull-request-review.yml";
@@ -21,7 +22,7 @@ function findForbiddenSteps(text) {
   const workflow = parseWorkflowDocument(text);
   if (!hasTargetTrigger(workflow?.on)) return [];
   return Object.entries(workflow.jobs ?? {}).flatMap(([job, { steps }]) =>
-    (steps ?? []).flatMap((step, index) => {
+    flattenSteps(steps).flatMap((step, index) => {
       const kinds = [
         ...(Object.hasOwn(step, "run") ? ["a `run:` step"] : []),
         ...(CHECKOUT.test(step.uses ?? "") ? ["a checkout"] : []),

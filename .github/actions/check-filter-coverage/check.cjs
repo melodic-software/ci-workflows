@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { escapeData, escapeProperty } = require("../../scripts/workflow-commands.cjs");
+const { flattenSteps } = require("../../scripts/workflow-steps.cjs");
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 
 const MATCHER = path.join(__dirname, "../detect-changes/match.sh");
@@ -28,7 +29,7 @@ function readWorkflow(file) {
 
 function declaredGroups(workflow, group) {
   return Object.entries(workflow?.jobs ?? {}).flatMap(([job, body]) =>
-    [body, ...(body?.steps ?? [])]
+    [body, ...flattenSteps(body?.steps)]
       .map((caller) => caller?.with?.filters)
       .filter((filters) => typeof filters === "string")
       .flatMap((filters) => filters.split(GROUP_HEADER))
