@@ -32,6 +32,7 @@ interface Options {
   status?: string;
   state?: string;
   savedStatus?: string;
+  refused?: boolean;
 }
 
 async function apply({
@@ -40,6 +41,7 @@ async function apply({
   status = "Backlog",
   state = "open",
   savedStatus = "Todo",
+  refused = false,
 }: Options) {
   const dir = mkdtempSync(path.join(root, "case-"));
   writeFileSync(path.join(dir, "triage.json"), JSON.stringify({ ...READY, ...data }));
@@ -49,7 +51,10 @@ async function apply({
   const github = {
     paginate: async () => [{ name: "needs-research" }, { name: "run:implement" }],
     request: async (route: string, params: Record<string, unknown>) => {
-      if (route.startsWith("PATCH")) patches.push(params);
+      if (route.startsWith("PATCH")) {
+        patches.push(params);
+        if (refused) throw new Error("Resource not accessible by integration");
+      }
       return {
         data: { state, status: { name: route.startsWith("PATCH") ? savedStatus : status } },
       };
@@ -104,14 +109,27 @@ async function apply({
 const statuses = (patches: Record<string, unknown>[]) => patches.map((patch) => patch.status);
 
 test("an issue that is ready to be ordered gets the status Todo in a request of its own", async () => {
-  const { patches, assigned } = await apply({});
+  const { patches, assigned, reasons } = await apply({});
   assert.deepEqual(statuses(patches), ["Todo"]);
   assert.deepEqual(
     Object.keys(patches[0] ?? {}).sort((a, b) => a.localeCompare(b)),
     ["headers", "issue_number", "owner", "repo", "status"],
   );
   assert.deepEqual(assigned, []);
+  assert.doesNotMatch(reasons, /could not be set/u);
 });
+
+for (const [name, options] of [
+  ["refuses", { refused: true }],
+  ["answers without", { savedStatus: "Backlog" }],
+] as const) {
+  test(`GitHub ${name} the status: the comment says so, and the next triage runs again`, async () => {
+    const { patches, assigned, reasons, storedText } = await apply(options);
+    assert.deepEqual([statuses(patches), assigned], [["Todo"], []]);
+    assert.match(reasons, /This issue is ready, but its status could not be set to Todo/u);
+    assert.equal(storedText, "");
+  });
+}
 
 for (const [name, options, ask] of [
   [
@@ -185,7 +203,9 @@ test("a held issue that a person sends to triage gets nobody, and the comment na
 
 for (const status of ["Draft", "Todo", "In progress", "In review"]) {
   test(`a ready issue in ${status} keeps its status`, async () => {
-    assert.deepEqual(statuses((await apply({ status })).patches), []);
+    const { patches, reasons } = await apply({ status });
+    assert.deepEqual(statuses(patches), []);
+    assert.doesNotMatch(reasons, /could not be set/u);
   });
 }
 
