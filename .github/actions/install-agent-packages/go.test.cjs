@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs");
+const { needsAbility } = require("#scripts/test-abilities.cjs");
 
 const {
   assertLinksStayInside,
@@ -126,7 +127,7 @@ test("go.mod replace whose target go.mod is a symlink is refused", withBwrap, as
 });
 
 const hasGo = spawnSync("bash", ["-c", "command -v go"]).status === 0;
-const withGo = { skip: !hasGo && !process.env.CI && "no Go toolchain" };
+const withGo = needsAbility("run the Go toolchain", hasGo);
 const unreachable = "http://127.0.0.1:9";
 
 function publishModule(root) {

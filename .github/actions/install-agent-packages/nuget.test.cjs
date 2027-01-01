@@ -8,6 +8,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs");
+const { needsAbility } = require("#scripts/test-abilities.cjs");
 
 const {
   assertLinksStayInside,
@@ -28,7 +29,7 @@ const findSdk = () => {
   return { dotnet, version };
 };
 const hasDotnet = spawnSync("bash", ["-c", "command -v dotnet"]).status === 0;
-const withDotnet = { skip: withBwrap.skip || (!hasDotnet && !process.env.CI && "no .NET SDK") };
+const withDotnet = withBwrap.skip ? withBwrap : needsAbility("run the .NET SDK", hasDotnet);
 const SDK = withDotnet.skip ? { dotnet: "", version: "11.0.100" } : findSdk();
 const framework = `net${SDK.version.split(".")[0]}.0`;
 
