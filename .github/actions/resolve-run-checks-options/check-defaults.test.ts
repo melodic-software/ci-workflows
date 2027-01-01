@@ -53,7 +53,7 @@ test("a run without a standards checkout stops and says where the path comes fro
   for (const standardsRoot of ["", " "]) {
     assert.throws(
       () => readCheckDefaults(standardsRoot),
-      /STANDARDS_ROOT names no checkout .* Fix: .*download-standards.* Not a fix: /u,
+      /STANDARDS_DIR names no checkout .* Fix: .*download-standards.* Not a fix: /u,
     );
   }
 });

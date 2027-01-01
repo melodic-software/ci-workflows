@@ -28,7 +28,7 @@ unknown=$(jq -r --argjson allowed "$allowed" 'keys - $allowed | join(", ")' <<<"
 options=$(jq -r '.["options-json"] // "{}"' <<<"$inputs")
 settings="$WORK/settings"
 env -u BASE_REF -u CONFIG_PATH -u GITHUB_OUTPUT GITHUB_WORKSPACE="$checkout" \
-  OPTIONS_JSON="$options" STANDARDS_ROOT="$STANDARDS" node "$here/../resolve-run-checks-options/resolve.ts" >"$settings" ||
+  OPTIONS_JSON="$options" STANDARDS_DIR="$STANDARDS" node "$here/../resolve-run-checks-options/resolve.ts" >"$settings" ||
   fail "calls $workflow with options this check cannot read; the resolver's error is above. Fix: correct the option or file that it names; options-json must be a JSON literal, because this check cannot evaluate an expression. Not a fix: removing the call."
 if grep -qx 'zizmor=false' "$settings"; then
   echo "zizmor fleet check: $repository calls $workflow with the workflow audit off"

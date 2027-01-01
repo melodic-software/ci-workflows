@@ -92,7 +92,7 @@ export function togglesWithoutDefault({ runChecks }: CheckDefaults): readonly Ch
 export function readCheckDefaults(standardsRoot: string): CheckDefaults {
   if (standardsRoot.trim() === "") {
     throw new Error(
-      "STANDARDS_ROOT names no checkout of melodic-software/standards, so nothing says which checks run by default. Fix: set it to the path output of the download-standards action. Not a fix: default values in resolve.ts.",
+      "STANDARDS_DIR names no checkout of melodic-software/standards, so nothing says which checks run by default. Fix: set it to the path output of the download-standards action. Not a fix: default values in resolve.ts.",
     );
   }
   const file = path.join(standardsRoot, DEFAULTS_FILE);

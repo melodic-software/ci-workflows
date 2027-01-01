@@ -121,7 +121,7 @@ function main(): void {
     baseRef: process.env.BASE_REF || "",
     isPrivate: process.env.IS_PRIVATE_REPOSITORY === "true",
     eventName: process.env.GITHUB_EVENT_NAME || "",
-    checkDefaults: readCheckDefaults(process.env.STANDARDS_ROOT ?? ""),
+    checkDefaults: readCheckDefaults(process.env.STANDARDS_DIR ?? ""),
   });
   reportTogglesWithoutDefault(resolved.togglesWithoutDefault);
   reportBaseSettings(resolved);

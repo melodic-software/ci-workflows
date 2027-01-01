@@ -46,7 +46,7 @@ function runResolver(checks: object) {
     );
     return spawnSync(process.execPath, [path.join(import.meta.dirname, "resolve.ts")], {
       encoding: "utf8",
-      env: { PATH: process.env.PATH, GITHUB_WORKSPACE: root, STANDARDS_ROOT },
+      env: { PATH: process.env.PATH, GITHUB_WORKSPACE: root, STANDARDS_DIR: STANDARDS_ROOT },
     });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

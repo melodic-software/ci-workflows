@@ -629,7 +629,7 @@ test("CLI writes single-line and multiline outputs cleanly to GITHUB_OUTPUT", ()
           CONFIG_PATH: "automation.json",
           GITHUB_EVENT_NAME: "schedule",
           OPTIONS_JSON: JSON.stringify({ hadolint: false }),
-          STANDARDS_ROOT,
+          STANDARDS_DIR: STANDARDS_ROOT,
         },
         encoding: "utf8",
       });
@@ -691,7 +691,7 @@ test("a changed default in the standards checkout changes the resolved options, 
             PATH: process.env.PATH,
             GITHUB_WORKSPACE: dir,
             GITHUB_OUTPUT: outputFile,
-            STANDARDS_ROOT: standardsRoot,
+            STANDARDS_DIR: standardsRoot,
           },
           encoding: "utf8",
         });

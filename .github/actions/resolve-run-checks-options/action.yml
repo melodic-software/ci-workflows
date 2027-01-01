@@ -220,5 +220,5 @@ runs:
         EXECUTION_MODE: ${{ inputs.execution-mode }}
         BASE_REF: ${{ inputs.base-ref }}
         IS_PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
-        STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       run: node "$GITHUB_ACTION_PATH/resolve.ts"
