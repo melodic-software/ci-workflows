@@ -29,6 +29,8 @@ const failedOtherwise = fc.record<RunOutcome>({
     "schema-invalid",
     "no-outcome",
     "other",
+    "no-credential",
+    "credential-stop",
     "",
   ),
   resetsAt: fc.option(time, { nil: undefined }),

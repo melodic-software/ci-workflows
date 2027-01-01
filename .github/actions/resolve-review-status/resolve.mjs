@@ -1,6 +1,7 @@
 // @ts-check
 import { appendFileSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
@@ -171,6 +172,9 @@ async function decideOutage(params, pull) {
   const { request, repository, headSha, approvalEnvironment } = params;
   const statuses = await readOwnStatuses(params, headSha);
   const reviewed = statuses.find(isReviewResult);
+  if (reviewed?.description === WAITS_FOR_APPROVAL && approvalEnvironment && !isHeld(pull)) {
+    return { state: "pending", description: WAITS_FOR_APPROVAL, approvalEnvironment };
+  }
   if (reviewed && isBlockedByReview(reviewed)) return null;
   /** @type {PullComment[]} */
   const comments = await readAll(request, `/repos/${repository}/issues/${pull.number}/comments`);
@@ -282,10 +286,15 @@ export function describeReport(report, isAnswer) {
     : "No review status to report";
 }
 
-/** @param {Report | null} report @param {string | undefined} summaryFile */
-function writeLocalReviewSummary(report, summaryFile) {
-  if (!summaryFile || !report?.description.includes(NOT_REVIEWED)) return;
-  const text = `**${report.description}**\n\n${LOCAL_REVIEW} ${MERGE_ON_REQUEST}\n`;
+/** @param {Report | null} report @returns {string} the job summary of a change that no AI reviewed, or nothing */
+export function describeLocalReview(report) {
+  if (!report?.description.includes(NOT_REVIEWED)) return "";
+  const next = report.state === "success" ? ` ${MERGE_ON_REQUEST}` : "";
+  return `**${report.description}**\n\n${LOCAL_REVIEW}${next}\n`;
+}
+
+/** @param {string} text @param {string} [summaryFile] */
+function writeJobSummary(text, summaryFile = os.devNull) {
   appendFileSync(summaryFile, text);
 }
 
@@ -327,7 +336,7 @@ async function main(env) {
     hasPassedReview: (pr) => hasPassedReview({ env, pr: /** @type {ReviewPull} */ (pr) }),
   });
   process.stdout.write(`${describeReport(report, Boolean(env.APPROVAL_RESULT))}\n`);
-  writeLocalReviewSummary(report, env.GITHUB_STEP_SUMMARY);
+  writeJobSummary(describeLocalReview(report), env.GITHUB_STEP_SUMMARY);
   writeGithubOutputs(
     {
       context: POLICY.context,

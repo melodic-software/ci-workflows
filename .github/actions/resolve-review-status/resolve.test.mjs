@@ -7,7 +7,7 @@ import { after, describe, test } from "node:test";
 
 import { DEPENDABOT_USER_ID, WEB_FLOW_USER_ID } from "#automation-core/code-hosting";
 
-import { describeReport, resolveReport } from "./resolve.mjs";
+import { describeLocalReview, describeReport, resolveReport } from "./resolve.mjs";
 
 const require = createRequire(import.meta.url);
 const {
@@ -271,6 +271,25 @@ describe("the status on the head commit", () => {
       assert.equal(await report({ noReview: "paused", statuses }), null);
     });
   }
+
+  test("asks again for the approval of a held commit when its new review is down", async () => {
+    const statuses = [status(LANES, "pending", CONTEXT, "Waits for approval")];
+    const asked = await report({ ...down, statuses, approvalEnvironment: "merge-approval" });
+    assert.equal(asked.state, "pending");
+    assert.equal(asked.description, "Waits for approval");
+    assert.equal(asked.approvalEnvironment, "merge-approval");
+  });
+
+  test("the job summary asks for a local review, and tells to merge only what may merge", () => {
+    const say = (state, description) => describeLocalReview({ state, description });
+    const open = say("success", "NOT reviewed: workflows are paused");
+    assert.match(open, /one code review and one security review.*skip the review and merge it/u);
+    const waits = say("pending", "Waits for approval: security-sensitive change, NOT reviewed");
+    assert.match(waits, /one code review and one security review/u);
+    assert.doesNotMatch(waits, /merge it/u);
+    assert.equal(say("success", "Review outcome: pass"), "");
+    assert.equal(describeLocalReview(null), "");
+  });
 
   const earlierCommit = (
     state,
