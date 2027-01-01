@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 
-import { DAILY_HEAD_LIMIT, resolveDependabotReview } from "./dependabot-review.mjs";
+import { DEFAULT_REVIEW_POLICY } from "#automation-core/config";
+
+import { resolveDependabotReview } from "./dependabot-review.mjs";
 import { resolveReviewTrigger } from "./resolve.mjs";
+
+const { dependabotReviewsPerDay: DAILY_LIMIT } = DEFAULT_REVIEW_POLICY;
 
 const require = createRequire(import.meta.url);
 const {
@@ -253,7 +257,7 @@ test("a review that a limit refused does not use up the review of its commit, a 
     const comments = outcomes.map(verdict);
     assert.equal(await reasonOf({ comments, runs, jobs }), reason, outcomes.join());
   }
-  const others = otherRuns(DAILY_HEAD_LIMIT);
+  const others = otherRuns(DAILY_LIMIT);
   assert.equal(await reasonOf({ comments: [verdict("waiting")], runs: others }), "daily-limit");
 });
 
@@ -288,17 +292,17 @@ test("a finished run that called another workflow under the review's job names i
   const jobs = [{ name: "Review Pull Request / Code Review", conclusion: "success" }];
   const sameCommit = [{ ...reviewRun(HEAD), ...foreign }];
   assert.equal(await reasonOf({ runs: sameCommit, jobs }), "dependabot-review");
-  const others = otherRuns(DAILY_HEAD_LIMIT).map((run) => ({ ...run, ...foreign }));
+  const others = otherRuns(DAILY_LIMIT).map((run) => ({ ...run, ...foreign }));
   assert.equal(await reasonOf({ runs: others, jobs }), "dependabot-review");
 });
 
 test("the daily limit stops the review and says so", async (t) => {
   const lines = [];
   t.mock.method(process.stdout, "write", (line) => lines.push(line) > 0);
-  const below = await reasonOf({ runs: otherRuns(DAILY_HEAD_LIMIT - 1) });
+  const below = await reasonOf({ runs: otherRuns(DAILY_LIMIT - 1) });
   assert.equal(below, "dependabot-review");
   assert.deepEqual(lines, []);
-  const full = await reasonOf({ runs: otherRuns(DAILY_HEAD_LIMIT) });
+  const full = await reasonOf({ runs: otherRuns(DAILY_LIMIT) });
   const unlisted = await reasonOf({ runs: otherRuns(1), total: 101 });
   t.mock.restoreAll();
   assert.deepEqual([full, unlisted], ["daily-limit", "daily-limit"]);
@@ -307,7 +311,7 @@ test("the daily limit stops the review and says so", async (t) => {
 });
 
 test("commits that got no review use up no limit", async () => {
-  const runs = otherRuns(DAILY_HEAD_LIMIT).map((run) => ({ ...run, status: "completed" }));
+  const runs = otherRuns(DAILY_LIMIT).map((run) => ({ ...run, status: "completed" }));
   const skipped = { name: "Review Pull Request", conclusion: "skipped" };
   const resolvedContext = {
     name: "Review Pull Request / Resolve PR Context / Resolve",
@@ -320,7 +324,7 @@ test("commits that got no review use up no limit", async () => {
 });
 
 test("runs that somebody else caused, also from a fork branch dependabot/x, use up no limit", async () => {
-  const { decision, routes } = await resolve({ runs: otherRuns(DAILY_HEAD_LIMIT, { id: 1 }) });
+  const { decision, routes } = await resolve({ runs: otherRuns(DAILY_LIMIT, { id: 1 }) });
   assert.equal(decision.reason, "dependabot-review");
   assert.ok(routes.at(-1).includes("event=workflow_run&actor=dependabot[bot]&"));
   const direct = await resolveDependabotReview({

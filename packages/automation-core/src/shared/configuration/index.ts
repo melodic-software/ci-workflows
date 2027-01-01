@@ -50,6 +50,7 @@ export {
   type SectionedPromptStage,
   stagedPromptPath,
 } from "./prompt-files.ts";
+export { DEFAULT_REVIEW_POLICY } from "./review-policy.ts";
 export { activeKillSwitch } from "./routing-policy.ts";
 export { WORKFLOW_POLICY_MODES } from "./run-checks-parsers.ts";
 export {

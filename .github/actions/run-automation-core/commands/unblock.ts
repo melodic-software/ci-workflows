@@ -4,7 +4,7 @@ import {
   type BaseBranchHealth,
   buildUnblockPrompt,
   computeAttemptKey,
-  DEFAULT_MAX_UNBLOCK_ATTEMPTS,
+  DEFAULT_REVIEW_POLICY,
   evaluateStaleBaseSyncPlan,
   evaluateUnblockEligibility,
   findRejectionBlocker,
@@ -90,7 +90,7 @@ function readRounds(payload: Payload) {
   ]);
   const lastMarker = parseLatestUnblockMarker(extractTrustedUnblockCommentBodies(payload.comments));
   return {
-    maxRounds: maxRounds >= 1 ? Math.trunc(maxRounds) : DEFAULT_MAX_UNBLOCK_ATTEMPTS,
+    maxRounds: maxRounds >= 1 ? Math.trunc(maxRounds) : DEFAULT_REVIEW_POLICY.maxRepairRounds,
     priorRounds: Math.max(pushedUnblockRounds, lastMarker.attempt ?? 0),
     lastMarker,
   };

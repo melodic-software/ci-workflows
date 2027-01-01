@@ -3,6 +3,7 @@ import {
   isStandardsSyncPullRequest,
   normalizeBotBaseLogin,
 } from "#shared/code-hosting/index.ts";
+import { DEFAULT_REVIEW_POLICY } from "#shared/configuration/index.ts";
 import type { PrSnapshotIR } from "#shared/kernel/index.ts";
 import {
   findBlockingPrLabel,
@@ -15,7 +16,6 @@ export type UnblockTargetMode =
 
 export type BaseBranchHealth = "green" | "red" | "unknown";
 
-export const DEFAULT_ACTIVE_AUTHOR_COOLDOWN_MINUTES = 20;
 export const MAX_ACTIVE_AUTHOR_COOLDOWN_MINUTES = 1440;
 export const ACTIVE_SESSION_COOLDOWN_REASON = "active-session-cooldown";
 const MILLIS_PER_MINUTE = 60_000;
@@ -85,7 +85,6 @@ export interface UnblockEligibilityDecision {
   readonly cooldown?: ActiveAuthorCooldownDecision | undefined;
 }
 
-export const DEFAULT_MAX_UNBLOCK_ATTEMPTS = 2;
 const SAFE_ATTEMPT_KEY_CHARS_RE = /[^a-z0-9._-]/gu;
 const BOT_SUFFIX_RE = /\[bot\]$/iu;
 
@@ -111,7 +110,7 @@ function isBotCommitAuthor(params: {
 
 export function normalizeActiveAuthorCooldownMinutes(raw: number | undefined): number {
   if (typeof raw !== "number" || !Number.isFinite(raw)) {
-    return DEFAULT_ACTIVE_AUTHOR_COOLDOWN_MINUTES;
+    return DEFAULT_REVIEW_POLICY.authorCooldownMinutes;
   }
   const truncated = Math.trunc(raw);
   if (truncated <= 0) return 0;
@@ -322,7 +321,10 @@ export function evaluateUnblockEligibility(
     return blocker;
   }
 
-  const maxAttempts = Math.max(1, Math.trunc(input.maxAttempts ?? DEFAULT_MAX_UNBLOCK_ATTEMPTS));
+  const maxAttempts = Math.max(
+    1,
+    Math.trunc(input.maxAttempts ?? DEFAULT_REVIEW_POLICY.maxRepairRounds),
+  );
   const hasFailingCheck = input.snapshot.checks.some((check) => check.state === "FAILURE");
   const mergeStateUpper = (input.mergeStateStatus ?? "").trim().toUpperCase();
   const isConflicting = input.snapshot.mergeable === "CONFLICTING" || mergeStateUpper === "DIRTY";

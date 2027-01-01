@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { isUnblockVerificationRejected } from "#automation-core/capabilities/pull-request-unblocking";
 import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
+import { DEFAULT_REVIEW_POLICY } from "#automation-core/config";
 
 import { agentOutsideCause, runOutsideCause } from "./automation-unblock-outside-cause.mjs";
 import { sanitizeFallback } from "./automation-unblock-text.mjs";
@@ -11,7 +12,6 @@ export const PUSH_FAILURE_MARKER_RE =
   /<!--\s*automation-unblock-push-failures:\s*(\d+)\s+head=([0-9a-f]{40})(\s+cause=outside)?\s*-->/giu;
 export const MARKER_HEAD_RE = /\bhead=([0-9a-f]{40})\b/iu;
 export const SHA_RE = /^[0-9a-f]{40}$/u;
-export const MAX_PUSH_FAILURES_PER_HEAD = 2;
 export const FAILED_STATUSES = new Set(["push-failed", "closing-failed", "agent-failed"]);
 
 function pushFailuresForHead(comments, headSha) {
@@ -256,7 +256,7 @@ export function evaluatePushFailureEscalation({ env, outcome, flags, comments })
       })
     : "";
   const pushFailureMarker = `<!-- automation-unblock-push-failures: ${nextCount} head=${targetHeadSha}${cause && " cause=outside"} -->`;
-  const pushFailureCapReached = nextCount >= MAX_PUSH_FAILURES_PER_HEAD;
+  const pushFailureCapReached = nextCount >= DEFAULT_REVIEW_POLICY.maxPushFailuresPerCommit;
   if (!pushFailureCapReached) {
     return { ...outcome, pushFailureMarker, pushFailureCapReached };
   }
