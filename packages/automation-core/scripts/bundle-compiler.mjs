@@ -11,10 +11,11 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-const PURITY_MODULE_REL =
-  ".github/scripts/standards-engines/vendor-module-purity/vendor-module-purity.mjs";
+const STANDARDS_LOADER = ".github/scripts/load-standards-module.cjs";
+const PURITY_MODULE = "components/vendor-module-purity/vendor-module-purity.mjs";
 
 function findRepoFile(relPath) {
   let current = dirname(fileURLToPath(import.meta.url));
@@ -29,7 +30,17 @@ function findRepoFile(relPath) {
 }
 
 const require = createRequire(import.meta.url);
-export const { assertPureVendorModule } = require(findRepoFile(PURITY_MODULE_REL));
+const { loadStandardsModule } = require(findRepoFile(STANDARDS_LOADER));
+
+export function assertPureVendorModule(fileName, sourceText) {
+  const loaded = loadStandardsModule(process.env, PURITY_MODULE);
+  if (loaded === null) {
+    throw new Error(
+      `STANDARDS_DIR names no checkout of melodic-software/standards that has ${PURITY_MODULE}, so the purity of ${fileName} was not checked. Fix: set STANDARDS_DIR to such a checkout, as .github/actions/download-standards/checkout.sh prints it. Not a fix: --no-purity.`,
+    );
+  }
+  loaded.module.assertPureVendorModule(fileName, sourceText);
+}
 
 export const SOURCE_REPO = "melodic-software/ci-workflows";
 export const SOURCE_PACKAGE = "@melodic-software/automation-core";

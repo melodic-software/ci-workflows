@@ -3,6 +3,7 @@ import path from "node:path";
 import type { AgentCredential, AgentInvocation } from "#shared/kernel/index.ts";
 
 import { STRIPPED_PROVIDER_ENV_KEYS } from "../../constants.ts";
+import { standardsVariables } from "../driver-common.ts";
 import { loadsShell } from "./tools.ts";
 
 const STARTUP_FILES: readonly string[] = Object.freeze(
@@ -56,7 +57,7 @@ export function shareStandards(
   if (standardsDir === undefined || !sandboxEnabled || !loadsShell(invocation)) {
     return { readOnlyPaths: [], env: {} };
   }
-  return { readOnlyPaths: [standardsDir], env: { STANDARDS_DIR: standardsDir } };
+  return { readOnlyPaths: [standardsDir], env: standardsVariables(standardsDir) };
 }
 
 const PACKAGE_DIRS: readonly string[] = Object.freeze(["agent-dotnet", "agent-go", "agent-python"]);

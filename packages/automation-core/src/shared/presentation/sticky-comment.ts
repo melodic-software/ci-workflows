@@ -71,6 +71,7 @@ const EXPANDED_OUTCOMES = new Set([
   "failure",
   "blocked",
   "error",
+  "hold",
   "needs-session",
   "needs-human",
   "action-required",

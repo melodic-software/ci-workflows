@@ -13,8 +13,8 @@ import pathlib
 import ssl
 import sys
 
-cert, key, port_file, log_file, status, scope = sys.argv[1:7]
-status = int(status)
+cert, key, port_file, log_file, status_argument, scope = sys.argv[1:7]
+status = int(status_argument)
 
 
 def pkt(line: str) -> bytes:

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
+import { STANDARDS_ROOT } from "#scripts/standards-checkout-fixture.cjs";
 
 import { CHECK_TOGGLES } from "./check-defaults.ts";
 import { CHECK_DEFAULTS_FIXTURE } from "./check-defaults-fixture.ts";
@@ -20,7 +21,7 @@ import {
 
 const RESOLVE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "resolve.ts");
 
-const resolveRunChecksOptions = (params: ResolveRunChecksParams): Record<string, string> =>
+const resolveRunChecksOptions = (params: Partial<ResolveRunChecksParams>): Record<string, string> =>
   resolveRunChecks({ checkDefaults: CHECK_DEFAULTS_FIXTURE, ...params }).outputs;
 
 function withTempRepo(files: Readonly<Record<string, string>>, fn: (dir: string) => void): void {
@@ -206,7 +207,6 @@ test("precedence enforces options-json > automation.json > default and resolves 
       "automation.json": JSON.stringify({
         schemaVersion: 1,
         checks: {
-          tools: ["shfmt"],
           ratchets: { mode: "advisory" },
           staticAnalysis: {
             mode: "advisory",
@@ -236,11 +236,6 @@ test("precedence enforces options-json > automation.json > default and resolves 
       const fromAuto = resolveRunChecksOptions({ rootDir: dir });
       assert.equal(fromAuto["config-path"], "automation.json");
       assert.equal(fromAuto.traceparent, "");
-      assert.equal(
-        fromAuto.shfmt,
-        "false",
-        "a checks.tools list names what agents install and switches no check on",
-      );
       assert.equal(fromAuto["comment-lint"], "false");
       assert.equal(fromAuto["markdown-globs"], "**/*.md docs/extra.md.tmpl");
       assert.equal(fromAuto["shell-globs"], "dot_bashrc\ndot_profile");
@@ -628,6 +623,7 @@ test("CLI writes single-line and multiline outputs cleanly to GITHUB_OUTPUT", ()
           CONFIG_PATH: "automation.json",
           GITHUB_EVENT_NAME: "schedule",
           OPTIONS_JSON: JSON.stringify({ hadolint: false }),
+          STANDARDS_DIR: STANDARDS_ROOT,
         },
         encoding: "utf8",
       });
@@ -670,4 +666,41 @@ test("a toggle takes its shared default, an input switches it on, and options-js
     assert.equal(overridden["managed-files-guard"], "false");
     assert.equal(overridden.zizmor, "false");
   });
+});
+
+test("a changed default in the standards checkout changes the resolved options, and a missing file stops the run", () => {
+  const DEFAULTS_FILE = "components/check-defaults/check-defaults.json";
+  const defaultsWith = (typos: boolean): string =>
+    JSON.stringify({
+      ...CHECK_DEFAULTS_FIXTURE,
+      runChecks: { ...CHECK_DEFAULTS_FIXTURE.runChecks, typos },
+    });
+  const resolveWith = (standards: Readonly<Record<string, string>>) => {
+    let result = { status: -1 as number | null, stderr: "", written: "" };
+    withTempRepo({ "output.txt": "" }, (dir) => {
+      withTempRepo(standards, (standardsRoot) => {
+        const outputFile = path.join(dir, "output.txt");
+        const { status, stderr } = spawnSync(process.execPath, [RESOLVE_PATH], {
+          env: {
+            PATH: process.env.PATH,
+            GITHUB_WORKSPACE: dir,
+            GITHUB_OUTPUT: outputFile,
+            STANDARDS_DIR: standardsRoot,
+          },
+          encoding: "utf8",
+        });
+        result = { status, stderr, written: fs.readFileSync(outputFile, "utf8") };
+      });
+    });
+    return result;
+  };
+  for (const typos of [true, false]) {
+    const { status, stderr, written } = resolveWith({ [DEFAULTS_FILE]: defaultsWith(typos) });
+    assert.equal(status, 0, stderr);
+    assert.match(written, new RegExp(`^typos=${String(typos)}$`, "mu"));
+  }
+  const missing = resolveWith({ "README.md": "" });
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /^::error::resolve-run-checks-options: cannot read .*Not a fix: /mu);
+  assert.equal(missing.written, "");
 });

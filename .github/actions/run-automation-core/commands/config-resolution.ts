@@ -272,7 +272,6 @@ export function buildResolvedConfigOutputs(params: {
       ? JSON.stringify(params.config.telemetry.harnessProblemIssues)
       : "",
     "reviewers-trusted-bots": JSON.stringify(params.config.reviewers.trustedBots),
-    "check-tools": JSON.stringify(params.config.checks.tools),
     "setup-pre-sandbox-command": params.setup.preSandboxCommand,
     "setup-pre-sandbox-script-sha256": params.setup.scriptSha256,
     "setup-trusted-ref": params.setup.trustedRef,
