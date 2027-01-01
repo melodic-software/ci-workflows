@@ -14,6 +14,7 @@ import {
 } from "#automation-core/capabilities/ad-hoc";
 import { buildGithubApiHeaders } from "#automation-core/code-hosting";
 import { writeGithubOutputs } from "#automation-core/runtime";
+import workflowCommands from "#scripts/workflow-commands";
 
 import { hasTrustedArtifactProvenance } from "../../scripts/automation-work-ops.mjs";
 import { resolveClosesIssue } from "./closes-issue.mjs";
@@ -361,7 +362,9 @@ export async function runPrepare({
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   runPrepare().catch((error) => {
-    process.stderr.write(`::error::${error instanceof Error ? error.message : String(error)}\n`);
+    process.stderr.write(
+      `::error::${workflowCommands.escapeData(error instanceof Error ? error.message : String(error))}\n`,
+    );
     process.exitCode = 1;
   });
 }
