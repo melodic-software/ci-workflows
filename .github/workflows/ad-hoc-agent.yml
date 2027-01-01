@@ -34,28 +34,20 @@ on:
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
-        required: false
       FALLBACK_AGENT_CREDENTIAL:
         description: Generic fallback agent credential.
-        required: false
       CLAUDE_CODE_OAUTH_TOKEN:
         description: Automations Claude OAuth token.
-        required: false
       CLAUDE_API_KEY:
         description: Metered Claude API key secret.
-        required: false
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token.
-        required: false
       CODEX_AUTH_JSON:
         description: Optional Codex OAuth auth.json secret for OpenAI Codex execution.
-        required: false
       OPENAI_API_KEY:
         description: Optional metered OpenAI API key secret (gated by METERED_API_KEYS_ENABLED).
-        required: false
       GEMINI_API_KEY:
         description: Optional metered Gemini API key secret (gated by METERED_API_KEYS_ENABLED).
-        required: false
     outputs:
       outcome:
         description: Outcome of the run (`changes-proposed`, `changes-unverified`, `changes-unfinished`, `clean`, `findings-reported`, `refused`, `skipped`, or `failed`). The README explains the values.
@@ -104,9 +96,7 @@ jobs:
   resolve-ad-hoc:
     name: Resolve Ad Hoc Context
     needs: verify-trigger
-    if: >-
-      ${{ needs.verify-trigger.outputs.proceed == 'true'
-      && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
+    if: ${{ needs.verify-trigger.outputs.proceed == 'true' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -222,23 +212,14 @@ jobs:
           operation: prepare
           github-token: ${{ github.token }}
 
-      - name: Download standards
-        id: standards
-        if: ${{ steps.prepare.outputs.should-run == 'true' }}
-        continue-on-error: true
-        uses: $/.github/actions/download-standards
-
       - name: Stage the issues and pull requests that the task names
         id: named-issues
         if: ${{ steps.prepare.outputs.should-run == 'true' }}
-        uses: $/.github/actions/run-automation-script
-        env:
-          CLOSES_ISSUE: ${{ steps.prepare.outputs.closes-issue }}
-          CONTEXT_DIR: ${{ steps.prepare.outputs.context-dir }}
-          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+        uses: $/.github/actions/stage-named-issues
         with:
+          context-dir: ${{ steps.prepare.outputs.context-dir }}
+          closes-issue: ${{ steps.prepare.outputs.closes-issue }}
           github-token: ${{ github.token }}
-          script: ad-hoc:stage-named-issues
 
       - name: Upload ad-hoc context artifact
         if: ${{ steps.prepare.outputs.should-run == 'true' && steps.prepare.outputs.artifact-name != '' }}

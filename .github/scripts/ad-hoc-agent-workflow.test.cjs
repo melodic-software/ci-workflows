@@ -73,7 +73,7 @@ test("disabled automation switches still skip without reporting a budget pause",
 test("the trusted job stages the named issues before it hands the context to the agent", () => {
   const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
   const resolve = wf.jobs["resolve-ad-hoc"];
-  const order = ["Prepare", "Download standards", "Stage the issues", "Upload"].map((name) =>
+  const order = ["Prepare", "Stage the issues", "Upload"].map((name) =>
     resolve.steps.findIndex((step) => step.name?.startsWith(name)),
   );
   assert.ok(
