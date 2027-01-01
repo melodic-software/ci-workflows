@@ -35,7 +35,6 @@ function runsNodeBeforeSetup(job) {
   return use !== -1 && (setup === -1 || use < setup);
 }
 
-// Why: the runners of the overflow tier have an older Node than those of GitHub, so code that works on GitHub stops there.
 test("every job that can move to the overflow runners sets up Node before it runs node", () => {
   const jobs = fs
     .readdirSync(WORKFLOWS)

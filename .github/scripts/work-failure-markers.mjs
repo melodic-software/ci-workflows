@@ -24,7 +24,6 @@ function parseMarker(text) {
   };
 }
 
-// Why: adding the build label starts a new series of attempts. An unknown time keeps a failure counted.
 export function commentsSinceBuildLabel(comments, labelEvents) {
   const additions = (labelEvents ?? [])
     .filter((event) => event?.label?.name === RUN_IMPLEMENT_LABEL)

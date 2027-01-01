@@ -113,8 +113,6 @@ function hydrateSplitArtifactDirs(env) {
     outputsDir: env.OUTPUTS_DIR || "",
     otelDir: env.OTEL_DIR || "",
   };
-  // Why: download-artifact unpacks a lone artifact straight into the folder. A released review runs
-  // no reviewer, so it has only the context artifact.
   if (
     targets.contextDir &&
     fs.existsSync(path.join(artifactsDir, path.basename(env.SUMMARY_FILE)))

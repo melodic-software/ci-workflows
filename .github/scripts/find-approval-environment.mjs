@@ -51,9 +51,7 @@ export async function findApprovalEnvironment(runtime) {
     ...context.repo,
     pull_number: Number(env.PR_NUMBER),
   });
-  // Why: a label that is already there keeps its own release, or one hold would need two answers.
   if (findLabel(pr, PR_LABELS.NEEDS_HUMAN)) return;
-  // Why: an earlier success stays in force if the pending status cannot be written.
   if (await hasPassed(runtime)) return;
   core.setOutput("approval-environment", environment);
 }
