@@ -7,6 +7,7 @@ github_output="${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 files_list_path="${FILES_LIST_PATH:-}"
 files_list_failed="${FILES_LIST_FAILED:-}"
 defaults="${DEFAULTS:-}"
+merge_queue_selective_ci="${MERGE_QUEUE_SELECTIVE_CI:-}"
 action_directory="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 case "$defaults" in
@@ -128,6 +129,12 @@ emit_all_relevant() {
 
 if [[ "$event_name" != pull_request && "$event_name" != merge_group ]]; then
   echo "Not a pull_request or merge_group event; every filter group is relevant."
+  emit_all_relevant
+  exit 0
+fi
+
+if [[ "$event_name" == merge_group && "$merge_queue_selective_ci" != true ]]; then
+  echo "The merge queue runs full CI; every filter group is relevant."
   emit_all_relevant
   exit 0
 fi
