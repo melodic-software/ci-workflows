@@ -35,7 +35,6 @@
       "checks.ratchets",
       "checks.runChecks",
       "checks.staticAnalysis",
-      "checks.tools",
       "execution.stages.exploration",
       "execution.stages.research",
       "execution.stages.work-implementation",

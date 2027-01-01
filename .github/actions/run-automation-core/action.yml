@@ -211,9 +211,6 @@ outputs:
   reviewers-trusted-bots:
     description: JSON array of configured trusted reviewer bot logins.
     value: ${{ steps.run.outputs.reviewers-trusted-bots }}
-  check-tools:
-    description: JSON array of configured check tools from `automation.json`.
-    value: ${{ steps.run.outputs.check-tools }}
   setup-pre-sandbox-command:
     description: Configured `setup.preSandboxCommand` repo-local pre-sandbox bootstrap command from trusted default-branch `automation.json`, or empty when unset or when the stage does not run setup.
     value: ${{ steps.run.outputs.setup-pre-sandbox-command }}
@@ -341,7 +338,7 @@ outputs:
     description: Human-readable reason for the unblock eligibility outcome.
     value: ${{ steps.run.outputs.unblock-reason }}
   unblock-target-mode:
-    description: Work of the unblock round (`fix-checks`, `resolve-threads`, `rebase`, or `none`).
+    description: Work of the unblock round (`fix-checks`, `resolve-threads`, `resolve-rejection`, `rebase`, or `none`).
     value: ${{ steps.run.outputs.unblock-target-mode }}
   unblock-attempt-key:
     description: Deduplication key computed for the unblock attempt (`headSha` or `merge_group`-scoped key).
@@ -694,9 +691,6 @@ outputs:
   spec-prompt:
     description: Batch-prefixed `prompt` output for step id `spec`.
     value: ${{ steps.run.outputs.spec-prompt }}
-  spec-check-tools:
-    description: Batch-prefixed `check-tools` output for step id `spec`.
-    value: ${{ steps.run.outputs.spec-check-tools }}
   classifier-provider:
     description: Batch-prefixed `provider` output for step id `classifier`.
     value: ${{ steps.run.outputs.classifier-provider }}
@@ -714,7 +708,6 @@ runs:
   using: composite
   steps:
     - name: Ensure Node is available
-      if: ${{ inputs.command != 'ensure-check-tools' }}
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
@@ -723,14 +716,9 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/install-provider-cli.sh"
 
-    - name: Ensure requested check tools
-      if: ${{ inputs.command == 'ensure-check-tools' }}
-      shell: bash
-      run: bash "$GITHUB_ACTION_PATH/install-check-tools.sh"
-
     - name: Execute automation core subcommand
       id: run
-      if: ${{ inputs.command != 'ensure-provider-cli' && inputs.command != 'ensure-check-tools' }}
+      if: ${{ inputs.command != 'ensure-provider-cli' }}
       shell: bash
       env:
         AUTOMATION_COMMAND: ${{ inputs.command }}

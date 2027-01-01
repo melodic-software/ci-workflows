@@ -130,7 +130,6 @@ export function resolvePartitionFallback(params: {
   const canUseProfile = profile
     ? profile !== "readonly-verify" && profile !== "readonly-research"
     : !options.tools && !options["allowed-tools"] && !options["disallowed-tools"];
-  const toolsToInstall = options["tools-to-install"];
   const selected = selectPartitionFallback({
     primary,
     allowedHarnesses,
@@ -142,7 +141,7 @@ export function resolvePartitionFallback(params: {
         canUseProfile &&
         !parseStrictBoolean(options["block-outside-reads"], "block-outside-reads") &&
         parsePluginDirs(options["plugin-dirs"]).length === 0 &&
-        (!toolsToInstall || toolsToInstall === "[]"),
+        options["has-shell"] !== "true",
     },
   });
   if (!selected) return undefined;

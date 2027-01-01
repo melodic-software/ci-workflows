@@ -122,11 +122,10 @@ function buildJsonMcpServerMap(
   const map: Record<string, Record<string, unknown>> = {};
   for (const entry of entries) {
     if (entry.transport === "stdio") {
-      const env = { ...blanks, ...entry.env };
       map[entry.name] = {
         command: entry.command,
         args: [...(entry.args ?? [])],
-        ...(Object.keys(env).length > 0 ? { env } : {}),
+        env: { npm_config_yes: "true", ...blanks, ...entry.env },
       };
       continue;
     }
