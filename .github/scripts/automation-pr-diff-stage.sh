@@ -38,8 +38,10 @@ if [[ -n "${DEFAULT_BRANCH:-}" && "$DEFAULT_BRANCH" != -* ]] && git check-ref-fo
   default_branch_prefetched="true"
 fi
 
+asked="false"
 answer=""
 if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
+  asked="true"
   answer="$("${ask_merge_base[@]}" 2>/dev/null || true)"
 fi
 joined="false"
@@ -59,7 +61,8 @@ if [[ -z "$merge_base" ]]; then
   merge_base="$(git merge-base "$base_sha" "$HEAD_SHA" 2>/dev/null || true)"
 fi
 if [[ -z "$merge_base" ]]; then
-  merge_base="${answer:-$("${ask_merge_base[@]}" 2>/dev/null || true)}"
+  [[ "$asked" == "true" ]] || answer="$("${ask_merge_base[@]}" 2>/dev/null || true)"
+  merge_base="$answer"
   if [[ "$merge_base" =~ ^[0-9a-f]{40}$ && "$joined" == "false" ]]; then
     "${fetch_commits[@]}" "$merge_base"
   fi
