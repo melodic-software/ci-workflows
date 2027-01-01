@@ -213,6 +213,14 @@ export function selectPullContextComments(rawComments, corePkg, trustedList) {
   return boundContextComments(eligible, corePkg);
 }
 
+const openingIdsOf = (comments) => new Set(comments.map((comment) => comment.in_reply_to_id));
+
+export function removeOpeningsWithoutReplies(shown, eligible) {
+  const answered = openingIdsOf(eligible);
+  const stillAnswered = openingIdsOf(shown);
+  return shown.filter(({ id }) => !answered.has(id) || stillAnswered.has(id));
+}
+
 function boundContextComments(eligible, corePkg) {
   const newestFirstAfterOpening = new Set(
     eligible.toReversed().flatMap((comment) => {
@@ -229,10 +237,11 @@ function boundContextComments(eligible, corePkg) {
       body: comment.body,
     })),
   );
-  return {
-    comments: selected
+  const comments = removeOpeningsWithoutReplies(
+    selected
       .toSorted((a, b) => Number(a.id) - Number(b.id))
       .map(({ id, sanitizedBody }) => ({ ...eligible[Number(id)], body: sanitizedBody })),
-    omittedCount: eligible.length - selected.length,
-  };
+    eligible,
+  );
+  return { comments, omittedCount: eligible.length - comments.length };
 }

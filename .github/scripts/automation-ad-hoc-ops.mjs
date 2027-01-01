@@ -9,6 +9,7 @@ import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors
 import { isTrustedText } from "./automation-issue-hold.mjs";
 import {
   readIssueText,
+  removeOpeningsWithoutReplies,
   selectPullContextComments,
   selectWorkContextComments,
 } from "./automation-work-comments.mjs";
@@ -171,8 +172,9 @@ function fitToFile(issue, describeLeftOut) {
     if (!list) break;
     const answered = new Set(document[list].map((comment) => comment.in_reply_to_id));
     const oldest = document[list].findIndex(({ id }) => !answered.has(id));
-    document[list] = document[list].toSpliced(oldest, 1);
-    dropped += 1;
+    const kept = removeOpeningsWithoutReplies(document[list].toSpliced(oldest, 1), document[list]);
+    dropped += document[list].length - kept.length;
+    document[list] = kept;
     document.left_out = describeLeftOut(dropped);
   }
   return document;

@@ -289,6 +289,30 @@ test("the size limits cut replies before the opening comment of their thread", a
   assert.deepEqual(shown, [0, ...Array.from(shown.slice(1), (_, at) => 26 - shown.length + at)]);
 });
 
+test("an answered opening comment is never shown without a reply", async () => {
+  const answered = threadOf([
+    comment(LISTED_PERSON, "Old question", { createdAt: "2026-12-10T01:00:00Z" }),
+    comment(LISTED_PERSON, "Old answer", { createdAt: "2026-12-10T02:00:00Z" }),
+  ]);
+  const newer = Array.from({ length: 19 }, (_, index) =>
+    threadOf([
+      comment(LISTED_PERSON, `Remark ${index}`, {
+        createdAt: new Date(Date.UTC(2026, 11, 11, 1, index)).toISOString(),
+      }),
+    ]),
+  );
+  const atLimit = await readThreads(answered, ...newer);
+  assert.equal(atLimit.review_comments.length, 19);
+  assert.ok(atLimit.review_comments.every(({ body }) => body.startsWith("Remark")));
+  assert.match(atLimit.left_out.join("\n"), /^2 older comment\(s\) were cut off/mu);
+
+  const withRoom = await readThreads(answered, ...newer.slice(1));
+  assert.deepEqual(
+    withRoom.review_comments.slice(0, 2).map(({ body }) => body),
+    ["Old question", "Old answer"],
+  );
+});
+
 test("comments that GitHub returns empty or that show no text hide no other comment", async () => {
   const result = await stage({
     task: "#20",
