@@ -78,6 +78,7 @@ jobs:
         with:
           filters: ${{ inputs.filters }}
           defaults: run-checks
+          merge-queue-selective-ci: ${{ vars.MERGE_QUEUE_SELECTIVE_CI_ENABLED }}
       - parallel:
           - name: Resolve check options
             id: opts
