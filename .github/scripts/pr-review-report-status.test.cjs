@@ -159,19 +159,17 @@ test("the answer of an approval request is recorded, a withdrawn request is not"
   }
 });
 
-test("a repository without the token service ends the report without a token", () => {
+test("a repository without the token service writes no status, asks nobody and says so", () => {
   const { jobs } = readWorkflow("pr-review-report-status.yml");
-  for (const id of ["report-review-status", "record-approval"]) {
-    const stepOf = (wanted) => jobs[id].steps.find(({ name }) => name === wanted);
-    const mints = (state, url) =>
-      evaluate(stepOf("Mint status token").if, {
-        steps: { status: { outputs: { state } } },
-        vars: { LANES_BROKER_URL: url },
-      });
-    assert.equal(mints("pending", "https://broker.example"), true, id);
-    assert.equal(mints("pending", ""), false, id);
-    assert.equal(mints("", "https://broker.example"), false, id);
-    const withoutToken = { steps: { mint: { outputs: { token: "" } } } };
-    assert.equal(evaluate(stepOf("Write review status").if, withoutToken), false, id);
-  }
+  const [notice, status] = jobs["report-review-status"].steps;
+  assert.match(notice.run, /^echo "::notice::.*LANES_BROKER_URL/u);
+  const runs = (step, url) => evaluate(step.if, { vars: { LANES_BROKER_URL: url } });
+  assert.deepEqual([runs(notice, ""), runs(status, "")], [true, false]);
+  const url = "https://broker.example";
+  assert.deepEqual([runs(notice, url), runs(status, url)], [false, true]);
+
+  const needs = {
+    "report-review-status": { result: "success", outputs: { "approval-environment": "" } },
+  };
+  assert.equal(evaluate(jobs["approve-merge"].if, { needs }), false);
 });

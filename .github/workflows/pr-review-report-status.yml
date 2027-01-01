@@ -54,8 +54,13 @@ jobs:
       pr-number: ${{ steps.status.outputs.pr-number }}
       sha: ${{ steps.status.outputs.sha }}
     steps:
+      - name: Report the missing token service
+        if: ${{ vars.LANES_BROKER_URL == '' }}
+        run: echo "::notice::No review status was written, because LANES_BROKER_URL is not set for this repository."
+
       - name: Resolve review status
         id: status
+        if: ${{ vars.LANES_BROKER_URL != '' }}
         uses: $/.github/actions/resolve-review-status
         with:
           review-outcome: ${{ inputs.review-outcome }}
@@ -65,7 +70,7 @@ jobs:
 
       - name: Mint status token
         id: mint
-        if: ${{ steps.status.outputs.state != '' && vars.LANES_BROKER_URL != '' }}
+        if: ${{ steps.status.outputs.state != '' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ vars.LANES_BROKER_URL }}
@@ -149,7 +154,7 @@ jobs:
 
       - name: Mint status token
         id: mint
-        if: ${{ steps.status.outputs.state != '' && vars.LANES_BROKER_URL != '' }}
+        if: ${{ steps.status.outputs.state != '' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ vars.LANES_BROKER_URL }}
