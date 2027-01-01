@@ -70,6 +70,7 @@ jobs:
         env:
           INPUT_PR_NUMBER: ${{ inputs.pr-number }}
           FAILED_HEAD_SHA: ${{ steps.opts.outputs.failed-head-sha }}
+          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
           WORKFLOW_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           WORKFLOW_RUN_DISPLAY_TITLE: ${{ github.event.workflow_run.display_title }}
           WORKFLOW_RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
