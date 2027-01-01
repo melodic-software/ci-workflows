@@ -18,7 +18,8 @@ function parseObject(text) {
 }
 
 function startingIssueNumber(env) {
-  const { issueNumber } = parseClosesIssue(parseObject(env.OPTIONS_JSON)["closes-issue"]);
+  const closesIssue = String(parseObject(env.OPTIONS_JSON)["closes-issue"] ?? "");
+  const { issueNumber } = parseClosesIssue(closesIssue);
   if (issueNumber !== undefined) return issueNumber;
   const repository = env.GITHUB_REPOSITORY ?? "";
   const { ref } = parseIssueArtifactRef(env.ISSUE_ARTIFACT_REF ?? "", repository);

@@ -135,6 +135,8 @@ test("a branch that was pushed is linked", async () => {
 test("only a run for an issue of this repository without a pull request is reported", async () => {
   const own = await report({ OPTIONS_JSON: "{}", ISSUE_ARTIFACT_REF: "#9" });
   assert.match(own.posted[0].url, /issues\/9\/comments$/u);
+  const numeric = await report({ OPTIONS_JSON: '{"closes-issue":7}' });
+  assert.match(numeric.posted[0].url, /issues\/7\/comments$/u);
   const nothing = { posted: [], isGreen: true };
   assert.deepEqual(await report({ OPTIONS_JSON: "{}", ISSUE_ARTIFACT_REF: "o/other#9" }), nothing);
   assert.deepEqual(await report(await storeResult()), nothing);
