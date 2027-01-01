@@ -1,6 +1,4 @@
 import type {
-  CodeqlChecksConfig,
-  CodeqlLanguage,
   PrContractChecksConfig,
   PrContractDraftPolicy,
   PrContractLinkageMode,
@@ -24,8 +22,6 @@ import type {
 } from "./domain-values.ts";
 
 export type {
-  CodeqlChecksConfig,
-  CodeqlLanguage,
   PrContractChecksConfig,
   PrContractDraftPolicy,
   PrContractLinkageMode,
@@ -82,7 +78,6 @@ export interface ChecksConfig {
   readonly languages: readonly string[];
   readonly staticAnalysis?: StaticAnalysisChecksConfig | undefined;
   readonly runChecks?: RunChecksConfig | undefined;
-  readonly codeql?: CodeqlChecksConfig | undefined;
   readonly prContract?: PrContractChecksConfig | undefined;
   readonly affectedTestCommand?: string | undefined;
   readonly prePrCommand?: string | undefined;

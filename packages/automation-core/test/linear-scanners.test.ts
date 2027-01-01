@@ -29,7 +29,7 @@ function assertLinear(label: string, fn: () => void): void {
   );
 }
 
-test("automation-core scanners stay linear on adversarial CodeQL ReDoS witnesses", () => {
+test("automation-core scanners stay linear on adversarial ReDoS witnesses", () => {
   assertLinear("clone-tokenizer", () => {
     tokenizeSourceForClones(`/*${"a/*".repeat(10_000)}`);
   });

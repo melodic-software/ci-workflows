@@ -29,28 +29,26 @@ test("an edit starts the review trigger job only when the base changed", () => {
   }
 });
 
-for (const [file, jobId] of [
-  ["maintenance-scan-codeql-caller.yml", "maintenance-scan-codeql"],
-  ["release-publish-image.yml", "validate-dockerfiles"],
-]) {
-  test(`${file} skips a draft and runs when it becomes ready`, () => {
-    const workflow = read(file);
-    assert.deepEqual(workflow.on.pull_request.types, [
-      "opened",
-      "synchronize",
-      "reopened",
-      "ready_for_review",
-    ]);
-    const starts = (eventName, event) =>
-      Boolean(
-        evaluate(workflow.jobs[jobId].if, { github: { event_name: eventName, event }, vars: {} }),
-      );
-    assert.equal(starts("pull_request", { pull_request: { draft: true } }), false);
-    assert.equal(starts("pull_request", { pull_request: { draft: false } }), true);
-    assert.equal(starts("schedule", {}), true);
-    assert.equal(starts("workflow_dispatch", {}), true);
-  });
-}
+test("release-publish-image.yml skips a draft and runs when it becomes ready", () => {
+  const workflow = read("release-publish-image.yml");
+  assert.deepEqual(workflow.on.pull_request.types, [
+    "opened",
+    "synchronize",
+    "reopened",
+    "ready_for_review",
+  ]);
+  const starts = (eventName, event) =>
+    Boolean(
+      evaluate(workflow.jobs["validate-dockerfiles"].if, {
+        github: { event_name: eventName, event },
+        vars: {},
+      }),
+    );
+  assert.equal(starts("pull_request", { pull_request: { draft: true } }), false);
+  assert.equal(starts("pull_request", { pull_request: { draft: false } }), true);
+  assert.equal(starts("schedule", {}), true);
+  assert.equal(starts("workflow_dispatch", {}), true);
+});
 
 test("a skipped Dockerfile validation also skips the image build and publication", () => {
   const { jobs } = read("release-publish-image.yml");

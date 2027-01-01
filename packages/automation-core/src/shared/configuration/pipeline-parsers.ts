@@ -1,9 +1,6 @@
-import {
-  parseCodeqlChecksConfig,
-  parsePrContractChecksConfig,
-} from "./codeql-pr-contract-parsers.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import { acceptsList, readEnumList, readOptionalStringArray } from "./list-readers.ts";
+import { parsePrContractChecksConfig } from "./pr-contract-parsers.ts";
 import { parseRunChecksConfig } from "./run-checks-parsers.ts";
 import { parseStaticAnalysisChecksConfig } from "./static-analysis-parsers.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
@@ -29,7 +26,6 @@ const CHECKS_KEYS: ReadonlySet<string> = new Set([
   "languages",
   "staticAnalysis",
   "runChecks",
-  "codeql",
   "prContract",
   "affectedTestCommand",
   "prePrCommand",
@@ -193,7 +189,6 @@ export function parseChecksConfig(
     defaults.languages;
   const staticAnalysis = parseStaticAnalysisChecksConfig(raw.staticAnalysis, rejections);
   const runChecks = parseRunChecksConfig(raw.runChecks, rejections);
-  const codeql = parseCodeqlChecksConfig(raw.codeql, rejections);
   const prContract = parsePrContractChecksConfig(raw.prContract, rejections);
   const affectedTestCommand = readOptionalString(raw, "affectedTestCommand", "checks", rejections);
   const prePrCommand = readOptionalString(raw, "prePrCommand", "checks", rejections);
@@ -204,7 +199,6 @@ export function parseChecksConfig(
     languages,
     ...(staticAnalysis === undefined ? {} : { staticAnalysis }),
     ...(runChecks === undefined ? {} : { runChecks }),
-    ...(codeql === undefined ? {} : { codeql }),
     ...(prContract === undefined ? {} : { prContract }),
     ...(affectedTestCommand === undefined ? {} : { affectedTestCommand }),
     ...(prePrCommand === undefined ? {} : { prePrCommand }),
