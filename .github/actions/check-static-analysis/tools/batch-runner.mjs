@@ -40,6 +40,7 @@ function prepareBatchContext(opts) {
     enabledTools.length > 0
       ? createRepoSnapshot(rootDir, opts.baseRef || "", {
           skippedFolders: readSkippedFolders(standardsDir),
+          newFilesList: env.AUTOMATION_SA_NEW_FILES_LIST,
         })
       : null;
   const limitSources = repository && readLimitSources(rootDir, opts, repository);

@@ -17,7 +17,7 @@ import {
 } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { withFilesReplaced } from "./tools/base-config.mjs";
-import { listChanges } from "./tools/git-files.mjs";
+import { createRepoSnapshot, listChanges } from "./tools/git-snapshots.mjs";
 import { makeTemporaryFolder, removeAbandonedFolders } from "./tools/temporary-folders.mjs";
 import { withWorkingCopy } from "./tools/working-copy.mjs";
 
@@ -325,6 +325,12 @@ test("an error names the checked folder and not the copy", POSIX_ONLY, (t) => {
   );
 });
 
+test("a list of changes leaves the index as it was", (t) => {
+  const { dir, before } = prepare(t, { tool: "knip", script: "", base: { "a.txt": "a\n" } });
+  assert.deepEqual(listChanges(dir, "HEAD").changedAll, []);
+  assert.deepEqual(listDifferences(before, readFolderState(dir)), []);
+});
+
 test("an edit of the same size in the second of the last git add is a change", async (t) => {
   const { dir, git } = changeFixtureRepo({ base: { "a.py": "x = 0\n" }, edit: {} });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -334,5 +340,5 @@ test("an edit of the same size in the second of the last git add is a change", a
   git("add", "--all");
   writeFiles(dir, { "a.py": "x = 2\n" });
   await nextSecond();
-  assert.deepEqual(listChanges(dir, "HEAD").changedAll, ["a.py"]);
+  assert.deepEqual(createRepoSnapshot(dir, "HEAD").changedAll, ["a.py"]);
 });
