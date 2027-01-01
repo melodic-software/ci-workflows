@@ -153,9 +153,9 @@ function createCountingRunner(t) {
     PATH: `${bin}${path.delimiter}${gitEnv.PATH}`,
   };
   const run = (extra = {}) => runKnip({ dir, gitEnv: { ...env, ...extra } }).result;
-  const countNewRuns = () => {
+  const countNewRuns = (extra) => {
     const before = fs.readFileSync(calls, "utf8").length;
-    run();
+    run(extra);
     return fs.readFileSync(calls, "utf8").length - before;
   };
   return { dir, cache, run, countNewRuns };
@@ -197,4 +197,31 @@ test("a knip run is repeated after an edit deep inside an ignored folder", (t) =
   assert.equal(countNewRuns(), 0);
   writeFiles(dir, { "generated/deep/tsconfig.json": '{ "compilerOptions": {} }' });
   assert.equal(countNewRuns(), 3);
+});
+
+test("a results cache inside an ignored folder does not renew its own results", (t) => {
+  const { dir, run, countNewRuns } = createCountingRunner(t);
+  writeFiles(dir, { ".gitignore": "/generated/\n", "knip.json": LOOSER_KNIP_JSON });
+  const inside = { AUTOMATION_SA_RESULTS_CACHE_DIR: path.join(dir, "generated", "cache") };
+  run(inside);
+  assert.equal(countNewRuns(inside), 0);
+});
+
+test("an unreadable folder turns off only the stored results", {
+  skip: process.platform === "win32" || process.getuid() === 0,
+}, (t) => {
+  const { dir, run, countNewRuns } = createCountingRunner(t);
+  writeFiles(dir, {
+    ".gitignore": "/generated/\n",
+    "generated/locked/file.txt": "x",
+    "knip.json": LOOSER_KNIP_JSON,
+  });
+  const locked = path.join(dir, "generated", "locked");
+  fs.chmodSync(locked, 0);
+  try {
+    run();
+    assert.equal(countNewRuns(), 3);
+  } finally {
+    fs.chmodSync(locked, 0o755);
+  }
 });

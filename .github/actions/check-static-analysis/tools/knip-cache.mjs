@@ -70,36 +70,41 @@ function describeInstalled(folder, { mtimeMs }) {
   return fs.existsSync(manifest) ? fs.readFileSync(manifest, "utf8") : [readNames(folder), mtimeMs];
 }
 
-const listContent = (folder) =>
-  readNames(folder)
+function listContent(folder, ownCache) {
+  if (folder === ownCache) return [];
+  return readNames(folder)
     .filter((name) => name !== PACKAGES_FOLDER)
     .map((name) => {
       const abs = path.join(folder, name);
       const stat = fs.lstatSync(abs);
-      return [name, stat.isDirectory() ? listContent(abs) : [stat.size, stat.mtimeMs]];
+      return [name, stat.isDirectory() ? listContent(abs, ownCache) : [stat.size, stat.mtimeMs]];
     });
+}
 
-function describeOutside(link, file) {
+function describeOutside(link, { file, ownCache }) {
   const stat = fs.statSync(link, { throwIfNoEntry: false });
   if (stat === undefined) return "absent";
   if (!stat.isDirectory()) return [stat.size, stat.mtimeMs];
-  return isInPackages(file) ? describeInstalled(link, stat) : listContent(link);
+  return isInPackages(file)
+    ? describeInstalled(link, stat)
+    : listContent(fs.realpathSync(link), ownCache);
 }
 
-function describeEntry(abs, file, stat) {
+function describeEntry(abs, stat, place) {
   if (!stat.isSymbolicLink()) return [stat.mode, fs.readFileSync(abs)];
   const target = fs.readlinkSync(abs);
-  return path.isAbsolute(target) ? [describeOutside(abs, file)] : [target];
+  return path.isAbsolute(target) ? [describeOutside(abs, place)] : [target];
 }
 
-function addFolder(hash, top, folder) {
+function addFolder(tree, folder) {
+  const { hash, top, ownCache } = tree;
   for (const name of readNames(path.join(top, folder))) {
     const file = path.posix.join(folder, name);
     const abs = path.join(top, file);
     const stat = fs.lstatSync(abs);
     if (file === ".git") continue;
-    if (stat.isDirectory()) addFolder(hash, top, file);
-    else addParts(hash, [file, ...describeEntry(abs, file, stat)]);
+    if (stat.isDirectory()) addFolder(tree, file);
+    else addParts(hash, [file, ...describeEntry(abs, stat, { file, ownCache })]);
   }
 }
 
@@ -112,10 +117,15 @@ function addParts(hash, parts) {
 
 const GIT_EXCLUDE_FILE = path.join(".git", "info", "exclude");
 
-function hashTree(top) {
+function hashTree(top, ownCache) {
   const hash = createHash("sha256");
-  addParts(hash, [readKey(path.join(top, GIT_EXCLUDE_FILE)) ?? ""]);
-  addFolder(hash, top, "");
+  try {
+    addParts(hash, [readKey(path.join(top, GIT_EXCLUDE_FILE)) ?? ""]);
+    addFolder({ hash, top, ownCache }, "");
+  } catch (error) {
+    if (error.code === undefined) throw error;
+    return undefined;
+  }
   return hash.digest("hex");
 }
 
@@ -131,8 +141,10 @@ export function openKnipResults(env, version) {
   const store = path.resolve(parent, "knip-results");
   fs.mkdirSync(store, { recursive: true });
   removeUnused(store, Date.now());
+  const ownCache = fs.realpathSync(parent);
   return (top, folder) => {
-    const tree = hashTree(top);
+    const tree = hashTree(top, ownCache);
+    if (tree === undefined) return undefined;
     return (root, run) => {
       const key = [version, process.version, tree, path.relative(top, folder), root];
       const name = createHash("sha256").update(JSON.stringify(key)).digest("hex");

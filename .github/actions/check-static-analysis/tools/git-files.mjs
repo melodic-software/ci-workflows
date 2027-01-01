@@ -93,12 +93,11 @@ export function listIgnoredTrackedFiles(rootDir, ignoreFile = ".gitignore") {
 
 const INDEX_PATH = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
 
-// "git diff" rewrites the index that it reads: https://git-scm.com/docs/git-config#Documentation/git-config.txt-diffautoRefreshIndex
 function diffWithOwnIndex(rootDir, args) {
   return withTemporaryFolder("index", (folder) => {
     const index = gitOutput(rootDir, INDEX_PATH).replace(/\n$/u, "");
     const ownIndex = path.join(folder, "index");
-    if (fs.existsSync(index)) fs.copyFileSync(index, ownIndex);
+    if (fs.existsSync(index)) fs.cpSync(index, ownIndex, { preserveTimestamps: true });
     return gitOutput(rootDir, ["diff", ...args], { ...process.env, GIT_INDEX_FILE: ownIndex });
   });
 }

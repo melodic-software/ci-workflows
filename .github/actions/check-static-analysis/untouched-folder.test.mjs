@@ -17,6 +17,7 @@ import {
 } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { withFilesReplaced } from "./tools/base-config.mjs";
+import { listChanges } from "./tools/git-files.mjs";
 import { makeTemporaryFolder, removeAbandonedFolders } from "./tools/temporary-folders.mjs";
 import { withWorkingCopy } from "./tools/working-copy.mjs";
 
@@ -322,4 +323,16 @@ test("an error names the checked folder and not the copy", POSIX_ONLY, (t) => {
       }),
     { message: `cannot read ${dir}/a.txt` },
   );
+});
+
+test("an edit of the same size in the second of the last git add is a change", async (t) => {
+  const { dir, git } = changeFixtureRepo({ base: { "a.py": "x = 0\n" }, edit: {} });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const nextSecond = () => delay(1010 - (Date.now() % 1000));
+  await nextSecond();
+  fs.utimesSync(path.join(dir, "a.py"), new Date(), new Date());
+  git("add", "--all");
+  writeFiles(dir, { "a.py": "x = 2\n" });
+  await nextSecond();
+  assert.deepEqual(listChanges(dir, "HEAD").changedAll, ["a.py"]);
 });
