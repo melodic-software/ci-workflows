@@ -53,7 +53,7 @@ function recordReadOnlyChanges(
   const violations = [list(false), ...changedAgain].filter((entry) => entry !== "").join(", ");
   const leftovers = list(true);
   if (violations !== "") {
-    ctx.workspaceViolations.push(`Read-only stage modified workspace paths: ${violations}`);
+    ctx.policyViolations.push(`Read-only stage modified workspace paths: ${violations}`);
   }
   if (leftovers !== "") {
     ctx.extraProblems.push(`Read-only stage left untracked files: ${leftovers}`);
@@ -171,11 +171,11 @@ async function readPatch(git: GitRunner): Promise<string> {
 
 async function exportValidatedPatch(ctx: ExecutionContext, withGit: WithGit): Promise<void> {
   const patch = await withGit("head", readPatch);
-  if (patch.trim() === "") {
+  if (patch.trim() === "" || ctx.policyViolations.length > 0) {
     return;
   }
   if (holdsCredential(patch, ctx.secretsToScrub)) {
-    ctx.workspaceViolations.push(
+    ctx.policyViolations.push(
       "Exported workspace patch contained a collected credential value; patch withheld",
     );
     return;
@@ -217,7 +217,7 @@ export const withWorkspacePatchValidator: ExecutionMiddleware = async (ctx, next
     const fromHead = await withGit("head", readStatus);
     const fromIndex = await withGit("checkout-index", readStatus);
     if (fromHead.exitCode !== 0 || !snapshot.ok) {
-      const problems = before.exitCode === 0 ? ctx.workspaceViolations : ctx.extraProblems;
+      const problems = before.exitCode === 0 ? ctx.policyViolations : ctx.extraProblems;
       problems.push("Read-only stage: git could not compare the workspace with its start");
     }
     const after = [fromHead, fromIndex].flatMap(({ stdout }) => [...parsePorcelainPaths(stdout)]);

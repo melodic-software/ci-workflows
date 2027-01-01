@@ -153,8 +153,8 @@ test("the default routing escalates work-implementation and pull-request-unblock
   try {
     writeStages(tmp, {});
     for (const [stage, baseEffort] of [
-      ["work-implementation", "medium"],
-      ["pull-request-unblocking", "medium"],
+      ["work-implementation", "high"],
+      ["pull-request-unblocking", "high"],
     ] as const) {
       const normal = await resolveConfig(tmp, stage);
       assert.equal(normal.effort, baseEffort, stage);

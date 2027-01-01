@@ -196,6 +196,7 @@ describe("feedback-ingress capability slice", () => {
       readonly body: string;
     };
     assert.equal(issueBody.labels.includes("agent-ready"), false);
+    assert.equal(issueBody.labels.includes("run:implement"), false);
     assert.ok(issueBody.body.includes(FEEDBACK_UNTRUSTED_DATA_BANNER));
 
     const throttled = await handler(

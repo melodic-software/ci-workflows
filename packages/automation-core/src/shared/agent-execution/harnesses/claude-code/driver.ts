@@ -15,6 +15,11 @@ import {
 } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
 import { writeMcpConfigForHarness } from "../mcp-config.ts";
+import {
+  MACHINE_ENVIRONMENT_FILE,
+  resolveRunnerRoot,
+  runnerRootDenyRead,
+} from "../runner-files.ts";
 import type {
   HarnessDriver,
   HarnessManagedSettingsCheckInput,
@@ -22,6 +27,7 @@ import type {
   PrepareHarnessInput,
 } from "../types.ts";
 import { writeBranchConfig } from "./branch-config.ts";
+import { prepareProtectedPaths } from "./checkout-placeholders.ts";
 import {
   DEFAULT_CLAUDE_MANAGED_SETTINGS_PATH,
   type ManagedSettingsIo,
@@ -30,23 +36,28 @@ import {
 import {
   assertRunnerTempReadBlocked,
   buildClaudeSettingsDocument,
-  findRunnerInstallRoot,
-  missingRunnerRootProblem,
   READ_BLOCKED_ROOTS,
-  resolveClaudeAllowedDomains,
   resolveExternalPluginCandidates,
   resolveSandboxReadOnlyPaths,
-  runnerRootDenyRead,
   underReadBlockedRoot,
 } from "./runner-root.ts";
+import { collectDenyRules } from "./shared-refusals.ts";
 import {
   createStartupFiles,
   envScrub,
   hiddenNames,
+  sharePackages,
   shareStandards,
   writeLimits,
 } from "./shell-isolation.ts";
-import { handleClaudeEvent, parseClaudeLiveLogLine } from "./stream-claude.ts";
+import { handleClaudeEvent, isClaudeResultLine, parseClaudeLiveLogLine } from "./stream-claude.ts";
+import {
+  addSubagentTools,
+  claudeSubagentSupport,
+  dropUnusableLimit,
+  removeNewWorktrees,
+  subagentEnv,
+} from "./subagents.ts";
 import {
   applyClaudeToolProfile,
   assertPowerfulToolsNamed,
@@ -54,11 +65,12 @@ import {
   confinesReads,
   limitEditsToDir,
   loadsShell,
+  opensAllHosts,
+  resolveClaudeAllowRules,
   resolveClaudeLoadedTools,
   resolveClaudeTools,
-  resolveWebLimits,
 } from "./tools.ts";
-import { inspectClaudeWebAccess } from "./web-access.ts";
+import { createClaudeWebAccessWatch } from "./web-access.ts";
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
 const READ_BLOCK_SHELL_HINT =
@@ -83,26 +95,6 @@ function appendAddDirs(
   }
   for (const dir of pluginDirs ?? []) addDir(dir);
   for (const dir of dirs) args.push("--add-dir", dir);
-}
-
-function resolveRunnerRootForDriver(
-  input: PrepareHarnessInput,
-  onActions: boolean,
-): string | undefined {
-  if (input.runnerInstallRoot !== undefined || !onActions) {
-    return input.runnerInstallRoot;
-  }
-  const runnerRoot = findRunnerInstallRoot();
-  const problem = missingRunnerRootProblem(runnerRoot);
-  if (problem !== undefined) {
-    throw new SecurityGuardError("RUNNER_ROOT_NOT_FOUND", `claude-code driver ${problem}`);
-  }
-  if (runnerRoot === undefined && process.platform === "linux") {
-    process.stderr.write(
-      "::warning::claude-code driver found no Runner.Worker ancestor; Claude Code is not denied the runner install root's registration files\n",
-    );
-  }
-  return runnerRoot;
 }
 
 function assertHarnessTempReadBlocked(
@@ -146,7 +138,7 @@ function pushOptionalClaudeFlags(
   if (schemaJsonText !== undefined) {
     args.push("--json-schema", schemaJsonText);
   }
-  const tools = resolveClaudeLoadedTools(invocation);
+  const tools = addSubagentTools(resolveClaudeLoadedTools(invocation), invocation.maxSubagents);
   const disallowed = resolveClaudeTools(invocation.disallowedTools ?? []);
   args.push("--tools", tools.join(","));
   if (invocation.blockOutsideReads && loadsShell(invocation)) {
@@ -154,7 +146,7 @@ function pushOptionalClaudeFlags(
   }
   const allowedTools = [
     ...new Set([
-      ...limitEditsToDir(resolveClaudeTools(invocation.allowedTools), realWorkingDir),
+      ...limitEditsToDir(resolveClaudeAllowRules(invocation), realWorkingDir),
       ...extraAllowedTools,
     ]),
   ];
@@ -188,6 +180,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
   ]),
   failureClassificationPolicy: CLAUDE_CODE_FAILURE_POLICY,
   mutatingTools: CLAUDE_MUTATING_TOOLS,
+  subagents: claudeSubagentSupport,
   resolveTools: resolveClaudeTools,
   parseStream(stdout: string, stdoutCut = false) {
     return parseJsonLinesStream(stdout, stdoutCut, {
@@ -195,8 +188,9 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       handleEvent: handleClaudeEvent,
     });
   },
+  isResultLine: isClaudeResultLine,
   parseLiveLogLine: parseClaudeLiveLogLine,
-  inspectWebAccess: inspectClaudeWebAccess,
+  createWebAccessWatch: createClaudeWebAccessWatch,
   verifyManagedSettings(input: HarnessManagedSettingsCheckInput) {
     const io = (input.io ?? {}) as ManagedSettingsIo;
     verifyClaudeManagedSettings(input.managedSettingsPath || DEFAULT_CLAUDE_MANAGED_SETTINGS_PATH, {
@@ -207,21 +201,23 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
   },
 
   prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation {
-    const invocation = applyClaudeToolProfile(input.invocation);
+    const invocation = dropUnusableLimit(applyClaudeToolProfile(input.invocation));
     const effectiveInput: PrepareHarnessInput =
       invocation === input.invocation ? input : { ...input, invocation };
-    const webLimits = resolveWebLimits(invocation);
     const allowedEffects = input.allowedEffects ?? ["read-only"];
     assertAllowedEffectsMatchedForTools(invocation, allowedEffects, CLAUDE_MUTATING_TOOLS);
     assertPowerfulToolsNamed(invocation);
 
     const sandboxEnabled = invocation.sandbox.mode !== "external";
+    const shellReachesAllHosts = opensAllHosts(invocation);
     if (invocation.blockOutsideReads && sandboxEnabled) {
       assertRunnerTempReadBlocked();
     }
 
+    const denyRules = collectDenyRules(invocation.standardsDir);
+
     const onActions = process.env.GITHUB_ACTIONS === "true";
-    const runnerRoot = resolveRunnerRootForDriver(input, onActions);
+    const runnerRoot = resolveRunnerRoot("claude-code", input.runnerInstallRoot);
     const layout = createIsolatedHomeLayout(input.tempRootDir ?? harnessTempBase());
     try {
       assertHarnessTempReadBlocked(
@@ -245,10 +241,6 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       const manifestPath = layout.writeFile(
         "home/.claude/manifest.json",
         JSON.stringify(subset, null, 2),
-      );
-      const allowedDomains = resolveClaudeAllowedDomains(
-        invocation.toolProfile,
-        invocation.sandbox.allowNetworkHosts,
       );
       const { mcpEntries, extraAllowedTools, harnessProblemsSinkPath } =
         buildProblemReportingMcpConfig({
@@ -279,6 +271,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         [
           ...invocation.sandbox.readOnlyPaths,
           ...standards.readOnlyPaths,
+          ...sharePackages(invocation, sandboxEnabled).readOnlyPaths,
           ...externalPluginCandidates,
         ],
         [harnessRoot, ...runnerRootDenyRead(runnerRoot)],
@@ -292,6 +285,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
               path.relative(layout.rootDir, path.resolve(layout.rootDir, file)),
             ),
           ),
+        MACHINE_ENVIRONMENT_FILE,
         ...runnerRootDenyRead(runnerRoot),
       ];
       const settingsPath = layout.writeFile(
@@ -299,14 +293,14 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         JSON.stringify(
           buildClaudeSettingsDocument({
             sandboxEnabled,
-            allowedDomains,
             denyRead,
             writeLimits: writeLimits(harnessRoot),
             secretEnvNames: hiddenEnvNames,
             readOnlyPaths,
             permissionMode: invocation.permissionMode,
+            shellReachesAllHosts,
             blockOutsideReads: confinesReads(invocation),
-            denyRules: webLimits.denyRules,
+            denyRules,
           }),
           null,
           2,
@@ -343,7 +337,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         extraAllowedTools,
       );
 
-      const { discloseLimits, limitsNotice } = buildStageLimits(input, stage);
+      const { discloseLimits, limitsNotice } = buildStageLimits(effectiveInput, stage);
       const deadlineMs = discloseLimits.deadlineAt
         ? Date.parse(discloseLimits.deadlineAt)
         : Number.NaN;
@@ -358,8 +352,10 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
             ? { AUTOMATION_DEADLINE_EPOCH_MS: String(deadlineMs) }
             : {}),
           ...standards.env,
-          ...envScrub(sandboxEnabled),
-          ...webLimits.env,
+          ...envScrub(invocation, sandboxEnabled),
+          ...subagentEnv(invocation.maxSubagents, input.timeoutMs),
+          // Why: an artifact is a page that the agent publishes itself.
+          CLAUDE_CODE_DISABLE_ARTIFACT: "1",
           CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",
           // 1-hour writes cost more and help only past 5 idle minutes: https://code.claude.com/docs/en/prompt-caching#cache-lifetime
           CLAUDE_CODE_PROMPT_CACHE_TTL: "5m",
@@ -376,8 +372,20 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         isolatedHomeDir: layout.homeDir,
         settingsFiles: Object.freeze([...layout.createdFiles]),
         supportsNativeOutputSchema: true,
+        shellReachesAllHosts,
         discloseLimits,
         ...(harnessProblemsSinkPath === undefined ? {} : { harnessProblemsSinkPath }),
+        prepareCheckout: () => {
+          const removeWorktrees = removeNewWorktrees(realWorkingDir);
+          const restore = prepareProtectedPaths(invocation, sandboxEnabled, realWorkingDir);
+          return () => {
+            try {
+              removeWorktrees();
+            } finally {
+              restore();
+            }
+          };
+        },
         cleanup: () => layout.cleanup(),
       });
     } catch (error) {

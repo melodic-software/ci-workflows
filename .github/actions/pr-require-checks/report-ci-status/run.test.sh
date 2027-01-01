@@ -341,49 +341,6 @@ run_not_run_case "a skip that no rule allows is not listed as allowed" "" "" \
 run_named_lanes_case "a caller cannot pass its own not-needed result" 1 "Not a job result: test (not-needed)" \
   "lint=success test=not-needed" '{}'
 
-run_earlier_pass_case() {
-  local name="$1" expected_rc="$2" expected_output="$3" event="$4" lookup="$5" test_result="$6"
-  local results output rc=0
-  results="$(jq -n --argjson lookup "$lookup" --arg test "$test_result" \
-    '{lookup: $lookup, checks: {result: "skipped", outputs: {}}, test: {result: $test}}')"
-  : >"$gh_output"
-  output="$(env -i PATH="$PATH" "${run_context[@]}" GITHUB_OUTPUT="$gh_output" EVENT_NAME="$event" \
-    RESULTS="$results" OPTIONS_JSON='{"earlier-pass-job":"lookup","scope-job":"checks"}' \
-    bash "$script_directory/resolve-options.sh" 2>&1)" || rc=$?
-  if [[ "$rc" == 0 ]]; then
-    local resolved_lanes
-    resolved_lanes="$(read_output results)"
-    output+="$(env -i PATH="$PATH" "${run_context[@]}" RESULTS="$resolved_lanes" \
-      TREAT_SKIPPED_AS=fail bash "$aggregate_script" 2>&1)" || rc=$?
-  fi
-  if [[ "$rc" != "$expected_rc" || "$output" != *"$expected_output"* ]]; then
-    echo "FAIL $name: exit $rc, expected $expected_rc with '$expected_output'; output: $output"
-    failures=$((failures + 1))
-  else
-    echo "ok $name"
-  fi
-}
-
-earlier_run=https://github.com/o/r/actions/runs/7
-found='{"result":"success","outputs":{"run-url":"'"$earlier_run"'"}}'
-run_earlier_pass_case "skipped jobs pass in the queue with an earlier pass" 0 \
-  "Did not run: checks, test (passed on the same files in ${earlier_run})" merge_group "$found" skipped
-run_earlier_pass_case "a failed job still fails with an earlier pass" 1 "Failed: test. " merge_group "$found" failure
-run_earlier_pass_case "a pull request cannot use an earlier pass" 1 "Skipped but required: checks, test. " \
-  pull_request "$found" skipped
-run_earlier_pass_case "no earlier pass leaves skipped jobs required" 1 "Skipped but required: checks, test. " \
-  merge_group '{"result":"success","outputs":{"run-url":""}}' skipped
-run_earlier_pass_case "a lookup without outputs leaves skipped jobs required" 1 "Skipped but required: checks, test. " \
-  merge_group '{"result":"success"}' skipped
-run_earlier_pass_case "a failed lookup gives no earlier pass" 1 "Skipped but required: checks, test. " \
-  merge_group '{"result":"failure","outputs":{"run-url":"'"$earlier_run"'"}}' skipped
-run_earlier_pass_case "an address of another repository gives no earlier pass" 1 "Skipped but required: checks, test. " \
-  merge_group '{"result":"success","outputs":{"run-url":"https://github.com/o/other/actions/runs/7"}}' skipped
-run_named_lanes_case "a failed lookup does not fail jobs that ran" 0 "All jobs passed." \
-  '{"lookup":{"result":"failure","outputs":{}},"test":{"result":"success"}}' '{"earlier-pass-job":"lookup"}'
-run_named_lanes_case "a lookup alone is not a result" 1 "must be a non-empty JSON object" \
-  '{"lookup":{"result":"success","outputs":{}}}' '{"earlier-pass-job":"lookup"}'
-
 run_preflight_case() {
   local name="$1" expected_rc="$2" expected_output="$3" event="$4" preflight="$5" checks_result="$6" test_result="$7"
   local results output rc=0
@@ -391,7 +348,7 @@ run_preflight_case() {
     '{preflight: $preflight, checks: {result: $checks, outputs: {}}, test: {result: $test, outputs: {}}}')"
   : >"$gh_output"
   output="$(env -i PATH="$PATH" "${run_context[@]}" GITHUB_OUTPUT="$gh_output" EVENT_NAME="$event" \
-    RESULTS="$results" OPTIONS_JSON='{"earlier-pass-job":"preflight","scope-job":"preflight","scope-map":{"test":"code"}}' \
+    RESULTS="$results" OPTIONS_JSON='{"scope-job":"preflight","scope-map":{"test":"code"}}' \
     bash "$script_directory/resolve-options.sh" 2>&1)" || rc=$?
   if [[ "$rc" == 0 ]]; then
     local resolved_lanes
@@ -407,25 +364,16 @@ run_preflight_case() {
   fi
 }
 
-preflight_hit='{"result":"success","outputs":{"run-url":"'"$earlier_run"'","results":""}}'
-preflight_miss_skip='{"result":"success","outputs":{"run-url":"","results":"{\"code\":\"false\"}"}}'
-preflight_miss_need='{"result":"success","outputs":{"run-url":"","results":"{\"code\":\"true\"}"}}'
-run_preflight_case "single preflight job passes skipped checks and tests on merge_group hit" 0 \
-  "Did not run: checks, test (passed on the same files in ${earlier_run})" merge_group "$preflight_hit" skipped skipped
-run_preflight_case "single preflight job fails closed on merge_group hit when a lane failed" 1 \
-  "Failed: test. " merge_group "$preflight_hit" skipped failure
-run_preflight_case "single preflight job authorizes scope skip on merge_group miss" 0 \
-  "Did not run: test (no changed file needs it)" merge_group "$preflight_miss_skip" success skipped
-run_preflight_case "single preflight job refuses unauthorized skip on merge_group miss" 1 \
-  "Skipped but required: test. " merge_group "$preflight_miss_need" success skipped
+preflight_skip='{"result":"success","outputs":{"results":"{\"code\":\"false\"}"}}'
+preflight_need='{"result":"success","outputs":{"results":"{\"code\":\"true\"}"}}'
+run_preflight_case "single preflight job authorizes scope skip on merge_group" 0 \
+  "Did not run: test (no changed file needs it)" merge_group "$preflight_skip" success skipped
+run_preflight_case "single preflight job refuses unauthorized skip on merge_group" 1 \
+  "Skipped but required: test. " merge_group "$preflight_need" success skipped
 run_preflight_case "single preflight job authorizes scope skip on pull_request" 0 \
-  "Did not run: test (no changed file needs it)" pull_request "$preflight_miss_skip" success skipped
+  "Did not run: test (no changed file needs it)" pull_request "$preflight_skip" success skipped
 run_preflight_case "single preflight job failure fails CI Status on pull_request" 1 \
   "Failed: preflight. " pull_request '{"result":"failure","outputs":{}}' skipped skipped
-run_named_lanes_case "single preflight job alone is not a result" 1 "must be a non-empty JSON object" \
-  '{"preflight":{"result":"success","outputs":{"run-url":"'"$earlier_run"'"}}}' \
-  '{"earlier-pass-job":"preflight","scope-job":"preflight"}'
-
 oversized_pad="$(printf '%*s' 21050 '' | tr ' ' 'a')"
 run_resolve_rejection_case "oversized options-json (>21000 chars) fails closed" \
   OPTIONS_JSON="{\"event-name\":\"${oversized_pad}\"}"

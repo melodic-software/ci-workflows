@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const {
+  assertLinksStayInside,
   assertRefused,
   makeCheckout,
   makePrograms,
@@ -93,7 +94,7 @@ exit 1
 }
 
 test(
-  "root and nested uv.lock files stage with persistent UV_PYTHON_INSTALL_DIR, preserve edge markers, and expose only safe shims",
+  "root and nested uv.lock files keep their Python inside agent-python, preserve edge markers, and expose only safe shims",
   withBwrap,
   async () => {
     const made = makeCheckout({
@@ -109,6 +110,7 @@ test(
       UV_PYTHON: "3.14.11",
       GITHUB_ENV: envFile,
       GITHUB_PATH: pathFile,
+      UV_PYTHON_INSTALL_DIR: path.join(made.root, "temp/ci-workflows-release-cache/uv-python"),
     });
 
     assert.equal(run.code, 0, run.output);
@@ -116,7 +118,7 @@ test(
     assert.equal(run.changed, "");
     const cacheDir = path.join(run.temp, "agent-python", "cache");
     const calls = fs.readFileSync(path.join(cacheDir, "uv.log"), "utf8");
-    assert.match(calls, /venv .*--python 3\.14\.11 .*agent-python\/venv-0$/mu);
+    assert.match(calls, /venv .*--managed-python --python 3\.14\.11 .*agent-python\/venv-0$/mu);
     assert.match(
       calls,
       /pip install .*--no-sources --default-index https:\/\/pypi\.org\/simple --only-binary=:all: --require-hashes/u,
@@ -146,6 +148,7 @@ test(
     );
     const shimOut = execFileSync(path.join(exportedBin, "python"), [], { encoding: "utf8" }).trim();
     assert.equal(shimOut, "persistent-python-ok");
+    assertLinksStayInside(run.temp, "agent-python");
   },
 );
 

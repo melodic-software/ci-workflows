@@ -6,6 +6,7 @@ import {
   DEFAULT_COMMAND_TIMEOUT_MS,
   DEFAULT_OUTPUT_MAX_BYTES,
   MAX_OUTPUT_MAX_BYTES,
+  MAX_STDOUT_LINE_BYTES,
 } from "./constants.ts";
 
 export interface TransportRequest {
@@ -26,13 +27,14 @@ export interface TransportResponse {
   readonly stderr: string;
   readonly timedOut: boolean;
   readonly outputCut?: "stdout" | "stderr" | undefined;
+  readonly lastResult?: "kept" | "lost" | undefined;
 }
 
 export interface ExecutionTransport {
   execute(request: TransportRequest): Promise<TransportResponse>;
 }
 
-function resolveMaxOutputBytes(raw: number | undefined): number {
+export function resolveMaxOutputBytes(raw: number | undefined): number {
   if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 1) {
     return DEFAULT_OUTPUT_MAX_BYTES;
   }
@@ -44,6 +46,7 @@ function createLineSplitter(onLine: ((line: string) => void) | undefined): {
   flush(): void;
 } {
   let partial: Buffer[] = [];
+  let partialBytes = 0;
   let disabled = onLine === undefined;
   const emit = (chunks: readonly Buffer[]) => {
     if (disabled || chunks.length === 0 || onLine === undefined) return;
@@ -54,6 +57,17 @@ function createLineSplitter(onLine: ((line: string) => void) | undefined): {
       partial = [];
     }
   };
+  const keep = (piece: Buffer) => {
+    const kept = piece.subarray(0, MAX_STDOUT_LINE_BYTES - partialBytes);
+    if (kept.length === 0) return;
+    partial.push(kept);
+    partialBytes += kept.length;
+  };
+  const endLine = (chunks: readonly Buffer[]) => {
+    emit(chunks);
+    partial = [];
+    partialBytes = 0;
+  };
   return {
     push(chunk: Buffer): void {
       if (disabled || chunk.length === 0) return;
@@ -63,16 +77,15 @@ function createLineSplitter(onLine: ((line: string) => void) | undefined): {
         end !== -1 && !disabled;
         start = end + 1, end = chunk.indexOf(10, start)
       ) {
-        emit([...partial, chunk.subarray(start, end)]);
-        partial = [];
+        keep(chunk.subarray(start, end));
+        endLine(partial.length === 0 ? [Buffer.alloc(0)] : partial);
       }
       if (!disabled && start < chunk.length) {
-        partial.push(chunk.subarray(start));
+        keep(chunk.subarray(start));
       }
     },
     flush(): void {
-      emit(partial);
-      partial = [];
+      endLine(partial);
     },
   };
 }
@@ -127,8 +140,8 @@ function defaultSpawnExecutor(
       if (kept.length > 0) {
         stdoutChunks.push(kept);
         stdoutBytes += kept.length;
-        lineSplitter.push(kept);
       }
+      lineSplitter.push(chunk);
       if (kept.length < chunk.length) {
         outputCut = "stdout";
       }
@@ -145,6 +158,7 @@ function defaultSpawnExecutor(
       }
     });
     child.on("error", (err: Error) => {
+      if (child.pid !== undefined && options.signal?.aborted) return;
       clearTimeout(timer);
       lineSplitter.flush();
       resolve({

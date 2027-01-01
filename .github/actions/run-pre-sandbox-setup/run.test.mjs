@@ -343,10 +343,25 @@ test("workflows enforce default-branch sourcing, commit pinning, and setup befor
       expr("steps.config.outputs.setup-trusted-ref"),
       `${file} must pin pre-sandbox-trusted-ref strictly from steps.config.outputs`,
     );
+  }
+});
+
+test("every workflow whose agent has a shell passes on whether to install Playwright", () => {
+  const configured = "steps.config.outputs.setup-install-playwright || 'false'";
+  for (const [file, controlJob, value] of [
+    [
+      "ad-hoc-agent.yml",
+      "resolve-ad-hoc",
+      `steps.prepare.outputs.mode != 'readonly' && ${configured}`,
+    ],
+    ["implement-work-item.yml", "select-work-slot", configured],
+    ["unblock-pull-request.yml", "resolve-unblock", configured],
+  ]) {
+    const text = fs.readFileSync(path.join(REPO_ROOT, ".github", "workflows", file), "utf8");
     assert.equal(
-      job.outputs["install-playwright"],
-      expr("steps.config.outputs.setup-install-playwright || 'false'"),
-      `${file} must source install-playwright strictly from steps.config.outputs (never caller options-json)`,
+      parseWorkflow(text).jobs[controlJob].outputs["install-playwright"],
+      `\${{ ${value} }}`,
+      file,
     );
   }
 });

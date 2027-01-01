@@ -63,11 +63,11 @@ function collectUnsupportedRestrictions(
   const { invocation } = input;
   const checks: readonly (readonly [boolean, string])[] = [
     [Boolean(invocation.blockOutsideReads), "blockOutsideReads"],
+    [invocation.maxSubagents !== undefined, "maxSubagents"],
     [Boolean(invocation.tools?.length), "tools"],
     [Boolean(invocation.pluginDirs?.length), "pluginDirs"],
     [Boolean(invocation.skills?.length), "skills"],
     [invocation.sandbox.readOnlyPaths.length > 0, "sandbox.readOnlyPaths"],
-    [invocation.sandbox.allowNetworkHosts.length > 0, "sandbox.allowNetworkHosts"],
     [Boolean(input.mcpServers?.length), "mcpServers"],
     [invocation.toolProfile === "readonly-verify", "toolProfile=readonly-verify"],
     [invocation.toolProfile === "readonly-research", "toolProfile=readonly-research"],
@@ -137,7 +137,11 @@ function buildGeminiSettingsJson(
       mcpServers: {},
       extensions: { disabled: ["*"] },
       context: { fileName: ["AGENTS.md"] },
-      tools: { core: toolPolicy.coreTools, exclude: toolPolicy.excludedTools },
+      tools: {
+        core: toolPolicy.coreTools,
+        exclude: toolPolicy.excludedTools,
+        allowed: toolPolicy.preapprovedTools,
+      },
       privacy: { usageStatisticsEnabled: false },
     },
     null,

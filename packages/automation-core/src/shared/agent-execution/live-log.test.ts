@@ -23,12 +23,7 @@ function makeInvocation(workingDir: string, overrides?: Partial<AgentInvocation>
     model: "claude-opus-4-6",
     maxTurns: 10,
     allowedTools: ["read", "search"],
-    sandbox: {
-      workspaceDir: workingDir,
-      allowNetworkHosts: [],
-      readOnlyPaths: [],
-      mode: "external",
-    },
+    sandbox: { workspaceDir: workingDir, readOnlyPaths: [], mode: "external" },
     traceparent: "00-11111111111111111111111111111111-2222222222222222-01",
     credential: {
       provider: "env",

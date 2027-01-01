@@ -190,7 +190,6 @@ async function tryLoadPriorState(params) {
   try {
     const baseCheck = await hasCleanBaseHistory(params);
     if (baseCheck.ok) {
-      // Why: a later run reuses this review only if the pull request left the review workflow alone.
       const run = { event: params.eventName, head_sha: params.headSha };
       releasable =
         isBaseBranchReviewEvent(run.event) || hasReviewWorkflowOfBase({ ...params, run });

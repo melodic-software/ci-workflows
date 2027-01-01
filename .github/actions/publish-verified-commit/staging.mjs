@@ -1,5 +1,4 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -12,32 +11,11 @@ import {
 import { findContentRejection } from "./content-scan.mjs";
 
 const GIT_SAFE_ENV = Object.freeze({ GIT_NO_REPLACE_OBJECTS: "1" });
-const SHA256_RE = /^[0-9a-f]{64}$/u;
 
 function resetWorkingTree(cwd) {
   const env = { ...process.env, ...GIT_SAFE_ENV };
   spawnSync("git", ["reset", "--hard", "HEAD"], { cwd, env, stdio: "ignore" });
   spawnSync("git", ["clean", "-fd"], { cwd, env, stdio: "ignore" });
-}
-
-function verifyExpectedPatchDigest(
-  patchFile,
-  expectedPatchSha256,
-  requireExpectedPatchSha256 = false,
-) {
-  const expected = String(expectedPatchSha256 || "")
-    .trim()
-    .toLowerCase();
-  if (expected === "") {
-    return requireExpectedPatchSha256 ? "missing expected-patch-sha256 digest" : "";
-  }
-  if (!SHA256_RE.test(expected)) {
-    return "invalid expected-patch-sha256 digest";
-  }
-  const actual = crypto.createHash("sha256").update(fs.readFileSync(patchFile)).digest("hex");
-  return actual === expected
-    ? ""
-    : `patch digest mismatch (expected ${expected.slice(0, 12)}, got ${actual.slice(0, 12)})`;
 }
 
 function createGit(cwd) {
@@ -50,7 +28,6 @@ function createGit(cwd) {
   };
 }
 
-// Invariant: a refusal without a reason is an empty string, no refusal is undefined.
 function refuseStructuredOutput(file) {
   if (!fs.existsSync(file)) return "missing structured output file";
   const data = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -60,10 +37,8 @@ function refuseStructuredOutput(file) {
     : `unverified fix: structured output verification_passed=${JSON.stringify(data.verification_passed)}`;
 }
 
-function refusePatch(git, patchFile, expectedSha256, requireSha256) {
+function refusePatch(git, patchFile) {
   if (!fs.existsSync(patchFile) || fs.statSync(patchFile).size === 0) return "";
-  const digestError = verifyExpectedPatchDigest(patchFile, expectedSha256, requireSha256);
-  if (digestError) return digestError;
   const summary = git.try(["apply", "--summary", patchFile], { encoding: "utf8" });
   if (summary.status !== 0) return "patch failed git apply --summary";
   if (new RegExp(`(^|[^0-9])${SYMLINK_MODE}([^0-9]|$)`, "u").test(summary.stdout || "")) {
@@ -100,8 +75,6 @@ export function prepareStagedChanges({
   cwd,
   structuredOutputFile,
   patchFile,
-  expectedPatchSha256 = "",
-  requireExpectedPatchSha256 = false,
   stageDir,
   stageSubdir,
   standardsDir,
@@ -117,9 +90,7 @@ export function prepareStagedChanges({
 
   const refusal =
     (structuredOutputFile ? refuseStructuredOutput(structuredOutputFile) : undefined) ??
-    (patchFile
-      ? refusePatch(git, patchFile, expectedPatchSha256, requireExpectedPatchSha256)
-      : undefined);
+    (patchFile ? refusePatch(git, patchFile) : undefined);
   if (refusal !== undefined) return skip(refusal);
   if (patchFile) {
     git.run("apply", patchFile);

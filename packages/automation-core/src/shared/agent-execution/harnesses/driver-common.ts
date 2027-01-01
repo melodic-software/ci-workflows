@@ -5,8 +5,8 @@ import {
 } from "#shared/kernel/index.ts";
 
 import { buildStageDiscloseLimits, formatLimitsNotice } from "../limits-notice.ts";
-import { findRunnerInstallRoot } from "./claude-code/runner-root.ts";
 import { type ResolvedMcpServerEntry, selectMcpServersForStage } from "./mcp-config.ts";
+import { findRunnerInstallRoot } from "./runner-files.ts";
 import type { PrepareHarnessInput } from "./types.ts";
 
 export const WORKSPACE_WRITE_EFFECTS: ReadonlySet<AllowedEffect> = new Set([
@@ -49,7 +49,9 @@ export function buildStageLimits(
   });
   return {
     discloseLimits,
-    limitsNotice: formatLimitsNotice(discloseLimits, input.invocation.maxTurns),
+    limitsNotice: formatLimitsNotice(discloseLimits, input.invocation.maxTurns, {
+      maxSubagents: input.invocation.maxSubagents,
+    }),
   };
 }
 

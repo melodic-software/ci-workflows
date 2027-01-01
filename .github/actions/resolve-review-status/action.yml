@@ -7,13 +7,14 @@ description: >-
   While a pull request carries `needs-human`, a pass is reported as pending;
   without the label, a review that already passed counts again. A hold that names
   an approval environment waits there, and the answer of a trusted person decides
-  the status. GitHub does not say whether an app answered for that person, so do
+  the status. A review that a limit refused is pending with the time at which the
+  limit resets, which its verdict comment names. GitHub does not say whether an app answered for that person, so do
   not give an app `deployments: write` where an approval environment is used.
   It writes nothing; the outputs are empty when there is nothing to report.
 
 inputs:
   review-outcome:
-    description: Outcome of the review pipeline (`pass`, `hold` or `fail`), or empty when no full review ran.
+    description: Outcome of the review pipeline (`pass`, `waiting`, `hold` or `fail`), or empty when no full review ran.
     required: false
     default: ""
   head-sha:
@@ -38,7 +39,7 @@ outputs:
     description: Name of the commit status.
     value: ${{ steps.resolve.outputs.context }}
   state:
-    description: "`success`, `failure`, `pending` while a person must decide, or empty when there is nothing to report."
+    description: "`success`, `failure`, `pending` while a person must decide or the review waits for quota, or empty when there is nothing to report."
     value: ${{ steps.resolve.outputs.state }}
   description:
     description: One line that explains the state.

@@ -27,6 +27,7 @@
       "markdownlint-cli2",
       "biome",
       "ruff",
+      "complexipy",
       "golangci-lint",
       "ast-grep",
       "knip",

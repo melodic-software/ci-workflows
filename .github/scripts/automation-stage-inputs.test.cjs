@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const workflowsDir = path.join(__dirname, "../workflows");
@@ -17,7 +18,7 @@ const trustedPromptInputs = Object.fromEntries(
     const topInput = wf.on?.workflow_call?.inputs?.["trusted-prompts-only"];
     if (topInput !== undefined) return [[name, topInput.default]];
     for (const job of Object.values(wf.jobs ?? {})) {
-      for (const step of job.steps ?? []) {
+      for (const step of flattenSteps(job.steps)) {
         if (step.uses !== "$/.github/actions/resolve-workflow-options") continue;
         const defaultsRaw = step.with?.["defaults-json"];
         if (typeof defaultsRaw !== "string") continue;
@@ -89,7 +90,7 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
     .filter(([name]) => name in trustedPromptInputs)
     .flatMap(([name, wf]) =>
       Object.values(wf.jobs ?? {})
-        .flatMap((job) => job.steps ?? [])
+        .flatMap((job) => flattenSteps(job.steps))
         .filter((step) => /\/run-automation-core(?:@[^/]+)?$/u.test(String(step.uses ?? "")))
         .map((step) => [`${name}:${step.id ?? step.name}`, step.with ?? {}]),
     );
@@ -180,7 +181,7 @@ test("_execute-agent passes the Claude API key only to an api-key run, and count
   assert.equal(lines[0].trim(), "CLAUDE_API_KEY:");
   const { jobs } = parseWorkflow(source);
   const readers = Object.values(jobs)
-    .flatMap((job) => [job, ...(job.steps || [])])
+    .flatMap((job) => [job, ...flattenSteps(job.steps)])
     .flatMap((item) => Object.entries({ ...item.env, ...item.with }))
     .filter(([, value]) => String(value).includes("secrets.CLAUDE_API_KEY"));
   assert.deepEqual(

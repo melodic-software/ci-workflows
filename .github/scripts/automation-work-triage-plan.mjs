@@ -47,7 +47,8 @@ function chooseNextAction({ investigation, conwipAdmitted }) {
   return conwipAdmitted ? "implement" : "hold-human";
 }
 
-export function buildTriageComment({ data, env, triage, investigation, labels, fieldsApplied }) {
+export function buildTriageComment(input) {
+  const { data, env, triage, investigation, labels, fieldsApplied, outcome } = input;
   const { needsHuman, conwipAdmitted, issueType, summary } = triage;
   const nextAction = chooseNextAction({ investigation, conwipAdmitted });
   const readyOutcome = nextAction === "hold-human" ? "blocked" : "ready";
@@ -57,7 +58,7 @@ export function buildTriageComment({ data, env, triage, investigation, labels, f
     outcome: needsHuman ? "needs-clarification" : readyOutcome,
     nextAction,
     summary,
-    bodySha256: (fieldsApplied && env.BODY_SHA256) || "",
+    bodySha256: (fieldsApplied && outcome.saved && env.BODY_SHA256) || "",
     reasons: [
       `Type: ${issueType}`,
       ...(typeof data.priority === "string" ? [`Priority: ${data.priority}`] : []),
@@ -65,6 +66,7 @@ export function buildTriageComment({ data, env, triage, investigation, labels, f
       `Labels applied: ${labels.join(", ") || "none"}`,
       ...(fieldsApplied ? [] : ["Org issue fields could not be updated; next run will retry"]),
       ...explainDecision({ data, env, needsHuman, nextAction }),
+      ...(outcome.line ? [outcome.line] : []),
       ...(Number.isInteger(data.duplicate_of) ? [`Possible duplicate: #${data.duplicate_of}`] : []),
       ...(isRecommended ? [`Recommended next: ${investigation.command}`] : []),
     ],

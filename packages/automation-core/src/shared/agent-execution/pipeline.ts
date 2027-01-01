@@ -22,8 +22,10 @@ import { DEFAULT_HARNESS_REGISTRY, type HarnessRegistry } from "./harnesses/regi
 import type { HarnessDriver, PreparedHarnessInvocation } from "./harnesses/types.ts";
 import { withCanonicalOutcomeWriter } from "./middleware/canonical-outcome-writer.ts";
 import { withOtelTelemetry } from "./middleware/otel-telemetry.ts";
+import { withResultLine } from "./middleware/result-line.ts";
 import { withSecretScrub } from "./middleware/secret-scrub.ts";
 import { withStructuredOutputValidator } from "./middleware/structured-output-validator.ts";
+import { withSubagents } from "./middleware/subagents.ts";
 import { withTraceContext } from "./middleware/trace-context.ts";
 import { withTranscriptSealing } from "./middleware/transcript-sealing.ts";
 import type {
@@ -117,6 +119,8 @@ export const DEFAULT_EXECUTION_MIDDLEWARES: readonly ExecutionMiddleware[] = Obj
   withWebAccessCheck,
   withStructuredOutputValidator,
   withSecretScrub,
+  withSubagents,
+  withResultLine,
 ]);
 
 function loadJsonSchema(
@@ -255,7 +259,7 @@ function buildExecutionContext(params: {
       timeoutMs: effectiveTimeoutMs,
       ...(input.maxOutputBytes === undefined ? {} : { maxOutputBytes: input.maxOutputBytes }),
     }),
-    workspaceViolations: [],
+    policyViolations: [],
     extraProblems: [],
   };
 }
@@ -284,9 +288,10 @@ function buildPipelineReport(
 function createTerminalExecutor(
   input: RunAgentPipelineInput,
   transport: ExecutionTransport,
+  prepared: PreparedHarnessInvocation,
 ): (execCtx: ExecutionContext) => Promise<void> {
   const shouldLock = input.lockFileCommands ?? Boolean(input.verifyIsolation);
-  return async (execCtx) => {
+  const execute = async (execCtx: ExecutionContext) => {
     if (!shouldLock) {
       execCtx.transportResponse = await transport.execute(execCtx.transportRequest);
       return;
@@ -306,6 +311,14 @@ function createTerminalExecutor(
         return transport.execute(Object.freeze({ ...execCtx.transportRequest, ...wrapped }));
       },
     );
+  };
+  return async (execCtx) => {
+    const restoreCheckout = prepared.prepareCheckout?.();
+    try {
+      await execute(execCtx);
+    } finally {
+      restoreCheckout?.();
+    }
   };
 }
 
@@ -368,7 +381,7 @@ export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
       });
       const chain = composeMiddlewares(
         input.middlewares ?? defaults?.middlewares ?? DEFAULT_EXECUTION_MIDDLEWARES,
-        createTerminalExecutor(input, transport),
+        createTerminalExecutor(input, transport, prepared),
       );
 
       try {

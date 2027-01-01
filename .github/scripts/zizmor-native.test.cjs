@@ -9,6 +9,7 @@ const test = require("node:test");
 
 const { evaluate } = require("./actions-expression.cjs");
 const { commitFiles, git } = require("./git-fixtures.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repositoryRoot = path.join(__dirname, "..", "..");
@@ -452,7 +453,7 @@ test("this repository audits .github inside run-checks, since fixtures/ fail --s
 });
 
 test("the zizmor action lets no step pass on error", () => {
-  for (const entry of action.runs.steps) {
+  for (const entry of flattenSteps(action.runs.steps)) {
     assert.equal(entry?.["continue-on-error"], undefined, entry?.name);
   }
 });

@@ -19,38 +19,18 @@ const failureComment = {
 };
 
 const issueClient = ({
-  current,
-  options = [],
-  write = async () => ({}),
   comments = [failureComment],
   posted = [],
+  removeLabel = async () => ({}),
 }) => ({
-  graphql: async (query) => {
-    if (!query.startsWith("query")) return write();
-    return {
-      repository: {
-        issue: {
-          id: "I_1",
-          issueFieldValues: {
-            nodes: current ? [{ name: current, field: { name: "Work status" } }] : [],
-          },
-        },
-        issueFields: {
-          nodes: [
-            {
-              id: "F_1",
-              name: "Work status",
-              options: options.map((name) => ({ id: `O_${name}`, name })),
-            },
-          ],
-        },
-      },
-    };
-  },
+  request: async (route, { status }) => ({
+    data: route.startsWith("GET") ? { state: "open" } : { status: { name: status } },
+  }),
   paginate: async () => comments,
   rest: {
     issues: {
       listComments() {},
+      removeLabel,
       createComment: async ({ body }) => {
         posted.push(body);
         return { data: {} };
@@ -58,10 +38,6 @@ const issueClient = ({
     },
   },
 });
-
-const failingWrite = async () => {
-  throw new Error("boom");
-};
 
 async function failedWorkAction(failureClass, client) {
   const { publishWork } = await loadPublish();
@@ -93,62 +69,125 @@ async function publishResult(github, result, env = {}) {
   });
 }
 
-test("a failed work run reports how its work-status escalation ended", async () => {
-  const actions = [];
-  for (const [failureClass, option] of [
-    ["max-turns", "needs-spec"],
-    ["infrastructure", "needs-owner-decision"],
-  ]) {
-    for (const client of [
-      { options: [option] },
-      { current: option },
-      { options: [option], write: failingWrite },
-      {},
-    ]) {
-      actions.push(await failedWorkAction(failureClass, client));
-    }
-  }
-  assert.deepEqual(actions, [
-    "escalated-needs-spec",
-    "escalated-already-needs-spec",
-    "escalated-work-status-error",
-    "escalated-work-status-missing",
-    "escalated-needs-owner-decision",
-    "escalated-already-needs-owner-decision",
-    "escalated-work-status-error",
-    "escalated-work-status-missing",
-  ]);
-});
-
 test("only the automation's own failure records count as earlier attempts", async () => {
   const action = await failedWorkAction("infrastructure", {
-    options: ["needs-owner-decision"],
     comments: [{ ...failureComment, user: { login: "someone", type: "User" } }],
   });
   assert.equal(action, "recorded-failure-cooldown");
 });
 
-test("a held work result reports how its work-status escalation ended", async () => {
-  const option = "needs-owner-decision";
-  const actions = [];
+const refuse = (status) => async () => {
+  throw Object.assign(new Error("refused"), { status });
+};
+
+async function publishHeld(status, removeLabel) {
   const posted = [];
-  for (const client of [
-    { options: [option] },
-    { current: option },
-    {},
-    { options: [option], write: failingWrite, posted },
-  ]) {
-    const { issueAction } = await publishResult(issueClient(client), { status: "needs-human" });
-    actions.push(issueAction);
-  }
-  assert.deepEqual(actions, [
-    "escalated-needs-owner-decision",
-    "escalated-already-needs-owner-decision",
-    "escalated-work-status-missing",
-    "escalated-work-status-error",
+  const client = issueClient({ posted, removeLabel });
+  await publishResult(client, { status, escalation_reason: "Two rules disagree" });
+  return posted;
+}
+
+async function queueSkipReason(body) {
+  const { parseLatestFailureMarker, getCandidateSkipReason } = await import(
+    "./automation-work-markers.mjs"
+  );
+  const latestFailure = parseLatestFailureMarker([{ body, user: failureComment.user }]);
+  return getCandidateSkipReason({ size: "small", latestFailure, nowMs: Date.now() });
+}
+
+for (const status of ["needs-human", "blocked"]) {
+  test(`the queue refuses a ${status} issue whose label could not be removed`, async () => {
+    const [stop, outcome, ...others] = await publishHeld(status, refuse(502));
+    assert.match(await queueSkipReason(stop), /circuit breaker open/u);
+    assert.match(outcome, /Two rules disagree/u);
+    assert.doesNotMatch(outcome, /automation-work-failure/u);
+    assert.deepEqual(others, []);
+  });
+}
+
+test("a comment about a label that stays says how to start the issue", async () => {
+  const [stop] = await publishHeld("needs-human", refuse(502));
+  assert.match(
+    stop,
+    /Could not remove the label `run:implement`\. This issue is not built again by itself\. To start it, remove the label `run:implement` and add it again\./u,
+  );
+});
+
+for (const [outcome, removeLabel] of [
+  ["was removed", async () => ({})],
+  ["was not there", refuse(404)],
+]) {
+  test(`no failure marker is written when the label ${outcome}`, async () => {
+    const comments = await publishHeld("needs-human", removeLabel);
+    assert.equal(comments.length, 1);
+    assert.doesNotMatch(comments[0], /automation-work-failure/u);
+    assert.match(comments[0], /not built again until somebody adds the label `run:implement`/u);
+  });
+}
+
+test("a result that needs a person takes the label back", async () => {
+  const removed = [];
+  await publishHeld("needs-human", async (request) => removed.push(request));
+  assert.deepEqual(removed, [
+    { owner: "acme", repo: "demo", issue_number: 7, name: "run:implement" },
   ]);
-  assert.equal(posted.length, 1);
-  assert.match(posted[0], /^Could not transition .* due to an API error\.$/mu);
+});
+
+for (const failureClass of ["max-turns", "infrastructure"]) {
+  test(`a final failure (${failureClass}) takes the label back and names it as the way to retry`, async () => {
+    const removed = [];
+    const posted = [];
+    await failedWorkAction(failureClass, {
+      posted,
+      removeLabel: async ({ name }) => removed.push(name),
+    });
+    assert.deepEqual(removed, ["run:implement"]);
+    assert.match(posted[0], /To try once more, add the label `run:implement` again\./u);
+    assert.doesNotMatch(posted[0], /until somebody adds the label/u);
+  });
+}
+
+for (const [failureClass, env, expected] of [
+  ["infrastructure", {}, "recorded-failure-cooldown"],
+  ["rate-limit", {}, "recorded-rate-limit-cooldown"],
+  ["max-turns", { PATCH_KIND: "checkpoint", PUSHED: "true" }, "recorded-checkpoint-continuation"],
+]) {
+  test(`a failure that is tried again (${failureClass}) keeps the label`, async () => {
+    const { publishWork } = await loadPublish();
+    const removed = [];
+    const { issueAction } = await publishWork({
+      github: issueClient({ comments: [], removeLabel: async (request) => removed.push(request) }),
+      context,
+      core,
+      env: { SELECTED_ISSUE: "7", RESOLVE_FAILURE_CLASS: failureClass, ...env },
+    });
+    assert.equal(issueAction, expected);
+    assert.deepEqual(removed, []);
+  });
+}
+
+test("a build that ends with a pull request takes the label back", async () => {
+  const removed = [];
+  const client = issueClient({ removeLabel: async (request) => removed.push(request) });
+  client.rest.pulls = { list: async () => ({ data: [{ number: 5 }] }) };
+  const { issueAction } = await publishResult(
+    client,
+    { status: "ready" },
+    { PUSHED: "true", BRANCH: "work/7" },
+  );
+  assert.equal(issueAction, "pr-opened");
+  assert.deepEqual(removed, [
+    { owner: "acme", repo: "demo", issue_number: 7, name: "run:implement" },
+  ]);
+});
+
+test("a build that closes an already fixed issue takes the label back", async () => {
+  const removed = [];
+  const client = issueClient({ removeLabel: async ({ name }) => removed.push(name) });
+  client.rest.issues.update = async () => ({});
+  const { issueAction } = await publishResult(client, { status: "already-fixed" });
+  assert.equal(issueAction, "closed-already-fixed");
+  assert.deepEqual(removed, ["run:implement"]);
 });
 
 test("a ready work result reuses the branch's open pull request", async () => {
@@ -157,6 +196,7 @@ test("a ready work result reuses the branch's open pull request", async () => {
   const { prNumber, issueAction } = await publishResult(
     {
       rest: {
+        issues: { removeLabel: async () => ({}) },
         pulls: {
           list: async ({ head, state }) => {
             heads.push([head, state]);
@@ -179,7 +219,7 @@ test("attempt-1 max-turns with a pushed WIP checkpoint cools down for continuati
   const { publishWork } = await loadPublish();
   const posted = [];
   const attempt1 = await publishWork({
-    github: issueClient({ options: ["needs-spec"], comments: [], posted }),
+    github: issueClient({ comments: [], posted }),
     context,
     core,
     env: {
@@ -196,7 +236,6 @@ test("attempt-1 max-turns with a pushed WIP checkpoint cools down for continuati
 
   const attempt2 = await publishWork({
     github: issueClient({
-      options: ["needs-spec"],
       comments: [
         {
           body: "<!-- automation-work-failure class=max-turns attempt=1 -->",
@@ -216,7 +255,7 @@ test("attempt-1 max-turns with a pushed WIP checkpoint cools down for continuati
     },
   });
   assert.equal(attempt2.status, "needs-spec");
-  assert.equal(attempt2.issueAction, "escalated-needs-spec");
+  assert.equal(attempt2.issueAction, "escalated");
 
   const repoRoot = path.resolve(__dirname, "../..");
   const { parseLatestFailureMarker, getCandidateSkipReason } = await import(
@@ -313,7 +352,7 @@ for (const [name, upstream, count, problems, reported = ["p2", "artifact only"]]
       JSON.stringify({ status: "blocked", summary: "Blocked.", harness_problems: reported }),
     );
     await publishWork({
-      github: issueClient({ options: ["ready"], comments: [], posted: [] }),
+      github: issueClient({ comments: [] }),
       context: { repo: { owner: "melodic-software", repo: "ci-workflows" }, runId: 99 },
       core,
       env: {
@@ -330,10 +369,9 @@ for (const [name, upstream, count, problems, reported = ["p2", "artifact only"]]
   });
 }
 
-for (const [name, upstream, incoming, verifier, expected] of [
-  ["a formatted upstream entry", ["[tool-error/Read] X"], ["X"], false, 1],
-  ["a formatted verifier entry", ["X"], ["[tool-error/Read] X"], true, 1],
-  ["a new verifier entry", ["X"], ["Y"], true, 2],
+for (const [name, upstream, incoming, expected] of [
+  ["a formatted upstream entry", ["[tool-error/Read] X"], ["X"], 1],
+  ["a new entry", ["X"], ["Y"], 2],
 ]) {
   test(`mergeHarnessProblems counts ${name} against its plain copy`, async () => {
     const { mergeHarnessProblems } = await import("./automation-harness-problems.mjs");
@@ -341,7 +379,7 @@ for (const [name, upstream, incoming, verifier, expected] of [
       HARNESS_PROBLEMS: String(upstream.length),
       HARNESS_PROBLEMS_JSON: JSON.stringify(upstream),
     };
-    const merged = mergeHarnessProblems(env, incoming, { verifier });
+    const merged = mergeHarnessProblems(env, incoming);
     assert.equal(merged.count, expected);
     assert.equal(merged.problems.length, expected);
   });

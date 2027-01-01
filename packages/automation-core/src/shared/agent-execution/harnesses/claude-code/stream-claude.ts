@@ -1,3 +1,5 @@
+import type { AgentUsage } from "#shared/kernel/index.ts";
+
 import { buildRateLimitEvent, toCanonicalTranscriptUsage } from "../../canonical-transcript.ts";
 import type { LiveLogEntry, LiveLogParsedLine } from "../../live-log.ts";
 import {
@@ -10,6 +12,7 @@ import {
   asRecord,
   extractUsageFromRecord,
   type MutableParseState,
+  parseJsonRecord,
   pushEvent,
 } from "../../stream-state.ts";
 
@@ -20,17 +23,23 @@ function messageBlocks(obj: Record<string, unknown>): readonly Record<string, un
   return Array.isArray(content) ? content.map(asRecord).filter((block) => block !== null) : [];
 }
 
+const subagentParent = (obj: Record<string, unknown>): string | undefined =>
+  typeof obj.parent_tool_use_id === "string" ? obj.parent_tool_use_id : undefined;
+
 function recordClaudeAssistantBlock(
   state: MutableParseState,
   block: Record<string, unknown>,
   model: string | undefined,
+  parentToolUseId: string | undefined,
 ): void {
+  const parent = parentToolUseId === undefined ? {} : { parentToolUseId };
   if (block.type === "text" && typeof block.text === "string") {
-    state.textChunks.push(block.text);
+    if (parentToolUseId === undefined) state.textChunks.push(block.text);
     pushEvent(state, {
       kind: "turn.assistant",
       role: "assistant",
       turn: state.turnsUsed,
+      ...parent,
       ...(model === undefined ? {} : { model }),
       text: block.text,
     });
@@ -41,6 +50,7 @@ function recordClaudeAssistantBlock(
       kind: "tool.call",
       role: "assistant",
       turn: state.turnsUsed,
+      ...parent,
       ...(typeof block.name === "string" ? { toolName: block.name } : {}),
       ...(typeof block.id === "string" ? { toolUseId: block.id } : {}),
     });
@@ -50,7 +60,7 @@ function recordClaudeAssistantBlock(
 function recordMainResponse(state: MutableParseState, obj: Record<string, unknown>): void {
   const msg = asRecord(obj.message);
   if (
-    typeof obj.parent_tool_use_id !== "string" &&
+    subagentParent(obj) === undefined &&
     typeof msg?.id === "string" &&
     msg.model !== "<synthetic>"
   ) {
@@ -62,7 +72,7 @@ function recordMainResponse(state: MutableParseState, obj: Record<string, unknow
 }
 
 function recordDocumentCalls(state: MutableParseState, obj: Record<string, unknown>): void {
-  if (typeof obj.parent_tool_use_id === "string") return;
+  if (subagentParent(obj) !== undefined) return;
   for (const block of messageBlocks(obj)) {
     if (block.type === "tool_use" && block.name === STRUCTURED_OUTPUT_TOOL) {
       state.documentCallIds.add(block.id);
@@ -83,8 +93,9 @@ function handleClaudeRateLimit(state: MutableParseState, obj: Record<string, unk
     rawResetsAt: info.resetsAt ?? info.resets_at,
   });
   state.events.push(rateEvent);
-  state.resetsAt = rateEvent.rateLimit?.resetsAt ?? state.resetsAt;
   state.limitRejected = info.status === "rejected" && !info.isUsingOverage;
+  // Why: an earlier event may name the time of another limit, so a refusal never takes it over.
+  state.resetsAt = rateEvent.rateLimit?.resetsAt ?? (state.limitRejected ? null : state.resetsAt);
 }
 
 function recordResultProblems(state: MutableParseState, obj: Record<string, unknown>): void {
@@ -101,14 +112,34 @@ function recordResultProblems(state: MutableParseState, obj: Record<string, unkn
   }
 }
 
+// Token totals with subagents: https://code.claude.com/docs/en/agent-sdk/typescript#sdkresultmessage
+function resultUsage(obj: Record<string, unknown>): AgentUsage {
+  const models = Object.values(asRecord(obj.modelUsage) ?? {}).map(asRecord);
+  if (models.length === 0) {
+    return mergeAgentUsage(emptyAgentUsage(), extractUsageFromRecord(obj.usage));
+  }
+  return models.reduce<AgentUsage>(
+    (sum, model) =>
+      mergeAgentUsage(
+        sum,
+        extractUsageFromRecord({
+          inputTokens: model?.inputTokens,
+          outputTokens: model?.outputTokens,
+          cacheReadTokens: model?.cacheReadInputTokens,
+          cacheWriteTokens: model?.cacheCreationInputTokens,
+        }),
+      ),
+    emptyAgentUsage(),
+  );
+}
+
 function handleClaudeResult(state: MutableParseState, obj: Record<string, unknown>): void {
-  const usage = mergeAgentUsage(emptyAgentUsage(), extractUsageFromRecord(obj.usage));
+  const usage = resultUsage(obj);
   state.usage = usage;
   state.costUsd = extractResultCostUsd(obj) ?? state.costUsd;
   state.durationMs = extractResultDurationMs(obj) ?? state.durationMs;
   if (state.mainMessageIds.size > 0) {
     state.turnsUsed = state.mainMessageIds.size;
-    state.mainMessageIds.clear();
   } else if (typeof obj.num_turns === "number" && obj.num_turns > 0) {
     state.turnsUsed = Math.trunc(obj.num_turns);
   }
@@ -138,14 +169,15 @@ function handleClaudeResult(state: MutableParseState, obj: Record<string, unknow
 function handleClaudeAssistant(state: MutableParseState, obj: Record<string, unknown>): void {
   recordDocumentCalls(state, obj);
   recordMainResponse(state, obj);
-  state.turnsUsed += 1;
+  const parentToolUseId = subagentParent(obj);
+  if (parentToolUseId === undefined) state.turnsUsed += 1;
   const msg = asRecord(obj.message);
   const model = typeof msg?.model === "string" ? msg.model : undefined;
   if (model !== undefined && model !== "<synthetic>") {
     state.modelsUsed.add(model);
   }
   for (const block of messageBlocks(obj)) {
-    recordClaudeAssistantBlock(state, block, model);
+    recordClaudeAssistantBlock(state, block, model, parentToolUseId);
   }
 }
 
@@ -186,6 +218,10 @@ export function parseClaudeLiveLogLine(rawLine: string): LiveLogParsedLine | nul
 
   const entries = messageBlocks(message).flatMap(extractBlockLiveEntries);
   return entries.length > 0 ? { kind: "turn-lines", entries } : null;
+}
+
+export function isClaudeResultLine(line: string): boolean {
+  return line.includes('"result"') && parseJsonRecord(line)?.type === "result";
 }
 
 export function handleClaudeEvent(state: MutableParseState, obj: Record<string, unknown>): void {

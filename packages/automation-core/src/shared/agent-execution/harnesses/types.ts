@@ -28,6 +28,8 @@ export interface PrepareHarnessInput {
   readonly enableProblemReportingMcp?: boolean | undefined;
 }
 
+type RestoreCheckout = () => void;
+
 export interface PreparedHarnessInvocation {
   readonly harness: HarnessId;
   readonly command?: string | undefined;
@@ -38,8 +40,10 @@ export interface PreparedHarnessInvocation {
   readonly isolatedHomeDir: string;
   readonly settingsFiles: readonly string[];
   readonly supportsNativeOutputSchema: boolean;
+  readonly shellReachesAllHosts?: boolean | undefined;
   readonly discloseLimits?: DiscloseLimitsConfig | undefined;
   readonly harnessProblemsSinkPath?: string | undefined;
+  readonly prepareCheckout?: (() => RestoreCheckout) | undefined;
   readonly cleanup: () => void;
 }
 
@@ -50,9 +54,30 @@ export interface HarnessManagedSettingsCheckInput {
   readonly io?: Readonly<Record<string, unknown>> | undefined;
 }
 
-export interface WebAccessReport {
+interface WebAccessReport {
   readonly evidence: string;
+  readonly uncheckedMode: string | undefined;
   readonly problem: string | undefined;
+}
+
+export interface WebAccessWatch {
+  readLine(line: string): void;
+  report(stdout: string): WebAccessReport;
+}
+
+export interface SubagentTranscripts {
+  readonly lines: readonly string[];
+  readonly leftOut: number;
+}
+
+export interface SubagentActivity {
+  readonly started: number;
+  readonly leftSandbox: boolean;
+}
+
+export interface SubagentSupport {
+  createWatch(): (line: string) => SubagentActivity;
+  readTranscripts(homeDir: string, maxBytes: number): SubagentTranscripts;
 }
 
 export interface HarnessDriver {
@@ -62,9 +87,13 @@ export interface HarnessDriver {
   readonly ownedConfigKeys: readonly string[];
   readonly failureClassificationPolicy?: HarnessFailureClassificationPolicy | undefined;
   readonly mutatingTools: readonly string[];
+  readonly subagents?: SubagentSupport | undefined;
   resolveTools(requestedTools: readonly string[]): readonly string[];
-  parseStream(stdout: string, stdoutCut?: boolean): ParsedStreamResult;
-  inspectWebAccess?(stdout: string): WebAccessReport;
+  parseStream(stdout: string, stdoutCut?: boolean, resultKept?: boolean): ParsedStreamResult;
+  isResultLine?(line: string): boolean;
+  createWebAccessWatch?(
+    prepared: Pick<PreparedHarnessInvocation, "shellReachesAllHosts">,
+  ): WebAccessWatch;
   parseLiveLogLine?(rawLine: string): LiveLogParsedLine | null;
   normalizeStructuredOutput?(
     rawOutput: unknown,

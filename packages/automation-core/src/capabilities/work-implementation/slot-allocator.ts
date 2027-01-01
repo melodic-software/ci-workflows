@@ -1,5 +1,9 @@
 import { asWorkItemId, type WorkItemId } from "#shared/kernel/index.ts";
-import { hasIssueHoldLabel, PRIORITY_RANK } from "#shared/work-tracking/index.ts";
+import {
+  hasIssueHoldLabel,
+  PRIORITY_RANK,
+  type SkipReasonCode,
+} from "#shared/work-tracking/index.ts";
 
 import {
   classifyOpenPullRequestsForWip,
@@ -41,7 +45,7 @@ export interface AllocatedWipSlot {
 
 export interface AllocateWipSlotsResult {
   readonly allocations: readonly AllocatedWipSlot[];
-  readonly skipped: Readonly<Record<string, string>>;
+  readonly skipped: Readonly<Record<string, SkipReasonCode>>;
   readonly finalOccupiedSlotIds: ReadonlySet<string>;
 }
 
@@ -180,12 +184,12 @@ export function getWipCandidateSkipReason(
     readonly readyLabels?: readonly string[];
     readonly holdLabels?: readonly string[];
   },
-): string | undefined {
+): SkipReasonCode | undefined {
   if (candidate.state !== "open") {
-    return "closed";
+    return "item-closed";
   }
   if (hasIssueHoldLabel(candidate.labels, options.holdLabels)) {
-    return "human-hold-label";
+    return "human-hold";
   }
   if (candidate.alreadyClaimed) {
     return "already-claimed";
@@ -194,16 +198,16 @@ export function getWipCandidateSkipReason(
     return "active-open-pr";
   }
   if (!candidate.explicitManualDispatch && (candidate.blockedByCount ?? 0) > 0) {
-    return "blocked";
+    return "blocked-by-dependency";
   }
   if (!candidate.explicitManualDispatch && (candidate.openSubIssuesCount ?? 0) > 0) {
     return "parent-has-open-sub-issues";
   }
   if (!candidate.explicitManualDispatch && candidate.size?.trim().toLowerCase() === "large") {
-    return "size-large";
+    return "size-exceeds-cap";
   }
   if (!isCandidateReady(candidate, options.readyLabels)) {
-    return "missing-ready-label";
+    return "missing-ready-status";
   }
   return undefined;
 }
@@ -236,7 +240,7 @@ export function allocateWipSlots(input: {
     claimedItems,
   );
   const allocations: AllocatedWipSlot[] = [];
-  const skipped: Record<string, string> = {};
+  const skipped: Record<string, SkipReasonCode> = {};
 
   for (const candidate of sortCandidatesByPriority(input.candidates)) {
     const skipReason = getWipCandidateSkipReason(candidate, {
@@ -249,7 +253,7 @@ export function allocateWipSlots(input: {
       continue;
     }
     if (occupied.size + overflowSlots >= limit) {
-      skipped[candidate.workItemId] = "conwip-limit-reached";
+      skipped[candidate.workItemId] = "conwip-ceiling-reached";
       continue;
     }
     const { claimedSlotId } = claimNextSlotId(boundedPool, occupied);

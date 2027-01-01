@@ -6,33 +6,43 @@ import { test } from "node:test";
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 import { makeBiomeStandards, runPrintedBiomeFix } from "./biome-fixture.mjs";
 import { locate } from "./check-fixture.mjs";
-import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
+import {
+  initFixtureRepo,
+  withTool,
+  writeFiles,
+  writePinnedTool,
+  writeStandards,
+} from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { resolveBiomeInvocation } from "./tools/biome.mjs";
 import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
 import { resolveRuffInvocation } from "./tools/ruff.mjs";
 import { buildTyEnv } from "./tools/ty.mjs";
 
-test("D7 ruff ignores a preset in the repository and composes extend-select with downloaded standards", () => {
-  const consumerDir = makeTemporaryDirectory("sa-ruff-cons-");
-  const standardsDir = makeTemporaryDirectory("sa-ruff-std-");
-  writeFiles(standardsDir, {
-    "components/ruff/ruff-complexity.toml": "extend-select = ['C901', 'PLR0913']\n",
-  });
-  writeFiles(consumerDir, {
-    "ruff.toml": "line-length = 100\n",
-    ".github/standards/ruff/ruff-complexity.toml": "[lint]\nselect = []\n",
-  });
-  const composedInv = resolveRuffInvocation(consumerDir, standardsDir, process.env);
-  assert.equal(composedInv.configPath, path.join(consumerDir, "ruff.toml"));
-  assert.deepEqual(composedInv.extendSelect, ["C901", "PLR0913"]);
+test(
+  "D7 ruff ignores a preset in the repository and composes extend-select with downloaded standards",
+  withTool("ruff"),
+  () => {
+    const consumerDir = makeTemporaryDirectory("sa-ruff-cons-");
+    const standardsDir = makeTemporaryDirectory("sa-ruff-std-");
+    writeFiles(standardsDir, {
+      "components/ruff/ruff-complexity.toml": "extend-select = ['PLR0913']\n",
+    });
+    writeFiles(consumerDir, {
+      "ruff.toml": "line-length = 100\n",
+      ".github/standards/ruff/ruff-complexity.toml": "[lint]\nselect = []\n",
+    });
+    const composedInv = resolveRuffInvocation(consumerDir, standardsDir, process.env);
+    assert.equal(composedInv.configPath, path.join(consumerDir, "ruff.toml"));
+    assert.deepEqual(composedInv.extendSelect, ["PLR0913"]);
 
-  const noLocalCfgDir = makeTemporaryDirectory("sa-ruff-nolocal-");
-  fs.writeFileSync(path.join(standardsDir, "ruff.toml"), "line-length = 88\n");
-  const fallbackInv = resolveRuffInvocation(noLocalCfgDir, standardsDir, process.env);
-  assert.equal(fallbackInv.configPath, path.join(standardsDir, "ruff.toml"));
-  assert.deepEqual(fallbackInv.extendSelect, ["C901", "PLR0913"]);
-});
+    const noLocalCfgDir = makeTemporaryDirectory("sa-ruff-nolocal-");
+    fs.writeFileSync(path.join(standardsDir, "ruff.toml"), "line-length = 88\n");
+    const fallbackInv = resolveRuffInvocation(noLocalCfgDir, standardsDir, process.env);
+    assert.equal(fallbackInv.configPath, path.join(standardsDir, "ruff.toml"));
+    assert.deepEqual(fallbackInv.extendSelect, ["PLR0913"]);
+  },
+);
 
 const COMPLEXITY_PRESET = JSON.stringify({
   root: false,
@@ -410,7 +420,7 @@ for (const subject of STANDARDS_ONLY_TOOLS) {
   for (const mode of ["auto", "enforcing"]) {
     test(`${subject.tool} ${mode} mode blocks a violation in a change that adds its own empty configuration`, () => {
       const standardsDir = makeTemporaryDirectory("sa-own-config-std-");
-      writeFiles(standardsDir, { [subject.standardsConfig]: "org-rules\n" });
+      writeStandards(standardsDir, { [subject.standardsConfig]: "org-rules\n" });
       const result = runStaticAnalysisCheck({
         ...changeWithOwnConfigs(subject),
         mode,
@@ -445,7 +455,7 @@ test("hadolint reads a file named like an option as a file", () => {
   const source = "--ignore=DL3006.Dockerfile";
   const { dir, gitEnv } = initFixtureRepo({ [source]: "planted\n" });
   const standardsDir = makeTemporaryDirectory("sa-hadolint-std-");
-  writeFiles(standardsDir, { ".hadolint.yaml": "" });
+  writeStandards(standardsDir, { ".hadolint.yaml": "" });
 
   const result = runStaticAnalysisCheck({
     tool: "hadolint",
@@ -469,7 +479,7 @@ test("ast-grep auto mode blocks a new violation when the change renames a file t
   const [{ tool, standardsConfig, source, finding }] = STANDARDS_ONLY_TOOLS;
   const { dir, gitEnv, git } = initFixtureRepo({ "src/old.ts": "clean\n" });
   const standardsDir = makeTemporaryDirectory("sa-option-std-");
-  writeFiles(standardsDir, { [standardsConfig]: "org-rules\n" });
+  writeStandards(standardsDir, { [standardsConfig]: "org-rules\n" });
   git("mv", "--", "src/old.ts", "--globs=!zz.ts");
   writeFiles(dir, { [source]: "planted\n" });
   git("add", source);
@@ -509,7 +519,7 @@ test("createRepoSnapshot refuses a root directory that git reads as its own bare
 test("ty resolves standards defaults, and tools skip cleanly when no matching files exist", () => {
   const standardsDir = makeTemporaryDirectory("sa-std-p2-");
   const { dir } = initFixtureRepo({ "README.md": "# empty\n" });
-  writeFiles(standardsDir, { "components/ty/ty.toml": "[rules]\n" });
+  writeStandards(standardsDir, { "components/ty/ty.toml": "[rules]\n" });
 
   const tyEnv = buildTyEnv(standardsDir, {});
   assert.equal(tyEnv.XDG_CONFIG_HOME, path.join(standardsDir, "components"));

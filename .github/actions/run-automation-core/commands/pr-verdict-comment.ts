@@ -136,7 +136,8 @@ export function verdictCommentMeta(
         | "codeProvenance"
         | "securityVerdict"
         | "securityFindingsCount"
-        | "securityProvenance",
+        | "securityProvenance"
+        | "waiting",
         unknown
       >
     >
@@ -145,6 +146,7 @@ export function verdictCommentMeta(
   outcome: string,
 ): Readonly<Record<string, string>> {
   const advisory = asRecord(verdict.codexAdvisory);
+  const resetsAt = asRecord(verdict.waiting)?.resetsAt;
   return {
     sha: sha || "unknown",
     outcome,
@@ -154,6 +156,7 @@ export function verdictCommentMeta(
     security: String(verdict.securityVerdict || "unknown"),
     security_findings: String(verdict.securityFindingsCount ?? "unknown"),
     security_provenance: String(verdict.securityProvenance || "none"),
+    ...(resetsAt ? { resets_at: String(resetsAt) } : {}),
     ...(advisory?.code ? { codex_advisory_code: String(advisory.code) } : {}),
     ...(advisory?.security ? { codex_advisory_security: String(advisory.security) } : {}),
   };

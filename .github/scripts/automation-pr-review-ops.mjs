@@ -10,10 +10,10 @@ import {
 } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import {
   clearStaleHoldLabels,
+  holdForPerson,
   NO_REVIEW_HOLD,
   PIPELINE_OUTCOME,
   reportVerdictStop,
-  tryApplyReviewHold,
 } from "./automation-pr-review-holds.mjs";
 import {
   publishReviewOutputs,
@@ -403,16 +403,6 @@ function writeReviewThreads(threadsFile, threads, overlapFile, openPrs) {
   }
 }
 
-async function holdForPerson(target, { env, reduced }) {
-  if (!reduced.mergeRiskHold) return NO_REVIEW_HOLD;
-  // Why: only a release that the comment offers may be answered by one approval.
-  if (env.APPROVAL_ENVIRONMENT && reduced.releaseOffered) {
-    target.core.setOutput("approval-environment", env.APPROVAL_ENVIRONMENT);
-    return { hold: { sha: env.HEAD_SHA, labelEventId: "" }, holdError: "" };
-  }
-  return tryApplyReviewHold({ ...target, headSha: env.HEAD_SHA });
-}
-
 export async function publishPrVerdict({ github, context, core, env = process.env }) {
   const checkedBase = checkedBaseRef(context, env);
   let livePr = null;
@@ -435,7 +425,7 @@ export async function publishPrVerdict({ github, context, core, env = process.en
   const reduced = JSON.parse(env.REDUCED_JSON || "{}");
   const resolvedCount = await resolveBotThreads(github, core, env);
   const verdict = publishReviewOutputs(core, reduced, resolvedCount);
-  const { outcome, reasons, holdReasons } = verdict;
+  const { outcome } = verdict;
   writeReviewSummary(env, verdict);
 
   const prNum = Number(env.PR_NUMBER || "0");
@@ -449,7 +439,8 @@ export async function publishPrVerdict({ github, context, core, env = process.en
     : null;
 
   if (reduced.shouldSetFailed || outcome !== PIPELINE_OUTCOME.PASS) {
-    reportVerdictStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons });
+    const isStatusRequired = env.REVIEW_STATUS_REQUIRED === "true";
+    reportVerdictStop({ ...verdict, core, prNum, hold, holdError, isStatusRequired });
     return;
   }
   if (hasPullRequest) await clearStaleHoldLabels({ ...target, env, loadedComments, reduced });

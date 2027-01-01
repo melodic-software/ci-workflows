@@ -21,6 +21,7 @@ const {
   walkFiles,
 } = require("./github-module-graph.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(REPO_ROOT, ".github", "workflows");
@@ -51,10 +52,6 @@ function listActionFiles() {
 
 function readYaml(file) {
   return parseWorkflow(fs.readFileSync(file, "utf8"));
-}
-
-function flattenSteps(steps) {
-  return (steps ?? []).flatMap((s) => s?.parallel ?? [s]);
 }
 
 function listUses(steps) {
@@ -97,6 +94,14 @@ test("workflows that an organization ruleset can require never cancel a run in p
     const { concurrency } = readYaml(path.join(WORKFLOWS_DIR, name));
     assert.equal(concurrency["cancel-in-progress"], false, name);
   }
+});
+
+test("organization required branch-origin workflow stays on hosted light runner", () => {
+  const { jobs } = readYaml(path.join(WORKFLOWS_DIR, "pr-verify-branch-origin.yml"));
+  assert.equal(
+    jobs["verify-branch-origin"]["runs-on"],
+    `\${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}`,
+  );
 });
 
 test("Claude and automation review lanes stay advisory and never gate CI Status", () => {

@@ -4,10 +4,23 @@ import { normalizeEmDashes, sanitizeInlineText } from "./sanitizer.ts";
 export const MAX_PR_BRIEFING_LINES = 40;
 const CLOSING_LINE_RESERVE = 2;
 
+/** The sections that the pull request contract requires, each with what to say when a run has nothing. */
+export const REQUIRED_PR_SECTIONS = [
+  { heading: "Summary", aliases: [], fallback: "The run reported no summary." },
+  {
+    heading: "Fix",
+    aliases: ["Changes"],
+    fallback: "The run reported no description of the change.",
+  },
+  { heading: "Verification", aliases: [], fallback: "Nothing was recorded as checked." },
+] as const;
+
 export interface PrBriefingInput {
   readonly summaryLines: readonly string[];
   readonly fixLines: readonly string[];
   readonly verificationLines: readonly string[];
+  /** Why the pull request closes no issue. The first line when `closingRefs` names none. */
+  readonly noIssueReason: string;
   readonly closingRefs?: readonly string[];
   readonly relatedNotes?: readonly string[];
   readonly loosenedChecks?: readonly string[];
@@ -37,15 +50,16 @@ function buildSection(heading: string, bullets: readonly string[] | undefined): 
   return [`## ${heading}`, ...bullets.map((line) => `- ${cleanLine(line)}`)];
 }
 
-function buildRelatedSection(
-  closingRefs: readonly string[],
-  notes: readonly string[],
+function buildRequiredSection(
+  { heading, fallback }: (typeof REQUIRED_PR_SECTIONS)[number],
+  lines: readonly string[],
 ): readonly string[] {
+  const shown = lines.filter((line) => cleanLine(line).length > 0);
+  return buildSection(heading, shown.length > 0 ? shown : [fallback]);
+}
+
+function buildRelatedSection(notes: readonly string[]): readonly string[] {
   const items: string[] = [];
-  const closingLine = formatClosingKeywords(closingRefs);
-  if (closingLine !== undefined) {
-    items.push(closingLine);
-  }
   for (const note of notes) {
     const cleaned = cleanLine(note);
     if (cleaned.length > 0) {
@@ -85,14 +99,19 @@ function enforceLineBudget(
 
 export function renderPrBriefing(input: PrBriefingInput): string {
   const maxLines = Math.max(10, Math.trunc(input.maxLines ?? MAX_PR_BRIEFING_LINES));
+  const [summary, fix, verification] = REQUIRED_PR_SECTIONS;
+  const linkageLine =
+    formatClosingKeywords(input.closingRefs ?? []) ??
+    `No related issue: ${cleanLine(input.noIssueReason)}`;
   const primarySections: (readonly string[])[] = [
-    buildSection("Summary", input.summaryLines),
-    buildSection("Fix", input.fixLines),
-    buildSection("Verification", input.verificationLines),
+    [linkageLine],
+    buildRequiredSection(summary, input.summaryLines),
+    buildRequiredSection(fix, input.fixLines),
+    buildRequiredSection(verification, input.verificationLines),
     buildSection("Loosened checks", input.loosenedChecks),
     buildSection("Follow-ups", input.followUps),
     buildSection("Not verified", input.notVerified),
   ];
-  const related = buildRelatedSection(input.closingRefs ?? [], input.relatedNotes ?? []);
+  const related = buildRelatedSection(input.relatedNotes ?? []);
   return normalizeEmDashes(enforceLineBudget(primarySections, maxLines, related));
 }

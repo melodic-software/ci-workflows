@@ -23,26 +23,31 @@ export {
   type AdHocPrepareDecision,
   type AdHocPrepareInput,
   buildAdHocBranchName,
-  DEFAULT_DRAFT_PR_MAX_OPEN_PRS,
   isAdHocCapability,
   isAdHocMode,
   isAdHocPrMode,
-  MAX_ALLOWED_OPEN_PRS_CAP,
-  MAX_EXCLUDE_PATHS,
-  MAX_EXCLUDE_PATTERN_CHARS,
+  isValidBaseBranch,
   MAX_TASK_INSTRUCTIONS_CHARS,
+  ON_DEMAND_MAX_OPEN_PRS,
   PERF_HILL_CLIMB_MAX_OPEN_PRS,
   parseClosesIssue,
-  parseExcludePaths,
   prepareAdHocContext,
   resolveMaxOpenPrs,
+  SCHEDULED_MAX_OPEN_PRS,
   sanitizeTaskInstructions,
 } from "./ad-hoc-context.ts";
+export {
+  MAX_EXCLUDE_PATHS,
+  MAX_EXCLUDE_PATTERN_CHARS,
+  parseExcludePaths,
+} from "./ad-hoc-exclude-paths.ts";
 export {
   extractTouchedPathsFromPatch,
   findExcludedPatchPaths,
   inspectPatchPaths,
+  omitExcludedPatchBlocks,
   type ParsedPatchPaths,
+  type PatchWithoutExcludedPaths,
 } from "./ad-hoc-patch.ts";
 export {
   ALLOWED_PREFETCH_HOSTS,

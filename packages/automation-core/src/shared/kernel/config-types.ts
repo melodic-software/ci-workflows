@@ -66,26 +66,6 @@ export interface StatefulVerificationConfig {
   readonly seedFlag?: string | undefined;
 }
 
-export interface MutationPartitionRule {
-  readonly name?: string | undefined;
-  readonly paths: readonly string[];
-  readonly excludePaths?: readonly string[] | undefined;
-  readonly setupCommand?: string | undefined;
-  readonly coveringTestCommand?: string | undefined;
-  readonly maxMutants?: number | undefined;
-}
-
-export interface MutationTestingConfig {
-  readonly setupCommand?: string | undefined;
-  readonly coveringTestCommand?: string | undefined;
-  readonly mutateGlobs?: readonly string[] | undefined;
-  readonly excludePaths?: readonly string[] | undefined;
-  readonly partitionRules?: readonly MutationPartitionRule[] | undefined;
-  readonly maxMutants?: number | undefined;
-  readonly maxMutantsPerPartition?: number | undefined;
-  readonly timeoutMs?: number | undefined;
-}
-
 export interface ArchitectureScanningConfig {
   readonly maxOpenIssues?: number | undefined;
   readonly maxProposalsPerRun?: number | undefined;
@@ -105,8 +85,6 @@ export interface ChecksConfig {
   readonly prContract?: PrContractChecksConfig | undefined;
   readonly affectedTestCommand?: string | undefined;
   readonly prePrCommand?: string | undefined;
-  readonly mutation?: MutationTestingConfig | undefined;
-  readonly mutationTesting?: MutationTestingConfig | undefined;
   readonly customChecks: readonly CustomCheckConfig[];
   readonly statefulVerification?: StatefulVerificationConfig | undefined;
 }
@@ -205,7 +183,7 @@ export interface StageProfileConfig {
 
 type StageMode = "off" | "advisory" | "enforcing" | "deterministic" | "tiered" | "llm";
 
-export interface StageExecutionConfig extends MutationTestingConfig, ArchitectureScanningConfig {
+export interface StageExecutionConfig extends ArchitectureScanningConfig {
   readonly enabled?: boolean | undefined;
   readonly harness?: HarnessId | undefined;
   readonly provider?: ProviderId | string | undefined;
@@ -227,14 +205,23 @@ export interface StageExecutionConfig extends MutationTestingConfig, Architectur
   readonly prePushSimplify?: boolean | undefined;
 }
 
+export interface ClaudeCodeSettings {
+  readonly maxSubagents?: number | undefined;
+}
+
+export interface HarnessSettings {
+  readonly "claude-code"?: ClaudeCodeSettings | undefined;
+}
+
 export interface ExecutionConfig {
   readonly defaultHarness: HarnessId;
   readonly harnesses: readonly HarnessId[];
+  readonly harnessSettings: HarnessSettings;
   readonly mcpServers: readonly McpServerConfig[];
   readonly stages: Readonly<Record<string, StageExecutionConfig>>;
 }
 
-export interface StagePolicyEntry extends MutationTestingConfig, ArchitectureScanningConfig {
+export interface StagePolicyEntry extends ArchitectureScanningConfig {
   readonly enabled: boolean;
   readonly mode?: StageMode | undefined;
   readonly escalateOn?: readonly string[] | undefined;
@@ -278,6 +265,11 @@ export interface GardeningConfig {
   readonly enabled: boolean;
   readonly maxOpenPrs?: number | undefined;
   readonly excludePaths: readonly string[];
+}
+
+export interface EvidenceConfig {
+  /** Days that the recordings of a pull request are kept. */
+  readonly retentionDays: number;
 }
 
 export interface ImplementationConfig {
@@ -334,6 +326,7 @@ export interface ResolvedAutomationConfig {
   readonly discovery: DiscoveryConfig;
   readonly gardening?: GardeningConfig | undefined;
   readonly implementation: ImplementationConfig;
+  readonly evidence: EvidenceConfig;
   readonly simplification: SimplificationConfig;
   readonly telemetry: TelemetryConfig;
   readonly dependabot: DependabotConfig;

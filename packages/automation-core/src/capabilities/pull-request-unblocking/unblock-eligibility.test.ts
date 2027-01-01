@@ -52,6 +52,23 @@ test("evaluateUnblockEligibility admits BEHIND PRs only when syncStaleBase is en
   assert.match(prompt.promptText, /Queue Check \(source: merge_group\)/u);
 });
 
+test("buildUnblockPrompt keeps the notes when long check logs are cut", () => {
+  const { promptText, truncated } = buildUnblockPrompt({
+    snapshot: openSnapshot({ number: 302, headSha: "112233445566", checks: [] }),
+    targetMode: "fix-checks",
+    failingChecks: normalizeFailingChecks(
+      [{ name: "Queue Check", kind: "check", state: "FAILURE", source: "merge_group" }],
+      {
+        "Queue Check": Array.from({ length: 40 }, (_, i) => `##[error]case ${i} failed`).join("\n"),
+      },
+    ),
+    extraContext: "Triggered from a merge_group failure.",
+    maxBytes: 600,
+  });
+  assert.equal(truncated, true);
+  assert.match(promptText, /## Notes\nTriggered from a merge_group failure\./u);
+});
+
 test("evaluateUnblockEligibility leaves standards-sync PRs alone, also when started by hand", () => {
   const evaluate = (authorLogin: string, headRef: string) =>
     evaluateUnblockEligibility({

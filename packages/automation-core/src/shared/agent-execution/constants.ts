@@ -5,6 +5,8 @@ export const DEFAULT_TIMEOUT_MINUTES = 45;
 export const DEFAULT_COMMAND_TIMEOUT_MS = DEFAULT_TIMEOUT_MINUTES * 60_000;
 export const DEFAULT_OUTPUT_MAX_BYTES = 16 * 1024 * 1024;
 export const MAX_OUTPUT_MAX_BYTES = 256 * 1024 * 1024;
+export const MAX_STDOUT_LINE_BYTES = 16 * 1024 * 1024;
+export const MAX_RESULT_LINE_BYTES = 4 * 1024 * 1024;
 
 export const SEAL_ALGORITHM_ID = "X25519-HKDF-SHA256-AES-256-GCM";
 export const SEAL_FORMAT_VERSION = 1;
@@ -26,6 +28,7 @@ export const SAFE_BASE_ENV_KEYS: readonly string[] = Object.freeze([
   "TEMP",
   "TMP",
   "TZ",
+  "GITHUB_ACTIONS",
   "SSL_CERT_FILE",
   "SSL_CERT_DIR",
   "NODE_EXTRA_CA_CERTS",

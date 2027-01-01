@@ -8,6 +8,7 @@ const { pathToFileURL } = require("node:url");
 
 const { evaluate } = require("./actions-expression.cjs");
 const { switchMatrixOutputs } = require("./switch-matrix-fixtures.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const CORE = path.join(__dirname, "../actions/run-automation-core");
@@ -83,7 +84,7 @@ test("only the step that installs the CLI reads the Claude API key without the s
   const workflows = path.join(__dirname, "../workflows");
   const switchesOf = (file) =>
     Object.values(jobsOf(file) ?? {})
-      .flatMap(({ steps }) => steps ?? [])
+      .flatMap(({ steps }) => flattenSteps(steps))
       .filter(({ env }) => /secrets\.CLAUDE_API_KEY/u.test(JSON.stringify(env ?? {})))
       .map(({ name, env }) => [
         file,
@@ -105,7 +106,7 @@ test("only the step that installs the CLI reads the Claude API key without the s
 
 test("the agent step scopes each provider secret to its own provider and gates metered keys on METERED_API_KEYS_ENABLED", () => {
   const { env } = Object.values(jobsOf("_execute-agent.yml"))
-    .flatMap(({ steps }) => steps ?? [])
+    .flatMap(({ steps }) => flattenSteps(steps))
     .find(({ id }) => id === "adapter");
   assert.doesNotMatch(JSON.stringify(env), /CUSTOM_AGENT_TOKEN/u);
   const secrets = {

@@ -14,6 +14,7 @@ import {
   renderStageStepSummary,
   selectPathsForPatchFetch,
   sha256Hex,
+  splitEditedRenames,
   splitUnifiedDiffByFile,
   stripBiDiControlChars,
   touchesProtectedPath,
@@ -71,10 +72,15 @@ function handleSelectDiffPaths(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const merged = readMergedDiff(payload, ctx.workspaceDir, loadWorkspaceConfig(ctx).config);
   const selection = selectPathsForPatchFetch(merged);
-  if (payload.pathsOutputFile) {
+  const nulList = (names: readonly string[]) => names.map((name) => `${name}\0`).join("");
+  const { paths, renames } = payload.renamesOutputFile
+    ? splitEditedRenames(merged, selection.pathsToFetch)
+    : { paths: selection.pathsToFetch, renames: [] };
+  if (payload.pathsOutputFile) writeTextFile(String(payload.pathsOutputFile), nulList(paths));
+  if (payload.renamesOutputFile) {
     writeTextFile(
-      String(payload.pathsOutputFile),
-      selection.pathsToFetch.length > 0 ? `${selection.pathsToFetch.join("\0")}\0` : "",
+      String(payload.renamesOutputFile),
+      nulList(renames.flatMap(({ oldName, newName }) => [oldName, newName])),
     );
   }
   return {
@@ -233,7 +239,6 @@ function writeRiskInput(
   plan: PartitionPlan,
 ): void {
   if (!payload.riskInputOutFile) return;
-  const skipPaths = stages["spec-verify"]?.skipPaths ?? [];
   const escalateOn = stages["merge-risk"]?.escalateOn ?? [];
   const mergeRiskEnabled = stages["merge-risk"]?.enabled ?? true;
   const { body, linkedIssues, commitsCount, commitsTruncated } = pullRequest;
@@ -245,7 +250,6 @@ function writeRiskInput(
       filesTruncated: false,
       commitsTruncated,
       mergeRiskEnabled,
-      ...(skipPaths.length > 0 ? { skipPaths } : {}),
       ...(escalateOn.length > 0 ? { escalateOn } : {}),
       hasLinkedIssueCriteria: resolveHasLinkedIssueCriteria(payload, body, linkedIssues),
     }),

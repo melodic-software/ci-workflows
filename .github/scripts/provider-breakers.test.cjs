@@ -9,6 +9,7 @@ const { test } = require("node:test");
 const { evaluate } = require("./actions-expression.cjs");
 const { switchMatrixOutputs } = require("./switch-matrix-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const CORE_CLI = path.join(__dirname, "../actions/run-automation-core/cli.ts");
@@ -28,7 +29,7 @@ const LANES = fs
 
 const configStepOf = (file) =>
   Object.values(jobsOf(file))
-    .flatMap(({ steps }) => steps ?? [])
+    .flatMap(({ steps }) => flattenSteps(steps))
     .find((step) => step.with?.command === "resolve-config");
 
 function runCore(command, env, stage = "") {
@@ -57,7 +58,7 @@ function runCore(command, env, stage = "") {
 }
 
 test("every lane that runs an agent passes its kill switch to its configuration", () => {
-  assert.equal(LANES.length, 10);
+  assert.equal(LANES.length, 9);
   for (const file of LANES) {
     const { env } = configStepOf(file);
     for (const name of [KILL_SWITCH, "OPENAI_PROVIDER_DISABLED", "GOOGLE_PROVIDER_DISABLED"]) {
@@ -100,7 +101,6 @@ const ISSUE_SELECTED = "steps.allocate.outputs.selected-issue != ''";
 const ENABLED = ".outputs.enabled == 'true'";
 const SELECTED = ".outputs.selected-issue != ''";
 const SHOULD_RUN = ".outputs.should-run == 'true'";
-const HAS_PARTITIONS = ".outputs.partition-count != ''";
 const GATES = {
   "ad-hoc-agent.yml": {
     steps: [],
@@ -115,23 +115,18 @@ const GATES = {
     jobs: { "explore-issue": ".outputs.run-explore == 'true'", "publish-investigation": ENABLED },
   },
   "implement-work-item.yml": {
-    steps: [...Array(3).fill(STAGE_ON), ...Array(4).fill(ISSUE_SELECTED)],
-    jobs: { "implement-issue": SELECTED, "push-work": SELECTED, "publish-work": SELECTED },
+    steps: [...Array(3).fill(STAGE_ON), ...Array(5).fill(ISSUE_SELECTED)],
+    jobs: {
+      "report-stopped-orders": ".outputs.stopped-orders != ''",
+      "implement-issue": SELECTED,
+      "push-work": SELECTED,
+      "publish-work": SELECTED,
+      "return-cancelled-work": SELECTED,
+    },
   },
   "research.yml": {
     steps: Array(2).fill("steps.plan.outputs.run-research == 'true'"),
     jobs: { "research-issue": ".outputs.run-research == 'true'", "publish-investigation": ENABLED },
-  },
-  "run-mutation-tests.yml": {
-    steps: [STAGE_ON],
-    jobs: {
-      "generate-mutants": ENABLED,
-      "build-mutation-partitions": ENABLED,
-      "run-mutation-partition": HAS_PARTITIONS,
-      "resolve-survivor-triage": HAS_PARTITIONS,
-      "triage-survivors": ".outputs.diff-survivors-count != ''",
-      "publish-mutation-report": ENABLED,
-    },
   },
   "scan-architecture.yml": {
     steps: [STAGE_ON],
@@ -171,7 +166,6 @@ const GATES = {
     ],
     jobs: { "unblock-pr": ".outputs.eligible == 'true'" },
     agentGatedJobs: {
-      "verify-unblock": ["needs.unblock-pr.outputs.has-structured-patch == 'true'"],
       "push-unblock": [
         "needs.unblock-pr.outputs.has-structured-success == 'true'",
         "needs.unblock-pr.outputs.has-structured-patch == 'true'",
@@ -194,10 +188,13 @@ for (const [file, gates] of Object.entries(GATES)) {
     const jobs = jobsOf(file);
     const jobNames = Object.keys(jobs);
     const isConfigStep = ({ id }) => id === "config";
-    const resolverAt = jobNames.findIndex((job) => jobs[job].steps?.some(isConfigStep));
+    const resolverAt = jobNames.findIndex((job) =>
+      flattenSteps(jobs[job].steps).some(isConfigStep),
+    );
     const resolver = jobs[jobNames[resolverAt]];
-    const at = resolver.steps.findIndex(isConfigStep);
-    const conditions = resolver.steps
+    const steps = flattenSteps(resolver.steps);
+    const at = steps.findIndex(isConfigStep);
+    const conditions = steps
       .slice(at + 1)
       .filter(({ uses, with: inputs }) => {
         const acts =

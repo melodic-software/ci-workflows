@@ -5,18 +5,14 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { evaluate } = require("./actions-expression.cjs");
 const { REPO_ROOT } = require("./github-module-graph.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS = path.join(REPO_ROOT, ".github", "workflows");
-const AUTOMATION_FILE = /^\$\/\.github\/workflows\/(_automation-[\w-]+\.yml)$/u;
+const CALLED_FILE = /\/\.github\/workflows\/([\w-]+\.yml)@/u;
 const SECRET = /^\$\{\{ secrets\.(\w+) \}\}$/u;
 const FALLBACK = "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN";
 const AUTOMATIONS = "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN";
-const TOKEN_OF_WORKFLOW = {
-  "$/.github/workflows/triage-work-item.yml": "ISSUE_LANE_CLAUDE_CODE_OAUTH_TOKEN",
-};
 const LEVELS = ["none", "read", "write"];
 
 const readWorkflow = (name) => parseWorkflow(fs.readFileSync(path.join(WORKFLOWS, name), "utf8"));
@@ -34,9 +30,9 @@ function highestPermissions(jobs) {
 }
 
 function findJobProblems(jobs) {
-  return Object.entries(jobs).flatMap(([id, { permissions, secrets, uses }]) => {
+  return Object.entries(jobs).flatMap(([id, { permissions, secrets }]) => {
     if (secrets === "inherit") return [`${id} inherits every secret`];
-    const allowed = [TOKEN_OF_WORKFLOW[uses] ?? AUTOMATIONS, FALLBACK];
+    const allowed = [AUTOMATIONS, FALLBACK];
     const foreign = secretNames(secrets).filter((name) => !allowed.includes(name));
     return [
       ...(permissions ? [] : [`${id} states no permissions`]),
@@ -45,139 +41,36 @@ function findJobProblems(jobs) {
   });
 }
 
-const router = readWorkflow("run-automations.yml");
-const automations = Object.entries(router.jobs).flatMap(([id, job]) => {
-  const file = AUTOMATION_FILE.exec(job.uses)?.[1];
-  return file ? [{ id, job, file, jobs: readWorkflow(file).jobs }] : [];
-});
+const callerJobs = readWorkflow("on-command-label.yml").jobs;
 
-test("the router starts every automation file", () => {
-  const files = fs.readdirSync(WORKFLOWS).filter((name) => name.startsWith("_automation-"));
-  assert.deepEqual(automations.map(({ file }) => file).sort(), files.sort());
-});
-
-test("each job of an automation states its permissions and gets only its own token and the fallback", () => {
-  for (const { file, jobs } of automations) {
-    assert.deepEqual(findJobProblems(jobs), [], file);
-  }
+test("each command label job states its permissions and gets only its own token and the fallback", () => {
+  assert.deepEqual(findJobProblems(callerJobs), []);
 });
 
 test("a missing permissions block, a foreign token and inherited secrets are found", () => {
-  const { jobs } = readWorkflow("_automation-issue-triage.yml");
-  const problemsAfter = (change) =>
-    findJobProblems({ job: { ...jobs["triage-work-item"], ...change } });
+  const problemsAfter = (change) => findJobProblems({ job: { ...callerJobs.explore, ...change } });
+  const foreign = "ISSUE_LANE_CLAUDE_CODE_OAUTH_TOKEN";
   assert.deepEqual(problemsAfter({}), []);
   assert.deepEqual(problemsAfter({ permissions: undefined }), ["job states no permissions"]);
   assert.deepEqual(problemsAfter({ secrets: "inherit" }), ["job inherits every secret"]);
-  assert.deepEqual(problemsAfter({ secrets: { TOKEN: `\${{ secrets.${AUTOMATIONS} }}` } }), [
-    `job gets ${AUTOMATIONS}`,
+  assert.deepEqual(problemsAfter({ secrets: { TOKEN: `\${{ secrets.${foreign} }}` } }), [
+    `job gets ${foreign}`,
   ]);
 });
 
-test("the router gives an automation exactly the permissions and secrets that its jobs use", () => {
-  for (const { id, job, jobs } of automations) {
-    const calledJobs = Object.values(jobs);
-    assert.deepEqual(job.permissions, highestPermissions(calledJobs), id);
-    assert.deepEqual(
-      new Set(secretNames(job.secrets)),
-      new Set(calledJobs.flatMap(({ secrets }) => secretNames(secrets))),
-      id,
-    );
+test("each command label job gets exactly the permissions that its called workflow uses", () => {
+  for (const [id, { permissions, uses }] of Object.entries(callerJobs)) {
+    const { jobs } = readWorkflow(CALLED_FILE.exec(uses)[1]);
+    assert.deepEqual(permissions, highestPermissions(Object.values(jobs)), id);
   }
-  const { permissions, secrets } = router.jobs["run-work-admission-after-triage"];
-  assert.deepEqual(permissions, { contents: "read", "id-token": "write", issues: "write" });
-  assert.equal(secrets, undefined);
 });
 
-test("the automations for the default branch start only after its own checks", () => {
-  const startedAfter = (name, branch) =>
-    Object.keys(router.jobs).filter((id) =>
-      evaluate(router.jobs[id].if, {
-        inputs: { allowlist: " red-main-recovery work-admission work-implement " },
-        github: {
-          event_name: "workflow_run",
-          event: { workflow_run: { name, head_branch: branch } },
-        },
-      }),
-    );
-  assert.deepEqual(startedAfter("PR Require Checks", "main"), [
-    "run-red-main-recovery",
-    "run-work-admission",
-    "run-work-implement",
-  ]);
-  assert.deepEqual(startedAfter("PR Require Checks", "feature"), []);
-  assert.deepEqual(startedAfter("PR Require Checks", "gh-readonly-queue/main/pr-1"), []);
-  assert.deepEqual(startedAfter("On Pull Request Review", "main"), []);
-});
-
-test("a finished pull request run starts neither work admission nor an implementation", () => {
-  const admission = readWorkflow("_automation-work-admission.yml").jobs[
-    "admit-work-items-reactive"
-  ];
-  const implementation = readWorkflow("_automation-work-implement.yml").jobs["verify-trigger"];
-  const repository = "acme/demo";
-  const startedAfter = (change) => {
-    const run = {
-      name: "PR Require Checks",
-      head_branch: "main",
-      head_repository: { full_name: repository },
-      event: "push",
-      conclusion: "success",
-      ...change,
-    };
-    const event = { workflow_run: run, repository: { private: false } };
-    const github = { event_name: "workflow_run", repository, event };
-    return [admission, implementation].map((job) => evaluate(job.if, { github, vars: {} }));
-  };
-  for (const event of ["push", "schedule", "workflow_dispatch"]) {
-    assert.deepEqual(startedAfter({ event }), [true, true], event);
-  }
-  assert.deepEqual(startedAfter({ event: "pull_request" }), [false, false]);
-  assert.deepEqual(startedAfter({ conclusion: "failure" }), [false, false]);
-  const fork = { full_name: "outsider/demo" };
-  assert.deepEqual(startedAfter({ event: "pull_request", head_repository: fork }), [false, false]);
-  assert.equal(startedAfter({ head_repository: fork })[0], false);
-});
-
-test("work admission follows triage only when the trigger was accepted", () => {
-  const { needs, if: condition } = router.jobs["run-work-admission-after-triage"];
-  assert.deepEqual(needs, ["run-issue-triage"]);
-  assert.match(condition, /&& needs\.run-issue-triage\.outputs\.proceed == 'true'/u);
-  assert.equal(
-    readWorkflow("_automation-issue-triage.yml").on.workflow_call.outputs.proceed.value,
-    `\${{ jobs.verify-trigger.outputs.proceed }}`,
-  );
-});
-
-test("the triage job reads untrusted issue text and may only read contents and write issues", () => {
-  const triage = readWorkflow("_automation-issue-triage.yml").jobs["triage-work-item"];
-  assert.deepEqual(triage.permissions, {
+test("the triage agent reads untrusted issue text and may only read contents", () => {
+  const { jobs } = readWorkflow("triage-work-item.yml");
+  assert.deepEqual(jobs["triage-work-item"].permissions, { contents: "read" });
+  assert.deepEqual(highestPermissions(Object.values(jobs)), {
     contents: "read",
     "id-token": "write",
     issues: "write",
   });
-});
-
-test("each weekday starts its own gardening capability, and only Monday and Tuesday open pull requests", () => {
-  const { with: inputs } = readWorkflow("_automation-gardening-schedule.yml").jobs[
-    "run-gardening-schedule"
-  ];
-  const chosen = (event) => {
-    const read = (value) => evaluate(value.slice(3, -2), { github: { event } });
-    return [read(inputs.capability), read(inputs.mode)];
-  };
-  assert.deepEqual(
-    [1, 2, 3, 4, 5].map((weekday) => chosen({ schedule: `17 6 * * ${weekday}` })),
-    [
-      ["simplify-code", "draft-pr"],
-      ["tidy-code", "draft-pr"],
-      ["perf-hill-climb", "readonly"],
-      ["retro-audit", "readonly"],
-      ["doc-ablation", "readonly"],
-    ],
-  );
-  assert.deepEqual(chosen({ schedule: "0 0 * * 0" }), ["simplify-code", "readonly"]);
-  const byHand = { capability: "scan-architecture", mode: "draft-pr" };
-  assert.deepEqual(chosen({ inputs: byHand }), Object.values(byHand));
-  assert.match(inputs["options-json"], /"max-open-prs":1\}/u);
 });

@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const ROOT = path.join(__dirname, "..", "..");
@@ -31,7 +32,7 @@ test("only the setup-uv composite uses astral-sh/setup-uv", () => {
 test("the setup-uv composite pins the uv version and checksum", () => {
   const action = parseWorkflow(fs.readFileSync(path.join(ROOT, COMPOSITE), "utf8"));
   assert.deepEqual(Object.keys(action.inputs), ["python-version"]);
-  const steps = action.runs.steps.filter((step) =>
+  const steps = flattenSteps(action.runs.steps).filter((step) =>
     String(step.uses ?? "").startsWith("astral-sh/setup-uv@"),
   );
   assert.equal(steps.length, 1);

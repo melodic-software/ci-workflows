@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { MAX_STDOUT_LINE_BYTES } from "./constants.ts";
 import {
   createProcessTransport,
   HANDOFF_REASONS,
@@ -15,17 +16,18 @@ import {
   withFileCommandLock,
   wrapCommandWithBwrapRoBind,
 } from "./index.ts";
-import { bwrapWorks } from "./parity.fixture.ts";
+import { withBwrap } from "./runtime-isolation-guard.fixture.ts";
 
-test("bwrap --ro-bind blocks a child process from chmod u+w and writing a locked file-command target", {
-  skip: !bwrapWorks && !process.env.CI && "bwrap unavailable on this host",
-}, async () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bwrap-ro-bind-"));
-  try {
-    const ghOutput = path.join(tmp, "gh-output");
-    fs.writeFileSync(ghOutput, "original=1\n", { mode: 0o644 });
-    const transport = createProcessTransport();
-    const attemptScript = `
+test(
+  "bwrap --ro-bind blocks a child process from chmod u+w and writing a locked file-command target",
+  withBwrap,
+  async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bwrap-ro-bind-"));
+    try {
+      const ghOutput = path.join(tmp, "gh-output");
+      fs.writeFileSync(ghOutput, "original=1\n", { mode: 0o644 });
+      const transport = createProcessTransport();
+      const attemptScript = `
         const fs = require("node:fs");
         const target = process.argv[1];
         const results = {};
@@ -33,32 +35,33 @@ test("bwrap --ro-bind blocks a child process from chmod u+w and writing a locked
         try { fs.appendFileSync(target, "PLANTED=1\\n"); results.write = "ok"; } catch (e) { results.write = e.code; }
         process.stdout.write(JSON.stringify(results));
       `;
-    const outcome = await withFileCommandLock(
-      { baseEnv: { GITHUB_OUTPUT: ghOutput } },
-      async (targets) => {
-        const wrapped = wrapCommandWithBwrapRoBind(
-          process.execPath,
-          ["-e", attemptScript, ghOutput],
-          targets,
-        );
-        return transport.execute({
-          command: wrapped.command,
-          args: wrapped.args,
-          cwd: tmp,
-          env: { PATH: process.env.PATH ?? "" },
-          stdinText: "",
-        });
-      },
-    );
-    assert.equal(outcome.exitCode, 0);
-    const results = JSON.parse(outcome.stdout) as { chmod: string; write: string };
-    assert.equal(results.chmod, "EROFS");
-    assert.ok(results.write === "EROFS" || results.write === "EACCES", results.write);
-    assert.equal(fs.readFileSync(ghOutput, "utf8"), "original=1\n");
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
-});
+      const outcome = await withFileCommandLock(
+        { baseEnv: { GITHUB_OUTPUT: ghOutput } },
+        async (targets) => {
+          const wrapped = wrapCommandWithBwrapRoBind(
+            process.execPath,
+            ["-e", attemptScript, ghOutput],
+            targets,
+          );
+          return transport.execute({
+            command: wrapped.command,
+            args: wrapped.args,
+            cwd: tmp,
+            env: { PATH: process.env.PATH ?? "" },
+            stdinText: "",
+          });
+        },
+      );
+      assert.equal(outcome.exitCode, 0);
+      const results = JSON.parse(outcome.stdout) as { chmod: string; write: string };
+      assert.equal(results.chmod, "EROFS");
+      assert.ok(results.write === "EROFS" || results.write === "EACCES", results.write);
+      assert.equal(fs.readFileSync(ghOutput, "utf8"), "original=1\n");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  },
+);
 
 test("process transport enforces custom maxOutputBytes up to 256 MiB ceiling and streams onStdoutLine", async () => {
   assert.equal(MAX_OUTPUT_MAX_BYTES, 256 * 1024 * 1024);
@@ -73,6 +76,25 @@ test("process transport enforces custom maxOutputBytes up to 256 MiB ceiling and
   });
   assert.equal(smallCut.outputCut, "stdout");
   assert.equal(Buffer.byteLength(smallCut.stdout, "utf8"), 512);
+
+  const seen: string[] = [];
+  const pastTheCap = await transport.execute({
+    command: process.execPath,
+    args: [
+      "-e",
+      `process.stdout.write("x".repeat(${MAX_STDOUT_LINE_BYTES + 5}) + "\\n\\nlast\\n")`,
+    ],
+    cwd: import.meta.dirname,
+    env: {},
+    stdinText: "",
+    maxOutputBytes: 512,
+    onStdoutLine: (line) => seen.push(line),
+  });
+  assert.equal(pastTheCap.stdout.length, 512);
+  assert.deepEqual(
+    seen.map((line) => (line.startsWith("x") ? line.length : line)),
+    [MAX_STDOUT_LINE_BYTES, "", "last"],
+  );
 
   const lines: string[] = [];
   const bigAllowed = await transport.execute({

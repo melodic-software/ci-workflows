@@ -17,7 +17,7 @@ inputs:
     required: false
     default: "false"
   install-playwright:
-    description: Stage Playwright Chromium OS libraries and browser binary on Linux runners before sudo is removed.
+    description: Put the `playwright` command and its headless Chromium on `PATH` on Linux runners before sudo is removed. A failure only warns.
     required: false
     default: "false"
   options-json:
@@ -51,3 +51,11 @@ runs:
         INSTALL_PLAYWRIGHT: ${{ inputs.install-playwright }}
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/stage-runtimes.sh"
+
+    - name: Give a stage that exports a patch the pull request checks
+      if: ${{ runner.os == 'Linux' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        OPTIONS_JSON: ${{ inputs.options-json }}
+      run: bash "$GITHUB_ACTION_PATH/stage-preflight.sh"

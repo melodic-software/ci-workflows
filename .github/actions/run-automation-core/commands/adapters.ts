@@ -10,6 +10,7 @@ import {
   getProviderMetadata,
   type PipelineExecutionReport,
   type RunAgentPipelineInput,
+  refusalResetsAt,
   resolveAdapterHandoff,
   resolveStageAdapterConfig,
 } from "#automation-core/agent-execution";
@@ -42,6 +43,7 @@ import {
 } from "./adapter-payload.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { publishableHarnessProblems } from "./harness-problems.ts";
+import { maxSubagentsFor } from "./harness-settings.ts";
 import { nonEmptyString, readTrimmedString } from "./payload.ts";
 import {
   buildResolvedAdapterResult,
@@ -130,12 +132,7 @@ function readSandboxPolicy(payload: InvokePayload, workingDir: string): SandboxP
       ...(checkToolsDir !== "" && path.isAbsolute(checkToolsDir) ? [checkToolsDir] : []),
     ]),
   ];
-  return {
-    workspaceDir: workingDir,
-    allowNetworkHosts: toStringArray(payload.allowNetworkHosts),
-    readOnlyPaths,
-    mode: isExternal ? "external" : "bwrap",
-  };
+  return { workspaceDir: workingDir, readOnlyPaths, mode: isExternal ? "external" : "bwrap" };
 }
 
 function readInvocation(
@@ -143,7 +140,7 @@ function readInvocation(
   payload: InvokePayload,
   resolved: Pick<AgentInvocation, "credential" | "model" | "workingDir"> & {
     readonly stage: string;
-    readonly harness: string;
+    readonly harness: HarnessId;
   },
 ): AgentInvocation {
   return {
@@ -152,6 +149,7 @@ function readInvocation(
     jsonSchemaPath: nonEmptyString(payload.jsonSchemaPath),
     effort: parseEffortLevel(payload.effort),
     maxTurns: readMaxTurns(payload.maxTurns),
+    maxSubagents: maxSubagentsFor(resolved.harness, payload.harnessSettings),
     ...resolveToolConstraints(payload),
     pluginDirs: nonEmptyList(pluginDirsForRun(ctx, payload, resolved.workingDir)),
     permissionMode: nonEmptyString(payload.permissionMode),
@@ -359,7 +357,12 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
     failureClass: runResult.failureClass,
     handoff,
     handoffReason,
-    resetsAt: outcome.resetsAt ?? "",
+    resetsAt:
+      refusalResetsAt({
+        failureClass: runResult.failureClass,
+        limitRejected: report.limitRejected,
+        resetsAt: outcome.resetsAt,
+      }) ?? "",
     turnsUsed: outcome.turnsUsed,
     modelsUsed: nonEmptyList(outcome.modelsUsed ?? [])?.join(",") ?? model,
     credential: secretName,

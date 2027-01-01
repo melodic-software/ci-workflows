@@ -28,77 +28,12 @@ test("spec-verify.md documents Acceptance criteria, Done when, and complete bug-
   }
 });
 
-test("D3 shouldSkipSpecVerify short-circuits missing linked-issue criteria before NEVER_SKIP_SPEC_PATTERNS", () => {
-  const workflowFiles = [
-    { filename: ".github/workflows/ci.yml" },
-    { filename: "AGENTS.md" },
-    { filename: "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md" },
-  ];
-
-  const skipMissingBool = shouldSkipSpecVerify({
-    files: workflowFiles,
-    hasLinkedIssueCriteria: false,
-  });
-  assert.equal(skipMissingBool.skip, true);
-  assert.equal(skipMissingBool.verdict, "skip");
-
-  const skipZeroCount = shouldSkipSpecVerify({ files: workflowFiles, linkedIssueCriteriaCount: 0 });
-  assert.equal(skipZeroCount.skip, true);
-
-  const requireWhenPresent = shouldSkipSpecVerify({
-    files: workflowFiles,
-    hasLinkedIssueCriteria: true,
-    linkedIssueCriteriaCount: 2,
-  });
-  assert.equal(requireWhenPresent.skip, false);
-  assert.equal(requireWhenPresent.unskippedPaths.length, 3);
-  assert.equal(
-    shouldSkipSpecVerify({ files: [{ filename: "docs/guide.md" }], filesTruncated: true }).skip,
-    false,
-  );
-  const noFiles = shouldSkipSpecVerify({
-    files: [],
-    hasLinkedIssueCriteria: true,
-    skipPaths: ["docs/*.md"],
-  });
-  assert.equal(noFiles.skip, false);
-  assert.match(noFiles.reason, /no files/iu);
-
-  const noSkipPaths = shouldSkipSpecVerify({
-    files: [{ filename: "docs/a.md" }],
-    hasLinkedIssueCriteria: true,
-    skipPaths: [],
-  });
-  assert.equal(noSkipPaths.skip, false);
-  assert.match(noSkipPaths.reason, /no skipPaths/iu);
-  assert.equal(
-    shouldSkipSpecVerify({
-      files: [{ filename: "docs/a.md" }],
-      hasLinkedIssueCriteria: true,
-      skipPaths: ["docs/*.md"],
-    }).skip,
-    true,
-  );
-  assert.equal(
-    shouldSkipSpecVerify({
-      files: [{ filename: "docs/nested/a.md" }],
-      hasLinkedIssueCriteria: true,
-      skipPaths: ["docs/*.md"],
-    }).skip,
-    false,
-  );
-  assert.equal(
-    shouldSkipSpecVerify({
-      files: [
-        { filename: "nested/dir/notes.md" },
-        { filename: "docs/v1.md" },
-        { filename: "changelogs/a/b.txt" },
-      ],
-      hasLinkedIssueCriteria: true,
-      skipPaths: ["**/notes.md", "docs/??.md", "changelogs/**"],
-    }).skip,
-    true,
-  );
+test("only a change without acceptance criteria is left out of verification", () => {
+  assert.equal(shouldSkipSpecVerify({ hasLinkedIssueCriteria: false }).skip, true);
+  assert.equal(shouldSkipSpecVerify({ linkedIssueCriteriaCount: 0 }).skip, true);
+  assert.equal(shouldSkipSpecVerify({ hasLinkedIssueCriteria: true }).skip, false);
+  assert.equal(shouldSkipSpecVerify({ linkedIssueCriteriaCount: 2 }).skip, false);
+  assert.equal(shouldSkipSpecVerify({}).skip, false);
 });
 
 test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", () => {

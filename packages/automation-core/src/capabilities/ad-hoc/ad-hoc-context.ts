@@ -5,6 +5,7 @@ import {
   parseIssueArtifactRef,
   replaceDisallowedControls,
 } from "./ad-hoc-artifacts.ts";
+import { parseExcludePaths } from "./ad-hoc-exclude-paths.ts";
 import { parseContextRepos, parsePrefetchUrls } from "./ad-hoc-prefetch.ts";
 
 export const AD_HOC_CAPABILITIES = Object.freeze([
@@ -27,11 +28,9 @@ export function isAdHocPrMode(mode: string): mode is "draft-pr" | "pr" {
 
 export const AD_HOC_ALLOWED_EVENTS = Object.freeze(["workflow_dispatch", "schedule"] as const);
 export const MAX_TASK_INSTRUCTIONS_CHARS = 4000;
-export const MAX_EXCLUDE_PATHS = 50;
-export const MAX_EXCLUDE_PATTERN_CHARS = 200;
 export const PERF_HILL_CLIMB_MAX_OPEN_PRS = 1;
-export const DEFAULT_DRAFT_PR_MAX_OPEN_PRS = 3;
-export const MAX_ALLOWED_OPEN_PRS_CAP = 5;
+export const SCHEDULED_MAX_OPEN_PRS = 3;
+export const ON_DEMAND_MAX_OPEN_PRS = 50;
 
 const CAPABILITY_SET = new Set<string>(AD_HOC_CAPABILITIES);
 const MODE_SET = new Set<string>(AD_HOC_MODES);
@@ -39,7 +38,7 @@ const EVENT_SET = new Set<string>(AD_HOC_ALLOWED_EVENTS);
 const SAFE_BRANCH_TOKEN_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/u;
 const SAFE_RUN_ID_RE = /^[1-9]\d{0,19}$/u;
 
-function isValidBaseBranch(branch: string): boolean {
+export function isValidBaseBranch(branch: string): boolean {
   if (!SAFE_BRANCH_TOKEN_RE.test(branch)) return false;
   if (branch.includes("..") || branch.includes("//")) return false;
   if (branch.endsWith("/") || branch.endsWith(".") || branch.endsWith(".lock")) return false;
@@ -98,6 +97,15 @@ export interface AdHocPrepareInput {
   readonly openPrCount?: number | undefined;
 }
 
+type AdHocBranchDiff =
+  | {
+      readonly compares: string;
+      readonly file: string;
+      readonly omitted?: string;
+      readonly notice: string;
+    }
+  | { readonly compares: string; readonly unavailable_reason: string };
+
 export interface AdHocContextEnvelope {
   readonly schema_version: 1;
   readonly capability: AdHocCapability;
@@ -121,6 +129,7 @@ export interface AdHocContextEnvelope {
     readonly min_sigma: number;
     readonly min_samples: number;
   };
+  readonly branch_diff?: AdHocBranchDiff;
 }
 
 export interface AdHocPrepareDecision {
@@ -144,98 +153,16 @@ export function sanitizeTaskInstructions(raw: string | undefined): string {
   return replaceDisallowedControls(stripBiDiControlChars(raw ?? ""), " ").trim();
 }
 
-function tokenizeExcludeInput(raw: string | readonly string[] | undefined): {
-  readonly ok: boolean;
-  readonly items: readonly unknown[];
-  readonly error: string;
-} {
-  if (raw === undefined || raw === "") return { ok: true, items: [], error: "" };
-  if (Array.isArray(raw)) return { ok: true, items: [...raw], error: "" };
-  const trimmed = String(raw).trim();
-  if (trimmed === "") return { ok: true, items: [], error: "" };
-  if (!trimmed.startsWith("[")) {
-    return { ok: true, items: trimmed.split(/[\r\n,]+/u), error: "" };
-  }
-  try {
-    const parsed: unknown = JSON.parse(trimmed);
-    return Array.isArray(parsed)
-      ? { ok: true, items: parsed, error: "" }
-      : { ok: false, items: [], error: "exclude-paths JSON must be an array of strings" };
-  } catch {
-    return { ok: false, items: [], error: "exclude-paths JSON is malformed" };
-  }
-}
-
-function validateExcludeEntry(item: unknown): {
-  readonly ok: boolean;
-  readonly value: string;
-  readonly error: string;
-} {
-  if (typeof item !== "string") {
-    return { ok: false, value: "", error: "exclude-paths entries must be strings" };
-  }
-  const cleaned = replaceDisallowedControls(stripBiDiControlChars(item), "")
-    .trim()
-    .replace(/^\.\//u, "");
-  if (cleaned === "") return { ok: true, value: "", error: "" };
-  if (cleaned.length > MAX_EXCLUDE_PATTERN_CHARS) {
-    return {
-      ok: false,
-      value: "",
-      error: `exclude-paths entry exceeds ${MAX_EXCLUDE_PATTERN_CHARS} characters`,
-    };
-  }
-  const unsafe =
-    cleaned.startsWith("/") ||
-    cleaned.startsWith("!") ||
-    cleaned.includes("\\") ||
-    /[{}[\]]/u.test(cleaned) ||
-    cleaned.split("/").some((segment) => segment === "..");
-  if (unsafe) {
-    return {
-      ok: false,
-      value: "",
-      error: `exclude-paths entry must be a safe relative glob (${cleaned})`,
-    };
-  }
-  return { ok: true, value: cleaned, error: "" };
-}
-
-export function parseExcludePaths(raw: string | readonly string[] | undefined): {
-  readonly ok: boolean;
-  readonly paths: readonly string[];
-  readonly error: string;
-} {
-  const tokenized = tokenizeExcludeInput(raw);
-  if (!tokenized.ok) return { ok: false, paths: [], error: tokenized.error };
-  const seen = new Set<string>();
-  const normalized: string[] = [];
-  for (const item of tokenized.items) {
-    const validated = validateExcludeEntry(item);
-    if (!validated.ok) return { ok: false, paths: [], error: validated.error };
-    if (validated.value === "" || seen.has(validated.value)) continue;
-    seen.add(validated.value);
-    normalized.push(validated.value);
-    if (normalized.length > MAX_EXCLUDE_PATHS) {
-      return {
-        ok: false,
-        paths: [],
-        error: `exclude-paths exceeds maximum of ${MAX_EXCLUDE_PATHS} patterns`,
-      };
-    }
-  }
-  return { ok: true, paths: normalized, error: "" };
-}
-
 export function resolveMaxOpenPrs(
   capability: AdHocCapability,
   rawOverride: number | string | undefined,
+  eventName: string,
 ): number {
   if (capability === "perf-hill-climb") return PERF_HILL_CLIMB_MAX_OPEN_PRS;
-  if (rawOverride === undefined || rawOverride === "") return DEFAULT_DRAFT_PR_MAX_OPEN_PRS;
-  const parsed = typeof rawOverride === "number" ? rawOverride : Number.parseInt(rawOverride, 10);
-  if (!Number.isInteger(parsed) || parsed < 1) return DEFAULT_DRAFT_PR_MAX_OPEN_PRS;
-  return Math.min(parsed, MAX_ALLOWED_OPEN_PRS_CAP);
+  const limit = eventName === "schedule" ? SCHEDULED_MAX_OPEN_PRS : ON_DEMAND_MAX_OPEN_PRS;
+  const parsed = Number.parseInt(String(rawOverride ?? ""), 10);
+  if (!Number.isInteger(parsed) || parsed < 1) return limit;
+  return Math.min(parsed, limit);
 }
 
 export function buildAdHocBranchName(capability: AdHocCapability, runId: string): string {
@@ -339,7 +266,7 @@ export function prepareAdHocContext(input: AdHocPrepareInput): AdHocPrepareDecis
     };
   }
 
-  const maxOpenPrs = resolveMaxOpenPrs(capability, input.maxOpenPrs);
+  const maxOpenPrs = resolveMaxOpenPrs(capability, input.maxOpenPrs, input.eventName);
   const openPrCount = Math.max(0, Math.trunc(input.openPrCount ?? 0));
   const prMode = isAdHocPrMode(mode);
   const context: AdHocContextEnvelope = {

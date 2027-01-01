@@ -9,7 +9,7 @@ export function runKnip({ dir, gitEnv }, options = {}) {
     rootDir: dir,
     env: gitEnv,
     mode: "auto",
-    snapshot: createRepoSnapshot(dir, "HEAD"),
+    snapshot: createRepoSnapshot(dir, "HEAD", { skippedFolders: ["fixtures", "vendor"] }),
     log: (line) => logs.push(line),
     ...options,
   });

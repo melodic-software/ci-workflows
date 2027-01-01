@@ -29,10 +29,6 @@ class SurfaceCheckError extends Error {
   }
 }
 
-/**
- * The contract's text and a label for it, read from standards and failing
- * with a named error.
- */
 function readPolicy() {
   let checkout;
   try {
@@ -76,10 +72,6 @@ function loadContracts({ text, source }) {
   };
 }
 
-/**
- * The reusable's caller surface, or null when the document declares no
- * `workflow_call` trigger.
- */
 function workflowCallSurface(document) {
   const on = document?.on;
   const listed = on === "workflow_call" || (Array.isArray(on) && on.includes("workflow_call"));
@@ -172,7 +164,6 @@ function compareSurface({ key, base, head, contract }) {
   };
 }
 
-/** Findings for each permission the change adds or raises that a caller may not grant. */
 function comparePermissions({ key, base, head, contract }) {
   const raised = Object.entries(head?.permissions ?? {}).filter(
     ([scope, access]) => !grants(base?.permissions, scope, access),
@@ -188,11 +179,6 @@ function comparePermissions({ key, base, head, contract }) {
   });
 }
 
-/**
- * Why the contract does not bind every caller to grant the permission, or null.
- * A caller may follow any one of its maps, so all of them must list it. A new
- * reusable whose contract lists no permissions has no caller on main to break.
- */
 function contractGap({ contract, scope, access, grant, isNew }) {
   const { allowedCallerPermissions: allowed, minimumCallerPermissions: floor } = contract ?? {};
   if (!contract || (isNew && !allowed && !floor)) return null;
@@ -243,7 +229,6 @@ function parseAt(revision, path, label) {
   }
 }
 
-/** What the change breaks for the callers on main, this repository's own included. */
 function callerFindings({ repository, mergeBase, ...sources }) {
   const tree = (revision) => readTree({ directory: ".", revision, repository });
   const breaks = newBreaks({

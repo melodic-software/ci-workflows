@@ -75,6 +75,9 @@ outputs:
   run-apply:
     description: "`true` when a triage result should be applied."
     value: ${{ steps.js.outputs.run-apply }}
+  restore-todo:
+    description: "`true` when a reopened issue gets its status Todo again."
+    value: ${{ steps.js.outputs.restore-todo }}
   run-explore:
     description: "`true` when investigation explore phase should run."
     value: ${{ steps.bash.outputs.run-explore }}
@@ -153,6 +156,9 @@ outputs:
   run-auto-merge:
     description: "`true` when auto-merge evaluation should execute."
     value: ${{ steps.bash.outputs.run-auto-merge }}
+  merge-enabled:
+    description: "`false` when the merge stage is off or the pull request edits the review policy. With the stage on, the merge step withdraws an armed auto-merge after a policy edit; with the stage off, it does not run."
+    value: ${{ steps.bash.outputs.merge-enabled }}
   workflow-modified-skip:
     description: "`true` when a pull_request diff modifies the caller workflow and broker-backed review stages skip early."
     value: ${{ steps.bash.outputs.workflow-modified-skip }}
@@ -271,7 +277,7 @@ outputs:
     description: Environment in which a held pull request waits for approval, or empty when the `needs-human` label holds it.
     value: ${{ steps.js.outputs.approval-environment }}
   pipeline-outcome:
-    description: Aggregated PR pipeline outcome (`pass`, `hold`, or `fail`).
+    description: Aggregated PR pipeline outcome (`pass`, `waiting`, `hold`, or `fail`).
     value: ${{ steps.js.outputs.pipeline-outcome }}
   resolved-thread-count:
     description: Count of allowlisted review threads resolved by unblock.
@@ -363,6 +369,9 @@ outputs:
   auto-merge-rearmed:
     description: "`true` when auto-merge was successfully re-armed after an unblock push."
     value: ${{ steps.js.outputs.auto-merge-rearmed }}
+  merge-group-base-sha:
+    description: Newest base branch commit in the test merge of a failed merge queue run.
+    value: ${{ steps.js.outputs.merge-group-base-sha }}
   merges-since-sweep:
     description: Number of commits since the last simplify sweep commit.
     value: ${{ steps.js.outputs.merges-since-sweep }}
@@ -432,12 +441,6 @@ outputs:
   open-issues-fetched:
     description: Count of architecture issues fetched for deduplication.
     value: ${{ steps.js.outputs.open-issues-fetched }}
-  published-comment-id:
-    description: Comment ID created or updated for sticky mutation report, or empty.
-    value: ${{ steps.js.outputs.published-comment-id }}
-  target-number:
-    description: Target issue or pull request number where the sticky mutation report was published, or empty.
-    value: ${{ steps.js.outputs.target-number }}
   report-file:
     description: Path to staged public report JSON file.
     value: ${{ steps.bash.outputs.report-file }}
@@ -450,15 +453,6 @@ outputs:
   sealed-dir:
     description: Directory holding X25519-sealed security disclosures envelope artifact.
     value: ${{ steps.bash.outputs.sealed-dir }}
-  partitions-dir:
-    description: Directory holding staged per-partition mutation manifests.
-    value: ${{ steps.bash.outputs.partitions-dir }}
-  receipt-dir:
-    description: Directory holding per-partition signed SHA-256 mutation execution receipt.
-    value: ${{ steps.bash.outputs.receipt-dir }}
-  report-dir:
-    description: Directory holding final mutation report artifact.
-    value: ${{ steps.bash.outputs.report-dir }}
   should-revert:
     description: "`true` when red-main recovery decided to open a signed auto-revert PR."
     value: ${{ steps.js.outputs.should-revert }}
@@ -486,6 +480,9 @@ outputs:
   promoted-ids:
     description: JSON array of work item identifiers promoted from ready to agent-ready.
     value: ${{ steps.js.outputs.promoted-ids }}
+  stopped-orders:
+    description: Ordered issues that cannot start until somebody changes something, each with its reason code, or empty.
+    value: ${{ steps.js.outputs.stopped-orders }}
   promoted-count:
     description: Count of work items promoted from ready to agent-ready.
     value: ${{ steps.js.outputs.promoted-count }}

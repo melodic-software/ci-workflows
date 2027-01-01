@@ -73,6 +73,9 @@ permissions: {}
 jobs:
   run-ad-hoc-agent:
     name: Run Ad Hoc Agent
+    strategy:
+      matrix:
+        group: [""]
     if: >-
       vars.AUTOMATION_LANES_ENABLED == 'true' &&
       vars.AUTOMATION_LANES_REPO_ENABLED == 'true' &&
@@ -99,3 +102,27 @@ jobs:
       CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+
+  report-unpublished:
+    name: Report Unpublished Run
+    needs: run-ad-hoc-agent
+    if: >-
+      ${{ !cancelled() && needs.run-ad-hoc-agent.result != 'skipped'
+      && (inputs.mode == 'draft-pr' || inputs.mode == 'pr') }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Comment on the issue and fail the run
+        uses: $/.github/actions/report-ad-hoc-unpublished
+        env:
+          CLOSES_ISSUE: ${{ inputs.closes_issue }}
+          ISSUE_ARTIFACT_REF: ${{ inputs.issue_artifact_ref }}
+          BASE_BRANCH: ${{ inputs.base_branch }}
+          REFUSAL_REASON: ${{ needs.run-ad-hoc-agent.outputs.refusal-reason }}
+        with:
+          github-token: ${{ github.token }}
+          report-artifact: ${{ needs.run-ad-hoc-agent.outputs.report-artifact }}
