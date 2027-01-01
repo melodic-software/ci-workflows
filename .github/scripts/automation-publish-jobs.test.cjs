@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
+const { isDeepStrictEqual } = require("node:util");
 const vm = require("node:vm");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
@@ -59,6 +60,82 @@ const SPLITS = [
   },
 ];
 
+const AGENT_WORKFLOWS = [
+  "implement-work-item.yml",
+  "unblock-pull-request.yml",
+  "ad-hoc-agent.yml",
+  "review-pull-request.yml",
+];
+
+const JOB_PERMISSIONS = {
+  "implement-work-item.yml:select-work-slot": { contents: "read", "id-token": "write" },
+  "implement-work-item.yml:report-stopped-orders": {},
+  "implement-work-item.yml:implement-issue": { contents: "read" },
+  "implement-work-item.yml:push-work": { contents: "read", "id-token": "write" },
+  "implement-work-item.yml:publish-work": { contents: "read", "id-token": "write" },
+  "implement-work-item.yml:return-cancelled-work": { contents: "read", "id-token": "write" },
+  "unblock-pull-request.yml:resolve-pr": {
+    actions: "read",
+    contents: "read",
+    "pull-requests": "read",
+  },
+  "unblock-pull-request.yml:resolve-unblock": {
+    actions: "read",
+    checks: "read",
+    contents: "read",
+    "id-token": "write",
+    "pull-requests": "read",
+  },
+  "unblock-pull-request.yml:unblock-pr": { contents: "read" },
+  "unblock-pull-request.yml:push-unblock": { contents: "read", "id-token": "write" },
+  "unblock-pull-request.yml:publish-unblock": { contents: "read", "id-token": "write" },
+  "ad-hoc-agent.yml:verify-trigger": { actions: "read", contents: "read", issues: "read" },
+  "ad-hoc-agent.yml:resolve-ad-hoc": { contents: "read", issues: "read", "pull-requests": "read" },
+  "ad-hoc-agent.yml:stage-context-repos": { contents: "read", "id-token": "write" },
+  "ad-hoc-agent.yml:run-ad-hoc-agent": { contents: "read" },
+  "ad-hoc-agent.yml:push-ad-hoc-draft": { contents: "read", "id-token": "write" },
+  "ad-hoc-agent.yml:publish-ad-hoc-result": { contents: "read", "id-token": "write" },
+  "review-pull-request.yml:resolve-pr-context": {
+    actions: "read",
+    checks: "read",
+    contents: "read",
+    issues: "read",
+    "pull-requests": "read",
+  },
+  "review-pull-request.yml:review-code": { contents: "read" },
+  "review-pull-request.yml:review-security": { contents: "read" },
+  "review-pull-request.yml:verify-spec": { contents: "read" },
+  "review-pull-request.yml:assess-merge-risk": { contents: "read" },
+  "review-pull-request.yml:publish-pipeline-verdict": {
+    actions: "read",
+    contents: "read",
+    "id-token": "write",
+    issues: "write",
+    "pull-requests": "write",
+  },
+  "review-pull-request.yml:collect-harness-problems": { contents: "read" },
+  "review-pull-request.yml:report-harness-problem": {
+    actions: "read",
+    contents: "read",
+    issues: "write",
+  },
+  "review-pull-request.yml:merge-pull-request": { contents: "read", "id-token": "write" },
+  "_partitioned-agent-stage.yml:run-primary": { contents: "read" },
+  "_partitioned-agent-stage.yml:select-fallback-partitions": { contents: "read" },
+  "_partitioned-agent-stage.yml:run-fallback": { contents: "read" },
+  "_unblock-resolve-pr.yml:resolve": { actions: "read", contents: "read", "pull-requests": "read" },
+  "verify-trigger.yml:verify-trigger": { actions: "read", contents: "read", issues: "read" },
+  "_resolve-pr-context.yml:resolve-pr-context": {
+    actions: "read",
+    checks: "read",
+    contents: "read",
+    issues: "read",
+    "pull-requests": "read",
+  },
+  "merge-pull-request.yml:merge-pull-request": { contents: "read", "id-token": "write" },
+  "_execute-agent.yml:run-agent": { contents: "read" },
+};
+
 const parsedFiles = new Map();
 
 function loadYaml(file) {
@@ -93,6 +170,39 @@ function expandStepsWithComposites(steps, seen = new Set()) {
 }
 
 const usesAction = (name) => (step) => step.uses?.includes(`/actions/${name}`);
+
+function readJobPermissions(files) {
+  const queue = [...files];
+  const permissions = {};
+  for (const file of queue) {
+    const workflow = loadWorkflow(file);
+    for (const [id, job] of Object.entries(workflow.jobs)) {
+      permissions[`${file}:${id}`] = job.permissions ?? workflow.permissions ?? null;
+      const [, called] = /^\$\/\.github\/workflows\/(.+)$/u.exec(job.uses ?? "") ?? [];
+      if (called && !queue.includes(called)) queue.push(called);
+    }
+  }
+  return permissions;
+}
+
+function describePermissionProblem(job, actual) {
+  const line = `"${job}": ${JSON.stringify(actual[job])},`;
+  if (!Object.hasOwn(actual, job)) {
+    return `${job}: the job is gone or renamed. Fix: remove or rename its entry in JOB_PERMISSIONS.`;
+  }
+  if (!Object.hasOwn(JOB_PERMISSIONS, job)) {
+    return `${job}: the job has no entry in JOB_PERMISSIONS. Fix: if the job needs each of these permissions, add this line: ${line}`;
+  }
+  return `${job}: the job has ${JSON.stringify(actual[job])}, but JOB_PERMISSIONS lists ${JSON.stringify(JOB_PERMISSIONS[job])}. Fix: undo the change in the workflow, or, if the job needs each of these permissions, change the entry to: ${line}`;
+}
+
+test("every job of the agent workflows and the workflows they call has exactly the permissions listed for it", () => {
+  const actual = readJobPermissions(AGENT_WORKFLOWS);
+  const problems = [...new Set([...Object.keys(actual), ...Object.keys(JOB_PERMISSIONS)])]
+    .filter((job) => !isDeepStrictEqual(actual[job], JOB_PERMISSIONS[job]))
+    .map((job) => describePermissionProblem(job, actual));
+  assert.equal(problems.length, 0, problems.join("\n"));
+});
 
 for (const split of SPLITS) {
   test(`${split.file} pushes in one job and writes comments and pull requests in the next`, () => {
