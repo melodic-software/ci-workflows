@@ -121,7 +121,7 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
       },
       {
         title: "Split oversized parser module",
-        summary: "Each part of the parser can change without reading the other parts.",
+        summary: "## Context\n\nEach part of the parser can change alone.",
         rationale: " ##\tGoal\n\nHigh fan-in module keeps growing.",
         targetPaths: ["src/parser.ts"],
         evidence: ["src/parser.ts:1-380"],
@@ -164,7 +164,7 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
   assert.equal(plan.skippedCapacityCount, 1);
   assert.match(
     plan.accepted[0]?.issueBody ?? "",
-    /^## Goal\n\nEach part of the parser can change without reading the other parts\.\n\n/u,
+    /^## Goal\n\n\*\*Context\*\*\n\nEach part of the parser can change alone\.\n\n/u,
   );
   assert.match(
     plan.accepted[0]?.issueBody ?? "",

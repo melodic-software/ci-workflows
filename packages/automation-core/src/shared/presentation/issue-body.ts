@@ -1,6 +1,10 @@
 import { redactSensitiveTokens } from "../runtime/token-redaction.ts";
 import { hasHidingFormula } from "./formulas.ts";
-import { isNonEmptySectionText, parseMarkdownSections } from "./markdown-sections.ts";
+import {
+  extractMarkdownSectionByHeadings,
+  isNonEmptySectionText,
+  parseMarkdownSections,
+} from "./markdown-sections.ts";
 import { normalizeEmDashes, stripBiDiControlChars } from "./sanitizer.ts";
 
 const DEFAULT_COMMENT_CHAR_LIMIT = 12_000;
@@ -23,10 +27,9 @@ export interface IssueBodyInput {
 export function renderIssueBody(input: IssueBodyInput): string {
   const { goal, acceptanceCriteria, constraints, outOfScope, source } = input;
   const text = input.text.trim();
-  const written = Object.entries(parseIssueBodySections(text))
-    .filter(([, content]) => isNonEmptySectionText(content))
-    .map(([heading]) => heading.toLowerCase());
-  const hasGoal = written.includes("goal");
+  const has = (heading: string): boolean =>
+    isNonEmptySectionText(extractMarkdownSectionByHeadings(text, [heading], 3));
+  const hasGoal = has("Goal");
   const isSectioned = hasGoal || /^#{2,3}\s/u.test(text);
   const join = (...parts: readonly (string | undefined)[]): string =>
     parts.filter((part) => part !== undefined && part !== "").join("\n\n");
@@ -38,7 +41,7 @@ export function renderIssueBody(input: IssueBodyInput): string {
     section("Constraints", constraints),
     section("Out of scope", outOfScope),
     isSectioned ? text : "",
-    isSectioned && written.includes("context")
+    isSectioned && has("Context")
       ? source
       : section("Context", isSectioned ? source : join(text, source)),
   );

@@ -103,7 +103,9 @@ export function renderArchitectureProposalIssue(
 ): string {
   const shortSha = headSha && headSha.length >= 7 ? headSha.slice(0, 7) : undefined;
   const body = renderIssueBody({
-    goal: sanitizeMultilineText(proposal.summary).trim() || sanitizeInlineText(proposal.title),
+    goal:
+      boldHeadings(sanitizeMultilineText(proposal.summary).trim()) ||
+      sanitizeInlineText(proposal.title),
     acceptanceCriteria: renderList(
       [
         ...proposal.acceptanceCriteria,

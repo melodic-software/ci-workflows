@@ -256,6 +256,7 @@ test("an issue text that already has the sections stays as it is", () => {
     "## Goal\n\nIt works.\n\n## Context\n\nIt failed.",
     "### goal\n\nIt works.\n\n### Context\n\nIt failed.",
     "An introduction.\n\n## Goal\n\nIt works.\n\n## Context\n\nIt failed.",
+    "## Goal\n\n### Result\n\nIt works.\n\n## Context\n\n### Evidence\n\n- It failed.",
   ]) {
     assert.equal(renderIssueBody({ goal: GOAL, text }), text);
     assert.equal(renderIssueBody({ goal: GOAL, text, source: SOURCE }), `${text}\n\n${SOURCE}`);
