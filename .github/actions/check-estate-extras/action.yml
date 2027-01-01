@@ -35,7 +35,7 @@ inputs:
 
 outputs:
   judged:
-    description: "`true` when every check that can fail the step had its tool. `false` after a failure means that a tool was missing."
+    description: "`true` when every check that can fail the step had its tool. `false` after a failure means that a tool was missing or did not run."
     value: ${{ steps.scan.outputs.judged || 'false' }}
 
 runs:
