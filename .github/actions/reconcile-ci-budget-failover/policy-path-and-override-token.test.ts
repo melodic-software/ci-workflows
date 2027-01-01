@@ -53,6 +53,7 @@ function makeHealthyPrimaryMeter() {
           projected30DaySpendUsd: 112.5,
           elapsedDaysInMonth: 24,
           spendByRepository: {},
+          datedSpend: [],
           unresolvedRepositories: [],
           isSimulated: false,
         },
