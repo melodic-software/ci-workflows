@@ -84,7 +84,8 @@ class LaneRun {
         return result;
       }
       this.recordError(run, step, attempt, result);
-      if (!RETRYABLE.has(failureClass) || attempt > MAX_RETRIES) return result;
+      const isUsed = this.canChangeCheckout && result.turnsUsed > 0;
+      if (!RETRYABLE.has(failureClass) || attempt > MAX_RETRIES || isUsed) return result;
       await this.deps.sleep(calculateBackoffMs(attempt, BACKOFF), this.signal).catch(() => {});
     }
     return { failureClass: "stopped" };
@@ -214,6 +215,7 @@ class LaneRun {
     if (staged.failureClass) return this.lostRow(base, staged.failureClass);
     const caseDef = { ...plannedRun.caseDef, headSha: staged.headSha };
     const run = { ...plannedRun, caseDef };
+    const criteria = lane === SPEC_LANE ? readCriteria(staged.partitions[0].workingDir) : [];
 
     const partitions = await Promise.all(
       staged.partitions.map((partition) => this.reviewPartition(run, partition, staged.settings)),
@@ -234,7 +236,6 @@ class LaneRun {
     }
     const { matches: judgeMatches, modelsUsed, usage } = judge;
     const policySelfEdit = this.editsPolicy(staged);
-    const criteria = lane === SPEC_LANE ? readCriteria(staged.partitions[0].workingDir) : [];
     return {
       ...base,
       status: "scored",

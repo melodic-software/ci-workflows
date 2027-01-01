@@ -218,4 +218,10 @@ test("a fetch counts as a lookup only when it reaches the checkout of the case",
     lookups().map(({ tool }) => tool),
     ["git fetch"],
   );
+  const secret = path.join(root, "secret.txt");
+  fs.writeFileSync(secret, "private words");
+  fs.rmSync(path.join(checkout, ".git/FETCH_HEAD"));
+  fs.symlinkSync(secret, path.join(checkout, ".git/FETCH_HEAD"));
+  assert.equal(lookups().length, 1);
+  assert.doesNotMatch(JSON.stringify(lookups()), /private words/u);
 });

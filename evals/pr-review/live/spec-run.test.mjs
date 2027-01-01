@@ -180,3 +180,11 @@ test("each repeat gets its own checkout, because the verification can change fil
   assert.equal(new Set(requests.map(({ partition }) => partition.workingDir)).size, 2);
   assert.equal(spec.decision, "partial");
 });
+
+test("a run that broke off after the agent had worked is not repeated in the same checkout", async (t) => {
+  const { run, requests } = setUp(t);
+  const broken = { ...reply("fail", CRITERION), failureClass: "overloaded", turnsUsed: 4 };
+  const { spec } = await run({ ...REPLIES, found: broken }, { cases: ["found"] });
+  assert.equal(requests.length, 1);
+  assert.deepEqual(spec.notCounted, ["found"]);
+});

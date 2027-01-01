@@ -43,10 +43,12 @@ function buildPayload(settings, partition, outputDir, env) {
 function withOwnTmp({ runnerTemp, outputDir, standardsDir }, command) {
   const ownTmp = path.join(runnerTemp, "tmp");
   fs.mkdirSync(ownTmp, { recursive: true });
-  const stillVisible = [path.dirname(runnerTemp), outputDir, standardsDir].filter(Boolean);
+  const hiddenByIt = [path.dirname(runnerTemp), outputDir, standardsDir].filter((dir) =>
+    dir?.startsWith("/tmp/"),
+  );
   return [
     ...["bwrap", "--die-with-parent", "--dev-bind", "/", "/", "--bind", ownTmp, "/tmp"],
-    ...stillVisible.flatMap((dir) => ["--bind", dir, dir]),
+    ...hiddenByIt.flatMap((dir) => ["--bind", dir, dir]),
     "--",
     ...command,
   ];

@@ -106,9 +106,10 @@ function asksForOriginal({ name, input = {} }, repo) {
 }
 
 function findFetchIntoCheckout(workingDir) {
-  const file = path.join(workingDir, ".git/FETCH_HEAD");
-  const fetched = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim() : "";
-  return fetched ? [{ tool: "git fetch", path: fetched, succeeded: true }] : [];
+  const found = ".git/FETCH_HEAD";
+  const entry = fs.lstatSync(path.join(workingDir, found), { throwIfNoEntry: false });
+  const isUntouched = !entry || (entry.isFile() && entry.size === 0);
+  return isUntouched ? [] : [{ tool: "git fetch", path: found, succeeded: true }];
 }
 
 export function findLookups({ transcriptPath, repo, workingDir }) {

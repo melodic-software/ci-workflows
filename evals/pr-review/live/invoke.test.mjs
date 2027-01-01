@@ -85,7 +85,7 @@ test("an agent that runs commands gets its own /tmp, so it sees no file of anoth
   assert.equal(result.outcome, "success");
   const args = fs.readFileSync(seen, "utf8").split("\n");
   assert.equal(args[args.indexOf("/tmp") - 1], path.join(caseDir, "temp/tmp"));
-  assert.ok(args.includes(caseDir));
+  assert.equal(args.includes(caseDir), caseDir.startsWith("/tmp/"));
 });
 
 test("a run without a turn names no model", async (t) => {
