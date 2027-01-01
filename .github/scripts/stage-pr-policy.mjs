@@ -344,6 +344,17 @@ export function handlePrPlanStages(env) {
   if (replayReview) {
     Object.assign(flags, { runCode: false, runSec: false, runSpec: false, runTriage: false });
   }
+  const enabledStages = [
+    flags.runCode ? "code-review" : "",
+    flags.runSec ? "security-review" : "",
+    flags.runSpec ? "spec-verify" : "",
+    flags.runTriage ? "bugbot-triage" : "",
+  ].filter(Boolean);
+  fs.writeFileSync(
+    tempPath(env, "DAG_PAYLOAD", "stage-dag-payload.json"),
+    JSON.stringify({ enabledStages }),
+    "utf8",
+  );
   const classifier = replayReview
     ? { run: false, json: JSON.stringify({ run: false, replay: true }) }
     : buildSemanticClassifierPlan(env, policySelfEdit, workflowModifiedSkip, isAutoTier);

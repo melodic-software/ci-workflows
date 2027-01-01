@@ -242,6 +242,8 @@ export function buildResolvedConfigOutputs(params: {
     "stage-config": JSON.stringify(resolvedStageConfig),
     "pre-push-simplify": String(params.prePushSimplify),
     "inline-refine-enabled": String(params.config.implementation.inlineRefine.enabled),
+    "pipeline-execution-mode": params.config.pipeline.executionMode,
+    "pipeline-stage-order": JSON.stringify(params.config.pipeline.stageOrder),
     "investigation-enabled": String(
       params.config.investigation.enabled && params.killSwitch === undefined,
     ),

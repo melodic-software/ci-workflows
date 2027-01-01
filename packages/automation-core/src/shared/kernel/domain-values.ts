@@ -323,3 +323,17 @@ export const PULL_REQUEST_STATE = Object.freeze({
   MERGED: "MERGED" as const,
 });
 export type PullRequestState = (typeof PULL_REQUEST_STATE)[keyof typeof PULL_REQUEST_STATE];
+
+export const PR_PIPELINE_STAGES = Object.freeze({
+  CODE_REVIEW: "code-review" as const,
+  SECURITY_REVIEW: "security-review" as const,
+  SPEC_VERIFY: "spec-verify" as const,
+  EXTERNAL_REVIEWERS: "external-reviewers" as const,
+});
+
+export const DEFAULT_PR_PIPELINE_STAGE_ORDER = Object.freeze([
+  PR_PIPELINE_STAGES.CODE_REVIEW,
+  PR_PIPELINE_STAGES.SECURITY_REVIEW,
+  PR_PIPELINE_STAGES.SPEC_VERIFY,
+  PR_PIPELINE_STAGES.EXTERNAL_REVIEWERS,
+] as const);

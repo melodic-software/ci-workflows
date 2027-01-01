@@ -49,9 +49,14 @@ export async function executeCommandAsync(params: CommandParams): Promise<Comman
   const ctx = buildContext(params);
   if (ctx.command === "batch") {
     const steps = readBatchSteps(ctx.payloadFile, ctx.payload);
-    const agentStep = steps.find((step) => COMMAND_MODULE_SPECS[step.command]?.runsAgent);
-    if (agentStep) {
-      throw new Error(`batch cannot run ${agentStep.command}: give it a workflow step of its own`);
+    const separateStep = steps.find(({ command }) => {
+      const spec = COMMAND_MODULE_SPECS[command];
+      return spec?.runsAgent || spec?.needsPackages;
+    });
+    if (separateStep) {
+      throw new Error(
+        `batch cannot run ${separateStep.command}: give it a workflow step of its own`,
+      );
     }
     const executed: ExecutedBatchStep[] = [];
     for (const step of steps) {

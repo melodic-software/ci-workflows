@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
   CODEX_CODE_REQUEST_MARKER_PREFIX,
+  planStageExecution,
   reducePrPipelineVerdicts,
 } from "./index.ts";
 import { HEAD_SHA } from "./pull-request-review.fixture.ts";
@@ -63,6 +64,14 @@ test("verdict reducer validates partitions cleanly and enforces spec-verify and 
   assert.equal(sameRepoOff.pipelineOutcome, "pass");
   assert.equal(sameRepoOff.codeProvenance, AUTOMATION_OFF_DETERMINISTIC_PROVENANCE);
   assert.ok(CODEX_CODE_REQUEST_MARKER_PREFIX.includes("automation-codex"));
+});
+
+test("DAG planner orders sync waves deterministically", () => {
+  assert.equal(
+    planStageExecution({ executionMode: "sync", enabledStages: ["spec-verify", "code-review"] })
+      .waves.length,
+    2,
+  );
 });
 
 test("advisory spec-verify mode reports a spec failure without failing the verdict; enforcing and unset modes still block", () => {

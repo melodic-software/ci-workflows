@@ -86,6 +86,8 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.security-sensitive }}
       overlap-findings-json:
         value: ${{ jobs.resolve-pr-context.outputs.overlap-findings-json }}
+      execution-mode:
+        value: ${{ jobs.resolve-pr-context.outputs.execution-mode }}
       spec-verify-enabled:
         value: ${{ jobs.resolve-pr-context.outputs.spec-verify-enabled }}
       spec-verify-mode:
@@ -223,6 +225,7 @@ jobs:
       high-risk-files: ${{ steps.risk.outputs.high-risk-files || '[]' }}
       security-sensitive: ${{ steps.risk.outputs.security-sensitive }}
       overlap-findings-json: ${{ steps.risk.outputs.overlap-findings-json || '{}' }}
+      execution-mode: ${{ steps.dag.outputs.pipeline-execution-mode || 'parallel' }}
       spec-verify-enabled: ${{ steps.stage-configs.outputs.spec-stage-enabled }}
       spec-verify-mode: ${{ steps.stage-configs.outputs.spec-stage-mode }}
       spec-verify-skip: ${{ steps.plan.outputs.spec-verify-skip || steps.risk.outputs.spec-verify-skip }}
@@ -478,3 +481,12 @@ jobs:
         with:
           runner: bash
           script: stage-workflow-payload:pr-plan-stages
+      - name: Plan review stage execution DAG
+        id: dag
+        if: ${{ steps.trigger.outputs.proceed != 'false' }}
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: plan-stage-dag
+          config-path: ${{ steps.opts.outputs.config-path }}
+          payload-file: ${{ runner.temp }}/stage-dag-payload.json
+          write-summary: "false"

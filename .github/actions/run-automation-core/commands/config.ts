@@ -1,5 +1,6 @@
 import process from "node:process";
 
+import { planStageExecution } from "#automation-core/capabilities/pull-request-review";
 import {
   activeKillSwitch,
   normalizeStageKey,
@@ -126,8 +127,37 @@ function handleResolvePrompt(ctx: CommandExecutionContext): CommandResult {
   };
 }
 
+function handlePlanStageDag(ctx: CommandExecutionContext): CommandResult {
+  const { payloadFile, payload: inlinePayload } = ctx;
+  const payload = readOptionalPayload(payloadFile, inlinePayload);
+  const { config } = loadWorkspaceConfig(ctx);
+  const enabledStages = Array.isArray(payload.enabledStages)
+    ? payload.enabledStages.filter((s): s is string => typeof s === "string" && s !== "")
+    : Object.entries(config.stages)
+        .filter(([, entry]) => entry.enabled)
+        .map(([name]) => name);
+  const executionMode =
+    payload.executionMode === "sync" || payload.executionMode === "parallel"
+      ? payload.executionMode
+      : config.pipeline.executionMode;
+  const stageOrder = Array.isArray(payload.stageOrder)
+    ? payload.stageOrder.filter((s): s is string => typeof s === "string")
+    : config.pipeline.stageOrder;
+  const plan = planStageExecution({ executionMode, stageOrder, enabledStages });
+  return {
+    outputs: {
+      "result-json": JSON.stringify(plan),
+      "pipeline-execution-mode": plan.executionMode,
+      "pipeline-stage-order": JSON.stringify(plan.orderedStages),
+      "pipeline-waves": JSON.stringify(plan.waves),
+    },
+    summaryMarkdown: "",
+  };
+}
+
 export const CONFIG_COMMANDS: readonly [string, (ctx: CommandExecutionContext) => CommandResult][] =
   [
     ["resolve-config", handleResolveConfig],
     ["resolve-prompt", handleResolvePrompt],
+    ["plan-stage-dag", handlePlanStageDag],
   ];

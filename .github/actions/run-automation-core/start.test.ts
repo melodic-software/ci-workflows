@@ -17,7 +17,9 @@ import {
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 const COMMANDS = Object.keys(COMMAND_MODULE_SPECS);
-const AGENT_COMMANDS = COMMANDS.filter((name) => COMMAND_MODULE_SPECS[name]?.runsAgent);
+const SEPARATE_COMMANDS = COMMANDS.filter(
+  (name) => COMMAND_MODULE_SPECS[name]?.runsAgent || COMMAND_MODULE_SPECS[name]?.needsPackages,
+);
 const INPUTS_OF_COMMANDS_THAT_REFUSE_AN_EMPTY_PAYLOAD: Readonly<
   Record<string, Readonly<Record<string, string>>>
 > = {
@@ -119,16 +121,16 @@ test("a command keeps compiled code in RUNNER_TEMP, unless the job turns the cac
   assert.equal(existsSync(path.join(off.runnerTemp, COMPILE_CACHE_FOLDER)), false);
 });
 
-test("a batch refuses a command that runs an agent, before it runs any step", async () => {
-  assert.ok(AGENT_COMMANDS.length > 0);
-  for (const command of AGENT_COMMANDS) {
+test("a batch refuses a command that runs an agent or needs packages, before it runs any step", async () => {
+  assert.ok(SEPARATE_COMMANDS.length > 0);
+  for (const command of SEPARATE_COMMANDS) {
     await assert.rejects(
       executeCommandAsync({
         command: "batch",
         workspaceDir: REPO_ROOT,
         payload: [
           { id: "first", command: "unknown-command" },
-          { id: "agent", command },
+          { id: "separate", command },
         ],
       }),
       /batch cannot run .+: give it a workflow step of its own/u,
@@ -139,7 +141,7 @@ test("a batch refuses a command that runs an agent, before it runs any step", as
 const readSteps = (steps: unknown): readonly { with?: { command?: string } }[] =>
   workflowSteps.flattenSteps(steps);
 const runsAgent = (steps: unknown) =>
-  readSteps(steps).some((step) => AGENT_COMMANDS.includes(step.with?.command ?? ""));
+  readSteps(steps).some((step) => SEPARATE_COMMANDS.includes(step.with?.command ?? ""));
 const readYaml = (file: string) =>
   workflowYaml.parseWorkflowDocument(readFileSync(path.join(REPO_ROOT, file), "utf8"));
 

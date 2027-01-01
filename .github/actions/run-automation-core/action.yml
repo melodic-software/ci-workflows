@@ -3,10 +3,6 @@ description: >-
   Execute `#automation-core` config resolution, prompt lookup, merge-risk
   scoring, diff partitioning, overlap detection, work admission, bot-thread triage,
   OTel telemetry emission, and structured `$GITHUB_STEP_SUMMARY` rendering.
-  npm packages are installed only for a command that `command-modules.ts` marks
-  with `needsPackages`. Compiled code is kept in `RUNNER_TEMP` for the next command
-  of the job, except in a job that sets `NODE_DISABLE_COMPILE_CACHE`, as every job
-  that runs an agent must.
 
 inputs:
   command:
@@ -116,6 +112,15 @@ outputs:
   inline-refine-enabled:
     description: "`true` when inline post-implementation simplification is enabled."
     value: ${{ steps.run.outputs.inline-refine-enabled }}
+  pipeline-execution-mode:
+    description: Resolved PR review execution mode (`parallel` or `sync`).
+    value: ${{ steps.run.outputs.pipeline-execution-mode }}
+  pipeline-stage-order:
+    description: JSON array of ordered PR review stage identifiers.
+    value: ${{ steps.run.outputs.pipeline-stage-order }}
+  pipeline-waves:
+    description: JSON array of execution waves computed by `plan-stage-dag`.
+    value: ${{ steps.run.outputs.pipeline-waves }}
   investigation-enabled:
     description: "`true` when investigation branching is enabled."
     value: ${{ steps.run.outputs.investigation-enabled }}
