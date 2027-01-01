@@ -19,10 +19,10 @@ const DEFAULT_TRIAGE_EXECUTION: StageExecutionConfig = Object.freeze({
 });
 
 const DEFAULT_SPEC_VERIFY_EXECUTION: StageExecutionConfig = Object.freeze({
-  enabled: false,
+  enabled: true,
   profile: Object.freeze({ capabilityTier: "frontier" }),
   effort: "medium",
-  mode: "advisory",
+  mode: "enforcing",
   maxTurns: 35,
   prompt: "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
   schema: "packages/automation-core/src/capabilities/pull-request-review/spec-verify.schema.json",
