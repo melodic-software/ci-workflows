@@ -48,14 +48,11 @@ function checkOutTree(rootDir, baseRef, tmpDir) {
   git("-C", topFolder, "checkout-index", "--all", `--prefix=${treeDir}/`);
   const baseDir = path.join(treeDir, rootPrefix);
   fs.mkdirSync(baseDir, { recursive: true });
-  return { baseDir, treeDir };
+  return baseDir;
 }
 
 export function withBaseTree(rootDir, baseRef, scan) {
-  return withTemporaryFolder("base", (tmpDir) => {
-    const { baseDir, treeDir } = checkOutTree(rootDir, baseRef, tmpDir);
-    return scan(baseDir, treeDir);
-  });
+  return withTemporaryFolder("base", (tmpDir) => scan(checkOutTree(rootDir, baseRef, tmpDir)));
 }
 
 function isInside(realRoot, folder) {
