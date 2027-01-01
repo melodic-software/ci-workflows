@@ -9,6 +9,7 @@ const { pathToFileURL } = require("node:url");
 const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { flattenSteps } = require("./workflow-steps.cjs");
+const { STANDARDS_ROOT } = require("./standards-checkout-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repositoryRoot = path.join(__dirname, "..", "..");
@@ -622,7 +623,9 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   const { readCheckDefaults } = await import(
     pathToFileURL(path.join(resolverDirectory, "check-defaults.ts")).href
   );
+  const checkDefaults = readCheckDefaults(STANDARDS_ROOT);
   const resolved = resolveRunChecksOptions({
+    checkDefaults,
     rootDir: repositoryRoot,
     optionsJson: parseWorkflow(ciJobs).jobs["pr-run-checks"].with["options-json"],
   });
@@ -633,7 +636,7 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   for (const tool of ["ruff", "knip"]) {
     assert.equal(
       resolved[`${tool}-mode`],
-      readCheckDefaults().staticAnalysis.mode,
+      checkDefaults.staticAnalysis.mode,
       "this repository exempts no tool from the shared mode",
     );
   }

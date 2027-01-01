@@ -4,24 +4,27 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { STANDARDS_ROOT } from "#scripts/standards-checkout-fixture.cjs";
+
 import { CHECK_TOGGLES, readCheckDefaults, togglesWithoutDefault } from "./check-defaults.ts";
 import { CHECK_DEFAULTS_FIXTURE } from "./check-defaults-fixture.ts";
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "check-defaults-"));
 test.after(() => fs.rmSync(directory, { recursive: true, force: true }));
 
-const file = path.join(directory, "check-defaults.json");
+const file = path.join(directory, "components/check-defaults/check-defaults.json");
+fs.mkdirSync(path.dirname(file), { recursive: true });
 const readText = (text: string) => {
   fs.writeFileSync(file, text);
-  return readCheckDefaults(file);
+  return readCheckDefaults(directory);
 };
 const validDefaults = () => ({
   staticAnalysis: { ...CHECK_DEFAULTS_FIXTURE.staticAnalysis },
   runChecks: { ...CHECK_DEFAULTS_FIXTURE.runChecks },
 });
 
-test("the resolver accepts the synced file", () => {
-  assert.doesNotThrow(() => readCheckDefaults());
+test("the resolver accepts the file of standards", () => {
+  assert.doesNotThrow(() => readCheckDefaults(STANDARDS_ROOT));
 });
 
 test("a toggle that the file does not have yet, or no longer has, is reported without stopping the run", () => {
@@ -39,11 +42,20 @@ test("keys that only the Git hooks and their timing read do not stop the run", (
 });
 
 test("a missing file stops the run and says how to restore it", () => {
-  const missing = path.join(directory, "missing.json");
+  const withoutFile = path.join(directory, "without-file");
   assert.throws(
-    () => readCheckDefaults(missing),
-    ({ message }: Error) => message.includes(missing) && /Fix: .* Not a fix: /u.test(message),
+    () => readCheckDefaults(withoutFile),
+    ({ message }: Error) => message.includes(withoutFile) && /Fix: .* Not a fix: /u.test(message),
   );
+});
+
+test("a run without a standards checkout stops and says where the path comes from", () => {
+  for (const standardsRoot of ["", " "]) {
+    assert.throws(
+      () => readCheckDefaults(standardsRoot),
+      /STANDARDS_ROOT names no checkout .* Fix: .*download-standards.* Not a fix: /u,
+    );
+  }
 });
 
 for (const [name, change, problem] of [
