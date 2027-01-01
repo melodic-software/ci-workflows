@@ -21,6 +21,7 @@ const {
 } = require("./run-checks-settings-fixtures.cjs");
 const { evaluateTemplate, readAssignments } = require("./actions-expression.cjs");
 const { NO_GIT_CONFIG, commitFiles, git } = require("./git-fixtures.cjs");
+const { STANDARDS_ROOT } = require("./standards-checkout-fixture.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 for (const [spelling, checks] of [
@@ -573,8 +574,11 @@ function runResolverAction(workspace, event) {
   );
   const outputFile = path.join(makeTemporaryDirectory("run-checks-output-"), "output");
   fs.writeFileSync(outputFile, "");
+  const [download, ...runSteps] = action.runs.steps;
+  assert.equal(download.uses, "$/.github/actions/download-standards");
+  const steps = { [download.id]: { outputs: { path: STANDARDS_ROOT } } };
   let log = "";
-  for (const step of action.runs.steps) {
+  for (const step of runSteps) {
     if (step.if) {
       assert.equal(step.if, `\${{ inputs.base-ref != '' }}`);
       if (inputs["base-ref"] === "") continue;
@@ -582,7 +586,7 @@ function runResolverAction(workspace, event) {
     const env = Object.fromEntries(
       Object.entries(step.env ?? {}).map(([name, value]) => [
         name,
-        evaluateTemplate(value, { github, inputs }),
+        evaluateTemplate(value, { github, inputs, steps }),
       ]),
     );
     const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", step.run], {

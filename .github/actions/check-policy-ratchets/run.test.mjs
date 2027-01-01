@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { readCheckDefaults } from "../resolve-run-checks-options/check-defaults.ts";
 import { resolveRunChecksOptions } from "../resolve-run-checks-options/resolve.ts";
 import { git, standardsDir, usePullRequest, useTempDir, writeFiles } from "./test-repo.mjs";
 
@@ -161,7 +162,10 @@ for (const [title, advisory] of [
         base,
         head: { "automation.json": advisory, [WORKFLOW]: OVER_SHARED_LIMIT },
       });
-      const options = resolveRunChecksOptions({ rootDir: workspace });
+      const options = resolveRunChecksOptions({
+        rootDir: workspace,
+        checkDefaults: readCheckDefaults(standardsDir),
+      });
       return runAction(t, workspace, {
         AUTOMATION_CONFIG_PATH: options["config-path"],
         POLICY_RATCHETS_MODE: options["policy-ratchets-mode"],
