@@ -15,7 +15,7 @@ const PYTHON_LOCK = path.join(
   "../check-static-analysis/tools/gdtoolkit-requirements.txt",
 );
 const REACH_REGISTRIES =
-  "uv --version && curl -fsSI --max-time 10 https://registry.npmjs.org/lefthook https://pypi.org/simple/gdtoolkit/";
+  "uv --version && curl -fsSI --fail-early --max-time 10 https://registry.npmjs.org/lefthook https://pypi.org/simple/gdtoolkit/";
 const withRegistries = needsAbility(
   "install from npm and PyPI",
   spawnSync("bash", ["-c", REACH_REGISTRIES]).status === 0,
