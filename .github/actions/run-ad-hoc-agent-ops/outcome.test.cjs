@@ -92,10 +92,12 @@ test("every refusal names its cause, and only a planned one of a schedule stays 
     [{ preparation: SKIPPED }, /^event-not-supported: .*Fix: /u, false],
     [{ trigger: SKIPPED, preparation: SKIPPED }, /^ci-budget-paused: .*Not a fix: /u, false],
   ]) {
-    assert.equal(reportOutcome(run).isGreen, false);
+    const byHand = reportOutcome(run);
+    assert.deepEqual([byHand.isGreen, byHand.outputs["is-planned-refusal"]], [false, "false"]);
     const { isGreen, annotation, outputs } = reportOutcome({ ...run, EVENT_NAME: "schedule" });
     assert.match(outputs["refusal-reason"], cause);
     assert.equal(isGreen, isPlanned);
+    assert.equal(outputs["is-planned-refusal"], String(isPlanned));
     assert.match(annotation, isPlanned ? /^::notice /u : /^::error /u);
   }
 });

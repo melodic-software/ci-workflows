@@ -60,7 +60,12 @@ async function report(env) {
   const { runComment } = await import("./comment.mjs");
   const posted = [];
   const run = runComment({
-    env: { GITHUB_REPOSITORY: "o/r", GITHUB_RUN_ID: "5", CLOSES_ISSUE: "#7", ...env },
+    env: {
+      GITHUB_REPOSITORY: "o/r",
+      GITHUB_RUN_ID: "5",
+      OPTIONS_JSON: '{"closes-issue":"#7"}',
+      ...env,
+    },
     fetchImpl: async (url, options) => {
       posted.push({ url, body: JSON.parse(options.body).body });
       return { ok: true };
@@ -128,10 +133,12 @@ test("a branch that was pushed is linked", async () => {
 });
 
 test("only a run for an issue of this repository without a pull request is reported", async () => {
-  const own = await report({ CLOSES_ISSUE: "", ISSUE_ARTIFACT_REF: "#9" });
+  const own = await report({ OPTIONS_JSON: "{}", ISSUE_ARTIFACT_REF: "#9" });
   assert.match(own.posted[0].url, /issues\/9\/comments$/u);
+  const numeric = await report({ OPTIONS_JSON: '{"closes-issue":7}' });
+  assert.match(numeric.posted[0].url, /issues\/7\/comments$/u);
   const nothing = { posted: [], isGreen: true };
-  assert.deepEqual(await report({ CLOSES_ISSUE: "", ISSUE_ARTIFACT_REF: "o/other#9" }), nothing);
+  assert.deepEqual(await report({ OPTIONS_JSON: "{}", ISSUE_ARTIFACT_REF: "o/other#9" }), nothing);
   assert.deepEqual(await report(await storeResult()), nothing);
   assert.deepEqual(await report(await storeResult({ output: UNVERIFIED })), nothing);
 });
@@ -153,17 +160,45 @@ test("a run with nothing to change stays green and says so", async () => {
   assert.match(posted[0].body, /found nothing to change/u);
 });
 
-test("the caller reports every run that should have opened a pull request", () => {
-  const job = workflow("on-ad-hoc-agent.yml").jobs["report-unpublished"];
-  assert.deepEqual(job.permissions, { contents: "read", issues: "write" });
-  const runs = (mode, result) =>
-    evaluate(job.if, { inputs: { mode }, needs: { "run-ad-hoc-agent": { result } } });
-  assert.deepEqual([runs("draft-pr", "success"), runs("pr", "failure")], [true, true]);
-  assert.deepEqual([runs("draft-pr", "skipped"), runs("verify", "success")], [false, false]);
-  const { outputs } = workflow("ad-hoc-agent.yml").on.workflow_call;
-  for (const [, name] of JSON.stringify(job.steps[0]).matchAll(
-    /run-ad-hoc-agent\.outputs\.([a-z-]+)/gu,
-  )) {
-    assert.ok(outputs[name], name);
-  }
+test("every run that should have opened a pull request is reported, in every repository", async () => {
+  const caller = workflow("ad-hoc-agent.yml").jobs["report-outcome"];
+  const job = workflow("_report-ad-hoc-outcome.yml").jobs["report-unpublished"];
+  const readInputs = (inputs, needs) => ({
+    mode: evaluate(caller.with.mode, { inputs }),
+    "options-json": evaluate(caller.with["options-json"], { inputs }),
+    "issue-artifact-ref": evaluate(caller.with["issue-artifact-ref"], { inputs }),
+    "results-json": evaluate(caller.with["results-json"], { needs }),
+  });
+  const isReported = (mode, isPlanned = "false") =>
+    evaluate(job.if, {
+      inputs: readInputs({ mode }),
+      needs: { "report-ad-hoc-outcome": { outputs: { "is-planned-refusal": isPlanned } } },
+    });
+  assert.equal(isReported("draft-pr", "true"), false);
+  assert.deepEqual(["draft-pr", "pr", "verify", "readonly"].map(isReported), [
+    true,
+    true,
+    false,
+    false,
+  ]);
+  const findReport = (stored, refusal) =>
+    evaluate(job.steps[0].with["report-artifact"], {
+      inputs: { "stored-report": stored },
+      needs: { "report-ad-hoc-outcome": { outputs: { "report-artifact": refusal } } },
+    });
+  const firstAttempt = "automation-ad-hoc-report-custom-draft-pr-5-1";
+  assert.deepEqual(
+    [findReport(firstAttempt, ""), findReport("", "refusal"), findReport("", "")],
+    [firstAttempt, "refusal", ""],
+  );
+  const requested = { "options-json": '{"closes-issue":"7"}', "issue-artifact-ref": "#9" };
+  const needs = { "resolve-ad-hoc": { outputs: { "base-branch": "next" } } };
+  const inputs = readInputs(requested, needs);
+  const env = Object.fromEntries(
+    Object.entries(job.steps[0].env).map(([name, value]) => [name, evaluate(value, { inputs })]),
+  );
+  const stored = await storeResult({ publishError: new Error("HTTP 502") });
+  const { posted } = await report({ ...stored, ...env });
+  assert.match(posted[0].url, /issues\/7\/comments$/u);
+  assert.match(posted[0].body, /compare\/next\.\.\.automation\/x/u);
 });

@@ -154,6 +154,7 @@ export async function runReportOutcome({ env = process.env } = {}) {
     {
       outcome,
       "refusal-reason": isRefused ? message : "",
+      "is-planned-refusal": String(isRefused && level === "notice"),
       "report-dir": isRefused ? storeRefusal(message, env) : "",
     },
     env.GITHUB_OUTPUT ?? "",
