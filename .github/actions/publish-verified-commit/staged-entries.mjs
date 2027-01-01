@@ -21,7 +21,6 @@ function isTooLarge(error) {
   return error instanceof Error && error.code === "ENOBUFS";
 }
 
-/** Read the content to push. The scan reads only added lines, so a larger file can reach this point. */
 export function readStagedFile(cwd, file) {
   try {
     return { contents: readGit(cwd, ["show", `:0:${file}`]), rejection: "" };
@@ -34,7 +33,6 @@ export function readStagedFile(cwd, file) {
   }
 }
 
-/** The one check of a staged change. The export runs it before the change is stored, the push before the commit. */
 export function checkStagedChange({ cwd, standardsDir }) {
   const entries = parseGitRawCachedDiff(
     readGit(cwd, ["diff", "--cached", "--raw", "-z", "--no-renames"], "utf8"),

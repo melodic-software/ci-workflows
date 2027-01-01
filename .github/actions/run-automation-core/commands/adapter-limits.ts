@@ -9,7 +9,6 @@ export function parsePositiveIntOrDefault(raw: string | undefined, fallback: num
   return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : fallback;
 }
 
-/** The configured limit, but never so late that the job ends before the next steps have saved the work. */
 export function readTimeoutMs(e: NodeJS.ProcessEnv): number {
   const read = parsePositiveIntOrDefault;
   const now = Date.now() / 1000;

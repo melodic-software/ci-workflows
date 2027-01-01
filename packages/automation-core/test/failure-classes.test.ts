@@ -335,9 +335,10 @@ test("the process transport reports output past the size cap", async () => {
 });
 
 const IGNORES_TERM = 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);';
+const LIFE_OF_THE_LEFT_PROGRAM_MS = 10_000;
 const LEAVES_A_PROGRAM = `
   require("node:child_process")
-    .spawn(process.execPath, ["-e", "setTimeout(() => {}, 10_000)"], {
+    .spawn(process.execPath, ["-e", "setTimeout(() => {}, ${LIFE_OF_THE_LEFT_PROGRAM_MS})"], {
       detached: true,
       stdio: ["ignore", "inherit", "inherit"],
     })
@@ -349,6 +350,7 @@ for (const [name, script, timedOut, exitCode] of [
   ["a finished program does not wait for one that it left running", LEAVES_A_PROGRAM, false, 0],
 ] as const) {
   test(name, { timeout: 30_000 }, async () => {
+    const startedAt = performance.now();
     const response = await createProcessTransport(undefined, 200).execute({
       command: process.execPath,
       args: ["-e", `process.stdout.write("kept\\n");${script}`],
@@ -360,5 +362,6 @@ for (const [name, script, timedOut, exitCode] of [
     assert.equal(response.timedOut, timedOut);
     assert.equal(response.exitCode, exitCode);
     assert.equal(response.stdout, "kept\n");
+    assert.ok(performance.now() - startedAt < LIFE_OF_THE_LEFT_PROGRAM_MS);
   });
 }

@@ -19,7 +19,6 @@ export function downloadStandards() {
   }).trim();
 }
 
-/** For tests of which files the export takes: a `node` that reports no finding. The scan has its own tests. */
 export function skipScan() {
   const bin = temporaryDirectories.makeTemporaryDirectory("agent-stage-no-scan-");
   fs.writeFileSync(path.join(bin, "node"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
