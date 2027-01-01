@@ -62,8 +62,11 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
   "dependabot",
   "reviewers",
   "reviewPolicy",
+  "policyCascade",
   "conventions",
 ]);
+
+const POLICY_CASCADE_REMOVAL = "2027-04-01";
 
 export type ConfigSourceFormat = "automation";
 
@@ -180,6 +183,13 @@ export function parseAutomationConfig(
   }
 
   const root = decoded.raw;
+  if (root.policyCascade !== undefined) {
+    warnings.push({
+      path: "policyCascade",
+      code: "deprecated-policy-cascade",
+      message: `"policyCascade" has no effect and is removed on ${POLICY_CASCADE_REMOVAL}. Fix: delete the section.`,
+    });
+  }
   checkSchemaAddress(root.$schema, rejections);
   requireSchemaVersion(root.schemaVersion, rejections);
   const checks = parseChecksConfig(root.checks, rejections);

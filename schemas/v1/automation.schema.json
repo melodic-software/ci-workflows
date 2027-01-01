@@ -423,6 +423,10 @@
         }
       }
     },
+    "policyCascade": {
+      "deprecated": true,
+      "description": "Has no effect. Delete it: from 2027-04-01 a file with this section is refused."
+    },
     "conventions": { "$ref": "./conventions.schema.json" }
   },
   "$defs": {
