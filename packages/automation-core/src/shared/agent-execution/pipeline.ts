@@ -1,5 +1,3 @@
-import fs from "node:fs";
-
 import {
   type AgentExecutionResult,
   type AgentInvocation,
@@ -15,7 +13,6 @@ import {
   SecurityGuardError,
   type WorkItemRef,
 } from "#shared/kernel/index.ts";
-import { readOutputSchema } from "#shared/runtime/index.ts";
 
 import { DEFAULT_COMMAND_TIMEOUT_MS } from "./constants.ts";
 import { DEFAULT_HARNESS_REGISTRY, type HarnessRegistry } from "./harnesses/registry.ts";
@@ -36,8 +33,8 @@ import type {
 } from "./middleware/types.ts";
 import { withWebAccessCheck } from "./middleware/web-access-check.ts";
 import { withWorkspacePatchValidator } from "./middleware/workspace-patch-validator.ts";
-import { describeMissingCheckTools } from "./missing-check-tools.ts";
 import { getProviderMetadata } from "./provider-catalog.ts";
+import { loadJsonSchema, loadPromptText } from "./run-files.ts";
 import {
   assertBwrapRoBindAvailable,
   type IsolationProbeOverrides,
@@ -123,29 +120,6 @@ export const DEFAULT_EXECUTION_MIDDLEWARES: readonly ExecutionMiddleware[] = Obj
   withSubagents,
   withResultLine,
 ]);
-
-function loadJsonSchema(
-  input: RunAgentPipelineInput,
-): Readonly<Record<string, unknown>> | undefined {
-  if (input.jsonSchema !== undefined) {
-    return input.jsonSchema;
-  }
-  const schemaPath = input.invocation.jsonSchemaPath;
-  if (schemaPath === undefined || schemaPath.trim() === "" || !fs.existsSync(schemaPath)) {
-    return undefined;
-  }
-  return readOutputSchema(schemaPath);
-}
-
-function loadPromptText(input: RunAgentPipelineInput): string {
-  if (input.promptText !== undefined) {
-    return input.promptText;
-  }
-  if (input.invocation.promptPath.trim() !== "" && fs.existsSync(input.invocation.promptPath)) {
-    return fs.readFileSync(input.invocation.promptPath, "utf8");
-  }
-  return "";
-}
 
 function composeMiddlewares(
   middlewares: readonly ExecutionMiddleware[],
@@ -331,7 +305,7 @@ export function createExecutionPipeline(defaults?: ExecutionPipelineDefaults): {
       const { driver, provider } = resolvePipelineDriverAndProvider(input, defaults);
       assertAllowedEffectsMatched(input.invocation, input.allowedEffects ?? ["read-only"], driver);
       const promptText = prependStandingInstructions(
-        loadPromptText(input) + describeMissingCheckTools(),
+        loadPromptText(input),
         input.standingInstructionsPath,
       );
       const jsonSchema = loadJsonSchema(input);

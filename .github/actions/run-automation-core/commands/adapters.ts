@@ -1,4 +1,3 @@
-import path from "node:path";
 import process from "node:process";
 
 import {
@@ -24,7 +23,6 @@ import {
   type HarnessId,
   inferAgentEffectsForStage,
   inferWorkTypeForStage,
-  type SandboxPolicy,
 } from "#automation-core/types";
 
 import { prepareOutputDir, resolveCliDir } from "./adapter-paths.ts";
@@ -39,8 +37,8 @@ import {
   parseStrictBoolean,
   readInvokePayload,
   resolveJudgeProvenance,
-  toStringArray,
 } from "./adapter-payload.ts";
+import { readLock, readSandboxPolicy } from "./adapter-sandbox.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { publishableHarnessProblems } from "./harness-problems.ts";
 import { maxSubagentsFor } from "./harness-settings.ts";
@@ -121,40 +119,6 @@ const readMaxTurns = (raw: unknown): number => {
 const readTimeoutMs = (raw: unknown): number | undefined =>
   typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : undefined;
 const isTrueFlag = (value: unknown): boolean => typeof value === "boolean" && value;
-const isFalseFlag = (value: unknown): boolean => typeof value === "boolean" && !value;
-
-function readCheckToolsDir(): readonly string[] {
-  const dir = readTrimmedString(process.env.AUTOMATION_CHECK_TOOLS_DIR);
-  return path.isAbsolute(dir) ? [dir] : [];
-}
-
-function readLock(
-  payload: InvokePayload,
-  harness: string,
-): Pick<RunAgentPipelineInput, "lockFileCommands" | "isolationLockDirs"> {
-  const ownDirs = harness === "gemini" ? readCheckToolsDir() : [];
-  return {
-    lockFileCommands:
-      parseStrictBoolean(payload.lockFileCommands, "lockFileCommands") ??
-      (ownDirs.length > 0 ? true : undefined),
-    isolationLockDirs: nonEmptyList([...toStringArray(payload.isolationLockDirs), ...ownDirs]),
-  };
-}
-
-function readSandboxPolicy(
-  payload: InvokePayload,
-  workingDir: string,
-  harness: string,
-): SandboxPolicy {
-  const isExternal = payload.sandboxMode === "external" || isFalseFlag(payload.sandbox);
-  const readOnlyPaths = [
-    ...new Set([
-      ...toStringArray(payload.readOnlyPaths),
-      ...(harness === "claude-code" ? readCheckToolsDir() : []),
-    ]),
-  ];
-  return { workspaceDir: workingDir, readOnlyPaths, mode: isExternal ? "external" : "bwrap" };
-}
 
 function readInvocation(
   ctx: CommandExecutionContext,
