@@ -49,10 +49,11 @@ test("geminiDriver registers with google provider and runs end-to-end with chunk
     capability: "scan-architecture",
     mode: "readonly",
     summary: `Found zero violations and leaked key ${secretKey}.`,
+    changes: [],
     findings: [],
     files_changed: [],
-    verification_command: "npm test",
-    verification_passed: true,
+    checks: [{ command: "npm test", result: "passed", detail: "" }],
+    remaining_work: [],
     harness_problems: [],
   });
   const splitAt = Math.floor(payloadJson.length / 2);

@@ -1,11 +1,13 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { evaluate, evaluateTemplate } = require("./actions-expression.cjs");
+const { evaluate, evaluateTemplate, readAssignments } = require("./actions-expression.cjs");
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -18,10 +20,7 @@ const CALLED_WORKFLOW = /(?:^|\/)\.github\/workflows\/([^/@]+)(?:@.*)?$/u;
 const SWITCHES = ["AUTOMATION_LANES_ENABLED", "AUTOMATION_LANES_REPO_ENABLED"];
 const BOTH_ON = Object.fromEntries(SWITCHES.map((name) => [name, "true"]));
 const VALUES_THAT_MEAN_OFF = ["", "false", "1"];
-const SWITCH_CHECKERS = [
-  "$/.github/actions/check-merge-kill-switch",
-  "automation-pr-switch-matrix.sh",
-];
+const SWITCH_CHECKERS = ["$/.github/actions/check-kill-switch", "automation-pr-switch-matrix.sh"];
 const STOPPED_BY_THE_BROKER = ["review-pull-request.yml, job publish-pipeline-verdict"];
 const CONTEXT_PATH = /\b(?:github|inputs|needs|steps|vars|env|runner)(?:\.[\w-]+)+/gu;
 const STATUS_FUNCTION = /\b(?:always|cancelled|failure|success)\(\)/u;
@@ -273,7 +272,7 @@ for (const [name, sources, expected] of [
     "a lane token step that does not wait for the checking step",
     withChange(
       "merge-pull-request.yml",
-      "steps.gate.outputs.enabled == 'true' && steps.broker.outputs.skip-status == '' }}",
+      "steps.gate.outputs.proceed == 'true' && steps.broker.outputs.skip-status == '' }}",
       "steps.opts.outputs.broker-url != '' }}",
     ),
     /merge-pull-request\.yml, job merge-pull-request: the step "Mint OIDC merge token" goes on /u,
@@ -294,6 +293,136 @@ for (const [name, sources, expected] of [
     assert.match(problem, expected);
   });
 }
+
+const MERGE = "merge-pull-request.yml";
+const KILL_SWITCH_ACTION = path.join(__dirname, "../actions/check-kill-switch");
+const MERGE_STEPS = ["request-lane-token", "reconcile-auto-merge"];
+
+const runScript = (script, env) => {
+  const directory = makeTemporaryDirectory("merge-switches-");
+  const files = {
+    GITHUB_OUTPUT: path.join(directory, "output"),
+    GITHUB_STEP_SUMMARY: path.join(directory, "summary"),
+  };
+  for (const file of Object.values(files)) fs.writeFileSync(file, "");
+  execFileSync("bash", ["-eo", "pipefail", "-c", script], {
+    env: { PATH: process.env.PATH, ...env, ...files },
+  });
+  const [output, summary] = Object.values(files).map((file) => fs.readFileSync(file, "utf8"));
+  return { outputs: output ? readAssignments(output.trimEnd()) : {}, summary };
+};
+
+const fill = (templates, contexts) =>
+  Object.fromEntries(
+    Object.entries(templates ?? {}).map(([name, text]) => [
+      name,
+      evaluateTemplate(String(text), contexts),
+    ]),
+  );
+
+const runKillSwitch = (step, contexts) => {
+  const action = parseWorkflow(
+    fs.readFileSync(path.join(KILL_SWITCH_ACTION, "action.yml"), "utf8"),
+  );
+  const defaults = Object.entries(action.inputs).map(([name, input]) => [name, input.default]);
+  const inputs = { ...Object.fromEntries(defaults), ...fill(step.with, contexts) };
+  const [inner] = action.runs.steps;
+  const { outputs, summary } = runScript(inner.run, {
+    ...fill(inner.env, { inputs }),
+    GITHUB_ACTION_PATH: KILL_SWITCH_ACTION,
+  });
+  const values = Object.entries(action.outputs).map(([name, { value }]) => [name, value]);
+  const steps = { [inner.id]: { outputs } };
+  return { outputs: fill(Object.fromEntries(values), { steps }), summary };
+};
+
+const runMergeStep = (step, contexts) => {
+  if (step.run) return runScript(step.run, fill(step.env, contexts));
+  if (step.uses.endsWith("/check-kill-switch")) return runKillSwitch(step, contexts);
+  const outputs = step.id === "reconcile" ? { status: "armed" } : {};
+  return { outputs, summary: "" };
+};
+
+const withEmptyDefault = (outputs) =>
+  new Proxy(outputs, { get: (values, name) => values[name] ?? "" });
+
+const runMergeJob = (source, vars) => {
+  const job = parseOnce(source).jobs["merge-pull-request"];
+  const options = { "base-ref": "main", "broker-url": "https://b.example", "broker-audience": "b" };
+  const steps = { opts: { outputs: withEmptyDefault(options), outcome: "success" } };
+  const contexts = { github: {}, inputs: { "pr-number": "42" }, runner: {}, steps, vars };
+  const started = [];
+  let summary = "";
+  for (const step of stepsOf(job).filter(({ id }) => id !== "opts")) {
+    const runs = Boolean(evaluate(conditionOf(step), contexts));
+    const result = runs ? runMergeStep(step, contexts) : { outputs: {}, summary: "" };
+    const outcome = runs ? "success" : "skipped";
+    if (step.id) steps[step.id] = { outputs: withEmptyDefault(result.outputs), outcome };
+    if (runs && step.uses) started.push(path.basename(step.uses));
+    summary += result.summary;
+  }
+  const telemetry = stepsOf(job).find(({ id }) => id === "emit-telemetry");
+  return {
+    status: evaluateTemplate(job.outputs["auto-merge-status"], contexts),
+    reason: evaluateTemplate(job.outputs["auto-merge-reason"], contexts),
+    result: evaluateTemplate(telemetry.with["task-result"], contexts),
+    mergeSteps: started.filter((name) => MERGE_STEPS.includes(name)),
+    note: /#### Auto-Merge[\s\S]*$/u.exec(summary)?.[0] ?? "",
+  };
+};
+
+const MERGE_ALLOWED = {
+  status: "armed",
+  reason: "",
+  result: "success",
+  mergeSteps: MERGE_STEPS,
+  note: "",
+};
+const MERGE_STOPPED = {
+  status: "skipped-automation-off",
+  reason: "automation-lanes-disabled",
+  result: "skipped",
+  mergeSteps: [],
+  note: "#### Auto-Merge: PR #42\n\n- Status: `skipped-automation-off` (`automation-lanes-disabled`)\n",
+};
+const [ORG, REPO] = SWITCHES;
+const MERGE_CASES = [
+  ["both switches on", BOTH_ON, MERGE_ALLOWED],
+  ["only the organization switch on", { [ORG]: "true", [REPO]: "false" }, MERGE_STOPPED],
+  ["only the repository switch on", { [ORG]: "false", [REPO]: "true" }, MERGE_STOPPED],
+  ["both switches off", { [ORG]: "false", [REPO]: "false" }, MERGE_STOPPED],
+  ["no switch set", {}, MERGE_STOPPED],
+  ...SWITCHES.flatMap((name) =>
+    ["", "1", "TRUE", "true ", "{"].map((value) => [
+      `${name} set to the unreadable value "${value}"`,
+      { ...BOTH_ON, [name]: value },
+      MERGE_STOPPED,
+    ]),
+  ),
+];
+
+for (const [name, vars, expected] of MERGE_CASES) {
+  test(`${MERGE} with ${name} ${expected === MERGE_ALLOWED ? "merges" : "stops and says why"}`, () => {
+    assert.deepEqual(runMergeJob(SOURCES[MERGE], vars), expected);
+  });
+}
+
+test(`${MERGE} merges nothing without its kill switch step, and gives no reason without its report`, () => {
+  const without = (name) => {
+    const block = new RegExp(String.raw`      - name: ${name}\n[\s\S]*?\n\n`, "u");
+    assert.match(SOURCES[MERGE], block);
+    return SOURCES[MERGE].replace(block, "");
+  };
+  const unchecked = without("Check automation kill switches");
+  assert.deepEqual(runMergeJob(unchecked, BOTH_ON), MERGE_STOPPED);
+  const unreported = without("Report disabled automation lanes");
+  assert.deepEqual(runMergeJob(unreported, { ...BOTH_ON, [ORG]: "false" }), {
+    ...MERGE_STOPPED,
+    status: "skipped",
+    reason: "",
+    note: "",
+  });
+});
 
 test("verify-trigger.yml starts no runner while a switch is off, once its caller leaves that to it", () => {
   const { jobs, on } = parseOnce(SOURCES[VERIFY_TRIGGER]);

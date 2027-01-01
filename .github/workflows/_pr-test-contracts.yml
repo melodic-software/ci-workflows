@@ -41,6 +41,12 @@ jobs:
             uses: $/.github/actions/gitleaks
             with:
               install-only: "true"
+          - name: Install zizmor for the audit of the public callers and the detector tests
+            id: zizmor
+            if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') }}
+            uses: $/.github/actions/zizmor
+            with:
+              install-only: "true"
           - name: Install the pinned PSScriptAnalyzer
             if: ${{ !contains(inputs.skipped, ',powershell,') }}
             run: pwsh -File .github/actions/psscriptanalyzer/Ensure-Pssa.ps1 -AnalyzerVersion "$(yq '.inputs.analyzer-version.default' .github/actions/psscriptanalyzer/action.yml)"
@@ -53,8 +59,7 @@ jobs:
             uses: $/.github/actions/install-subprocess-isolation
             with:
               budget-seconds: "240"
-      - name: Ensure Node for the embedded-script check
-        if: ${{ !contains(inputs.skipped, ',actionlint,') }}
+      - name: Ensure Node for the embedded-script check and the naming tests
         run: bash .github/actions/setup-pinned-node/ensure-node.sh
       - name: Build .NET contract fixture
         if: ${{ !contains(inputs.skipped, ',dotnet,') }}
@@ -100,15 +105,17 @@ jobs:
           - name: Reject action.yaml metadata (action.yml is enforced exclusively)
             if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
             uses: $/.github/actions/check-action-filename
-          - name: Check workflow and action naming
+          - name: Install the naming analyzer's dependencies for its tests
             if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
-            uses: $/.github/actions/check-workflow-naming
-          - name: Resolve zizmor config for this repository
+            env:
+              STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
+            run: node .github/actions/check-workflow-naming/install-deps.ts
+          - name: Resolve the zizmor config that this pull request changes
             id: zizmor-config
-            if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') && steps.standards.outputs.path != '' }}
+            if: ${{ github.event_name == 'pull_request' && !contains(inputs.skipped, ',zizmor-config,') }}
             uses: $/.github/actions/resolve-zizmor-config
             with:
-              caller-config: .github/zizmor.yaml
+              repository: ${{ github.repository }}
               standards-checkout: ${{ steps.standards.outputs.path }}
       - name: Verify .NET whitespace
         if: ${{ !contains(inputs.skipped, ',dotnet,') }}
@@ -167,8 +174,7 @@ jobs:
             env:
               REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
             run: bash .github/actions/check-machine-paths/check-machine-specific-paths.test.sh
-          - name: Audit this repository with the zizmor action
-            id: zizmor
+          - name: Audit this repository with the zizmor config that this pull request changes
             if: ${{ steps.zizmor-config.outputs.config != '' }}
             uses: $/.github/actions/zizmor
             with:

@@ -98,7 +98,7 @@ function exportPatch({ temp, runScript, setupOutputs }, baseSha) {
     GITHUB_OUTPUT: output,
     STAGE: "work-implementation",
     LEG_ID: "p01-primary",
-    RUN_ATTEMPT: "1",
+    GITHUB_RUN_ATTEMPT: "1",
     BASE_SHA: baseSha,
     SETUP_OUTPUTS: setupOutputs,
     STAGE_OUTCOME: "failure",
