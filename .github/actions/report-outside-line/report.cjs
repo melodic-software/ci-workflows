@@ -4,7 +4,7 @@ const fs = require("node:fs");
 
 const {
   labelsOf,
-  listOpen,
+  listOpenByBots,
   markerFor,
   run: reportFailure,
 } = require("../report-failure-issue/report.cjs");
@@ -147,7 +147,7 @@ async function run({ github, context, core, env = process.env }) {
   const outside = Map.groupBy(rows, (row) => row.group);
   const unfinished = new Set(unfinishedGroups);
   const repo = context.repo;
-  const issues = await listOpen(github, repo, labelsOf(env.LABELS ?? ""));
+  const issues = await listOpenByBots(github, repo, labelsOf(env.LABELS ?? ""));
   const report = (group, failed, body = "") =>
     reportFailure({
       github,

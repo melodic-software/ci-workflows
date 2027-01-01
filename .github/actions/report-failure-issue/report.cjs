@@ -37,26 +37,26 @@ function markerFor(id) {
   return `${MARKER_PREFIX} ${id} -->`;
 }
 
-async function listOpen(github, repo, labels) {
+async function listOpenByBots(github, repo, labels) {
   const issues = await github.paginate(github.rest.issues.listForRepo, {
     ...repo,
     state: "open",
     per_page: 100,
     ...(labels.length ? { labels: labels[0] } : {}),
   });
-  return issues.filter((i) => !i.pull_request);
+  return issues.filter((i) => !i.pull_request && i.user?.type === "Bot");
 }
 
 async function findMarked(github, repo, marker) {
-  const issues = await listOpen(github, repo, []);
-  return issues.filter((i) => i.user?.type === "Bot" && String(i.body ?? "").includes(marker));
+  const issues = await listOpenByBots(github, repo, []);
+  return issues.filter((i) => String(i.body ?? "").includes(marker));
 }
 
 async function findOpen(github, repo, marker, key, labels) {
-  const realIssues = await listOpen(github, repo, labels);
-  const byMarker = realIssues.filter((i) => String(i.body ?? "").includes(marker));
+  const issues = await listOpenByBots(github, repo, labels);
+  const byMarker = issues.filter((i) => String(i.body ?? "").includes(marker));
   if (byMarker.length > 0) return byMarker;
-  return realIssues.filter((i) => !String(i.body ?? "").includes(MARKER_PREFIX) && i.title === key);
+  return issues.filter((i) => !String(i.body ?? "").includes(MARKER_PREFIX) && i.title === key);
 }
 
 function sanitizeBodyMarkdown(text) {
@@ -167,4 +167,12 @@ async function runWithBudget({ github, context, core }) {
   return await run({ github, context, core });
 }
 
-module.exports = { findMarked, labelsOf, listOpen, markerFor, run, runWithBudget, trackFirst };
+module.exports = {
+  findMarked,
+  labelsOf,
+  listOpenByBots,
+  markerFor,
+  run,
+  runWithBudget,
+  trackFirst,
+};
