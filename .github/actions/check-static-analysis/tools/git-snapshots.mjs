@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 
-import { gitOutput, listChanges, listRepoEntries, withOwnIndex } from "./git-files.mjs";
+import { gitOutput, listChangesInIndex, listRepoEntries, withOwnIndex } from "./git-files.mjs";
 import { normalizeBaseBranchName, resolveDiffBaseRef, resolveGitBaseRef } from "./git-refs.mjs";
 
 export * from "./base-content.mjs";
@@ -103,7 +103,7 @@ export function createRepoSnapshot(
   const diffBaseRef = resolveDiffBaseRef(rootDir, resolvedBaseRef);
   const { entries, changes } = withOwnIndex(rootDir, newFilesList, (env) => ({
     entries: listRepoEntries(rootDir, env),
-    changes: listChanges(rootDir, diffBaseRef, env),
+    changes: listChangesInIndex(rootDir, diffBaseRef, env),
   }));
   const isSkipped = skipFolders(skippedFolders);
   const repoFiles = entries.repoFiles.filter((p) => !isSkipped(p));

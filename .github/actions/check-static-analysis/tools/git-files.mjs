@@ -111,7 +111,7 @@ export function withOwnIndex(rootDir, newFilesList, run) {
   });
 }
 
-export function listChanges(rootDir, diffBaseRef, env = process.env) {
+export function listChangesInIndex(rootDir, diffBaseRef, env) {
   const renames = new Map();
   if (!diffBaseRef) return { changedAll: null, renames };
   const args = ["diff", "--name-status", "--find-renames", "-z", diffBaseRef];
@@ -128,6 +128,9 @@ export function listChanges(rootDir, diffBaseRef, env = process.env) {
   }
   return { changedAll, renames };
 }
+
+export const listChanges = (rootDir, diffBaseRef) =>
+  withOwnIndex(rootDir, undefined, (env) => listChangesInIndex(rootDir, diffBaseRef, env));
 
 export function repoPrefix(rootDir) {
   const res = spawnSync("git", ["rev-parse", "--show-prefix"], { cwd: rootDir, encoding: "utf8" });
