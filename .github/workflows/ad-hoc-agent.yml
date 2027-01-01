@@ -12,7 +12,7 @@ on:
         type: string
         default: readonly
       task-instructions:
-        description: Optional bounded owner instructions (required when `capability` is `custom`). Passed strictly via env.
+        description: "Optional bounded owner instructions (required when `capability` is `custom`). Name an issue or a pull request of this repository (`#123`, `owner/repo#123` or its address) and do not copy its text: the agent gets its text, labels and comments as a file. Passed strictly via env."
         type: string
         default: ""
       issue-artifact-ref:
@@ -34,28 +34,20 @@ on:
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
-        required: false
       FALLBACK_AGENT_CREDENTIAL:
         description: Generic fallback agent credential.
-        required: false
       CLAUDE_CODE_OAUTH_TOKEN:
         description: Automations Claude OAuth token.
-        required: false
       CLAUDE_API_KEY:
         description: Metered Claude API key secret.
-        required: false
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token.
-        required: false
       CODEX_AUTH_JSON:
         description: Optional Codex OAuth auth.json secret for OpenAI Codex execution.
-        required: false
       OPENAI_API_KEY:
         description: Optional metered OpenAI API key secret (gated by METERED_API_KEYS_ENABLED).
-        required: false
       GEMINI_API_KEY:
         description: Optional metered Gemini API key secret (gated by METERED_API_KEYS_ENABLED).
-        required: false
     outputs:
       outcome:
         description: Outcome of the run (`changes-proposed`, `changes-unverified`, `changes-unfinished`, `clean`, `findings-reported`, `refused`, `skipped`, or `failed`). The README explains the values.
@@ -104,9 +96,7 @@ jobs:
   resolve-ad-hoc:
     name: Resolve Ad Hoc Context
     needs: verify-trigger
-    if: >-
-      ${{ needs.verify-trigger.outputs.proceed == 'true'
-      && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
+    if: ${{ needs.verify-trigger.outputs.proceed == 'true' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -120,7 +110,7 @@ jobs:
       can-publish: ${{ steps.prepare.outputs.can-publish || 'false' }}
       capability: ${{ steps.prepare.outputs.capability }}
       mode: ${{ steps.prepare.outputs.mode }}
-      hold: ${{ steps.prepare.outputs.hold || 'false' }}
+      hold: ${{ steps.named-issues.outputs.hold || steps.prepare.outputs.hold || 'false' }}
       base-branch: ${{ steps.prepare.outputs.base-branch }}
       head-sha: ${{ steps.prepare.outputs.head-sha }}
       target-branch: ${{ steps.prepare.outputs.target-branch }}
@@ -219,6 +209,15 @@ jobs:
           CONTEXT_DIR: ${{ runner.temp }}/ad-hoc-context
         with:
           operation: prepare
+          github-token: ${{ github.token }}
+
+      - name: Stage the issues and pull requests that the task names
+        id: named-issues
+        if: ${{ steps.prepare.outputs.should-run == 'true' }}
+        uses: $/.github/actions/collect-named-issues
+        with:
+          context-dir: ${{ steps.prepare.outputs.context-dir }}
+          closes-issue: ${{ steps.prepare.outputs.closes-issue }}
           github-token: ${{ github.token }}
 
       - name: Upload ad-hoc context artifact

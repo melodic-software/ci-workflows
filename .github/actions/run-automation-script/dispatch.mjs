@@ -1,3 +1,4 @@
+const adHoc = () => import("../../scripts/automation-ad-hoc-ops.mjs");
 const admission = () => import("../../scripts/automation-admission-ops.mjs");
 const architecture = () => import("../../scripts/automation-architecture-ops.mjs");
 const investigationFailure = () => import("../../scripts/automation-investigation-failure.mjs");
@@ -21,6 +22,7 @@ const workTriage = () => import("../../scripts/automation-work-triage-ops.mjs");
 const partitionedLeg = () => import("../../scripts/partitioned-leg-ops.mjs");
 
 export const OPERATIONS = Object.freeze({
+  "ad-hoc:stage-named-issues": async (runtime) => (await adHoc()).stageNamedIssues(runtime),
   "admission:fetch-state": async (runtime) => (await admission()).fetchAdmissionState(runtime),
   "admission:promote-admitted": async (runtime) =>
     (await admission()).promoteAdmittedWorkItems(runtime),

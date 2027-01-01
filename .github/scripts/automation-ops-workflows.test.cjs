@@ -555,7 +555,7 @@ test("ad-hoc-agent.yml supports pr mode, hold option via env, and FALLBACK_AGENT
   assert.equal(prepareStep.env.OPTIONS_JSON, `\${{ inputs.options-json }}`);
   assert.equal(
     wf.jobs["resolve-ad-hoc"].outputs.hold,
-    `\${{ steps.prepare.outputs.hold || 'false' }}`,
+    `\${{ steps.named-issues.outputs.hold || steps.prepare.outputs.hold || 'false' }}`,
   );
   assert.equal(publishStep.env.HOLD, `\${{ needs.resolve-ad-hoc.outputs.hold }}`);
   assert.equal(publishStep.env.ISSUE_ARTIFACT_REF, `\${{ inputs.issue-artifact-ref }}`);
