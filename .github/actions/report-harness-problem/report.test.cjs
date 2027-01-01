@@ -24,8 +24,8 @@ const EXPECTED_ISSUE = fs.readFileSync(path.join(__dirname, "expected-issue.md")
 
 const REPO_ROOT = path.join(__dirname, "../../..");
 
-function repository({ threshold = 2, existing = [] } = {}) {
-  const tracker = issueTracker(existing);
+function repository({ threshold = 2 } = {}) {
+  const tracker = issueTracker();
   const artifacts = [];
   tracker.client.github.rest.actions = {
     listArtifactsForRepo: async ({ name }) => ({
