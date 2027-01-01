@@ -240,7 +240,6 @@ async function stageReference({ reference, number, not_fetched: reason }, source
   }
 }
 
-/** Writes each issue and pull request that the task names to a file, and lists them in `context.json`. */
 export async function stageNamedIssues({ github, context, core, env = process.env }) {
   const contextFile = path.join(env.CONTEXT_DIR, "context.json");
   const envelope = JSON.parse(fs.readFileSync(contextFile, "utf8"));

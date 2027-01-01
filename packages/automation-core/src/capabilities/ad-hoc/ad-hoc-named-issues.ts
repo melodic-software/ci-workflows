@@ -13,7 +13,6 @@ const REFERENCE = new RegExp(
   "giu",
 );
 
-/** An issue or a pull request that the task names, as `context.json` lists it. */
 export type AdHocNamedIssue =
   | { readonly reference: string; readonly file: string; readonly missing?: string }
   | { readonly reference: string; readonly not_fetched: string };
@@ -22,7 +21,6 @@ export type NamedIssueReference =
   | { readonly reference: string; readonly number: number }
   | { readonly reference: string; readonly not_fetched: string };
 
-/** Lists what the texts name, each once and in order. Only the first five of this repository get a number to read. */
 export function findNamedIssues(
   texts: readonly string[],
   repository: string,

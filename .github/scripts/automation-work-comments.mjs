@@ -198,7 +198,6 @@ export function selectWorkContextComments(rawComments, corePkg, trustedList) {
   return boundContextComments(eligible, corePkg);
 }
 
-/** Like the work context, but keeps every comment of our own GitHub Apps, such as a review. */
 export function selectPullContextComments(rawComments, corePkg, trustedList) {
   const trusted = selectReporterContextComments(rawComments, null, corePkg, trustedList).filter(
     ({ body }) => corePkg.sanitizeBoundedWorkItemComment(body ?? "") !== "",
