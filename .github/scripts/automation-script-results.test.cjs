@@ -32,55 +32,50 @@ function recordingCore() {
   };
 }
 
-for (const [file, step] of [
-  ["automation-work-queue.mjs", "fetchCandidateQueue"],
-  ["automation-admission-ops.mjs", "fetchAdmissionState"],
-]) {
-  test(`${step} reserves a slot for each older active run and keeps them when a later read fails`, async () => {
-    const ops = await loadEsm(file);
-    const payloadFile = path.join(makeTemporaryDirectory("slots-"), "p.json");
-    const { core, messages } = recordingCore();
-    const broken = {
-      id: 3,
-      get run_attempt() {
-        throw new Error("unreadable run");
-      },
-    };
-    await ops[step]({
-      github: {
-        rest: {
-          pulls: { list: async () => ({ data: [] }) },
-          actions: {
-            getWorkflowRun: async () => ({ data: { workflow_id: 5 } }),
-            listWorkflowRuns: async () => ({
-              data: {
-                workflow_runs: [
-                  { id: 9, run_attempt: 1 },
-                  { id: 7, run_attempt: 1 },
-                  { id: 2, run_attempt: 1 },
-                  { id: 1, run_attempt: 2 },
-                  broken,
-                ],
-              },
-            }),
-            listWorkflowRunArtifacts: async ({ run_id }) => ({
-              data: { artifacts: [{ name: `automation-work-context-4${run_id}-1` }] },
-            }),
-          },
+test("fetchCandidateQueue reserves a slot for each older active run and keeps them when a later read fails", async () => {
+  const { fetchCandidateQueue } = await loadEsm("automation-work-queue.mjs");
+  const payloadFile = path.join(makeTemporaryDirectory("slots-"), "p.json");
+  const { core, messages } = recordingCore();
+  const broken = {
+    id: 3,
+    get run_attempt() {
+      throw new Error("unreadable run");
+    },
+  };
+  await fetchCandidateQueue({
+    github: {
+      rest: {
+        pulls: { list: async () => ({ data: [] }) },
+        actions: {
+          getWorkflowRun: async () => ({ data: { workflow_id: 5 } }),
+          listWorkflowRuns: async () => ({
+            data: {
+              workflow_runs: [
+                { id: 9, run_attempt: 1 },
+                { id: 7, run_attempt: 1 },
+                { id: 2, run_attempt: 1 },
+                { id: 1, run_attempt: 2 },
+                broken,
+              ],
+            },
+          }),
+          listWorkflowRunArtifacts: async ({ run_id }) => ({
+            data: { artifacts: [{ name: `automation-work-context-4${run_id}-1` }] },
+          }),
         },
-        graphql: async () => ({}),
       },
-      context: { repo: REPO, runId: 7 },
-      core,
-      env: { PAYLOAD_FILE: payloadFile, RUN_ATTEMPT: "1", STANDARDS_DIR },
-    });
-    assert.deepEqual(JSON.parse(fs.readFileSync(payloadFile, "utf8")).activeWork, [
-      { issueNumber: 42, slotId: "slot-1" },
-      { issueNumber: -1, slotId: "slot-2" },
-    ]);
-    assert.deepEqual(messages, ["Skipping active workflow-run CONWIP check: unreadable run"]);
+      graphql: async () => ({}),
+    },
+    context: { repo: REPO, runId: 7 },
+    core,
+    env: { PAYLOAD_FILE: payloadFile, RUN_ATTEMPT: "1", STANDARDS_DIR },
   });
-}
+  assert.deepEqual(JSON.parse(fs.readFileSync(payloadFile, "utf8")).activeWork, [
+    { issueNumber: 42, slotId: "slot-1" },
+    { issueNumber: -1, slotId: "slot-2" },
+  ]);
+  assert.deepEqual(messages, ["Skipping active workflow-run CONWIP check: unreadable run"]);
+});
 
 for (const [name, issue, blockedBy] of [
   ["an open", { number: 5, state: "open" }, 1],
@@ -88,10 +83,10 @@ for (const [name, issue, blockedBy] of [
   ["a mismatched closed", { number: 6, state: "closed" }, 1],
   ["an unreadable", null, 1],
 ]) {
-  test(`explicit admission counts ${name} issue named in the text`, async () => {
-    const { fetchAdmissionState } = await loadEsm("automation-admission-ops.mjs");
+  test(`the explicit work queue counts ${name} issue named in the text`, async () => {
+    const { fetchCandidateQueue } = await loadEsm("automation-work-queue.mjs");
     const payloadFile = path.join(makeTemporaryDirectory("deps-"), "p.json");
-    await fetchAdmissionState({
+    await fetchCandidateQueue({
       github: {
         rest: {
           pulls: { list: async () => ({ data: [] }) },
@@ -120,6 +115,7 @@ for (const [name, issue, blockedBy] of [
         IS_MANUAL_DISPATCH: "true",
         PAYLOAD_FILE: payloadFile,
         RUN_ATTEMPT: "1",
+        STANDARDS_DIR,
       },
     });
     const [candidate] = JSON.parse(fs.readFileSync(payloadFile, "utf8")).candidates;

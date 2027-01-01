@@ -3,10 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-import {
-  DEFAULT_WORK_STATUS_FIELD,
-  normalizeWorkSize,
-} from "#automation-core/capabilities/work-admission";
+import { normalizeWorkSize } from "#automation-core/capabilities/work-admission";
 import { normalizeBotBaseLogin, TRUSTED_ORG_BOT_BASE_LOGINS } from "#automation-core/code-hosting";
 
 import { isTrustedText, readIssueHold, requireTrustedList } from "./automation-issue-hold.mjs";
@@ -47,19 +44,10 @@ function matchOptionName(options, wanted) {
   return found ? String(found.name) : null;
 }
 
-function buildOrgFieldValues(
-  nodes,
-  data = {},
-  workStatus = "",
-  statusField = DEFAULT_WORK_STATUS_FIELD,
-) {
-  const statusKey = String(statusField || DEFAULT_WORK_STATUS_FIELD)
-    .trim()
-    .toLowerCase();
+function buildOrgFieldValues(nodes, data) {
   const normalizedSize =
     typeof data.size === "string" ? normalizeWorkSize(data.size) || data.size : "";
   const desired = {
-    [statusKey]: workStatus,
     priority: typeof data.priority === "string" ? data.priority : "",
     size: normalizedSize,
     complexity: typeof data.complexity === "string" ? data.complexity : "",
@@ -76,41 +64,21 @@ function buildOrgFieldValues(
   return values;
 }
 
-export async function fetchOrgIssueFieldNodes({ github, context }) {
+async function fetchOrgIssueFieldNodes({ github, context }) {
   const res = await withBoundedRetry(() =>
     github.graphql(ISSUE_FIELDS_QUERY, { owner: context.repo.owner, repo: context.repo.repo }),
   );
   return res?.repository?.issueFields?.nodes || [];
 }
 
-export async function applyOrgIssueFields({
-  github,
-  context,
-  core,
-  issueNumber,
-  data = {},
-  workStatus = "",
-  statusField = DEFAULT_WORK_STATUS_FIELD,
-  issueFieldNodes,
-  requireWorkStatusMatch = false,
-}) {
+export async function applyOrgIssueFields({ github, context, core, issueNumber, data }) {
   if (typeof github.graphql !== "function" || typeof github.request !== "function") {
-    return !requireWorkStatusMatch;
+    return true;
   }
   try {
-    const nodes = Array.isArray(issueFieldNodes)
-      ? issueFieldNodes
-      : await fetchOrgIssueFieldNodes({ github, context });
-    const values = buildOrgFieldValues(nodes, data, workStatus, statusField);
-    if (values.length === 0) {
-      if (requireWorkStatusMatch) {
-        core?.warning?.(
-          `Org issue field '${statusField}' with option '${workStatus}' not found; could not update #${issueNumber}.`,
-        );
-        return false;
-      }
-      return true;
-    }
+    const nodes = await fetchOrgIssueFieldNodes({ github, context });
+    const values = buildOrgFieldValues(nodes, data);
+    if (values.length === 0) return true;
     await withBoundedRetry(() =>
       github.request("POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values", {
         owner: context.repo.owner,
