@@ -102,7 +102,7 @@ const JOB_PERMISSIONS = {
   "ad-hoc-agent.yml:run-ad-hoc-agent": { contents: "read" },
   "ad-hoc-agent.yml:push-ad-hoc-draft": { contents: "read", "id-token": "write" },
   "ad-hoc-agent.yml:publish-ad-hoc-result": { contents: "read", "id-token": "write" },
-  "ad-hoc-agent.yml:report-outcome": { contents: "read" },
+  "ad-hoc-agent.yml:report-outcome": { contents: "read", issues: "write" },
   "review-pull-request.yml:resolve-pr-context": {
     actions: "read",
     checks: "read",
@@ -143,6 +143,7 @@ const JOB_PERMISSIONS = {
   "merge-pull-request.yml:merge-pull-request": { contents: "read", "id-token": "write" },
   "_execute-agent.yml:run-agent": { contents: "read" },
   "_report-ad-hoc-outcome.yml:report-ad-hoc-outcome": { contents: "read" },
+  "_report-ad-hoc-outcome.yml:report-unpublished": { contents: "read", issues: "write" },
 };
 
 const parsedFiles = new Map();
@@ -788,7 +789,6 @@ for (const [name, pushOutputs, status, requested = [{ id: "PRRT_1", reply: "Fixe
     assert.equal(run.outputs["unblock-status"], status);
     if (status === "needs-session") {
       assert.equal(run.outputs["escalation-label"], "needs-session");
-      assert.equal(run.outputs["needs-human-label"], "false");
     }
   });
 }

@@ -9,8 +9,17 @@ import { sanitizeProseLine } from "#automation-core/presentation";
 
 const AD_HOC_USER_AGENT = "melodic-ci-workflows-ad-hoc-agent";
 
+function parseObject(text) {
+  try {
+    return JSON.parse(text) ?? {};
+  } catch {
+    return {};
+  }
+}
+
 function startingIssueNumber(env) {
-  const { issueNumber } = parseClosesIssue(env.CLOSES_ISSUE);
+  const closesIssue = String(parseObject(env.OPTIONS_JSON)["closes-issue"] ?? "");
+  const { issueNumber } = parseClosesIssue(closesIssue);
   if (issueNumber !== undefined) return issueNumber;
   const repository = env.GITHUB_REPOSITORY ?? "";
   const { ref } = parseIssueArtifactRef(env.ISSUE_ARTIFACT_REF ?? "", repository);
@@ -48,8 +57,10 @@ function renderComment(result, env) {
     return `The ad-hoc ${run} found nothing to change, so it opened no pull request.`;
   }
   const { reason, nextStep } = unpublishedCause(result);
+  const baseBranch =
+    parseObject(env.RESULTS_JSON)["resolve-ad-hoc"]?.outputs?.["base-branch"] || "main";
   const change = result.branch
-    ? `[pushed branch](${repositoryUrl}/compare/${env.BASE_BRANCH || "main"}...${result.branch})`
+    ? `[pushed branch](${repositoryUrl}/compare/${baseBranch}...${result.branch})`
     : `If the run stored one, it is the patch artifact of the ${run}, until it expires.`;
   return [
     result.outcome

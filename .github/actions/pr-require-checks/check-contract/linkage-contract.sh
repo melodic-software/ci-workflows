@@ -3,7 +3,7 @@
 LINKAGE_MARKER='<!-- check-contract:linkage -->'
 
 evaluate_pr_linkage() {
-  local pr_author="$1" scratch_dir="$2" response_file="$3"
+  local pr_author="$1" scratch_dir="$2"
   linkage_result=pass
   linkage_errors=()
 
@@ -33,7 +33,7 @@ evaluate_pr_linkage() {
   fi
 
   # shellcheck disable=SC2310 # outside-limit: body_findings returns its own failure at each step.
-  if ! body_findings "$scratch_dir" "$response_file" >"${scratch_dir}/findings.txt"; then
+  if ! body_findings "$scratch_dir" >"${scratch_dir}/findings.txt"; then
     linkage_result=skipped
     linkage_unchecked=true
     if [[ "$LINKAGE_MODE" == enforce ]]; then

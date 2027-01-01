@@ -180,8 +180,8 @@ const PURE_LOCAL_SCRIPTS = new Set([PLANS_ONLY, "unblock:finalize-resolution", "
 const PICKS_WORK = ["allocate-wip-slots", "simplify-code", "tidy-code"];
 const RUNS_UNLESS_STAGE_IS_OFF = "publish-unblock";
 const REPORTS_WITHOUT_TOKEN = "report-outcome";
-const isReadOnly = ({ permissions, secrets }) =>
-  !secrets && JSON.stringify(permissions) === '{"contents":"read"}';
+const canOnlyReport = ({ permissions, secrets }) =>
+  !secrets && JSON.stringify(permissions) === '{"contents":"read","issues":"write"}';
 const isRequired = (condition, gate) => {
   const conjunction = condition.replaceAll(/&& \([^()]*\)/gu, "");
   return !conjunction.includes("||") && conjunction.includes(gate);
@@ -240,7 +240,7 @@ for (const [file, gates] of Object.entries(GATES)) {
     const ungated = jobNames
       .slice(resolverAt + 1)
       .filter((job) => job !== RUNS_UNLESS_STAGE_IS_OFF && !agentGatedJobNames.has(job))
-      .filter((job) => job !== REPORTS_WITHOUT_TOKEN || !isReadOnly(jobs[job]))
+      .filter((job) => job !== REPORTS_WITHOUT_TOKEN || !canOnlyReport(jobs[job]))
       .filter(
         (job) => !Object.values(gates.jobs).some((gate) => (jobs[job].if ?? "").includes(gate)),
       );
@@ -468,6 +468,6 @@ test("a disabled unblock stage is skipped: no round, no write token, no comment,
     },
   });
   assert.equal(outputs["should-post"], "false");
-  assert.equal(outputs["needs-human-label"], "false");
+  assert.equal(outputs["escalation-label"], "");
   assert.equal(outputs["round-marker"], "");
 });

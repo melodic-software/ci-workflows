@@ -37,8 +37,7 @@ set_pull_fixture() {
             author: {__typename: "User", login: "someone"},
             labels: ($labels | if . == "" then [] else split(",") end | {totalCount: length, nodes: map({name: .})}),
             comments: {totalCount: 0, nodes: []}
-          },
-          pullRequestTemplates: []
+          }
         } + (if $queue == null then {} else {mergeQueue: $queue} end))
       }
     }' >"$fixtures/${pull_key}.json"

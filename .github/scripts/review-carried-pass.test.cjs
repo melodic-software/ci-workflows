@@ -493,12 +493,20 @@ for (const [label, coverage] of [
   ["does not say that it was complete", { coverage_complete: undefined }],
   ["says that it was incomplete", { coverage_complete: false }],
 ]) {
-  test(`an earlier review that ${label} lends its pass to neither review`, async () => {
+  test(`an earlier review that ${label} lends its pass to the unchanged code parts only`, async () => {
     const review = await reviewAfter({ rewrite: (state) => ({ ...state, ...coverage }) });
     assert.equal(review.outputs["security-carried-forward"], "false");
-    assert.equal(review.outputs["code-carried-forward"], "false");
+    assert.equal(review.outputs["code-carried-forward"], "true");
   });
 }
+
+test("an earlier review that left a file unseen which is shown now is not used", async () => {
+  const unseen = {
+    coverage_complete: false,
+    unseen_files: [{ filename: "src/app.ts", reason: "cut" }],
+  };
+  await assertBothReviewsRun(await reviewAfter({ rewrite: (state) => ({ ...state, ...unseen }) }));
+});
 
 test("the reducer records whether every changed file was shown in full", async () => {
   const coverageOf = async (options) =>

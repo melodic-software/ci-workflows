@@ -26,18 +26,16 @@ const CHECK = ".github/actions/pr-require-checks/check-contract/body-findings.sh
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "pr-body-contract-"));
 after(() => fs.rmSync(temporary, { recursive: true, force: true }));
 
-const NO_TEMPLATE = "{}";
 const readRules = () => readTextRules(process.env.STANDARDS_DIR);
 
 function contractFindings(body) {
   const scratch = fs.mkdtempSync(path.join(temporary, "case-"));
   fs.writeFileSync(path.join(scratch, "title.txt"), "chore: fixture\n");
   fs.writeFileSync(path.join(scratch, "body.txt"), body);
-  fs.writeFileSync(path.join(scratch, "response.json"), NO_TEMPLATE);
   const script = `set -euo pipefail
     source "$1"
     resolved_standards_dir="\${REAL_STANDARDS_ROOT:-}"
-    body_findings "$2" "$2/response.json"`;
+    body_findings "$2"`;
   return execFileSync("bash", ["-c", script, "bash", path.join(ROOT, CHECK), scratch], {
     encoding: "utf8",
     env: {

@@ -85,7 +85,7 @@ jobs:
       actions: read
       contents: read
       id-token: write
-      issues: read
+      issues: write
       pull-requests: read
     uses: $/.github/workflows/ad-hoc-agent.yml
     with:
@@ -172,26 +172,3 @@ jobs:
         with:
           problem: ${{ toJSON(matrix.problem) }}
           settings: ${{ needs.collect-harness-problems.outputs.settings }}
-
-  report-unpublished:
-    name: Report Unpublished Run
-    needs: run-ad-hoc-agent
-    if: >-
-      ${{ !cancelled() && needs.run-ad-hoc-agent.result != 'skipped'
-      && (inputs.mode == 'draft-pr' || inputs.mode == 'pr') }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
-    timeout-minutes: 5
-    cache-mode: none
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - name: Comment on the issue and fail the run
-        uses: $/.github/actions/report-ad-hoc-unpublished
-        env:
-          CLOSES_ISSUE: ${{ inputs.closes_issue }}
-          ISSUE_ARTIFACT_REF: ${{ inputs.issue_artifact_ref }}
-          BASE_BRANCH: ${{ inputs.base_branch }}
-        with:
-          github-token: ${{ github.token }}
-          report-artifact: ${{ needs.run-ad-hoc-agent.outputs.report-artifact }}
