@@ -329,6 +329,7 @@ test("the partition selector passes the selected provider, matching model and cr
     { STAGE_OPTIONS_JSON: JSON.stringify({ ...opts, "block-outside-reads": true }) },
     { STAGE_OPTIONS_JSON: JSON.stringify({ ...opts, "tool-profile": "readonly-verify" }) },
     { STAGE_OPTIONS_JSON: JSON.stringify({ ...opts, "tool-profile": "readonly-research" }) },
+    { STAGE_OPTIONS_JSON: JSON.stringify({ ...opts, "tool-profile": "workspace-edit" }) },
   ]) {
     const skipped = runSelector(restricted, overrides);
     assert.equal(skipped.run, "false", JSON.stringify(overrides));

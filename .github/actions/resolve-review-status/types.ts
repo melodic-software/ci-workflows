@@ -40,9 +40,19 @@ export interface Verdict {
 }
 export interface RunApproval {
   state: string;
+  comment?: string | null;
   user: User | null;
   environments: { name: string }[];
 }
+interface ApprovalReader {
+  get: (route: string) => Promise<RunApproval[]>;
+  repository: string;
+  trustedPeople: ReadonlySet<number>;
+}
+export type AnswerRequest = ApprovalReader & { runId: string | number; environment: string };
+export type RejectionRequest = ApprovalReader & {
+  workflowRun: { id: number; path: string } | undefined;
+};
 export interface ApprovalAnswer {
   runId: string;
   result: string;

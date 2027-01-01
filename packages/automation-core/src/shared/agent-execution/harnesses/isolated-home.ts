@@ -15,6 +15,10 @@ import {
 import { assertSafeSyncOutPath, writeIsolatedOutputFile } from "../security.ts";
 import { removeFolder } from "./remove-folder.ts";
 
+export const MISSING_COMMAND_VARIABLES: Readonly<Record<string, string>> = Object.freeze({
+  npm_config_yes: "false",
+});
+
 export interface IsolatedHomeLayout {
   readonly rootDir: string;
   readonly homeDir: string;
@@ -61,6 +65,17 @@ export function assertSafeExtraEnv(extraEnv: Readonly<Record<string, string>> | 
   }
 }
 
+function shareGhExtensions(dataHomes: readonly string[]): void {
+  const toolsDir = (process.env.AUTOMATION_CHECK_TOOLS_DIR ?? "").trim();
+  const extensions = path.join(toolsDir, "share", "gh", "extensions");
+  if (!path.isAbsolute(toolsDir) || !fs.existsSync(extensions)) return;
+  for (const dataHome of dataHomes) {
+    const ghData = path.join(dataHome, "gh");
+    fs.mkdirSync(ghData, { recursive: true, mode: 0o700 });
+    fs.symlinkSync(extensions, path.join(ghData, "extensions"), "dir");
+  }
+}
+
 function removeOwnFiles(rootDir: string, ownFiles: readonly string[]): number {
   let left = 0;
   for (const file of ownFiles) {
@@ -101,6 +116,7 @@ export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayo
   for (const dir of [homeDir, xdgConfigHome, xdgDataHome]) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
+  shareGhExtensions([xdgDataHome, path.join(homeDir, ".local", "share")]);
 
   const createdFiles: string[] = [];
 
@@ -178,6 +194,7 @@ export function buildIsolatedDriverEnv(params: {
   env.XDG_CONFIG_HOME = params.layout.xdgConfigHome;
   env.XDG_DATA_HOME = params.layout.xdgDataHome;
   env.TRACEPARENT = params.invocation.traceparent;
+  Object.assign(env, MISSING_COMMAND_VARIABLES);
 
   applyCredentialToEnv(env, params.invocation.credential);
   Object.assign(env, params.driverVars);

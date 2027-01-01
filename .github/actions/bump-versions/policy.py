@@ -50,6 +50,11 @@ def cooldown_days(
     return int(days[change_class(current, candidate)])
 
 
+def dependencies_before(policy: dict[str, Any], now: dt.datetime) -> str:
+    """The upload time from which a package behind a raised tool is still too new."""
+    return (now - dt.timedelta(days=max(policy["cooldownDays"].values()))).isoformat()
+
+
 def in_line(
     current: tuple[int, ...], candidate: tuple[int, ...], line: str | None
 ) -> bool:
