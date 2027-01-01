@@ -28,17 +28,17 @@ test("merge-pull-request.yml preflight skips cleanly with a notice when broker-u
   assert.equal(brokerStep?.uses, "$/.github/actions/report-missing-merge-broker");
   assert.equal(
     brokerStep.if,
-    `\${{ steps.gate.outputs.enabled == 'true' && (steps.opts.outputs.broker-url == '' || steps.opts.outputs.broker-audience == '') }}`,
+    `\${{ steps.gate.outputs.proceed == 'true' && (steps.opts.outputs.broker-url == '' || steps.opts.outputs.broker-audience == '') }}`,
   );
   const mintStep = job.steps.find((s) => s.id === "mint");
   assert.equal(
     mintStep.if,
-    `\${{ steps.gate.outputs.enabled == 'true' && steps.broker.outputs.skip-status == '' }}`,
+    `\${{ steps.gate.outputs.proceed == 'true' && steps.broker.outputs.skip-status == '' }}`,
   );
   const reconcileStep = job.steps.find((s) => s.id === "reconcile");
   assert.equal(
     reconcileStep.if,
-    `\${{ steps.gate.outputs.enabled == 'true' && steps.broker.outputs.skip-status == '' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}`,
+    `\${{ steps.gate.outputs.proceed == 'true' && steps.broker.outputs.skip-status == '' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}`,
   );
 
   for (const [brokerUrl, brokerAudience, expectedReason] of [

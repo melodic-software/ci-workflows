@@ -80,6 +80,7 @@ function parseExcludePathsJson(raw) {
 }
 
 function resolvePushStatus(env, mode) {
+  if (env.PUSH_RESULT === "withheld") return "withheld";
   if (!isAdHocPrMode(mode) || env.FINAL_REPORT !== "true") return "not-applicable";
   if (env.PUSHED === "true") {
     const operation = (env.AD_HOC_OPERATION ?? "evaluate").trim();
@@ -101,18 +102,15 @@ function writeReportArtifacts({ reportDir, evaluation, patchFile, env }) {
   if (patchFile !== "" && env.PUSHED === "true") {
     copyFileSync(patchFile, path.join(reportDir, "changes.patch"));
   }
-  if (env.WRITE_SUMMARY === "true" && env.GITHUB_STEP_SUMMARY) {
+  if (env.FINAL_REPORT === "true" && env.GITHUB_STEP_SUMMARY) {
     appendFileSync(env.GITHUB_STEP_SUMMARY, `${evaluation.reportMarkdown}\n`);
   }
 }
 
+const TASK_RESULTS = { failed: "failure", "changes-unfinished": "failure", skipped: "skipped" };
+
 function buildBaseOutputs(evaluation, reportDir, title) {
-  const taskResult =
-    evaluation.outcome === "failed"
-      ? "failure"
-      : evaluation.outcome === "skipped"
-        ? "skipped"
-        : "success";
+  const taskResult = TASK_RESULTS[evaluation.outcome] ?? "success";
   const sanitizedProblems = sanitizeTelemetryHarnessProblems(evaluation.harnessProblems) ?? [];
   return {
     outcome: evaluation.outcome,
@@ -164,13 +162,17 @@ export function recordPublishFailure({ reportDir, evaluation, env, error }) {
 }
 
 export function evaluateReport({ env, capability, mode, hold }) {
-  const patchFile = findArtifact(env.PATCH_PATH, (file) => statSync(file).size > 0);
+  const stagingDir = (name) => path.join(env.RUNNER_TEMP ?? tmpdir(), name);
+  const patchFile = findArtifact(
+    env.PATCH_PATH ?? stagingDir("ad-hoc-patch"),
+    (file) => statSync(file).size > 0,
+  );
   const patchText = patchFile ? readFileSync(patchFile, "utf8") : "";
-  const reportDir = (
-    env.REPORT_DIR ?? path.join(env.RUNNER_TEMP ?? tmpdir(), "ad-hoc-report")
-  ).trim();
+  const reportDir = (env.REPORT_DIR ?? stagingDir("ad-hoc-report")).trim();
 
-  const rawOutput = readStructuredOutput(env.STRUCTURED_OUTPUT_PATH ?? "");
+  const rawOutput = readStructuredOutput(
+    env.STRUCTURED_OUTPUT_PATH ?? stagingDir("ad-hoc-structured"),
+  );
   const result = evaluateAdHocResult({
     capability,
     mode,
@@ -180,14 +182,15 @@ export function evaluateReport({ env, capability, mode, hold }) {
     patchText,
     excludePaths: parseExcludePathsJson(env.EXCLUDE_PATHS_JSON),
     agentOutcome: (env.AGENT_OUTCOME ?? "failure").trim(),
-    openPrLimitReached: env.OPEN_PR_LIMIT_REACHED === "true",
+    failureClass: (env.AGENT_FAILURE_CLASS ?? "").trim(),
+    maxTurns: (env.AGENT_MAX_TURNS ?? "").trim(),
     pushStatus: resolvePushStatus(env, mode),
   });
 
   const branch = env.PUSHED === "true" ? (env.TARGET_BRANCH ?? "") : "";
   const evaluation = { ...result, resultJson: { ...result.resultJson, branch } };
   writeReportArtifacts({ reportDir, evaluation, patchFile, env });
-  const title = evaluation.shouldPublishPr ? validatedPrTitle(rawOutput.pr_title, env) : "";
+  const title = evaluation.shouldPublishPr ? validatedPrTitle(rawOutput?.pr_title, env) : "";
   const baseOutputs = buildBaseOutputs(evaluation, reportDir, title);
   if (env.GITHUB_OUTPUT) {
     writeGithubOutputs(baseOutputs, env.GITHUB_OUTPUT);

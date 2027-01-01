@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Ad-Hoc Agent Output v1",
+  "title": "Ad-Hoc Agent Output v2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -8,10 +8,11 @@
     "capability",
     "mode",
     "summary",
+    "changes",
     "findings",
     "files_changed",
-    "verification_command",
-    "verification_passed",
+    "checks",
+    "remaining_work",
     "harness_problems"
   ],
   "properties": {
@@ -34,8 +35,15 @@
     },
     "summary": {
       "type": "string",
+      "description": "What this does and why, for a reader who does not know the task: at most three short paragraphs or a few bullets, in plain words, with line breaks between them. No headings, no list of files. Leave failed checks and open work to `checks` and `remaining_work`.",
       "minLength": 1,
-      "maxLength": 1200
+      "maxLength": 3000
+    },
+    "changes": {
+      "type": "array",
+      "description": "What behaves differently after the change, one plain sentence each. Do not list files. Empty when nothing changed.",
+      "maxItems": 10,
+      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
     },
     "pr_title": {
       "type": "string",
@@ -61,13 +69,30 @@
       "maxItems": 100,
       "items": { "type": "string", "minLength": 1, "maxLength": 256 }
     },
-    "verification_command": {
-      "type": "string",
-      "description": "Command actually run. If verification was not run, use an empty string and set verification_passed to false.",
-      "maxLength": 300
+    "checks": {
+      "type": "array",
+      "description": "Every check that the change or the task needs, also those that failed or could not run. A change needs at least one entry; without a change it may be empty.",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["command", "result", "detail"],
+        "properties": {
+          "command": { "type": "string", "minLength": 1, "maxLength": 300 },
+          "result": { "enum": ["passed", "failed", "not-run"] },
+          "detail": {
+            "type": "string",
+            "description": "failed: what failed, and whether it fails without the change too. not-run: the reason, worded to follow 'because'. passed: empty, or the count.",
+            "maxLength": 400
+          }
+        }
+      }
     },
-    "verification_passed": {
-      "type": "boolean"
+    "remaining_work": {
+      "type": "array",
+      "description": "What the task asks for and this change does not do, one point each. Empty when the task is done.",
+      "maxItems": 20,
+      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
     },
     "benchmark": {
       "type": "object",

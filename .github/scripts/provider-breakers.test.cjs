@@ -84,12 +84,14 @@ for (const file of LANES) {
     }
     const others = resolve({ OPENAI_PROVIDER_DISABLED: "true", GOOGLE_PROVIDER_DISABLED: "true" });
     assert.equal(others.output("stage-enabled"), unset.output("stage-enabled"));
+    assert.equal(others.output("kill-switch"), "");
   });
 
   test(`${file} does not start while its provider is off, and says why`, () => {
     for (const env of [{}, { AUTOMATION_WRITE_SUMMARY: "false" }]) {
       const { output, summary } = resolve({ ANTHROPIC_PROVIDER_DISABLED: "true", ...env });
       assert.equal(output("stage-enabled"), "false");
+      assert.equal(output("kill-switch"), KILL_SWITCH);
       assert.equal(output("investigation-enabled"), "false");
       assert.match(summary, /ANTHROPIC_PROVIDER_DISABLED/u);
     }
@@ -177,6 +179,9 @@ const PLANS_ONLY = "automation-investigation-plan-phases.sh";
 const PURE_LOCAL_SCRIPTS = new Set([PLANS_ONLY, "unblock:finalize-resolution", "work-triage:plan"]);
 const PICKS_WORK = ["allocate-wip-slots", "simplify-code", "tidy-code"];
 const RUNS_UNLESS_STAGE_IS_OFF = "publish-unblock";
+const REPORTS_WITHOUT_TOKEN = "report-outcome";
+const isReadOnly = ({ permissions, secrets }) =>
+  !secrets && JSON.stringify(permissions) === '{"contents":"read"}';
 const isRequired = (condition, gate) => !condition.includes("||") && condition.includes(gate);
 
 test("the gates cover every lane that runs an agent", () => {
@@ -224,6 +229,7 @@ for (const [file, gates] of Object.entries(GATES)) {
     const ungated = jobNames
       .slice(resolverAt + 1)
       .filter((job) => job !== RUNS_UNLESS_STAGE_IS_OFF && !agentGatedJobNames.has(job))
+      .filter((job) => job !== REPORTS_WITHOUT_TOKEN || !isReadOnly(jobs[job]))
       .filter(
         (job) => !Object.values(gates.jobs).some((gate) => (jobs[job].if ?? "").includes(gate)),
       );

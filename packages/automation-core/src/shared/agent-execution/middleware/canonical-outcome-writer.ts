@@ -67,11 +67,11 @@ function resolveFailureClassification(ctx: ExecutionContext): ExecutionVerdict {
   const resp = ctx.transportResponse;
   const atSubagentLimit = ctx.subagentLimitProblem !== undefined;
   const reachedTurnCap = ctx.parsedStream?.stopReasonHint === "max-turns" && !resp?.timedOut;
-  if (ctx.schemaValidationError !== undefined && !reachedTurnCap && !atSubagentLimit) {
-    return explicitFailure("error", "schema-invalid", "schema-invalid");
-  }
   if (ctx.policyViolations.length > 0) {
     return explicitFailure("fail", "policy-denied", "policy-blocked");
+  }
+  if (ctx.schemaValidationError !== undefined && !reachedTurnCap && !atSubagentLimit) {
+    return explicitFailure("error", "schema-invalid", "schema-invalid");
   }
   if (atSubagentLimit) return explicitFailure("error", "other", "budget-exhausted");
   if (reachedTurnCap) return explicitFailure("error", "max-turns", "max-turns");
