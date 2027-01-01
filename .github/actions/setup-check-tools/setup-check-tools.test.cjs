@@ -11,6 +11,7 @@ const { pathToFileURL } = require("node:url");
 const { commitFiles, git } = require("#scripts/git-fixtures.cjs");
 const { STANDARDS_ROOT } = require("#scripts/standards-checkout-fixture.cjs");
 const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs");
+const { needsAbility } = require("#scripts/test-abilities.cjs");
 const { parseWorkflow } = require("#scripts/workflow-yaml.cjs");
 
 const { withBwrap } = require("../install-agent-packages/checkout-fixture.cjs");
@@ -31,6 +32,7 @@ const INSTALL_HOOKS = `for hook in ${[...HOOKS_OF_A_COMMIT, ...OTHER_HOOKS].join
   echo hook >.git/hooks/$hook
 done
 `;
+const OFFLINE_PACKAGES = "Python and the packages of check-jsonschema";
 const REFUSED_HOOKS = ["The agent ran without: git-hooks"];
 
 const read = (...parts) => fs.readFileSync(path.join(...parts), "utf8");
@@ -140,6 +142,7 @@ test("a run gets every tool of the list in standards, or a written reason says w
   const { missing } = runWithoutNetwork();
   const installed = new Set(missing().map(bareName));
   installed.delete("the packages of standards");
+  installed.delete(OFFLINE_PACKAGES);
   const listed = listOfStandards();
   assert.ok(listed.size > 20 && installed.size > 20, `${listed.size} ${installed.size}`);
   assert.deepEqual(unexplained(listed, installed), []);
@@ -217,12 +220,14 @@ test("an installer that never starts is a problem too", () => {
   assert.equal(run("install.sh", ["tools"]).status, 0);
   assert.deepEqual(
     problems().map(({ summary }) => summary),
-    ["The agent ran without: the shared check tools, the packages of standards"],
+    [
+      `The agent ran without: the shared check tools, ${OFFLINE_PACKAGES}, the packages of standards`,
+    ],
   );
 });
 
 function runInstallerThatReports(missing, exitCode) {
-  const runner = makeRunner({ npm: "#!/bin/sh\n" });
+  const runner = makeRunner({ npm: "#!/bin/sh\n", uv: "#!/bin/sh\n" });
   const standards = path.join(runner.root, "standards");
   const installer = path.join(standards, CLOUD, "install-git-hook-tools.sh");
   fs.mkdirSync(path.dirname(installer), { recursive: true });
@@ -248,6 +253,86 @@ test("a tool that has no build for the machine is a notice and no problem, and a
   assert.deepEqual(runInstallerThatReports(`${withoutBuild}gh\tno network\n`, 1).summaries, [
     "The agent ran without: gh",
   ]);
+});
+
+test("Python or a package that uv finds only with a network is a problem of the run", () => {
+  const missingOffline = (uv) => {
+    const runner = makeRunner({ npm: "#!/bin/sh\n", ...(uv && { uv }) });
+    const standards = path.join(runner.root, "standards");
+    const installer = path.join(standards, CLOUD, "install-git-hook-tools.sh");
+    fs.mkdirSync(path.dirname(installer), { recursive: true });
+    fs.writeFileSync(installer, "exit 0\n");
+    runner.run("install.sh", ["tools"], { env: { STANDARDS_CHECKOUT: standards } });
+    return runner.missing();
+  };
+  assert.deepEqual(missingOffline("#!/bin/sh\n"), []);
+  for (const command of ["venv", "pip"]) {
+    const fails = `#!/bin/sh\n[ "$1 $UV_OFFLINE" != "${command} 1" ]\n`;
+    assert.deepEqual(missingOffline(fails), [OFFLINE_PACKAGES], command);
+  }
+  assert.deepEqual(missingOffline(undefined), [OFFLINE_PACKAGES], "no uv");
+});
+
+const CHECK_JSONSCHEMA = path.join(__dirname, "../check-jsonschema");
+const withUv = needsAbility("run uv", spawnSync("uv", ["--version"]).status === 0);
+
+test(
+  "an agent gets Python and the packages of check-jsonschema without a network",
+  withUv,
+  async (t) => {
+    const { createIsolatedHomeLayout } = await import("#automation-core/agent-execution");
+    const { default: pin } = parseWorkflow(read(CHECK_JSONSCHEMA, "action.yml")).inputs[
+      "python-version"
+    ];
+    const root = makeTemporaryDirectory("offline-python-");
+    const createVenv = (env) =>
+      spawnSync(
+        "bash",
+        [path.join(CHECK_JSONSCHEMA, "create-venv.sh"), fs.mkdtempSync(path.join(root, "venv-"))],
+        { encoding: "utf8", env: { UV_MANAGED_PYTHON: "1", UV_PYTHON: pin, ...env } },
+      );
+    const offline = (tools) => {
+      process.env.AUTOMATION_CHECK_TOOLS_DIR = tools;
+      const { homeDir: HOME, xdgDataHome: XDG_DATA_HOME } = createIsolatedHomeLayout(root);
+      const env = { PATH: process.env.PATH, HOME, UV_OFFLINE: "1" };
+      return [createVenv(env), createVenv({ ...env, XDG_DATA_HOME })];
+    };
+    const { AUTOMATION_CHECK_TOOLS_DIR: saved } = process.env;
+    t.after(() => {
+      if (saved === undefined) delete process.env.AUTOMATION_CHECK_TOOLS_DIR;
+      else process.env.AUTOMATION_CHECK_TOOLS_DIR = saved;
+    });
+
+    const tools = path.join(root, "check-tools");
+    const { UV_CACHE_DIR: _, UV_PYTHON_INSTALL_DIR: __, ...job } = process.env;
+    const online = createVenv({
+      ...job,
+      HOME: path.join(tools, "home"),
+      UV_PYTHON: pin,
+      XDG_DATA_HOME: path.join(tools, "share"),
+    });
+    assert.equal(online.status, 0, online.stderr);
+    for (const { status, stderr } of offline(tools)) assert.equal(status, 0, stderr);
+
+    for (const folder of ["share/uv", "home/.cache/uv"]) {
+      const incomplete = fs.mkdtempSync(path.join(root, "incomplete-"));
+      fs.cpSync(tools, incomplete, { recursive: true, verbatimSymlinks: true });
+      fs.rmSync(path.join(incomplete, folder), { recursive: true });
+      for (const { status } of offline(incomplete)) assert.equal(status, 1, folder);
+    }
+  },
+);
+
+test("the run of an agent prepares the Python version that check-jsonschema asks for", () => {
+  const { default: pin } = parseWorkflow(read(CHECK_JSONSCHEMA, "action.yml")).inputs[
+    "python-version"
+  ];
+  const workflow = read(__dirname, "../../workflows/_execute-agent.yml");
+  const { steps } = parseWorkflow(workflow).jobs["run-agent"];
+  const versions = steps.flatMap(({ uses = "", with: inputs }) =>
+    uses.endsWith("/setup-uv") ? [inputs["python-version"]] : [],
+  );
+  assert.deepEqual(versions, [pin]);
 });
 
 test("text that a pull request controls cannot give the runner a command", withBwrap, () => {

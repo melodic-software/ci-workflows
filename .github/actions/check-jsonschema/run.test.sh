@@ -16,7 +16,8 @@ mkdir -p "$shim_dir"
 cat >"$shim_dir/uv" <<'SHIM'
 #!/usr/bin/env bash
 if [[ "$1" == pip ]]; then
-  printf '%s\n' "$*" >"$INSTALL_LOG"
+  printf '%s %s\n' "${UV_OFFLINE:-0}" "$*" >>"$INSTALL_LOG"
+  [[ "${NEEDS_NETWORK:-}" != true || "${UV_OFFLINE:-0}" == 0 ]] || exit 1
   exit "${INSTALL_STATUS:-0}"
 fi
 venv="${!#}"
@@ -86,6 +87,22 @@ else
   echo "FAIL installs the lock file with its hashes: uv got '$(cat "$install_log")'"
   failures=$((failures + 1))
 fi
+
+expect_installs() {
+  local name="$1" expected="$2" got
+  shift 2
+  : >"$install_log"
+  "${clean_env[@]}" "$@" FILES="$target_file" bash "$script_dir/run.sh" >/dev/null 2>&1
+  got="$(sed 's/^1 .*/offline/; s/^0 .*/online/' "$install_log" | paste -sd ' ')"
+  if [[ "$got" == "$expected" ]]; then
+    echo "ok $name"
+  else
+    echo "FAIL $name: got '$got', expected '$expected'"
+    failures=$((failures + 1))
+  fi
+}
+expect_installs "packages in the cache need no network, however old the cache is" "offline"
+expect_installs "packages that are not in the cache are downloaded" "offline online" NEEDS_NETWORK=true
 
 : >"$args_log"
 rc=0

@@ -238,7 +238,12 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
   let capturedHome = "";
   let capturedSettings: Record<string, unknown> = {};
 
-  await withEnv({ CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-supersecret-value-123456" }, async () => {
+  const env = {
+    CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-supersecret-value-123456",
+    GITHUB_ACTIONS: undefined,
+    RUNNER_TEMP: undefined,
+  };
+  await withEnv(env, async () => {
     const promptPath = path.join(tmp, "prompt.md");
     const schemaPath = path.join(tmp, "schema.json");
     const outputDir = path.join(tmp, "out");
