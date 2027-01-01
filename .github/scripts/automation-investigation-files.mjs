@@ -4,8 +4,6 @@ import process from "node:process";
 
 const PLAIN_LANGUAGE = /^(?!(?:mermaid|geojson|topojson|stl)$)[\w+#.-]+$/iu;
 
-// Why: a report must load nothing and hide no address, because a hostile page can shape it.
-// It changes code too, because skipping code needs a parser, which hostile text can fool.
 function toPlainReport(text) {
   return String(text ?? "")
     .replace(/<(https?:\/\/[^\s<>]+)>/giu, "$1")

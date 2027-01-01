@@ -22,7 +22,7 @@ inputs:
 
 outputs:
   work-status:
-    description: Effective work status (`ready`, `already-fixed`, `needs-human`, or `skipped`).
+    description: Effective work status (`ready`, `already-fixed`, `needs-human`, `harness-problem`, or `skipped`).
     value: ${{ steps.publish.outputs.work-status }}
   pr-number:
     description: Opened or updated pull request number, or empty.

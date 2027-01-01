@@ -13,7 +13,13 @@ const execFileAsync = promisify(execFile);
 import gitFixtures from "../../scripts/git-fixtures.cjs";
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 import { makeBiomeStandards } from "./biome-fixture.mjs";
-import { initFixtureRepo, runProbe, writePinnedTool, writeStandards } from "./git-fixture.mjs";
+import {
+  initFixtureRepo,
+  runProbe,
+  withTool,
+  writePinnedTool,
+  writeStandards,
+} from "./git-fixture.mjs";
 import {
   parseRequestedTools,
   resolveGitBaseRef,
@@ -151,54 +157,66 @@ test("biome base scan resolves config includes, extends and sibling imports like
   }
 });
 
-test("ruff base scan uses the unstaged working-tree config like the head scan", () => {
-  const { dir } = initFixtureRepo({
-    "ruff.toml": '[lint]\nselect = ["E"]\n',
-    "scripts/app.py": "import os\n",
-  });
-  try {
-    fs.writeFileSync(path.join(dir, "ruff.toml"), '[lint]\nselect = ["E", "F"]\n');
-    fs.writeFileSync(path.join(dir, "scripts", "app.py"), "import os\n\nX = 1\n");
-    const result = runStaticAnalysisCheck({
-      tool: "ruff",
-      rootDir: dir,
-      mode: "auto",
-      baseRef: "HEAD",
+test(
+  "ruff base scan uses the unstaged working-tree config like the head scan",
+  withTool("ruff"),
+  () => {
+    const { dir } = initFixtureRepo({
+      "ruff.toml": '[lint]\nselect = ["E"]\n',
+      "scripts/app.py": "import os\n",
     });
-    assert.equal(result.ok, true);
-    assert.equal(result.blockingFindings.length, 0);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
+    try {
+      fs.writeFileSync(path.join(dir, "ruff.toml"), '[lint]\nselect = ["E", "F"]\n');
+      fs.writeFileSync(path.join(dir, "scripts", "app.py"), "import os\n\nX = 1\n");
+      const result = runStaticAnalysisCheck({
+        tool: "ruff",
+        rootDir: dir,
+        mode: "auto",
+        baseRef: "HEAD",
+      });
+      assert.equal(result.ok, true);
+      assert.equal(result.blockingFindings.length, 0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
 
-test("ruff base scan resolves a config that extends an ignored generated file", () => {
-  const { dir, gitEnv } = initFixtureRepo({
-    ".gitignore": "generated/\n",
-    "ruff.toml": 'extend = "generated/ruff-base.toml"\n',
-    "generated/ruff-base.toml": '[lint]\nselect = ["F"]\n',
-    "scripts/app.py": "import os\n",
-  });
-  const appPath = path.join(dir, "scripts", "app.py");
-  try {
-    const tracked = execFileSync("git", ["ls-files"], { cwd: dir, env: gitEnv, encoding: "utf8" });
-    assert.doesNotMatch(tracked, /generated\//u);
-    fs.writeFileSync(appPath, "import os\n\nX = 1\n");
-    const result = runStaticAnalysisCheck({
-      tool: "ruff",
-      rootDir: dir,
-      mode: "auto",
-      baseRef: "HEAD",
+test(
+  "ruff base scan resolves a config that extends an ignored generated file",
+  withTool("ruff"),
+  () => {
+    const { dir, gitEnv } = initFixtureRepo({
+      ".gitignore": "generated/\n",
+      "ruff.toml": 'extend = "generated/ruff-base.toml"\n',
+      "generated/ruff-base.toml": '[lint]\nselect = ["F"]\n',
+      "scripts/app.py": "import os\n",
     });
-    assert.equal(result.ok, true);
-    assert.equal(result.blockingFindings.length, 0);
-    assert.equal(fs.readFileSync(appPath, "utf8"), "import os\n\nX = 1\n");
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
+    const appPath = path.join(dir, "scripts", "app.py");
+    try {
+      const tracked = execFileSync("git", ["ls-files"], {
+        cwd: dir,
+        env: gitEnv,
+        encoding: "utf8",
+      });
+      assert.doesNotMatch(tracked, /generated\//u);
+      fs.writeFileSync(appPath, "import os\n\nX = 1\n");
+      const result = runStaticAnalysisCheck({
+        tool: "ruff",
+        rootDir: dir,
+        mode: "auto",
+        baseRef: "HEAD",
+      });
+      assert.equal(result.ok, true);
+      assert.equal(result.blockingFindings.length, 0);
+      assert.equal(fs.readFileSync(appPath, "utf8"), "import os\n\nX = 1\n");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
 
-test("ruff enforces a shrinking ratchet on changed Python files", () => {
+test("ruff enforces a shrinking ratchet on changed Python files", withTool("ruff"), () => {
   const { dir, gitEnv } = initFixtureRepo({
     "scripts/legacy.py": "import os\n\ndef keep():\n    return 1\n",
   });
@@ -231,7 +249,7 @@ test("ruff enforces a shrinking ratchet on changed Python files", () => {
   }
 });
 
-test("ruff reads .github and names that only resemble a skipped folder", (t) => {
+test("ruff reads .github and names that only resemble a skipped folder", withTool("ruff"), (t) => {
   const { dir } = initFixtureRepo({
     ".github/scripts/tool.py": "import os\n",
     "scripts/vendor_list.py": "import os\n",
@@ -587,97 +605,107 @@ test("biome resolves a new test file's imports from the dependencies of the pack
   }
 });
 
-test("runStaticAnalysisBatch absorbs automation.json staticAnalysis config and detectResults skips", () => {
-  const { dir } = initFixtureRepo({
-    "README.md": "# fixture\n",
-    Dockerfile: "FROM alpine:3.20\n",
-    "app.py": "x = 1\n",
-    "cfg.yaml": "a: 1\n",
-    "cfg.toml": "a = 1\n",
-    "automation.json": JSON.stringify({
-      schemaVersion: 1,
-      checks: {
-        staticAnalysis: {
-          mode: "advisory",
-          tools: { ty: { enabled: false }, tombi: { mode: "enforcing" } },
+test(
+  "runStaticAnalysisBatch absorbs automation.json staticAnalysis config and detectResults skips",
+  withTool("yamllint"),
+  () => {
+    const { dir } = initFixtureRepo({
+      "README.md": "# fixture\n",
+      Dockerfile: "FROM alpine:3.20\n",
+      "app.py": "x = 1\n",
+      "cfg.yaml": "a: 1\n",
+      "cfg.toml": "a = 1\n",
+      "automation.json": JSON.stringify({
+        schemaVersion: 1,
+        checks: {
+          staticAnalysis: {
+            mode: "advisory",
+            tools: { ty: { enabled: false }, tombi: { mode: "enforcing" } },
+          },
         },
-      },
-    }),
-  });
-  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-batch-std-"));
-  writeStandards(standardsDir, { ".yamllint.yaml": "rules: {}\n" });
-  try {
-    const batch = runStaticAnalysisBatch({
-      tools: ["ty", "hadolint", "yamllint", "tombi"],
-      rootDir: dir,
-      standardsDir,
-      configPath: "automation.json",
-      detectResults: JSON.stringify({ hadolint: "false" }),
-    });
-    assert.equal(batch.ok, true);
-    assert.deepEqual(batch.orderedTools, ["yamllint", "tombi"]);
-    assert.equal(batch.resultsByTool.ty, undefined);
-    assert.equal(batch.resultsByTool.hadolint, undefined);
-    assert.equal(batch.resultsByTool.yamllint.mode, "advisory");
-    assert.equal(batch.resultsByTool.tombi.mode, "enforcing");
-
-    const allSkipped = runStaticAnalysisBatch({
-      tools: ["ty", "hadolint"],
-      rootDir: dir,
-      configPath: "automation.json",
-      detectResults: JSON.stringify({ hadolint: "false" }),
-    });
-    assert.equal(allSkipped.ok, true);
-    assert.deepEqual(allSkipped.orderedTools, []);
-
-    const probeText = runProbe(dir, {
-      TOOLS_LIST: "biome,ruff,ty,hadolint,yamllint,tombi",
-      CONFIG_PATH: "automation.json",
-      DETECT_RESULTS: JSON.stringify({
-        biome: "false",
-        ruff: "false",
-        hadolint: "false",
-        yamllint: "false",
-        tombi: "false",
       }),
     });
-    assert.match(probeText, /^needs-standards=false$/mu);
-    assert.match(probeText, /^needs-uv=false$/mu);
-    assert.match(probeText, /^needs-golangci=false$/mu);
-    assert.match(probeText, /^needs-hadolint=false$/mu);
+    const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-batch-std-"));
+    writeStandards(standardsDir, { ".yamllint.yaml": "rules: {}\n" });
+    const bin = makeTemporaryDirectory("sa-batch-bin-");
+    for (const tool of ["ty", "tombi"]) {
+      writePinnedTool(bin, tool, "#!/usr/bin/env bash\nexit 0\n");
+    }
+    const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+    try {
+      const batch = runStaticAnalysisBatch({
+        tools: ["ty", "hadolint", "yamllint", "tombi"],
+        env,
+        rootDir: dir,
+        standardsDir,
+        configPath: "automation.json",
+        detectResults: JSON.stringify({ hadolint: "false" }),
+      });
+      assert.equal(batch.ok, true);
+      assert.deepEqual(batch.orderedTools, ["yamllint", "tombi"]);
+      assert.equal(batch.resultsByTool.ty, undefined);
+      assert.equal(batch.resultsByTool.hadolint, undefined);
+      assert.equal(batch.resultsByTool.yamllint.mode, "advisory");
+      assert.equal(batch.resultsByTool.tombi.mode, "enforcing");
 
-    const overrideText = runProbe(dir, {
-      TOOLS_LIST: "ty,hadolint,yamllint,tombi",
-      CONFIG_PATH: "automation.json",
-      OPTIONS_JSON: JSON.stringify({
-        "ty-enabled": "true",
-        "hadolint-enabled": "false",
-        "yamllint-enabled": "false",
-        "tombi-enabled": "false",
-      }),
-    });
-    assert.match(overrideText, /^needs-standards=true$/mu);
+      const allSkipped = runStaticAnalysisBatch({
+        tools: ["ty", "hadolint"],
+        rootDir: dir,
+        configPath: "automation.json",
+        detectResults: JSON.stringify({ hadolint: "false" }),
+      });
+      assert.equal(allSkipped.ok, true);
+      assert.deepEqual(allSkipped.orderedTools, []);
 
-    const cliOut = path.join(dir, "cli-out");
-    fs.writeFileSync(cliOut, "", "utf8");
-    execFileSync(process.execPath, [RUN_SCRIPT], {
-      cwd: dir,
-      env: {
-        ...process.env,
-        STATIC_ANALYSIS_TOOL: "ty",
-        ROOT_DIR: dir,
+      const probeText = runProbe(dir, {
+        TOOLS_LIST: "biome,ruff,ty,hadolint,yamllint,tombi",
         CONFIG_PATH: "automation.json",
-        GITHUB_OUTPUT: cliOut,
-        OPTIONS_JSON: JSON.stringify({ "ty-enabled": "true" }),
-      },
-    });
-    const cliText = fs.readFileSync(cliOut, "utf8");
-    assert.match(cliText, /^ty-outcome=success$/mu);
-  } finally {
-    fs.rmSync(standardsDir, { recursive: true, force: true });
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
+        DETECT_RESULTS: JSON.stringify({
+          biome: "false",
+          ruff: "false",
+          hadolint: "false",
+          yamllint: "false",
+          tombi: "false",
+        }),
+      });
+      assert.match(probeText, /^needs-standards=false$/mu);
+      assert.match(probeText, /^needs-uv=false$/mu);
+      assert.match(probeText, /^needs-golangci=false$/mu);
+      assert.match(probeText, /^needs-hadolint=false$/mu);
+
+      const overrideText = runProbe(dir, {
+        TOOLS_LIST: "ty,hadolint,yamllint,tombi",
+        CONFIG_PATH: "automation.json",
+        OPTIONS_JSON: JSON.stringify({
+          "ty-enabled": "true",
+          "hadolint-enabled": "false",
+          "yamllint-enabled": "false",
+          "tombi-enabled": "false",
+        }),
+      });
+      assert.match(overrideText, /^needs-standards=true$/mu);
+
+      const cliOut = path.join(dir, "cli-out");
+      fs.writeFileSync(cliOut, "", "utf8");
+      execFileSync(process.execPath, [RUN_SCRIPT], {
+        cwd: dir,
+        env: {
+          ...env,
+          STATIC_ANALYSIS_TOOL: "ty",
+          ROOT_DIR: dir,
+          CONFIG_PATH: "automation.json",
+          GITHUB_OUTPUT: cliOut,
+          OPTIONS_JSON: JSON.stringify({ "ty-enabled": "true" }),
+        },
+      });
+      const cliText = fs.readFileSync(cliOut, "utf8");
+      assert.match(cliText, /^ty-outcome=success$/mu);
+    } finally {
+      fs.rmSync(standardsDir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
 
 test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod exists, and go is missing", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-probe-go-"));

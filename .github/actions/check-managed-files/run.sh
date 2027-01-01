@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Why: `wait "$!"` after `< <(...)` sometimes loses the status of a command that already ended.
 shopt -s lastpipe
 
 head_files_token="${HEAD_FILES_TOKEN:-}"

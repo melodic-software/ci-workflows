@@ -10,7 +10,7 @@ const { pathToFileURL } = require("node:url");
 const { evaluate, evaluateTemplate } = require("./actions-expression.cjs");
 const { NO_GIT_CONFIG, commitFiles, git } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
+const { LISTED_PERSON, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 async function loadEsm(relPath) {
@@ -138,6 +138,9 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
     },
     graphql: async () => ({
       repository: {
+        issue: {
+          timelineItems: { nodes: [{ label: { name: "run:implement" }, actor: LISTED_PERSON }] },
+        },
         issues: {
           pageInfo: { hasNextPage: false, endCursor: null },
           nodes: [readyIssue(101), readyIssue(102), readyIssue(103, [{ name: "priority: high" }])],
@@ -662,6 +665,9 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
   assert.equal(resolvesPr({}), false, "an explicit pull request needs no resolve-pr runner");
   assert.equal(resolvesPr({ prNumber: "", runEvent: "workflow_run" }), true);
   assert.equal(resolvesPr({ prNumber: "", runEvent: "workflow_run", vars: {} }), false);
+  assert.equal(resolvesPr({ prNumber: "", runEvent: "merge_group" }), true);
+  assert.equal(resolvesPr({ prNumber: "", runEvent: "merge_group", vars: {} }), false);
+  assert.equal(resolvesPr({ prNumber: "", runEvent: "pull_request" }), false);
   assert.equal(
     resolvesPr({ prNumber: "", eventName: "workflow_dispatch", proceed: "true" }),
     false,
@@ -761,6 +767,53 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
   ]) {
     assert.equal(read(file).jobs[jobId].permissions["pull-requests"], "read", `${file} ${jobId}`);
   }
+});
+
+test("unblock-pull-request.yml hands the failed test merge and its base commit from the resolver to the collector", () => {
+  const read = (file) =>
+    parseWorkflow(fs.readFileSync(path.join(__dirname, "../workflows", file), "utf8"));
+  const collected = (resolved, options) => {
+    const resolver = read("_unblock-resolve-pr.yml");
+    const action = read("../actions/run-automation-script/action.yml");
+    const scriptStep = action.runs.steps.find(({ uses }) =>
+      uses?.startsWith("actions/github-script@"),
+    );
+    const actionOutputs = Object.fromEntries(
+      Object.entries(action.outputs).map(([name, { value }]) => [
+        name,
+        evaluateTemplate(value, { steps: { [scriptStep.id]: { outputs: resolved } } }),
+      ]),
+    );
+    const jobOutputs = Object.fromEntries(
+      Object.entries(resolver.jobs.resolve.outputs).map(([name, template]) => [
+        name,
+        evaluateTemplate(template, { steps: { "resolve-pr": { outputs: actionOutputs } } }),
+      ]),
+    );
+    const outputs = Object.fromEntries(
+      Object.entries(resolver.on.workflow_call.outputs).map(([name, { value }]) => [
+        name,
+        evaluateTemplate(value, { jobs: { resolve: { result: "success", outputs: jobOutputs } } }),
+      ]),
+    );
+    const steps = read("unblock-pull-request.yml").jobs["resolve-unblock"].steps;
+    const template = steps.find(({ id }) => id === "collect").with["options-json"];
+    const payload = evaluate(template, {
+      needs: { "resolve-pr": { outputs } },
+      steps: { config: { outputs: {} }, opts: { outputs: options } },
+    });
+    const { "failed-head-sha": failed, "merge-group-base-sha": base } = JSON.parse(payload);
+    return { failed, base };
+  };
+  const resolved = { "pr-number": "255", "head-sha": "queue", "merge-group-base-sha": "base" };
+  assert.deepEqual(collected(resolved, { "failed-head-sha": "queue" }), {
+    failed: "queue",
+    base: "base",
+  });
+  assert.deepEqual(
+    collected({}, { "failed-head-sha": "given", "merge-group-base-sha": "given-base" }),
+    { failed: "given", base: "given-base" },
+  );
 });
 
 test("admit-work-items.yml keeps issues: read and promotes admitted items", () => {

@@ -8,6 +8,7 @@ const { test } = require("node:test");
 
 const { evaluate, evaluateTemplate, readAssignments } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 const { tiers } = require("../actions/reconcile-ci-budget-failover/runner-tiers.json");
 
@@ -455,7 +456,7 @@ test("ad-hoc-agent.yml enforces verify-trigger without raw options-json, default
   }
 
   for (const job of Object.values(wf.jobs)) {
-    for (const step of job.steps ?? []) {
+    for (const step of flattenSteps(job.steps)) {
       if (typeof step.run === "string") {
         assert.doesNotMatch(
           step.run,

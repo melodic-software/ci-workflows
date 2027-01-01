@@ -368,6 +368,20 @@ test("telemetry that would push the artifact past the puller's size limit is lef
   assert.equal(fs.existsSync(entry), true, "under the limit");
 });
 
+test("a full artifact stays under the puller's 64 MiB with room for its ZIP framing", () => {
+  const { dir, recipient, transcript, otel } = sealedLeg();
+  const mib = 1024 * 1024;
+  for (const [transcriptBytes, isSealed] of [
+    [63 * mib, false],
+    [62 * mib, true],
+  ]) {
+    fs.truncateSync(transcript, transcriptBytes);
+    const result = runTelemetry(dir, { key: recipient.line, file: otel });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(result.output !== "", isSealed, `${transcriptBytes} bytes`);
+  }
+});
+
 test("telemetry steps run only after the transcript sealed, and neither can fail the action", () => {
   const steps = Object.fromEntries(ACTION.runs.steps.map((s) => [s.id, s]));
   const scan = steps["scan-otel"];

@@ -37,6 +37,21 @@ const detectStep = (filters) => `  detect-changes:
           filters: |
 ${indent(filters, 12)}`;
 
+const detectAction = "melodic-software/ci-workflows/.github/actions/detect-changes@main";
+
+const filterStep = (filters) => `- uses: ${detectAction}
+  with:
+    filters: |
+${indent(filters, 6)}`;
+
+const parallelGroup = (...steps) => `- parallel:
+${indent(steps.join(""), 4)}`;
+
+const stepsJob = (...steps) => `  detect-changes:
+    runs-on: ubuntu-slim
+    steps:
+${indent(steps.join(""), 6)}`;
+
 const callerWorkflow = (...jobs) => `name: PR\n\njobs:\n${jobs.join("\n")}`;
 
 function repository(files, workflow = callerWorkflow(reusableCall(FILTERS))) {
@@ -180,6 +195,33 @@ test("a detect-changes step declares groups too, and each declaration is checked
   assert.equal(check(covered).status, 0);
   const uncovered = repository(files, callerWorkflow(detectStep(wide), reusableCall(FILTERS)));
   assertFails(check(uncovered), /job `pr-run-checks`: .* does not cover all of tools\/\*\*,/u);
+});
+
+test("a filter step in a parallel group declares groups", () => {
+  const files = ["src/a.js", "tools/run.sh"];
+  const wide = FILTERS.replace("manifests:", "  tools/**\nmanifests:");
+  const grouped = (filters) =>
+    callerWorkflow(stepsJob(parallelGroup("- run: 'true'\n", filterStep(filters))));
+  const covered = check(repository(files, grouped(wide)));
+  assert.equal(covered.status, 0, covered.output);
+  assertFails(
+    check(repository(files, grouped(FILTERS))),
+    /job `detect-changes`: .* does not cover all of tools\/\*\*,/u,
+  );
+});
+
+test("a parallel group between normal steps is checked like them", () => {
+  const files = ["src/a.js", "tools/run.sh"];
+  const wide = FILTERS.replace("manifests:", "  tools/**\nmanifests:");
+  const between = (filters) =>
+    callerWorkflow(
+      stepsJob(filterStep(wide), parallelGroup(filterStep(filters)), filterStep(wide)),
+    );
+  assert.equal(check(repository(files, between(wide))).status, 0);
+  assertFails(
+    check(repository(files, between(FILTERS))),
+    /job `detect-changes`: .* does not cover all of tools\/\*\*,/u,
+  );
 });
 
 test("a missing group fails", () => {

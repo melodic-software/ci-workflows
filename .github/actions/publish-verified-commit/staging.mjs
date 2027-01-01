@@ -28,7 +28,6 @@ function createGit(cwd) {
   };
 }
 
-// Invariant: a refusal without a reason is an empty string, no refusal is undefined.
 function refuseStructuredOutput(file) {
   if (!fs.existsSync(file)) return "missing structured output file";
   const data = JSON.parse(fs.readFileSync(file, "utf8"));

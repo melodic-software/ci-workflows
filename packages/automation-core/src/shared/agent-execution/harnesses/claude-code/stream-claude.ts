@@ -12,6 +12,7 @@ import {
   asRecord,
   extractUsageFromRecord,
   type MutableParseState,
+  parseJsonRecord,
   pushEvent,
 } from "../../stream-state.ts";
 
@@ -217,6 +218,10 @@ export function parseClaudeLiveLogLine(rawLine: string): LiveLogParsedLine | nul
 
   const entries = messageBlocks(message).flatMap(extractBlockLiveEntries);
   return entries.length > 0 ? { kind: "turn-lines", entries } : null;
+}
+
+export function isClaudeResultLine(line: string): boolean {
+  return line.includes('"result"') && parseJsonRecord(line)?.type === "result";
 }
 
 export function handleClaudeEvent(state: MutableParseState, obj: Record<string, unknown>): void {

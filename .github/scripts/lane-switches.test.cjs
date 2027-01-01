@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { evaluate, evaluateTemplate } = require("./actions-expression.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS = path.join(__dirname, "../workflows");
@@ -41,7 +42,7 @@ const parseOnce = (source) => {
 const parseAll = (sources) =>
   Object.fromEntries(Object.entries(sources).map(([file, source]) => [file, parseOnce(source)]));
 const needsOf = (job) => [job.needs ?? []].flat();
-const stepsOf = (job) => job.steps ?? [];
+const stepsOf = (job) => flattenSteps(job.steps);
 const conditionOf = ({ if: condition = "true" }) => String(condition);
 const calledFile = (job) => CALLED_WORKFLOW.exec(job.uses ?? "")?.[1];
 const requestsLaneToken = (step) => LANE_TOKEN.test(step.uses ?? "");
@@ -276,6 +277,15 @@ for (const [name, sources, expected] of [
       "steps.opts.outputs.broker-url != '' }}",
     ),
     /merge-pull-request\.yml, job merge-pull-request: the step "Mint OIDC merge token" goes on /u,
+  ],
+  [
+    "a lane token step in a parallel group that does not wait for the checking step",
+    withChange(
+      "merge-pull-request.yml",
+      "      - name: Mint OIDC merge token\n",
+      "      - parallel:\n          - name: Mint early\n            uses: $/.github/actions/request-lane-token\n      - name: Mint OIDC merge token\n",
+    ),
+    /merge-pull-request\.yml, job merge-pull-request: the step "Mint early" goes on /u,
   ],
 ]) {
   test(`${name} is reported once, with its fix`, () => {

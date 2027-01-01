@@ -20,7 +20,9 @@ deadline=$((SECONDS + limit))
 not_context=":(exclude).automation-context"
 in_package_folders=(":(glob)**/$folder/**" "$not_context")
 
-mapfile -d '' -t lock_files < <(git ls-files -z -- ":(glob)**/package-lock.json" "$not_context")
+git ls-files -z -- ":(glob)**/package-lock.json" "$not_context" >"$home/lock-files" ||
+  stop "git could not list the tracked package-lock.json files. Its error is in the log of this step."
+mapfile -d '' -t lock_files <"$home/lock-files"
 if [[ ${#lock_files[@]} -eq 0 ]]; then
   if [[ -f package-lock.json ]]; then
     lock_files=(package-lock.json)

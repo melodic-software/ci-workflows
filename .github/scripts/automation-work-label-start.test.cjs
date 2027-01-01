@@ -13,13 +13,7 @@ const {
 const { LANES_BOT: LANES } = require("./trusted-list-fixture.cjs");
 
 const labeled = (overrides = {}) =>
-  readyIssue({
-    author: MEMBER,
-    authorAssociation: "MEMBER",
-    fieldValues: [],
-    events: [],
-    ...overrides,
-  });
+  readyIssue({ author: MEMBER, authorAssociation: "MEMBER", ...overrides });
 const queue = (issue, env, options) =>
   runStep("automation-work-queue.mjs", "fetchCandidateQueue", issue, options, env);
 const BY_LABEL_EVENT = { EXPLICIT_ISSUE: "7", IS_MANUAL_DISPATCH: "false" };
@@ -67,7 +61,7 @@ for (const [name, overrides, reason] of [
   ],
   [
     "is held for a person",
-    { author: OUTSIDER, authorAssociation: "NONE" },
+    { author: OUTSIDER, authorAssociation: "NONE", events: [] },
     /#7 is held for a person/u,
   ],
   [
@@ -108,7 +102,7 @@ test("a labeled issue waits at the limit and takes the next free slot", async ()
   const full = await queue(labeled(), { MAX_CONCURRENT: "1" }, options([workPull(3)]));
   const waiting = await allocate(full);
   assert.equal(waiting.selected, "");
-  assert.match(waiting.log, /#7: conwip-limit-reached/u);
+  assert.match(waiting.log, /#7: conwip-ceiling-reached/u);
   const free = await queue(labeled(), { MAX_CONCURRENT: "1" }, options([]));
   assert.deepEqual(numbersOf(free), [7]);
   assert.equal((await allocate(free)).selected, "7");

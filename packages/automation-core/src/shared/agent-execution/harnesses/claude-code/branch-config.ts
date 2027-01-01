@@ -72,7 +72,6 @@ function copyConfigFiles(source: string, target: string): void {
   const settings = [SETTINGS_FILE, LOCAL_SETTINGS_FILE].map((name) => path.join(source, name));
   fs.cpSync(source, target, {
     recursive: true,
-    // Why: a link could bring a file from outside the repository into the agent's reach.
     filter: (entry) => !settings.includes(entry) && !fs.lstatSync(entry).isSymbolicLink(),
   });
 }

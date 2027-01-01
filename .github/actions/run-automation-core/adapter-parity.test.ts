@@ -670,11 +670,15 @@ test("invoke-agent-adapter wraps bwrap --ro-bind when lockFileCommands is enable
   fs.writeFileSync(promptPath, "Check lock.\n", "utf8");
   fs.writeFileSync(ghOutput, "before=1\n", { mode: 0o644 });
 
+  const programs = makeTemporaryDirectory("adapter-lock-programs-");
+  fs.writeFileSync(path.join(programs, "bwrap"), "#!/bin/sh\n", { mode: 0o755 });
+  const PATH = `${programs}${path.delimiter}${process.env.PATH}`;
+
   let modeDuringRun = 0;
   let seenCommand = "";
   let seenArgs: readonly string[] = [];
   const res = await withEnv(
-    { ...CLEAR_ENV, CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN, GITHUB_OUTPUT: ghOutput },
+    { ...CLEAR_ENV, PATH, CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN, GITHUB_OUTPUT: ghOutput },
     () =>
       executeCommandAsync({
         command: "invoke-agent-adapter",
@@ -718,7 +722,7 @@ test("invoke-agent-adapter wraps bwrap --ro-bind when lockFileCommands is enable
   let binaryModeDuringRun = 0;
   let siblingModeDuringRun = 0;
   let binaryArgs: readonly string[] = [];
-  const binRes = await withEnv({ ...CLEAR_ENV, CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN }, () =>
+  const binRes = await withEnv({ ...CLEAR_ENV, PATH, CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN }, () =>
     executeCommandAsync({
       command: "invoke-agent-adapter",
       workspaceDir: tmp,

@@ -50,7 +50,7 @@ import {
   shareStandards,
   writeLimits,
 } from "./shell-isolation.ts";
-import { handleClaudeEvent, parseClaudeLiveLogLine } from "./stream-claude.ts";
+import { handleClaudeEvent, isClaudeResultLine, parseClaudeLiveLogLine } from "./stream-claude.ts";
 import {
   addSubagentTools,
   claudeSubagentSupport,
@@ -70,7 +70,7 @@ import {
   resolveClaudeLoadedTools,
   resolveClaudeTools,
 } from "./tools.ts";
-import { inspectClaudeWebAccess } from "./web-access.ts";
+import { createClaudeWebAccessWatch } from "./web-access.ts";
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
 const READ_BLOCK_SHELL_HINT =
@@ -188,8 +188,9 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       handleEvent: handleClaudeEvent,
     });
   },
+  isResultLine: isClaudeResultLine,
   parseLiveLogLine: parseClaudeLiveLogLine,
-  inspectWebAccess: inspectClaudeWebAccess,
+  createWebAccessWatch: createClaudeWebAccessWatch,
   verifyManagedSettings(input: HarnessManagedSettingsCheckInput) {
     const io = (input.io ?? {}) as ManagedSettingsIo;
     verifyClaudeManagedSettings(input.managedSettingsPath || DEFAULT_CLAUDE_MANAGED_SETTINGS_PATH, {

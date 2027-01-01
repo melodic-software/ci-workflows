@@ -25,8 +25,6 @@ export interface MainCheck {
   readonly completedAt: string;
 }
 
-// Invariant: the caller has checked that the runs belong to this commit, repository and gate and are
-// finished. With `bypassed`, only a run on main is evidence.
 export interface MainLanding {
   readonly sha: string;
   readonly landed: boolean;
@@ -50,8 +48,6 @@ function validAttempt(run: MainCheck, previous?: MainCheck): boolean {
   );
 }
 
-// Invariant: on main, a cancelled, skipped or neutral rerun leaves the last result in place; in the
-// merge queue the latest completed run counts, whatever its conclusion.
 function latestCheck(input: MainLanding, events: readonly string[]) {
   const attempts = new Map<string, MainCheck>();
   let latest: MainCheck | undefined;

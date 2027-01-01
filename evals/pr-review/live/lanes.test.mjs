@@ -15,12 +15,13 @@ import {
 } from "#automation-core/config";
 import workflowYaml from "#scripts/workflow-yaml";
 
-import { LANES, laneSettings } from "./lanes.mjs";
+import { ALL_LANES, LANES, laneSettings, SPEC_LANE } from "./lanes.mjs";
 
 const JOBS = {
   "code-review": "review-code",
   "security-review": "review-security",
   "merge-risk-classifier": "assess-merge-risk",
+  [SPEC_LANE]: "verify-spec",
 };
 
 const readJobs = (name) =>
@@ -59,7 +60,6 @@ function productionOptions(lane) {
 
 const toolList = (text) => (text ?? "").split("\n").filter(Boolean);
 
-// Why: the cases come from public pull requests, so an agent with web tools could look up the answer.
 const WEB_TOOLS = ["WebFetch", "WebSearch"];
 
 for (const lane of LANES) {
@@ -76,8 +76,21 @@ for (const lane of LANES) {
     assert.equal(settings.timeoutMs, Number(production["timeout-minutes"]) * 60_000);
     assert.equal(settings.schemaPath, path.join(BUNDLED_ROOT, production["json-schema-file"]));
   });
+}
 
-  test(`${lane} runs with the fixed options the eval copies, except that nothing needs auto mode`, () => {
+test("spec-verify has the tools, permissions, time and schema of the production workflows", () => {
+  const production = productionOptions(SPEC_LANE);
+  const settings = laneSettings(SPEC_LANE, "ci-workflows");
+  assert.deepEqual(settings.tools, toolList(production.tools));
+  assert.deepEqual(settings.allowedTools, toolList(production["allowed-tools"]));
+  assert.deepEqual(settings.disallowedTools, toolList(production["disallowed-tools"]));
+  assert.equal(settings.permissionMode, production["permission-mode"]);
+  assert.equal(settings.timeoutMs, Number(production["timeout-minutes"]) * 60_000);
+  assert.equal(settings.schemaPath, path.join(BUNDLED_ROOT, production["json-schema-file"]));
+});
+
+for (const lane of ALL_LANES) {
+  test(`${lane} runs with the fixed options the eval copies`, () => {
     const production = productionOptions(lane);
     assert.deepEqual(
       Object.fromEntries(
@@ -217,5 +230,5 @@ test("the stage budget ranges match automation.schema.json", () => {
 });
 
 test("an unknown lane is refused", () => {
-  assert.throws(() => laneSettings("spec-verify", "standards"), /unknown lane/u);
+  assert.throws(() => laneSettings("repair", "standards"), /unknown lane/u);
 });
