@@ -124,7 +124,8 @@ export async function invokeAdapter({
           ),
         },
       });
-  const durationMs = Date.now() - started;
+  const endedAt = Date.now();
+  const times = { startedAt: started, endedAt, durationMs: endedAt - started };
   const outputs = readOutputs(outputsFile);
   if (signal?.aborted || exitCode !== 0 || !outputs.outcome) {
     return {
@@ -135,7 +136,7 @@ export async function invokeAdapter({
       usage: {},
       turnsUsed: 0,
       transcriptPath: "",
-      durationMs,
+      ...times,
     };
   }
   const { usage = {}, stopReason = "" } = JSON.parse(outputs["result-json"]);
@@ -150,7 +151,7 @@ export async function invokeAdapter({
     turnsUsed,
     structuredOutput,
     transcriptPath: outputs["transcript-file"],
-    durationMs,
+    ...times,
   };
 }
 

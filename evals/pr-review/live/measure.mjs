@@ -175,7 +175,7 @@ class LaneRun {
       result.failureClass = "leak";
       this.recordError(run, step, 1, { failureClass: "leak", reason });
     }
-    const longestPause = findLongestPause(result.transcriptPath);
+    const longestPause = findLongestPause(result.transcriptPath, result);
     return { partitionId, manifest, ...result, outsideReads, longestPause };
   }
 
