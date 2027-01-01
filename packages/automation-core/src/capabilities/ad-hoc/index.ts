@@ -41,6 +41,8 @@ export {
   MAX_EXCLUDE_PATTERN_CHARS,
   parseExcludePaths,
 } from "./ad-hoc-exclude-paths.ts";
+export type { AdHocGaps } from "./ad-hoc-gaps.ts";
+export { isFailedAdHocRun } from "./ad-hoc-outcome.ts";
 export {
   extractTouchedPathsFromPatch,
   findExcludedPatchPaths,
@@ -76,11 +78,14 @@ export {
   renderAdHocReportMarkdown,
 } from "./ad-hoc-report.ts";
 export {
+  type AdHocCheck,
   type AdHocEvaluation,
   type AdHocFinding,
+  type AdHocOutcome,
   type AdHocPushStatus,
   type AdHocStructuredOutput,
   type BenchmarkGateEvaluation,
+  buildRefusedAdHocResult,
   type EvaluateAdHocResultInput,
   evaluateAdHocResult,
   evaluatePerfBenchmarkGate,

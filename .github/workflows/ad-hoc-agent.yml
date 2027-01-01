@@ -8,7 +8,7 @@ on:
         type: string
         default: simplify-code
       mode:
-        description: Execution mode (`readonly` emits artifacts only; `verify` runs sandboxed shell checks and emits artifacts only; `draft-pr` opens a draft PR on verified diff; `pr` opens a ready-for-review PR on verified diff).
+        description: Execution mode (`readonly` emits artifacts only; `verify` runs sandboxed shell checks and emits artifacts only; `draft-pr` opens a draft PR for every change and says in it what is not proven; `pr` opens a ready-for-review PR only when the change is finished and every check passed).
         type: string
         default: readonly
       task-instructions:
@@ -58,21 +58,11 @@ on:
         required: false
     outputs:
       outcome:
-        description: Run outcome code (`changes-proposed`, `clean`, `findings-reported`, `refused`, `skipped`, or `failed`).
-        value: >-
-          ${{ jobs.publish-ad-hoc-result.outputs.outcome
-          || ((jobs.resolve-ad-hoc.outputs.skip-reason
-          || (jobs.verify-trigger.result == 'skipped' && vars.AUTOMATION_LANES_ENABLED == 'true'
-          && vars.AUTOMATION_LANES_REPO_ENABLED == 'true')) && 'refused')
-          || 'skipped' }}
+        description: Outcome of the run (`changes-proposed`, `changes-unverified`, `changes-unfinished`, `clean`, `findings-reported`, `refused`, `skipped`, or `failed`). The README explains the values.
+        value: ${{ jobs.publish-ad-hoc-result.outputs.outcome || jobs.report-outcome.outputs.outcome || 'skipped' }}
       refusal-reason:
         description: Reason and corrective action when outcome is `refused`, otherwise empty.
-        value: >-
-          ${{ jobs.resolve-ad-hoc.outputs.skip-reason
-          || (jobs.verify-trigger.result == 'skipped' && vars.AUTOMATION_LANES_ENABLED == 'true'
-          && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
-          && 'ci-budget-paused: private CI is outside the primary budget tier. Fix: wait for the primary tier to return. Not a fix: switching to readonly.')
-          || '' }}
+        value: ${{ jobs.report-outcome.outputs.refusal-reason }}
       pr-number:
         description: Opened or reused pull request number, or empty.
         value: ${{ jobs.publish-ad-hoc-result.outputs.pr-number }}
@@ -81,7 +71,7 @@ on:
         value: ${{ jobs.publish-ad-hoc-result.outputs.branch }}
       report-artifact:
         description: Canonical Actions artifact name holding `result.json` and `report.md`.
-        value: ${{ jobs.publish-ad-hoc-result.outputs.report-artifact }}
+        value: ${{ jobs.publish-ad-hoc-result.outputs.report-artifact || jobs.report-outcome.outputs.report-artifact }}
       traceparent:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.publish-ad-hoc-result.outputs.traceparent || jobs.resolve-ad-hoc.outputs.traceparent }}
@@ -126,7 +116,7 @@ jobs:
       pull-requests: read
     outputs:
       should-run: ${{ steps.prepare.outputs.should-run }}
-      skip-reason: ${{ steps.prepare.outcome == 'success' && steps.prepare.outputs.skip-reason || '' }}
+      skip-reason: "${{ steps.prepare.outcome == 'success' && steps.prepare.outputs.skip-reason || steps.config.outputs.kill-switch && format('provider-disabled: the variable {0} is on, so no agent of this provider starts. Fix: turn it off when the provider may run again.', steps.config.outputs.kill-switch) || '' }}"
       can-publish: ${{ steps.prepare.outputs.can-publish || 'false' }}
       capability: ${{ steps.prepare.outputs.capability }}
       mode: ${{ steps.prepare.outputs.mode }}
@@ -296,7 +286,6 @@ jobs:
           include-hidden-files: true
           retention-days: 1
           if-no-files-found: error
-          overwrite: false
       - name: Revoke lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
@@ -320,8 +309,9 @@ jobs:
       stage: ${{ (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'ad-hoc-draft' || 'ad-hoc' }}
       role: ${{ needs.resolve-ad-hoc.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-ad-hoc.outputs.use-metered-api-keys }};partitions=1;provider=${{ needs.resolve-ad-hoc.outputs.provider }}
+      retry-outcome: ${{ needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'failure' || 'none' }}
       install-packages: ${{ needs.resolve-ad-hoc.outputs.mode == 'verify' }}
-      options-json: ${{ format('{{"ctx":{0},"context-artifact":{4},"trusted-prompts-only":true,"block-outside-reads":{5},"prompt-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md","json-schema-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json","export-patch":{1},"tool-profile":{2},"checkout-ref":{3}}}', toJSON(needs.resolve-ad-hoc.outputs), (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'true' || 'false', toJSON((needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'workspace-edit' || (needs.resolve-ad-hoc.outputs.mode == 'verify' && 'readonly-verify' || 'readonly-inspect')), toJSON(needs.resolve-ad-hoc.outputs.head-sha || github.sha), toJSON(needs.stage-context-repos.outputs.context-artifact || needs.resolve-ad-hoc.outputs.context-artifact), (needs.resolve-ad-hoc.outputs.harness || 'claude-code') == 'claude-code' && 'true' || 'false') }}
+      options-json: ${{ format('{{"ctx":{0},"context-artifact":{4},"trusted-prompts-only":true,"block-outside-reads":{5},"prompt-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md","json-schema-file":"packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json","export-patch":{1},"export-checkpoint":{6},"soft-fail":{6},"tool-profile":{2},"checkout-ref":{3}}}', toJSON(needs.resolve-ad-hoc.outputs), (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'true' || 'false', toJSON((needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.resolve-ad-hoc.outputs.mode == 'pr') && 'workspace-edit' || (needs.resolve-ad-hoc.outputs.mode == 'verify' && 'readonly-verify' || 'readonly-inspect')), toJSON(needs.resolve-ad-hoc.outputs.head-sha || github.sha), toJSON(needs.stage-context-repos.outputs.context-artifact || needs.resolve-ad-hoc.outputs.context-artifact), (needs.resolve-ad-hoc.outputs.harness || 'claude-code') == 'claude-code' && 'true' || 'false', needs.resolve-ad-hoc.outputs.mode == 'draft-pr' && 'true' || 'false') }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -332,7 +322,7 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
   push-ad-hoc-draft:
-    name: Push Ad-Hoc Verified Branch
+    name: Push Ad-Hoc Branch
     needs: [resolve-ad-hoc, run-ad-hoc-agent]
     if: >-
       ${{ !cancelled()
@@ -350,7 +340,6 @@ jobs:
       branch: ${{ steps.push.outputs.branch }}
       head-sha: ${{ steps.push.outputs.head-sha }}
       pr-title: ${{ steps.evaluate.outputs.pr-title }}
-      skip-status: ${{ steps.mint.outputs.skip-status }}
     steps:
       - name: Check out target revision and download ad-hoc artifacts
         uses: $/.github/actions/download-ad-hoc-artifacts
@@ -359,18 +348,15 @@ jobs:
           structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
           patch-artifact: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact }}
 
-      - name: Evaluate policy and benchmark publish gate
+      - name: Evaluate the publish gate
         id: evaluate
         uses: $/.github/actions/run-ad-hoc-agent-ops
         env:
           CAPABILITY: ${{ needs.resolve-ad-hoc.outputs.capability }}
           MODE: ${{ needs.resolve-ad-hoc.outputs.mode }}
           AGENT_OUTCOME: ${{ needs.run-ad-hoc-agent.outputs.outcome }}
+          AGENT_FAILURE_CLASS: ${{ needs.run-ad-hoc-agent.outputs.failure-class }}
           EXCLUDE_PATHS_JSON: ${{ needs.resolve-ad-hoc.outputs.exclude-paths }}
-          STRUCTURED_OUTPUT_PATH: ${{ runner.temp }}/ad-hoc-structured
-          PATCH_PATH: ${{ runner.temp }}/ad-hoc-patch
-          REPORT_DIR: ${{ runner.temp }}/ad-hoc-gate-report
-          WRITE_SUMMARY: "false"
         with:
           operation: evaluate
 
@@ -422,6 +408,7 @@ jobs:
       id-token: write
     outputs:
       outcome: ${{ steps.publish.outputs.outcome || 'failed' }}
+      publish-blocked-reason: ${{ steps.publish.outputs.publish-blocked-reason }}
       pr-number: ${{ steps.publish.outputs.pr-number }}
       branch: ${{ needs.push-ad-hoc-draft.outputs.pushed == 'true' && needs.push-ad-hoc-draft.outputs.branch || '' }}
       report-artifact: ${{ format('automation-ad-hoc-report-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt) }}
@@ -449,7 +436,7 @@ jobs:
           activity: open-pr
           allow-kill-switch-skip: "true"
 
-      - name: Render report and open PR when verified
+      - name: Render the report and open the PR
         id: publish
         uses: $/.github/actions/run-ad-hoc-agent-ops
         env:
@@ -459,18 +446,16 @@ jobs:
           ISSUE_ARTIFACT_REF: ${{ inputs.issue-artifact-ref }}
           CLOSES_ISSUE: ${{ needs.resolve-ad-hoc.outputs.closes-issue }}
           AGENT_OUTCOME: ${{ needs.run-ad-hoc-agent.outputs.outcome }}
+          AGENT_FAILURE_CLASS: ${{ needs.run-ad-hoc-agent.outputs.failure-class }}
+          AGENT_MAX_TURNS: ${{ needs.resolve-ad-hoc.outputs.max-turns }}
           EXCLUDE_PATHS_JSON: ${{ needs.resolve-ad-hoc.outputs.exclude-paths }}
           PUSHED: ${{ needs.push-ad-hoc-draft.outputs.pushed || 'false' }}
           VALIDATED_PR_TITLE: ${{ needs.push-ad-hoc-draft.outputs.pr-title }}
-          PUSH_RESULT: ${{ needs.push-ad-hoc-draft.result }}
+          PUSH_RESULT: ${{ needs.run-ad-hoc-agent.outputs.patch-kind == 'rejected' && 'withheld' || needs.push-ad-hoc-draft.result }}
           MINT_SKIP_STATUS: ${{ steps.mint.outputs.skip-status }}
           FINAL_REPORT: "true"
           TARGET_BRANCH: ${{ needs.push-ad-hoc-draft.outputs.branch || needs.resolve-ad-hoc.outputs.target-branch }}
           BASE_BRANCH: ${{ needs.resolve-ad-hoc.outputs.base-branch }}
-          STRUCTURED_OUTPUT_PATH: ${{ runner.temp }}/ad-hoc-structured
-          PATCH_PATH: ${{ runner.temp }}/ad-hoc-patch
-          REPORT_DIR: ${{ runner.temp }}/ad-hoc-report
-          WRITE_SUMMARY: "true"
         with:
           operation: ${{ steps.mint.outputs.token != '' && 'publish' || 'evaluate' }}
           github-token: ${{ steps.mint.outputs.token }}
@@ -497,3 +482,19 @@ jobs:
         uses: $/.github/actions/delete-lane-token
         with:
           token: ${{ steps.mint.outputs.token }}
+
+  report-outcome:
+    name: Report Outcome
+    needs: [verify-trigger, resolve-ad-hoc, publish-ad-hoc-result]
+    if: >-
+      ${{ !cancelled() && (needs.verify-trigger.result != 'skipped'
+      || (github.event_name == 'workflow_dispatch' && vars.WORKFLOWS_DISABLED != 'true'
+      && vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true')) }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_report-ad-hoc-outcome.yml
+    with:
+      capability: ${{ inputs.capability }}
+      mode: ${{ inputs.mode }}
+      outcome: ${{ needs.publish-ad-hoc-result.outputs.outcome || (needs.publish-ad-hoc-result.result == 'skipped' && contains('success skipped', needs.verify-trigger.result) && contains('success skipped', needs.resolve-ad-hoc.result) && 'refused') || 'failed' }}
+      results-json: ${{ toJSON(needs) }}

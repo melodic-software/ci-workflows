@@ -48,6 +48,8 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.workflow-modified-skip }}
       head-sha:
         value: ${{ jobs.resolve-pr-context.outputs.head-sha }}
+      merge-base:
+        value: ${{ jobs.resolve-pr-context.outputs.merge-base }}
       base-ref:
         value: ${{ jobs.resolve-pr-context.outputs.base-ref }}
       code-partition-matrix:
@@ -206,6 +208,7 @@ jobs:
       semantic-classifier-json: ${{ steps.plan.outputs.semantic-classifier-json || '{}' }}
       workflow-modified-skip: ${{ steps.plan.outputs.workflow-modified-skip || 'false' }}
       head-sha: ${{ steps.validate.outputs.head-sha || steps.trigger.outputs.head-sha }}
+      merge-base: ${{ steps.git-diff.outputs.merge-base }}
       entity-kind: pr
       entity-id: ${{ steps.trigger.outputs.pr-number || inputs.pr-number }}
       base-ref: ${{ steps.fetch.outputs.base-ref }}

@@ -172,7 +172,7 @@ outputs:
     description: "`true` when push-work body normalization should run."
     value: ${{ steps.bash.outputs.should-normalize }}
   patch-kind:
-    description: Exported patch classification (`final` or `checkpoint`), or empty.
+    description: Exported patch classification (`final`, `checkpoint`, `none`, or `rejected` when the content scan withheld the change), or empty.
     value: ${{ steps.bash.outputs.patch-kind }}
   setup-outputs:
     description: Path to the list of ignored setup files to keep out of the agent patch.
@@ -369,6 +369,9 @@ outputs:
   auto-merge-rearmed:
     description: "`true` when auto-merge was successfully re-armed after an unblock push."
     value: ${{ steps.js.outputs.auto-merge-rearmed }}
+  merge-group-base-sha:
+    description: Newest base branch commit in the test merge of a failed merge queue run.
+    value: ${{ steps.js.outputs.merge-group-base-sha }}
   merges-since-sweep:
     description: Number of commits since the last simplify sweep commit.
     value: ${{ steps.js.outputs.merges-since-sweep }}
@@ -491,6 +494,7 @@ runs:
       if: >-
         ${{ inputs.script == 'automation-pr-diff-stage.sh'
         || inputs.script == 'agent-stage-apply-prior-patch.sh'
+        || inputs.script == 'agent-stage-export-patch.sh'
         || startsWith(inputs.script, 'stage-workflow-payload:') }}
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"

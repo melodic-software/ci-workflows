@@ -352,6 +352,10 @@ test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_gro
     assert.equal(plan.conflictAction, "escalate");
     assert.match(mgFirst.outputs["unblock-prompt"] ?? "", /Queue Check \(source: merge_group\)/u);
     assert.match(mgFirst.outputs["unblock-prompt"] ?? "", /run=50079927212/u);
+    assert.match(
+      mgFirst.outputs["unblock-prompt"] ?? "",
+      /test merge of this pull request with the newest base branch and any pull requests ahead of it/u,
+    );
     const persisted = JSON.parse(readFileSync(payloadFile, "utf8"));
     assert.equal(persisted.failingChecks[0].source, "merge_group");
 

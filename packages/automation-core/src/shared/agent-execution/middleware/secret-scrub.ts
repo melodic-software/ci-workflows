@@ -25,12 +25,18 @@ function attachLiveLogCollector(ctx: ExecutionContext): LiveLogCollector | undef
   });
   const existingOnLine = ctx.transportRequest.onStdoutLine;
   let bytesLeft = resolveMaxOutputBytes(ctx.transportRequest.maxOutputBytes);
+  let logFailed = false;
   ctx.transportRequest = Object.freeze({
     ...ctx.transportRequest,
     onStdoutLine: (line: string) => {
       existingOnLine?.(line);
       bytesLeft -= Buffer.byteLength(line);
-      if (bytesLeft >= 0) collector.onLine(line);
+      if (bytesLeft < 0 || logFailed) return;
+      try {
+        collector.onLine(line);
+      } catch {
+        logFailed = true;
+      }
     },
   });
   return collector;

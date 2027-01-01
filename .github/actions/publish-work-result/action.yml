@@ -2,7 +2,8 @@ name: Publish Work Result
 description: >-
   Publish the outcome of an automation work implementation stage: open or reuse
   a PR when ready with an exported patch, close already-fixed issues, escalate
-  hold outcomes, or record bounded failure cooldown markers.
+  hold outcomes, open one issue for a harness problem that stops builds, or
+  record bounded failure cooldown markers.
 
 inputs:
   github-token:
@@ -28,7 +29,7 @@ inputs:
 
 outputs:
   work-status:
-    description: Effective work status (`ready`, `already-fixed`, `needs-human`, `needs-spec`, `blocked`, `failed`, `rate-limited`, or `skipped`).
+    description: Effective work status (`ready`, `already-fixed`, `needs-human`, `harness-problem`, `needs-spec`, `blocked`, `failed`, `rate-limited`, or `skipped`).
     value: ${{ steps.run.outputs.work-status }}
   pr-number:
     description: Opened or reused pull request number, or empty.

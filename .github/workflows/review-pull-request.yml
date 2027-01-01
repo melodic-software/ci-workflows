@@ -299,7 +299,7 @@ jobs:
       matrix:
         problem: ${{ fromJSON(needs.collect-harness-problems.outputs.problems) }}
     concurrency:
-      group: harness-problem-${{ matrix.problem.fingerprint }}
+      group: report-harness-problem
       cancel-in-progress: false
       queue: max
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}

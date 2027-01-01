@@ -12,6 +12,7 @@ const { needsAbility } = require("#scripts/test-abilities.cjs");
 const {
   assertLinksStayInside,
   assertRefused,
+  failingGit,
   findCommand,
   makeCheckout,
   makePrograms,
@@ -124,6 +125,18 @@ test("go.mod replace whose target go.mod is a symlink is refused", withBwrap, as
 
   const run = await runInstall(made, "go.sh", { PATH });
   assertRefused(run, /regular go\.mod file/u);
+});
+
+test("a git that cannot list the go.sum files stops the install", async () => {
+  const made = makeCheckout({
+    "go.mod": "module example.com/app\n\ngo 1.24.0\n",
+    "go.sum": "example.com/dep v1.0.0 h1:abc=\n",
+  });
+  const { PATH } = makePrograms({ go: "exit 0", ...failingGit });
+
+  const run = await runInstall(made, "go.sh", { PATH });
+  assertRefused(run, /git could not list the tracked go\.sum files/u);
+  assert.match(run.output, /planted failure/u);
 });
 
 const hasGo = spawnSync("bash", ["-c", "command -v go"]).status === 0;

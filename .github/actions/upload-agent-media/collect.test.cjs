@@ -23,7 +23,7 @@ function listFiles(folder) {
     .sort();
 }
 
-function collect(prepare, env = {}) {
+function runCollect(prepare, env = {}) {
   const root = makeTemporaryDirectory("agent-media-");
   const checkout = path.join(root, "checkout");
   fs.mkdirSync(path.join(checkout, ".automation-context"), { recursive: true });
@@ -35,6 +35,11 @@ function collect(prepare, env = {}) {
     encoding: "utf8",
     env: { PATH: process.env.PATH, RUNNER_TEMP: root, GITHUB_OUTPUT: output, ...env },
   });
+  return { run, output };
+}
+
+function collect(prepare, env) {
+  const { run, output } = runCollect(prepare, env);
   assert.equal(run.status, 0, run.stderr);
   const staged = fs.existsSync(output)
     ? /^path=(.+)$/mu.exec(fs.readFileSync(output, "utf8"))[1]
@@ -123,6 +128,17 @@ test("only media that the credential scan found clean is uploaded", () => {
 test("a run without media uploads nothing", () => {
   assert.deepEqual(collect(() => {}).files, []);
   assert.deepEqual(collect((checkout) => putMedia(checkout, { "notes.txt": "text" })).files, []);
+});
+
+test("a find that cannot list the media fails the step", () => {
+  const bin = makeTemporaryDirectory("failing-find-");
+  fs.writeFileSync(path.join(bin, "find"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const { run, output } = runCollect((checkout) => putMedia(checkout, { "shot.png": PNG }), {
+    PATH: `${bin}:${process.env.PATH}`,
+  });
+  assert.notEqual(run.status, 0);
+  assert.equal(fs.existsSync(output), false);
+  assert.match(run.stdout, /::error::upload-agent-media: find could not list/u);
 });
 
 test("a link never publishes a file from outside the media folder", () => {

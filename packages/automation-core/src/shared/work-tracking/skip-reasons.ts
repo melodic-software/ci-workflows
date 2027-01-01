@@ -1,3 +1,4 @@
+import { RUN_IMPLEMENT_LABEL } from "./command-labels.ts";
 import { PR_LABELS } from "./pr-label-policy.ts";
 
 export type SkipReason =
@@ -34,8 +35,8 @@ export const SKIP_REASONS = Object.freeze({
     "Read the comments about the failed builds and remove the cause. If one build is too small for the work, split the work into smaller issues.",
   ),
   "held-for-person": stopped(
-    "Someone outside the trusted accounts wrote this issue, and no person has marked its current text as ready.",
-    `Read the issue. If it may be built, set \`${STATUS_FIELD_PLACEHOLDER}\` to another value and then back to \`agent-ready\`.`,
+    "Someone outside the trusted accounts wrote this issue, and no person on the list of trusted accounts has ordered the build of its current text.",
+    "Read the issue. If it may be built, a person on that list orders it again.",
   ),
   "human-hold": stopped(
     "This issue has a label that holds it for a person.",
@@ -53,6 +54,10 @@ export const SKIP_REASONS = Object.freeze({
   "size-exceeds-cap": stopped(
     "This issue has the size `large`, and an issue of that size is not built automatically.",
     "Split it into smaller issues and order those. If the size is wrong, change it to `medium` or `small`.",
+  ),
+  "untrusted-order": stopped(
+    `Neither a person on the list of trusted accounts nor our own GitHub App was the last to add the label \`${RUN_IMPLEMENT_LABEL}\`.`,
+    "A person on that list orders the build again.",
   ),
 } as const satisfies Readonly<Record<string, SkipReason>>);
 

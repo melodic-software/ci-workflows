@@ -28,12 +28,9 @@ function readResult(env) {
   }
 }
 
-function unpublishedCause(result, env) {
+function unpublishedCause(result) {
   if (result.publishBlockedReason) {
     return { reason: result.publishBlockedReason, nextStep: result.publishNextStep };
-  }
-  if (env.REFUSAL_REASON) {
-    return { reason: env.REFUSAL_REASON, nextStep: "Remove this cause, then start the run again." };
   }
   return {
     reason: "the run stored no result, so its log is the only source",
@@ -50,12 +47,12 @@ function renderComment(result, env) {
   if (foundNothingToChange(result)) {
     return `The ad-hoc ${run} found nothing to change, so it opened no pull request.`;
   }
-  const { reason, nextStep } = unpublishedCause(result, env);
+  const { reason, nextStep } = unpublishedCause(result);
   const change = result.branch
     ? `[pushed branch](${repositoryUrl}/compare/${env.BASE_BRANCH || "main"}...${result.branch})`
-    : `If the agent made one, it is the patch artifact of the ${run}, until it expires.`;
+    : `If the run stored one, it is the patch artifact of the ${run}, until it expires.`;
   return [
-    result.outcome || env.REFUSAL_REASON
+    result.outcome
       ? `The ad-hoc ${run} ${result.prNumber ? `failed after it opened #${result.prNumber}` : "ended without a pull request"}.`
       : `The result of the ad-hoc ${run} is missing.`,
     "",

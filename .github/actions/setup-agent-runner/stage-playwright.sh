@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# shellcheck source=../_shared/shell-files.sh
+source "${BASH_SOURCE[0]%/*}/../_shared/shell-files.sh"
+
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 browsers_dir="${PLAYWRIGHT_BROWSERS_DIR:-/opt/playwright-browsers}"
 
@@ -24,7 +27,9 @@ if [[ ! -x "$launcher" ]]; then
   node_bin="$(command -v node)"
   playwright_cli="$tool_dir/node_modules/.bin/playwright"
   PLAYWRIGHT_BROWSERS_PATH="$browsers_dir" "$node_bin" "$playwright_cli" install --only-shell chromium
-  mapfile -d '' -t browsers < <(find "$browsers_dir" -type f -name chrome-headless-shell -print0)
+  browsers=()
+  collect_paths "setup-agent-runner: find could not search $browsers_dir for the browser; its error is above." \
+    browsers find "$browsers_dir" -type f -name chrome-headless-shell -print0
   if [[ ${#browsers[@]} -eq 0 ]] || ! libraries="$(ldd "${browsers[@]}")" || [[ "$libraries" == *"not found"* ]]; then
     sudo timeout --kill-after=10 180 "$node_bin" "$playwright_cli" install-deps chromium-headless-shell
   fi

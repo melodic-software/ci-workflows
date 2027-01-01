@@ -62,16 +62,19 @@ case "${1:-}" in
     run_tool=(timeout 3m node --input-type=module --eval "$RUN_TOOL" "${STANDARDS_CHECKOUT:?STANDARDS_CHECKOUT is required}/$TOOL")
     collect_paths "download-shared-files: git could not compare the lists of $MERGE_BASE and $COMPARE_TO; its error is above." \
       changed git diff --name-only --diff-filter=M -z "$MERGE_BASE" "$COMPARE_TO" -- "$LIST" "**/$LIST"
+    ((${#changed[@]} > 0)) || exit 0
     mapfile -t folders <<<"$TARGET_DIRS"
-    changes="$(mktemp)"
-    trap 'rm -f -- "$changes"' EXIT
+    temporary_folder="$(mktemp -d)"
+    trap 'rm -rf -- "$temporary_folder"; git worktree prune' EXIT
+    changes="$temporary_folder/changes"
+    before="$temporary_folder/before"
+    git worktree add --quiet --detach --no-checkout "$before" "$MERGE_BASE"
+    git --literal-pathspecs -C "$before" checkout --quiet "$MERGE_BASE" -- "${changed[@]}"
     for list in "${changed[@]}"; do
-      [[ -f $list ]] || continue
       printf '# %s\n' "$list" >>"$changes"
-      "${run_tool[@]}" "$PWD/${list%"$LIST"}" changes "$COMPARE_TO" >>"$changes" ||
+      "${run_tool[@]}" "$before/${list%"$LIST"}" changes "$COMPARE_TO" >>"$changes" ||
         fail_list "$list" "the changes of the files that $list names could not be shown. The message above names the cause."
     done
-    [[ -s $changes ]] || exit 0
     for folder in "${folders[@]}"; do
       [[ ! -d $folder ]] || cp -- "$changes" "$folder/shared-files-changes.diff"
     done

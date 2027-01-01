@@ -244,11 +244,20 @@
                   "description": "the name of a secret in capital letters, such as API_TOKEN"
                 }
               },
+              "headers": {
+                "type": "object",
+                "description": "HTTP headers of a hosted (http or sse) server. A value may contain ${NAME} for a name listed in envSecretRefs.",
+                "propertyNames": { "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" },
+                "additionalProperties": { "type": "string", "pattern": "^[^\\r\\n]*$" }
+              },
               "allowedStages": {
                 "type": "array",
                 "uniqueItems": true,
                 "items": { "type": "string", "pattern": "\\S" }
               }
+            },
+            "dependentSchemas": {
+              "headers": { "properties": { "transport": { "enum": ["http", "sse"] } } }
             }
           }
         },
@@ -578,7 +587,7 @@
     },
     "specVerifyMode": {
       "enum": ["off", "advisory", "enforcing"],
-      "description": "`enforcing` fails or holds the verdict on a spec-verify fail or hold; `advisory` (the default) reports it in the verdict comment without failing the verdict; `off` disables the stage."
+      "description": "`enforcing` (the default) fails or holds the verdict on a spec-verify fail or hold; `advisory` reports it in the verdict comment without failing the verdict; `off` disables the stage."
     },
     "specVerifyStage": {
       "type": "object",

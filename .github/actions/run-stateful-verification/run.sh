@@ -4,6 +4,8 @@ set -euo pipefail
 : "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../_shared/shell-files.sh
+source "$here/../_shared/shell-files.sh"
 config_path="${CONFIG_PATH:-automation.json}"
 command_str="${INPUT_COMMAND:-}"
 mode="${INPUT_MODE:-}"
@@ -93,7 +95,10 @@ if [[ "$start_ms" =~ ^[0-9]+$ && "$end_ms" =~ ^[0-9]+$ && "$end_ms" -ge "$start_
 fi
 
 if command -v ffmpeg >/dev/null 2>&1; then
-  while IFS= read -r -d '' webm_file; do
+  webm_files=()
+  collect_paths "run-stateful-verification: find could not list the recordings in $evidence_dir; its error is above." \
+    webm_files find "$evidence_dir" -type f -name '*.webm' -print0
+  for webm_file in "${webm_files[@]}"; do
     mp4_file="${webm_file%.webm}.mp4"
     if [[ ! -f "$mp4_file" ]]; then
       ffmpeg -nostdin -y -loglevel error -i "$webm_file" \
@@ -101,7 +106,7 @@ if command -v ffmpeg >/dev/null 2>&1; then
         -c:v libx264 -pix_fmt yuv420p -movflags +faststart \
         "$mp4_file" </dev/null || echo "::warning::ffmpeg transcode failed for ${webm_file}"
     fi
-  done < <(find "$evidence_dir" -type f -name '*.webm' -print0)
+  done
 fi
 
 outcome="failure"

@@ -32,10 +32,11 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
+      && (vars.PR_REVIEW_STATUS_DISABLED != 'true'
+      || (inputs.review-outcome != 'pass' && github.event.workflow_run.event != 'merge_group'))
       && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
-    # Why: two reports on one commit must not mix, or a success could follow a failure it never read.
     concurrency:
       group: review-status-${{ inputs.head-sha || github.event.workflow_run.head_sha || github.event.pull_request.head.sha || github.run_id }}
       cancel-in-progress: false
@@ -99,12 +100,9 @@ jobs:
   approve-merge:
     name: Approve Merge
     needs: [report-review-status]
-    # Why: an answer counts only for a commit whose status waits for it.
     if: ${{ !cancelled() && needs.report-review-status.result == 'success' && needs.report-review-status.outputs.approval-environment != '' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
-    # Why: the caller's review job uses this group and cancels it, so the next review withdraws the
-    # request. This job never cancels, or a late request would stop the review of a newer commit.
     concurrency:
       group: ${{ github.workflow }}-${{ needs.report-review-status.outputs.pr-number }}
       cancel-in-progress: false

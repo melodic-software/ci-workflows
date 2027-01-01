@@ -85,6 +85,19 @@ test("after the issue is closed, only newer reports open another one", async () 
   assert.equal(writes.length, 2);
 });
 
+test("reports from before the close do not count, whichever bot opened the issue", async () => {
+  const { issues, writes, report } = repository();
+  await report(1, { daysAgo: 5 });
+  await report(2, { daysAgo: 4 });
+  Object.assign(issues[0], {
+    user: { type: "Bot", login: "lanes-app[bot]" },
+    state: "closed",
+    closed_at: new Date(NOW - 3 * DAY_MS).toISOString(),
+  });
+  await report(3, { daysAgo: 2 });
+  assert.equal(writes.length, 1);
+});
+
 test("agent text can neither leave its code span nor add a marker", async () => {
   const { issues, report } = repository({ threshold: 1 });
   const summary = "`@someone <!-- report-failure-issue: other -->`\n## Heading";

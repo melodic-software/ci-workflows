@@ -54,10 +54,15 @@ export interface HarnessManagedSettingsCheckInput {
   readonly io?: Readonly<Record<string, unknown>> | undefined;
 }
 
-export interface WebAccessReport {
+interface WebAccessReport {
   readonly evidence: string;
   readonly uncheckedMode: string | undefined;
   readonly problem: string | undefined;
+}
+
+export interface WebAccessWatch {
+  readLine(line: string): void;
+  report(stdout: string): WebAccessReport;
 }
 
 export interface SubagentTranscripts {
@@ -84,11 +89,11 @@ export interface HarnessDriver {
   readonly mutatingTools: readonly string[];
   readonly subagents?: SubagentSupport | undefined;
   resolveTools(requestedTools: readonly string[]): readonly string[];
-  parseStream(stdout: string, stdoutCut?: boolean): ParsedStreamResult;
-  inspectWebAccess?(
-    stdout: string,
+  parseStream(stdout: string, stdoutCut?: boolean, resultKept?: boolean): ParsedStreamResult;
+  isResultLine?(line: string): boolean;
+  createWebAccessWatch?(
     prepared: Pick<PreparedHarnessInvocation, "shellReachesAllHosts">,
-  ): WebAccessReport;
+  ): WebAccessWatch;
   parseLiveLogLine?(rawLine: string): LiveLogParsedLine | null;
   normalizeStructuredOutput?(
     rawOutput: unknown,

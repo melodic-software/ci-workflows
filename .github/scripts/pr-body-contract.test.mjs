@@ -98,8 +98,26 @@ const revert = (extra, failingChecks) =>
   }).prBody;
 
 const adHoc = (extra) =>
-  renderAdHocPrBody({ capability: "custom", mode: "draft-pr", output: null, ...extra });
-const adHocOutput = { ...agentOutput(), findings: [], files_changed: ["src/a.ts"] };
+  renderAdHocPrBody({
+    capability: "custom",
+    mode: "draft-pr",
+    output: null,
+    gaps: { unfinished: [], unproven: [] },
+    ...extra,
+  });
+const adHocOutput = {
+  status: "changes-proposed",
+  summary: "Removes a duplicate helper.",
+  changes: ["Removes the helper."],
+  checks: [{ command: "npm test", result: "passed", detail: "" }],
+  remaining_work: [],
+  findings: [],
+  files_changed: ["src/a.ts"],
+};
+const adHocGaps = {
+  unfinished: ["The agent stopped at its time limit."],
+  unproven: ["Checks not run: the agent reported none."],
+};
 
 function syncBody({ refs = "", mappings = "- `a` -> `b`" }) {
   const directory = fs.mkdtempSync(path.join(temporary, "sync-"));
@@ -178,7 +196,8 @@ const GENERATORS = {
       adHoc({ output: adHocOutput, closesIssueNumber: 5 }),
       adHoc({ output: adHocOutput, relatedIssueNumber: 5 }),
       adHoc({ output: adHocOutput }),
-      adHoc({}),
+      adHoc({ output: adHocOutput, gaps: adHocGaps }),
+      adHoc({ gaps: adHocGaps }),
     ],
   },
   ".github/actions/run-automation-core/commands/work-simplify.ts": {
@@ -270,7 +289,7 @@ const KNOWN_SITES = {
   ".github/workflows/maintenance-sync-upstream-prompts.yml": [1, CARRIES],
   ".github/workflows/sync-standards.yml": [1, CARRIES],
   "packages/automation-core/scripts/run-upstream-prompt-sync-step.mjs": [2, RUN_ABOVE],
-  "packages/automation-core/src/capabilities/ad-hoc/ad-hoc-report.ts": [4, RUN_ABOVE],
+  "packages/automation-core/src/capabilities/ad-hoc/ad-hoc-report.ts": [1, RUN_ABOVE],
   "packages/automation-core/src/capabilities/code-simplification/simplify-result.ts": [
     1,
     RUN_ABOVE,

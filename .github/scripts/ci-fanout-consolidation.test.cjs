@@ -46,7 +46,6 @@ test("pr-require-checks.yml uses canonical concurrency without contract-only tri
     /^concurrency:\n {2}group: \$\{\{ github\.workflow \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.run_id \}\}\n {2}cancel-in-progress: true\n/mu,
   );
   assert.match(ciWorkflow, /^ {4}types: \[opened, synchronize, reopened, ready_for_review\]$/mu);
-  assert.match(ciWorkflow, /^ {4}if: .* && !github\.event\.pull_request\.draft \}\}$/mu);
   assert.doesNotMatch(ciWorkflow, /ci-contract-/u);
   assert.doesNotMatch(ciWorkflow, /labeled:false,unlabeled:false,edited:false/u);
 });
@@ -244,7 +243,7 @@ test("on merge_group every aggregated lane and ci-status run in full", () => {
     ...mergeGroupContext,
     needs: {
       ci: { result: "success" },
-      "detect-changes": { outputs: { "run-url": "", results: relevant, skipped: "" } },
+      "detect-changes": { outputs: { results: relevant, skipped: "" } },
     },
   };
   const gated = [];
@@ -260,12 +259,20 @@ test("on merge_group every aggregated lane and ci-status run in full", () => {
   assert.deepEqual(gated, []);
 });
 
-test("CI skips a draft as a whole, and marking it ready starts every job", () => {
+test("CI skips a draft as a whole, and marking it ready or repeating the run starts every job", () => {
   const { on: triggers, jobs: gateJobs } = parseFile(ciWorkflowPath);
-  const startsCi = (eventName, event) =>
-    evaluate(gateJobs.ci.if, { github: { event_name: eventName, event }, vars: {} });
+  const startsCi = (eventName, event, attempt = "1") =>
+    evaluate(gateJobs.ci.if, {
+      github: { event_name: eventName, event, run_attempt: attempt },
+      vars: {},
+    });
 
   assert.equal(startsCi("pull_request", { pull_request: { draft: true } }), false);
+  assert.equal(
+    startsCi("pull_request", { pull_request: { draft: true } }, "2"),
+    true,
+    "a repeated run keeps the old draft state of a pull request that is ready now",
+  );
   assert.equal(
     evaluate(gateJobs["ci-status"].if, { needs: { ci: { result: "skipped" } } }),
     false,
@@ -501,18 +508,13 @@ test("ci-status passes a skipped lane only when change detection or the event ex
   const optionsTemplate =
     parseFile(ciWorkflowPath).jobs["ci-status"].steps[0].with["options-json"].toString();
   const parsedOptions = JSON.parse(optionsTemplate);
-  assert.equal(parsedOptions["earlier-pass-job"], "detect-changes");
   const scopeOutputs = parsedOptions["scope-outputs"];
   for (const [lane, expression] of Object.entries(scopeOutputs)) {
     const condition = expression
       .replace("${{ ", "")
       .replace(" }}", "")
       .replace("needs.ci.outputs.skipped", "needs.detect-changes.outputs.skipped");
-    assert.equal(
-      jobs[lane].if,
-      `\${{ !cancelled() && needs.detect-changes.outputs.run-url == '' && ${condition} }}`,
-      lane,
-    );
+    assert.equal(jobs[lane].if, `\${{ !cancelled() && ${condition} }}`, lane);
   }
 
   const directory = makeTemporaryDirectory("ci-status-");

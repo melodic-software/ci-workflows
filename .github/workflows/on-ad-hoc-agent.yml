@@ -17,7 +17,7 @@ on:
           - perf-hill-climb
           - custom
       mode:
-        description: Execution mode (readonly emits artifacts only; verify runs sandboxed shell checks and emits artifacts only; draft-pr opens a draft PR; pr opens a ready PR on verified diff).
+        description: Execution mode (readonly emits artifacts only; verify runs sandboxed shell checks and emits artifacts only; draft-pr opens a draft PR for every change; pr opens a ready PR only when every check passed).
         required: false
         type: choice
         options: [readonly, verify, draft-pr, pr]
@@ -122,7 +122,6 @@ jobs:
           CLOSES_ISSUE: ${{ inputs.closes_issue }}
           ISSUE_ARTIFACT_REF: ${{ inputs.issue_artifact_ref }}
           BASE_BRANCH: ${{ inputs.base_branch }}
-          REFUSAL_REASON: ${{ needs.run-ad-hoc-agent.outputs.refusal-reason }}
         with:
           github-token: ${{ github.token }}
           report-artifact: ${{ needs.run-ad-hoc-agent.outputs.report-artifact }}
