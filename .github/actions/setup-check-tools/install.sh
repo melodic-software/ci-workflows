@@ -8,7 +8,7 @@ tools="${RUNNER_TEMP%/}/check-tools"
 bin="$tools/python/bin"
 missing="$tools/missing-tools"
 library="$STANDARDS_CHECKOUT/components/cloud-environment/setup.sh"
-room_in_one_problem=220
+room_in_one_problem=150
 # shellcheck source=../_shared/workflow-command.sh
 source "$here/../_shared/workflow-command.sh"
 
@@ -88,10 +88,12 @@ report_missing() {
     echo "::warning::$(escape_data "The agent runs without $tool: $reason")"
   done <"$missing"
   jq -Rnc --arg subject "$subject" --argjson room "$room_in_one_problem" '
-    reduce (inputs | split("\t")[0] | split(":")[0] | split("/")[-1]) as $name ([];
+    [inputs | split("\t")[0] | split(":")[0] | split("/")[-1]] as $names
+    | reduce $names[] as $name ([];
       if length > 0 and (.[-1] + $name | length) < $room then .[-1] += ", " + $name else . + [$name] end)
+    | (if length > 1 then " \($names | length) tools, among them" else "" end) as $total
     | .[]
-    | {category: "silent-degradation", subject: $subject, silentFailure: true, summary: "The agent ran without: \(.)"}
+    | {category: "silent-degradation", subject: $subject, silentFailure: true, summary: "The agent ran without\($total): \(.)"}
   ' <"$missing" >>"${RUNNER_TEMP%/}/check-tools-harness-problems.jsonl"
 }
 

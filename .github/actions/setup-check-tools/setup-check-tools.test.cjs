@@ -124,13 +124,14 @@ function listOfStandards() {
   return new Set([...reported, ...extensions].map(([, name]) => name));
 }
 
+const isListed = (listed, tool) =>
+  listed.has(tool) ||
+  new RegExp(`(?<![\\w-])${tool}(?![\\w-])`, "u").test(read(STANDARDS_ROOT, CLOUD, "setup.sh"));
+
 function unexplained(listed, installed) {
-  const setup = read(STANDARDS_ROOT, CLOUD, "setup.sh");
-  const isListed = (tool) =>
-    listed.has(tool) || new RegExp(`(?<![\\w-])${tool}(?![\\w-])`, "u").test(setup);
   return [
     ...[...listed].filter((tool) => !installed.has(tool)),
-    ...[...installed].filter((tool) => !isListed(tool)),
+    ...[...installed].filter((tool) => !isListed(listed, tool)),
   ].filter((tool) => !DIFFERENCES[tool]?.reason);
 }
 
@@ -145,6 +146,9 @@ test("a run gets every tool of the list in standards, or a written reason says w
   assert.deepEqual(unexplained(listed, new Set([...installed, "extra-tool"])), ["extra-tool"]);
   for (const [tool, { where }] of Object.entries(DIFFERENCES)) {
     assert.match(where, /^(?:only-on-computers|only-in-the-cloud|from-the-run)$/u, tool);
+    const isOnlyInTheCloud = where === "only-in-the-cloud";
+    assert.equal(installed.has(tool), isOnlyInTheCloud, `${tool}: this entry is out of date`);
+    assert.equal(isListed(listed, tool), !isOnlyInTheCloud, `${tool}: this entry is out of date`);
   }
 });
 
@@ -181,7 +185,22 @@ test("tools that cannot be installed stop nothing, and the result of the run nam
   }
   const reported = JSON.parse(outputs["result-json"]).harnessProblems;
   const names = reported.join(", ").split(/, |: /u);
-  assert.ok(named.length > 20 && reported.length <= 4, `${named.length} ${reported.length}`);
+  const [{ summary }] = outputs["harness-problem-reports"]
+    .split("\n")
+    .flatMap((line) => (line === "" ? [] : JSON.parse(line)))
+    .filter(({ subject }) => subject === "check tools");
+  assert.ok(
+    summary.startsWith(`The agent ran without ${named.length} tools, among them: `),
+    summary,
+  );
+  assert.deepEqual(
+    summary
+      .split(": ")[1]
+      .split(", ")
+      .filter((name) => !named.includes(name)),
+    [],
+  );
+  assert.ok(named.length > 20 && reported.length <= 5, `${named.length} ${reported.length}`);
   assert.deepEqual(
     named.filter((name) => !names.includes(name)),
     [],
