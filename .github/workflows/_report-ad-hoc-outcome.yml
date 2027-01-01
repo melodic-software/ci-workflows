@@ -57,6 +57,7 @@ jobs:
     outputs:
       outcome: ${{ steps.report.outputs.outcome }}
       refusal-reason: ${{ steps.report.outputs.refusal-reason }}
+      is-planned-refusal: ${{ steps.report.outputs.is-planned-refusal }}
       report-artifact: ${{ steps.report.outputs.report-dir != '' && env.REPORT_ARTIFACT || '' }}
     steps:
       - name: Download the stored report
@@ -83,7 +84,9 @@ jobs:
   report-unpublished:
     name: Report Unpublished Run
     needs: report-ad-hoc-outcome
-    if: ${{ !cancelled() && (inputs.mode == 'draft-pr' || inputs.mode == 'pr') }}
+    if: >-
+      ${{ !cancelled() && (inputs.mode == 'draft-pr' || inputs.mode == 'pr')
+      && needs.report-ad-hoc-outcome.outputs.is-planned-refusal != 'true' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
@@ -99,3 +102,4 @@ jobs:
           RESULTS_JSON: ${{ inputs.results-json }}
         with:
           github-token: ${{ github.token }}
+          report-artifact: ${{ inputs.stored-report || needs.report-ad-hoc-outcome.outputs.report-artifact }}

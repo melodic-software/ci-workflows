@@ -8,6 +8,9 @@ inputs:
   github-token:
     description: GitHub token with `issues` write permission.
     required: true
+  report-artifact:
+    description: Name of the artifact with the stored report, or empty when the run stored none.
+    required: true
 
 runs:
   using: composite
@@ -17,11 +20,11 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
     - name: Download the report of the run
+      if: ${{ inputs.report-artifact != '' }}
       continue-on-error: true
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
-        pattern: automation-ad-hoc-report-*-${{ github.run_id }}-${{ github.run_attempt }}
-        merge-multiple: true
+        name: ${{ inputs.report-artifact }}
         path: ${{ runner.temp }}/ad-hoc-report
 
     - name: Comment on the issue

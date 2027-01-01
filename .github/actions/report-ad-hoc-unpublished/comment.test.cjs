@@ -169,13 +169,28 @@ test("every run that should have opened a pull request is reported, in every rep
     "issue-artifact-ref": evaluate(caller.with["issue-artifact-ref"], { inputs }),
     "results-json": evaluate(caller.with["results-json"], { needs }),
   });
-  const isReported = (mode) => evaluate(job.if, { inputs: readInputs({ mode }) });
+  const isReported = (mode, isPlanned = "false") =>
+    evaluate(job.if, {
+      inputs: readInputs({ mode }),
+      needs: { "report-ad-hoc-outcome": { outputs: { "is-planned-refusal": isPlanned } } },
+    });
+  assert.equal(isReported("draft-pr", "true"), false);
   assert.deepEqual(["draft-pr", "pr", "verify", "readonly"].map(isReported), [
     true,
     true,
     false,
     false,
   ]);
+  const findReport = (stored, refusal) =>
+    evaluate(job.steps[0].with["report-artifact"], {
+      inputs: { "stored-report": stored },
+      needs: { "report-ad-hoc-outcome": { outputs: { "report-artifact": refusal } } },
+    });
+  const firstAttempt = "automation-ad-hoc-report-custom-draft-pr-5-1";
+  assert.deepEqual(
+    [findReport(firstAttempt, ""), findReport("", "refusal"), findReport("", "")],
+    [firstAttempt, "refusal", ""],
+  );
   const requested = { "options-json": '{"closes-issue":"7"}', "issue-artifact-ref": "#9" };
   const needs = { "resolve-ad-hoc": { outputs: { "base-branch": "next" } } };
   const inputs = readInputs(requested, needs);
