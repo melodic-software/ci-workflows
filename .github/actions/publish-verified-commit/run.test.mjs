@@ -707,7 +707,7 @@ test("a clean patch is rejected when the scanner or its rules are missing", () =
     [{ PATH: binWithoutGitleaks }, /gitleaks does not run/u],
     [{ STANDARDS_DIR: "" }, /standards rules .* are missing/u],
     [{ STANDARDS_DIR: toolsDir }, /standards rules .* are missing/u],
-    [{ STANDARDS_DIR: incompleteRules }, /config missing|gitleaks-content\.toml is missing/u],
+    [{ STANDARDS_DIR: incompleteRules }, /gitleaks-content\.toml is missing/u],
   ]) {
     const { outputs, pendingChanges } = publishStagedFiles(cleanFiles, overrides);
     assert.match(outputs, /^pushed=false$/mu);
