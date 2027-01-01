@@ -21,6 +21,15 @@ run_clean() {
     timeout --kill-after=10 "$seconds" "$@"
 }
 
+prepare_check_jsonschema() {
+  local create_venv="$here/../check-jsonschema/create-venv.sh" venv="$tools/tmp/check-jsonschema" status=0
+  command -v uv >/dev/null &&
+    run_clean 120 bash "$create_venv" "$venv" &&
+    run_clean 60 env UV_OFFLINE=1 bash "$create_venv" "$venv" || status=1
+  rm -rf -- "$venv"
+  return "$status"
+}
+
 install_tools() {
   local packages installed preflight="$tools/share/gh/extensions/gh-preflight/gh-preflight"
   cd "$tools" || return
@@ -31,6 +40,8 @@ install_tools() {
   if ((installed > 1)) || { ((installed == 1)) && [[ ! -s "$missing" ]]; }; then
     printf 'the shared check tools\tthe installer in standards stopped with exit code %s\n' "$installed" >>"$missing"
   fi
+  prepare_check_jsonschema >uv.log 2>&1 ||
+    printf 'Python and the packages of check-jsonschema\tuv does not find them without a network, so tests that run check-jsonschema fail\n' >>"$missing"
   wait "$packages" ||
     printf 'the packages of standards\tnpm ci failed, so checks that need them cannot run\n' >>"$missing"
 
@@ -107,7 +118,7 @@ case "$part" in
   system-packages) install_system_packages ;;
   tools)
     subject="check tools"
-    logs=(npm.log install.log setup.log)
+    logs=(npm.log install.log setup.log uv.log)
     install_tools
     ;;
   history)
