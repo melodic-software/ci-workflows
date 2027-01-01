@@ -36,7 +36,7 @@ on:
         description: Dynamic WIP slot identifier (`slot-1` .. `slot-N`).
         value: ${{ jobs.select-work-slot.outputs.slot-id }}
       work-status:
-        description: Effective work status (`ready`, `already-fixed`, `needs-human`, or `skipped`).
+        description: Effective work status (`ready`, `already-fixed`, `needs-human`, `harness-problem`, or `skipped`).
         value: ${{ jobs.publish-work.outputs.work-status || 'skipped' }}
       pr-number:
         description: Opened or updated pull request number, or empty.
@@ -398,6 +398,10 @@ jobs:
     name: Publish Work
     needs: [select-work-slot, implement-issue, push-work]
     if: ${{ always() && !cancelled() && needs.select-work-slot.outputs.selected-issue != '' }}
+    concurrency:
+      group: report-harness-problem
+      cancel-in-progress: false
+      queue: max
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none

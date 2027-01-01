@@ -18,6 +18,7 @@ function buildPayload(settings, partition, outputDir, env) {
     credentialKind: "subscription",
     promptPath: settings.promptPath,
     standingInstructionsPath: env.AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH,
+    standardsDir: env.AUTOMATION_INVOKE_STANDARDS_DIR,
     jsonSchemaPath: settings.schemaPath,
     workingDir: partition.workingDir,
     stage: settings.stage,
@@ -25,7 +26,7 @@ function buildPayload(settings, partition, outputDir, env) {
     effort: settings.effort,
     maxTurns: settings.maxTurns,
     timeoutMs: settings.timeoutMs,
-    permissionMode: "dontAsk",
+    permissionMode: settings.permissionMode ?? "dontAsk",
     tools: settings.tools,
     allowedTools: settings.allowedTools,
     disallowedTools: settings.disallowedTools,
@@ -39,14 +40,24 @@ function buildPayload(settings, partition, outputDir, env) {
   };
 }
 
-function runCli({ cliPath, env, logFile, signal }) {
+function withOwnTmp({ runnerTemp, outputDir, standardsDir }, command) {
+  const ownTmp = path.join(runnerTemp, "tmp");
+  fs.mkdirSync(ownTmp, { recursive: true });
+  const hiddenByIt = [path.dirname(runnerTemp), outputDir, standardsDir].filter((dir) =>
+    dir?.startsWith("/tmp/"),
+  );
+  return [
+    ...["bwrap", "--die-with-parent", "--dev-bind", "/", "/", "--bind", ownTmp, "/tmp"],
+    ...hiddenByIt.flatMap((dir) => ["--bind", dir, dir]),
+    "--",
+    ...command,
+  ];
+}
+
+function runCli({ command: [program, ...args], env, logFile, signal }) {
   const log = fs.openSync(logFile, "w");
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [cliPath], {
-      env,
-      stdio: ["ignore", log, log],
-      detached: true,
-    });
+    const child = spawn(program, args, { env, stdio: ["ignore", log, log], detached: true });
     const killProcessGroup = () => process.kill(-child.pid, "SIGKILL");
     signal?.addEventListener("abort", killProcessGroup, { once: true });
     child.once("exit", (code) => {
@@ -91,11 +102,16 @@ export async function invokeAdapter({
   fs.mkdirSync(outputDir, { recursive: true });
   const outputsFile = path.join(outputDir, "outputs.txt");
   fs.writeFileSync(outputsFile, "");
+  const command = [process.execPath, cliPath];
+  const { RUNNER_TEMP: runnerTemp, AUTOMATION_INVOKE_STANDARDS_DIR: standardsDir } =
+    partition.env ?? {};
   const started = Date.now();
   const exitCode = signal?.aborted
     ? null
     : await runCli({
-        cliPath,
+        command: runnerTemp
+          ? withOwnTmp({ runnerTemp, outputDir, standardsDir }, command)
+          : command,
         signal,
         logFile: path.join(outputDir, "adapter.log"),
         env: {
@@ -169,25 +185,33 @@ function readContentBlocks(line) {
   }
 }
 
-function isOutside(root, named) {
+const isIn = (root, target) => target === root || target.startsWith(`${root}/`);
+
+function isOutside([root, ...others], named) {
   const target = named.startsWith("~") ? named : realPath(path.resolve(root, named));
   return (
-    target !== root && !target.startsWith(`${root}/`) && !HARNESS_STORED_TOOL_RESULTS.test(target)
+    ![root, ...others].some((dir) => isIn(dir, target)) && !HARNESS_STORED_TOOL_RESULTS.test(target)
   );
 }
 
-export function findOutsideReads(transcriptPath, workingDir) {
+export function readToolCalls(transcriptPath) {
   if (!transcriptPath || !fs.existsSync(transcriptPath)) return [];
-  const root = realPath(workingDir);
-  const reads = new Map();
+  const calls = new Map();
   const blocks = fs.readFileSync(transcriptPath, "utf8").split("\n").flatMap(readContentBlocks);
   for (const block of blocks) {
     if (block.type === "tool_use") {
-      const outside = namedPaths(block).find((named) => isOutside(root, named));
-      if (outside) reads.set(block.id, { tool: block.name, path: outside, succeeded: false });
-    } else if (block.type === "tool_result" && reads.has(block.tool_use_id)) {
-      reads.get(block.tool_use_id).succeeded = !block.is_error;
+      calls.set(block.id, { name: block.name, input: block.input, succeeded: false });
+    } else if (block.type === "tool_result" && calls.has(block.tool_use_id)) {
+      calls.get(block.tool_use_id).succeeded = !block.is_error;
     }
   }
-  return [...reads.values()];
+  return [...calls.values()];
+}
+
+export function findOutsideReads(transcriptPath, workingDir, otherReadableDirs = []) {
+  const roots = [workingDir, ...otherReadableDirs].map(realPath);
+  return readToolCalls(transcriptPath).flatMap((call) => {
+    const outside = namedPaths(call).find((named) => isOutside(roots, named));
+    return outside ? [{ tool: call.name, path: outside, succeeded: call.succeeded }] : [];
+  });
 }

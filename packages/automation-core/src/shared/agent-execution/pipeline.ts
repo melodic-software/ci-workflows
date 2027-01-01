@@ -22,6 +22,7 @@ import { DEFAULT_HARNESS_REGISTRY, type HarnessRegistry } from "./harnesses/regi
 import type { HarnessDriver, PreparedHarnessInvocation } from "./harnesses/types.ts";
 import { withCanonicalOutcomeWriter } from "./middleware/canonical-outcome-writer.ts";
 import { withOtelTelemetry } from "./middleware/otel-telemetry.ts";
+import { withResultLine } from "./middleware/result-line.ts";
 import { withSecretScrub } from "./middleware/secret-scrub.ts";
 import { withStructuredOutputValidator } from "./middleware/structured-output-validator.ts";
 import { withSubagents } from "./middleware/subagents.ts";
@@ -120,6 +121,7 @@ export const DEFAULT_EXECUTION_MIDDLEWARES: readonly ExecutionMiddleware[] = Obj
   withStructuredOutputValidator,
   withSecretScrub,
   withSubagents,
+  withResultLine,
 ]);
 
 function loadJsonSchema(

@@ -111,7 +111,7 @@ interface HarnessProblemReport {
   readonly summary: string;
 }
 
-function reportsWithFingerprint(
+export function reportsWithFingerprint(
   stage: string,
   problems: readonly RawProblem[],
 ): readonly HarnessProblemReport[] {

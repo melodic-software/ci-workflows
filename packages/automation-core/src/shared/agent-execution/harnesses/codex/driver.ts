@@ -30,7 +30,7 @@ import {
 } from "../runner-files.ts";
 import type { HarnessDriver, PreparedHarnessInvocation, PrepareHarnessInput } from "../types.ts";
 import { adaptSchemaForCodex, denormalizeCodexStructuredOutput } from "./schema-codex.ts";
-import { handleCodexEvent } from "./stream-codex.ts";
+import { handleCodexEvent, isCodexResultLine } from "./stream-codex.ts";
 
 const CODEX_FAILURE_POLICY: HarnessFailureClassificationPolicy = Object.freeze({
   suppressTextMatchForAuthAndMaxTurns: false,
@@ -248,12 +248,13 @@ export const codexDriver: HarnessDriver = Object.freeze({
   resolveTools(requestedTools: readonly string[]): readonly string[] {
     return resolveToolsWithMap(requestedTools);
   },
-  parseStream(stdout: string, stdoutCut = false) {
-    return parseJsonLinesStream(stdout, stdoutCut, {
+  parseStream(stdout: string, stdoutCut = false, resultKept = false) {
+    return parseJsonLinesStream(stdout, stdoutCut && !resultKept, {
       harness: "codex",
       handleEvent: handleCodexEvent,
     });
   },
+  isResultLine: isCodexResultLine,
   normalizeStructuredOutput(rawOutput: unknown, originalSchema: Readonly<Record<string, unknown>>) {
     return denormalizeCodexStructuredOutput(rawOutput, originalSchema);
   },

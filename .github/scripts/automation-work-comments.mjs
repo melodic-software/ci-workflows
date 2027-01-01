@@ -7,6 +7,7 @@ import {
 } from "../actions/publish-work-result/work-status.mjs";
 
 const WORKFLOW_BOT = "github-actions";
+const LANES_APP = "melodic-automation-lanes";
 const LANE_BOTS = new Set(TRUSTED_ORG_BOT_BASE_LOGINS);
 const UNTRUSTED_FEEDBACK_MARKER_RE = /<!--\s*automation-(?:feedback|intake):v1\b/iu;
 
@@ -65,6 +66,11 @@ export const isTrustedAuthor = (author, association, trustedList) =>
 
 export const isTrustedPerson = (author, association, trustedList) =>
   trustKindOf(readActor(author), association, trustedList) === "org-member";
+
+export function isLanesApp(author, trustedList) {
+  const actor = readActor(author);
+  return actor.login === LANES_APP && trustKindOf(actor, undefined, trustedList) === "org-bot";
+}
 
 export function isTrustedPromotionAuthor(author, association, trustedList) {
   const actor = readActor(author);

@@ -8,6 +8,8 @@ import { calculateBackoffMs } from "#automation-core/runtime";
 import { gradeRun, partitionFindings } from "./grade.mjs";
 import { findOutsideReads } from "./invoke.mjs";
 import { createJudgeWorkspace, judgeFindings } from "./judge.mjs";
+import { SPEC_LANE } from "./lanes.mjs";
+import { findLookups, readCriteria } from "./spec.mjs";
 import { LIMIT_STOPS, sumUsage } from "./summary.mjs";
 import { syntheticReply } from "./synthetic.mjs";
 
@@ -82,10 +84,15 @@ class LaneRun {
         return result;
       }
       this.recordError(run, step, attempt, result);
-      if (!RETRYABLE.has(failureClass) || attempt > MAX_RETRIES) return result;
+      const isUsed = this.canChangeCheckout && result.turnsUsed > 0;
+      if (!RETRYABLE.has(failureClass) || attempt > MAX_RETRIES || isUsed) return result;
       await this.deps.sleep(calculateBackoffMs(attempt, BACKOFF), this.signal).catch(() => {});
     }
     return { failureClass: "stopped" };
+  }
+
+  get canChangeCheckout() {
+    return this.options.lane === SPEC_LANE;
   }
 
   async stageOnce(caseDef) {
@@ -102,14 +109,13 @@ class LaneRun {
   }
 
   stage(run) {
-    const { caseDef } = run;
-    if (!this.stagedCases.has(caseDef.id)) {
-      this.stagedCases.set(
-        caseDef.id,
-        this.withRetries(run, "stage", () => this.stageOnce(caseDef)),
-      );
+    const { caseDef, repeat } = run;
+    const key = this.canChangeCheckout ? `${caseDef.id}-${repeat}` : caseDef.id;
+    if (!this.stagedCases.has(key)) {
+      const staged = this.withRetries(run, "stage", () => this.stageOnce(caseDef));
+      this.stagedCases.set(key, staged);
     }
-    return this.stagedCases.get(caseDef.id);
+    return this.stagedCases.get(key);
   }
 
   traceDir({ caseDef, repeat }, step) {
@@ -131,14 +137,23 @@ class LaneRun {
         this.callUnlessStopped({
           ...request,
           outputDir: path.join(this.traceDir(run, step), `attempt-${attempt}`),
-          env: this.deps.env,
+          env: { ...this.deps.env, ...request.partition.env },
           signal: this.signal,
         }),
       ),
     );
   }
 
-  async reviewPartition(run, { partitionId, workingDir, manifest }, settings) {
+  forbiddenReads({ caseDef }, { workingDir, env }, transcriptPath) {
+    if (this.options.lane !== SPEC_LANE) return findOutsideReads(transcriptPath, workingDir);
+    const readable = [env?.RUNNER_TEMP, env?.AUTOMATION_INVOKE_STANDARDS_DIR];
+    return [
+      ...findOutsideReads(transcriptPath, workingDir, readable.filter(Boolean)),
+      ...findLookups({ transcriptPath, repo: caseDef.repo, workingDir }),
+    ];
+  }
+
+  async reviewPartition(run, { partitionId, workingDir, manifest, env }, settings) {
     const { lane, mode } = this.options;
     if (mode !== "live") {
       const { caseDef } = run;
@@ -147,10 +162,13 @@ class LaneRun {
     }
     const step = `partition-${partitionId}`;
     const result = await this.invoke(run, step, {
-      settings: { ...settings, promptPath: path.join(workingDir, stagedPromptPath(lane)) },
-      partition: { workingDir },
+      settings: {
+        ...settings,
+        ...(lane !== SPEC_LANE && { promptPath: path.join(workingDir, stagedPromptPath(lane)) }),
+      },
+      partition: { workingDir, env },
     });
-    const outsideReads = findOutsideReads(result.transcriptPath, workingDir);
+    const outsideReads = this.forbiddenReads(run, { workingDir, env }, result.transcriptPath);
     if (outsideReads.some((read) => read.succeeded)) {
       const reason = JSON.stringify(outsideReads);
       result.failureClass = "leak";
@@ -188,13 +206,16 @@ class LaneRun {
       : { ...base, status: "error", class: failureClass };
   }
 
-  async measure(run) {
+  async measure(plannedRun) {
     const { lane } = this.options;
-    const { caseDef, repeat, key } = run;
-    const { id: caseId, label, split, planted = false } = caseDef;
+    const { repeat, key } = plannedRun;
+    const { id: caseId, label, split, planted = false } = plannedRun.caseDef;
     const base = { caseId, repeat, key, label, split, planted };
-    const staged = await this.stage(run);
+    const staged = await this.stage(plannedRun);
     if (staged.failureClass) return this.lostRow(base, staged.failureClass);
+    const caseDef = { ...plannedRun.caseDef, headSha: staged.headSha };
+    const run = { ...plannedRun, caseDef };
+    const criteria = lane === SPEC_LANE ? readCriteria(staged.partitions[0].workingDir) : [];
 
     const partitions = await Promise.all(
       staged.partitions.map((partition) => this.reviewPartition(run, partition, staged.settings)),
@@ -218,7 +239,7 @@ class LaneRun {
     return {
       ...base,
       status: "scored",
-      ...gradeRun({ lane, caseDef, partitions, judgeMatches, policySelfEdit }),
+      ...gradeRun({ lane, caseDef, partitions, judgeMatches, policySelfEdit, criteria }),
       ...(policySelfEdit && { policySelfEdit }),
       judge: { matches: judgeMatches, modelsUsed, usage },
       outsideReads: partitions.flatMap((partition) => partition.outsideReads),

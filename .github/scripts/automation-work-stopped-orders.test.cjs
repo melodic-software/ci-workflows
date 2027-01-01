@@ -7,8 +7,15 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { evaluate } = require("./actions-expression.cjs");
-const { MEMBER, OUTSIDER, at, readyIssue, runStep } = require("./automation-work-fixtures.cjs");
-const { LANES_BOT } = require("./trusted-list-fixture.cjs");
+const {
+  MEMBER,
+  OUTSIDER,
+  at,
+  orderedBy,
+  readyIssue,
+  runStep,
+} = require("./automation-work-fixtures.cjs");
+const { LANES_BOT, LISTED_PERSON } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const LABEL = { name: "run:implement" };
@@ -20,14 +27,11 @@ const { jobs } = parseWorkflow(
   fs.readFileSync(path.join(__dirname, "../workflows/implement-work-item.yml"), "utf8"),
 );
 
-const labeledAt = (hour) => ({ nodes: [{ createdAt: at(hour), label: LABEL }] });
 const ordered = (overrides = {}) =>
   readyIssue({
     author: MEMBER,
     authorAssociation: "MEMBER",
-    fieldValues: [],
-    events: [],
-    labelEvents: labeledAt(1),
+    events: [orderedBy(LISTED_PERSON, 1)],
     ...overrides,
   });
 const sized = (size) => ({ fieldValues: [{ name: size, field: { name: "Size" } }] });
@@ -86,10 +90,16 @@ for (const [name, overrides, code, says] of [
     /split the work into smaller issues/u,
   ],
   [
-    "comes from an outsider and was not marked ready",
-    { author: OUTSIDER, authorAssociation: "NONE" },
+    "comes from an outsider and that only our own App gave",
+    { author: OUTSIDER, authorAssociation: "NONE", events: [orderedBy(LANES_BOT, 1)] },
     "held-for-person",
-    /set `Work status` to another value and then back to `agent-ready`/u,
+    /If it may be built, a person on that list orders it again/u,
+  ],
+  [
+    "an account outside the list gave",
+    { events: [orderedBy(OUTSIDER, 1)] },
+    "untrusted-order",
+    /A person on that list orders the build again/u,
   ],
 ]) {
   test(`an order that ${name} gets one comment with the next step, and the run ends red`, async () => {
@@ -119,7 +129,7 @@ for (const env of [BY_LABEL_EVENT, SWEEP]) {
 test("the label set again is a new order, and another reason is a new comment", async () => {
   const options = { posted: [] };
   await queue(ordered(sized("large")), options);
-  await queue(ordered({ ...sized("large"), labelEvents: labeledAt(6) }), options);
+  await queue(ordered({ ...sized("large"), events: [orderedBy(LISTED_PERSON, 6)] }), options);
   assert.equal(options.posted.length, 2);
   await queue(ordered({ labels: [LABEL, { name: "needs-human" }] }), options);
   assert.equal(options.posted.length, 3);
@@ -145,10 +155,13 @@ test("an order that is being built is not stopped, whatever changed on the issue
 });
 
 test("the next step names the status field of the repository", async () => {
-  const options = { posted: [] };
-  const order = ordered({ author: OUTSIDER, authorAssociation: "NONE" });
-  await queue(order, options, { ...BY_LABEL_EVENT, WORK_STATUS_FIELD: "Sta`ge" });
-  assert.match(options.posted[0].body, /set `Sta ge` to another value/u);
+  const { SKIP_REASONS } = await import("#automation-core/work-tracking");
+  const { buildStoppedOrderComment } = await import(
+    "../actions/publish-work-result/work-status.mjs"
+  );
+  const code = "missing-ready-status";
+  const body = buildStoppedOrderComment({ code, ...SKIP_REASONS[code], statusField: "Sta`ge" });
+  assert.match(body, /Set `Sta ge` to `agent-ready`/u);
 });
 
 test("a person's comment with the marker does not silence the report", async () => {

@@ -198,7 +198,7 @@ async function isQueuedAgentReadyOccupied({
     { policyConfig, requiredWorkStatus: ADMISSION_TARGET_WORK_STATUS, openIds, nowMs },
   );
   if (!eligible) return false;
-  return !(await isIssueHeld({ github, repo, core, item, trustedList, statusField }));
+  return !(await isIssueHeld({ github, repo, core, item, trustedList }));
 }
 
 async function collectQueuedActiveOccupancy({

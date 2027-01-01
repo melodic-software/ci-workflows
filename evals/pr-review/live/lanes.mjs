@@ -15,6 +15,7 @@ import {
 } from "#automation-core/config";
 
 const READ_TOOLS = Object.freeze(["Read", "Grep", "Glob"]);
+export const SPEC_LANE = "spec-verify";
 
 const DEFAULT_TOOLS = Object.freeze([]);
 const LANE_TOOLS = Object.freeze({
@@ -30,13 +31,20 @@ const LANE_TOOLS = Object.freeze({
     tools: READ_TOOLS,
     disallowedTools: ["Edit", "Write", "Bash", "WebFetch", "WebSearch"],
   },
+  [SPEC_LANE]: {
+    tools: [...READ_TOOLS, "WebFetch", "WebSearch", "Bash"],
+    allowedTools: [...READ_TOOLS, "Bash"],
+    disallowedTools: [],
+    permissionMode: "auto",
+  },
 });
 
 const FALLBACK_MAX_TURNS_BY_REPO = Object.freeze({
   standards: { "code-review": 50, "security-review": 50 },
 });
 
-export const LANES = Object.freeze(Object.keys(LANE_TOOLS));
+export const ALL_LANES = Object.freeze(Object.keys(LANE_TOOLS));
+export const LANES = Object.freeze(ALL_LANES.filter((lane) => lane !== SPEC_LANE));
 
 const bundledFile = (relativePath) =>
   resolvePromptOrSchemaFile(
@@ -86,18 +94,20 @@ function readRepoStageBudget(lane, repo, repoDir) {
 }
 
 export function laneSettings(lane, repo, { repoDir } = {}) {
-  if (!LANES.includes(lane)) throw new Error(`unknown lane: ${lane}`);
+  if (!ALL_LANES.includes(lane)) throw new Error(`unknown lane: ${lane}`);
   const routing = DEFAULT_STAGE_ROUTING[lane];
   const budget = readRepoStageBudget(lane, repo, repoDir);
+  const { tools, allowedTools = READ_TOOLS, disallowedTools, permissionMode } = LANE_TOOLS[lane];
   return {
     stage: lane,
     model: MODEL_BY_LEVEL[routing.profile.capabilityTier],
     effort: routing.effort,
     maxTurns: budget.maxTurns ?? routing.maxTurns,
     timeoutMs: (budget.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES) * 60_000,
-    tools: [...LANE_TOOLS[lane].tools],
-    allowedTools: [...READ_TOOLS],
-    disallowedTools: [...LANE_TOOLS[lane].disallowedTools],
+    tools: [...tools],
+    allowedTools: [...allowedTools],
+    disallowedTools: [...disallowedTools],
+    ...(permissionMode && { permissionMode }),
     promptPath: bundledFile(routing.prompt),
     schemaPath: bundledFile(routing.schema),
   };

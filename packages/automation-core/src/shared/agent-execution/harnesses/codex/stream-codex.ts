@@ -1,5 +1,10 @@
 import { mergeAgentUsage } from "../../stream-metadata.ts";
-import { asRecord, type MutableParseState, pushEvent } from "../../stream-state.ts";
+import {
+  asRecord,
+  type MutableParseState,
+  parseJsonRecord,
+  pushEvent,
+} from "../../stream-state.ts";
 
 const activeTurnByState = new WeakMap<MutableParseState, boolean>();
 const transientErrorMessagesByState = new WeakMap<MutableParseState, string[]>();
@@ -123,6 +128,12 @@ function handleCodexFailure(
     state.limitRejected = true;
   }
   pushEvent(state, { kind: "error", isError: true, text: message });
+}
+
+export function isCodexResultLine(line: string): boolean {
+  if (!line.includes('"agent_message"')) return false;
+  const event = parseJsonRecord(line);
+  return event?.type === "item.completed" && asRecord(event.item)?.type === "agent_message";
 }
 
 export function handleCodexEvent(state: MutableParseState, obj: Record<string, unknown>): void {
