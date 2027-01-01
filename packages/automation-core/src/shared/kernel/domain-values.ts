@@ -249,15 +249,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] = 
     activationValue: "true",
   }),
   Object.freeze({
-    name: "QUEUE_REUSE_ENABLED",
-    scope: "organization",
-    overrideScopes: Object.freeze(["repository"] as const),
-    polarity: "enabled",
-    failClosed: true,
-    unsetState: "disabled",
-    activationValue: "true",
-  }),
-  Object.freeze({
     name: "METERED_API_KEYS_ENABLED",
     scope: "organization",
     polarity: "enabled",
