@@ -59,19 +59,19 @@ const ACCEPTED_READS = new Map([
   ],
   [
     "pr-review-resolve-trigger.yml: resolve-review-trigger / Evaluate review trigger and resolve head SHA: resolve-pr-review-trigger needs checks: read",
-    "passed-review.mjs imports shared _review-verdict helpers whose check-run lookups run only in pass-file verification",
+    "prove-review.mjs imports only ZIP extraction from automation-pr-review-state.mjs, never its check-run lookup",
   ],
   [
     "pr-review-resolve-trigger.yml: resolve-workflow-run-review / Resolve the pull request whose checks passed: resolve-pr-review-trigger needs checks: read",
-    "passed-review.mjs imports shared _review-verdict helpers whose check-run lookups run only in pass-file verification",
+    "prove-review.mjs imports only ZIP extraction from automation-pr-review-state.mjs, never its check-run lookup",
   ],
   [
     "pr-review-resolve-trigger.yml: resolve-dependabot-review / Resolve the update that Dependabot pushed: resolve-pr-review-trigger needs checks: read",
-    "passed-review.mjs imports shared _review-verdict helpers whose check-run lookups run only in pass-file verification",
+    "prove-review.mjs imports only ZIP extraction from automation-pr-review-state.mjs, never its check-run lookup",
   ],
   [
     "pr-review-resolve-trigger.yml: resolve-dispatch-review / Evaluate review trigger and resolve head SHA: resolve-pr-review-trigger needs checks: read",
-    "passed-review.mjs imports shared _review-verdict helpers whose check-run lookups run only in pass-file verification",
+    "prove-review.mjs imports only ZIP extraction from automation-pr-review-state.mjs, never its check-run lookup",
   ],
   [
     `release-tag-stable.yml: promote-stable-tag / Move the stable tag to this commit: promote-stable-tag uses unrecognized token '\${{ steps.app-token.outputs.token }}'`,
@@ -180,18 +180,18 @@ for (const [label, job, expected] of [
     ["collect / Resolve: resolve-pr-review-trigger needs checks: read"],
   ],
   [
-    "reads in a nested composite action without checks permission",
+    "reads of an action in a subfolder without pull-requests permission",
     {
-      permissions: { actions: "read", checks: "none", "pull-requests": "read", issues: "read" },
+      permissions: { contents: "read", "pull-requests": "none", issues: "read" },
       steps: [
         {
-          name: "Verdict",
-          uses: "$/.github/actions/pr-require-checks/require-review-verdict",
+          name: "Holds",
+          uses: "$/.github/actions/pr-require-checks/check-queue-holds",
           with: { "github-token": JOB_TOKEN },
         },
       ],
     },
-    ["collect / Verdict: pr-require-checks/require-review-verdict needs checks: read"],
+    ["collect / Holds: pr-require-checks/check-queue-holds needs pull-requests: read"],
   ],
   [
     "reads through a dynamic import() chain",

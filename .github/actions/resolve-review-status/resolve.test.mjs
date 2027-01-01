@@ -274,6 +274,29 @@ describe("the status on the head commit", () => {
   for (const [name, scenario] of [
     ["a person's pull request", {}],
     ["a sync with a commit of someone else", sync(undefined, HUMAN)],
+    [
+      "a sync that another account opened",
+      { ...sync(), pr: pullBy({ ...SYNC, id: 999 }, "chore/standards-sync") },
+    ],
+    [
+      "a sync with a commit that GitHub did not make",
+      { ...sync(), commits: [{ ...commitBy(SYNC), committer: { id: SYNC.id } }] },
+    ],
+    [
+      "a sync with an unverified commit",
+      {
+        ...sync(),
+        commits: [
+          {
+            ...commitBy(SYNC),
+            commit: {
+              message: "chore: change",
+              verification: { verified: false, reason: "unsigned" },
+            },
+          },
+        ],
+      },
+    ],
     ["a sync whose review failed", { ...sync(), statuses: [status(LANES, "failure")] }],
     ["a sync whose review waits for a person", { ...sync(), statuses: [reviewHold] }],
     [

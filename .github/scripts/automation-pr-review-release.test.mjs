@@ -13,7 +13,6 @@ import {
 import { sha256Hex } from "#automation-core/runtime";
 
 import { passFileRefusal, SHARED_REVIEW } from "../actions/_review-verdict/pass-file.mjs";
-import { evaluateVerdictComment } from "../actions/_review-verdict/verdict-schema.mjs";
 import { executeCommandAsync } from "../actions/run-automation-core/cli.ts";
 import { withEnv } from "../actions/run-automation-core/test-helpers.ts";
 import { withReviewHoldRecord } from "./automation-pr-review-holds.mjs";
@@ -582,9 +581,6 @@ for (const [code, security, skipped = false, semanticClassifierOutcome = undefin
     const run = { id: replay.runId, run_attempt: attempt };
     const proof = { repository, prNumber, headSha, baseRef, run };
     assert.equal(passFileRefusal(read(reviewStateOutFile), proof), "");
-    const comments = [{ user: bot, body: result.body }];
-    const options = { comments, headSha, botLogin: bot.login, botId: bot.id };
-    assert.equal(evaluateVerdictComment(options).status, "valid");
     if (skipped || code !== pass || security !== escalate) return;
 
     for (const [reason, overrides] of [
