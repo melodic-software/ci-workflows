@@ -70,6 +70,33 @@ test("disabled automation switches still skip without reporting a budget pause",
   }
 });
 
+test("the trusted job stages the named issues before it hands the context to the agent", () => {
+  const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const resolve = wf.jobs["resolve-ad-hoc"];
+  const order = ["Prepare", "Download standards", "Stage the issues", "Upload"].map((name) =>
+    resolve.steps.findIndex((step) => step.name?.startsWith(name)),
+  );
+  assert.ok(
+    order.every((index, at) => index > (order[at - 1] ?? 0)),
+    order.join(),
+  );
+  assert.deepEqual(resolve.permissions, {
+    contents: "read",
+    issues: "read",
+    "pull-requests": "read",
+  });
+  assert.deepEqual(wf.jobs["run-ad-hoc-agent"].permissions, { contents: "read" });
+  const prepare = { outputs: { hold: "false" } };
+  for (const [staged, hold] of [
+    ["true", "true"],
+    ["false", "false"],
+    [undefined, "false"],
+  ]) {
+    const steps = { prepare, "named-issues": { outputs: { hold: staged } } };
+    assert.equal(evaluateTemplate(resolve.outputs.hold, { steps }), hold);
+  }
+});
+
 test("waiting runs stay queued in their concurrency group", () => {
   const { concurrency } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
   assert.equal(concurrency.queue, "max");

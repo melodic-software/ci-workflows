@@ -12,7 +12,7 @@ on:
         type: string
         default: readonly
       task-instructions:
-        description: Optional bounded owner instructions (required when `capability` is `custom`). Passed strictly via env.
+        description: "Optional bounded owner instructions (required when `capability` is `custom`). Name an issue or a pull request of this repository (`#123`, `owner/repo#123` or its address) and do not copy its text: the agent gets its text, labels and comments as a file. Passed strictly via env."
         type: string
         default: ""
       issue-artifact-ref:
@@ -120,7 +120,7 @@ jobs:
       can-publish: ${{ steps.prepare.outputs.can-publish || 'false' }}
       capability: ${{ steps.prepare.outputs.capability }}
       mode: ${{ steps.prepare.outputs.mode }}
-      hold: ${{ steps.prepare.outputs.hold || 'false' }}
+      hold: ${{ steps.named-issues.outputs.hold || steps.prepare.outputs.hold || 'false' }}
       base-branch: ${{ steps.prepare.outputs.base-branch }}
       head-sha: ${{ steps.prepare.outputs.head-sha }}
       target-branch: ${{ steps.prepare.outputs.target-branch }}
@@ -221,6 +221,24 @@ jobs:
         with:
           operation: prepare
           github-token: ${{ github.token }}
+
+      - name: Download standards
+        id: standards
+        if: ${{ steps.prepare.outputs.should-run == 'true' }}
+        continue-on-error: true
+        uses: $/.github/actions/download-standards
+
+      - name: Stage the issues and pull requests that the task names
+        id: named-issues
+        if: ${{ steps.prepare.outputs.should-run == 'true' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          CLOSES_ISSUE: ${{ steps.prepare.outputs.closes-issue }}
+          CONTEXT_DIR: ${{ steps.prepare.outputs.context-dir }}
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+        with:
+          github-token: ${{ github.token }}
+          script: ad-hoc:stage-named-issues
 
       - name: Upload ad-hoc context artifact
         if: ${{ steps.prepare.outputs.should-run == 'true' && steps.prepare.outputs.artifact-name != '' }}

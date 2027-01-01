@@ -105,7 +105,7 @@ const SELECTED = ".outputs.selected-issue != ''";
 const SHOULD_RUN = ".outputs.should-run == 'true'";
 const GATES = {
   "ad-hoc-agent.yml": {
-    steps: [],
+    steps: ["steps.prepare.outputs.should-run == 'true'"],
     jobs: {
       "run-ad-hoc-agent": SHOULD_RUN,
       "push-ad-hoc-draft": ".outputs.can-publish == 'true'",
