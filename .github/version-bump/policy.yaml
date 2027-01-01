@@ -6,6 +6,9 @@ npmRegistryKeys:
 prNotes:
   - Merging reaches every caller of the reusable workflows at @main, and each caller of an action on its next pin move.
 
+afterBump:
+  - [bash, .github/scripts/renew-python-locks.sh]
+
 exceptions:
   - tool: actionlint
     reason: The kjanat/actionlint fork's version numbers overlap upstream's, so attestation.json beside the action names the release tag's commit (sourceDigest), which pr-require-checks verifies with the asset's build attestation. The engine has no source for a tag's commit, so version, sha256, both SHA256_ARM64 values and sourceDigest move together by hand.
@@ -517,6 +520,24 @@ tools:
     line: minor
     file: .github/actions/install-agent-packages/action.yml
     version: { regex: '^ {8}python-version: "([0-9]+\.[0-9]+\.[0-9]+)"$' }
+    source: { type: python-org }
+
+  python-setup-check-tools:
+    class: third-party
+    trustTier: platform
+    group: python
+    line: minor
+    file: .github/actions/setup-check-tools/action.yml
+    version: { regex: '^ {8}python-version: "([0-9]+\.[0-9]+\.[0-9]+)"$' }
+    source: { type: python-org }
+
+  python-maintenance-run-review-evals:
+    class: third-party
+    trustTier: platform
+    group: python
+    line: minor
+    file: .github/workflows/maintenance-run-review-evals.yml
+    version: { regex: '^ {10}python-version: "([0-9]+\.[0-9]+\.[0-9]+)"$' }
     source: { type: python-org }
 
   go-install-agent-packages:

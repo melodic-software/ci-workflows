@@ -43,7 +43,7 @@ export interface ResolveRunChecksParams {
   readonly baseRef?: string;
   readonly isPrivate?: boolean;
   readonly eventName?: string;
-  readonly checkDefaults?: CheckDefaults;
+  readonly checkDefaults: CheckDefaults;
 }
 
 export interface ResolutionLayers {

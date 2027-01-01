@@ -4,7 +4,8 @@ set -euo pipefail
 action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
-mkdir -- "$work/bin" "$work/runner"
+runner_temp="$work/runner"
+mkdir -- "$work/bin" "$runner_temp" "$work/runner-default-off"
 version=$(yq '.inputs.version.default' "$action_directory/action.yml")
 
 export GIT_CONFIG_GLOBAL="$work/gitconfig" GIT_CONFIG_NOSYSTEM=1
@@ -52,7 +53,11 @@ jobs:
 YAML
 }
 
+defaults_file=components/check-defaults/check-defaults.json
 remote melodic-software/standards .github/zizmor.yaml <<<$'rules:\n  dependabot-cooldown:\n    config:\n      days: 3'
+node --input-type=module -e 'console.log(JSON.stringify((await import(process.argv[1])).CHECK_DEFAULTS_FIXTURE))' \
+  "$action_directory/../resolve-run-checks-options/check-defaults-fixture.ts" |
+  remote melodic-software/standards "$defaults_file"
 caller octo/inline _pr-run-checks.yml "{ options-json: '{\"zizmor\":true}' }"
 caller octo/inline-paths pr-require-checks.yml \
   "{ options-json: '{\"zizmor-paths\":\"docs\"}' }"
@@ -87,31 +92,19 @@ caller octo/base-config pr-require-checks.yml '{ runner-role: LIGHT }'
 remote octo/base-config .github/zizmor.yaml <<<$'rules:\n  dependabot-cooldown:\n    config:\n      days: 99'
 remote octo/base-config .github/zizmor-local.yaml <<<$'rules:\n  dangerous-triggers:\n    ignore:\n      - local.yml'
 
-source_root="$(git -C "$action_directory" rev-parse --show-toplevel)"
-default_off="$work/default-off/.github"
-mkdir -- "$work/default-off"
-cp -R -- "$source_root/.github" "$source_root/packages" "$source_root/package.json" "$work/default-off/"
-yq -i -o=json '.runChecks.zizmor = false' "$default_off/actions/resolve-run-checks-options/check-defaults.json"
-
 failures=0
 fail() {
   printf 'FAIL: %s\n%s\n' "$1" "$out"
   failures=$((failures + 1))
 }
 
-fleet_from() {
-  local directory=$1
-  shift
+fleet() {
   printf '%s\n' "$@" >"$work/repositories"
   : >"$work/calls"
   rc=0
   out=$(PATH="$work/bin:$PATH" ZIZMOR="$work/bin/zizmor" FAKE_VERSION="$version" CALLS="$work/calls" \
-    REPOSITORIES="$work/repositories" GH_TOKEN=token RUNNER_TEMP="$work/runner" \
-    bash "$directory/fleet-check.sh" 2>&1) || rc=$?
-}
-
-fleet() {
-  fleet_from "$action_directory" "$@"
+    REPOSITORIES="$work/repositories" GH_TOKEN=token RUNNER_TEMP="$runner_temp" \
+    bash "$action_directory/fleet-check.sh" 2>&1) || rc=$?
 }
 
 fleet octo/inline octo/inline-paths octo/by-default octo/off-in-options octo/refused-setting
@@ -138,7 +131,10 @@ fleet octo/broken-settings
 fleet octo/other-owner octo/inline
 [[ $rc -eq 0 && "$out" == *'callers=1 failed=0'* && "$out" != *other-owner* ]] || fail 'a run-checks.yml of another repository is not a caller'
 
-fleet_from "$default_off/actions/zizmor" octo/by-default octo/inline
+standards_remote="$work/remotes/melodic-software/standards.git"
+yq -o=json '.runChecks.zizmor = false' "$standards_remote/$defaults_file" >"$work/default-off.json"
+remote melodic-software/standards "$defaults_file" <"$work/default-off.json"
+runner_temp="$work/runner-default-off" fleet octo/by-default octo/inline
 [[ $rc -eq 0 && "$out" == *'callers=1 failed=0'* && "$out" == *'octo/by-default calls run-checks.yml with the workflow audit off'* ]] ||
   fail 'with a shared default of off, only a caller whose options turn the audit on is audited'
 grep -q '^inline ' "$work/calls" || fail 'the options of a caller reach the resolver'

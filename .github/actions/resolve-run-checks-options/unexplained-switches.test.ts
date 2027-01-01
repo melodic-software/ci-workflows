@@ -6,6 +6,8 @@ import path from "node:path";
 import process from "node:process";
 import test from "node:test";
 
+import { STANDARDS_ROOT } from "#scripts/standards-checkout-fixture.cjs";
+
 import { listUnexplainedSwitches } from "./unexplained-switches.ts";
 
 const REASON = "outside-limit: another step runs it: https://example.invalid/e";
@@ -44,7 +46,7 @@ function runResolver(checks: object) {
     );
     return spawnSync(process.execPath, [path.join(import.meta.dirname, "resolve.ts")], {
       encoding: "utf8",
-      env: { PATH: process.env.PATH, GITHUB_WORKSPACE: root },
+      env: { PATH: process.env.PATH, GITHUB_WORKSPACE: root, STANDARDS_DIR: STANDARDS_ROOT },
     });
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

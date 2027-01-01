@@ -10,7 +10,8 @@ import {
   PR_STOP_REASONS,
 } from "#shared/work-tracking/index.ts";
 
-export type UnblockTargetMode = "fix-checks" | "resolve-threads" | "rebase" | "none";
+export type UnblockTargetMode =
+  "fix-checks" | "resolve-rejection" | "resolve-threads" | "rebase" | "none";
 
 export type BaseBranchHealth = "green" | "red" | "unknown";
 
@@ -30,6 +31,7 @@ export interface AttemptKeyInput {
   readonly headSha: string;
   readonly failedHeadSha?: string | undefined;
   readonly triggerEvent?: string | undefined;
+  readonly rejectedRunId?: string | undefined;
 }
 
 export interface ActiveAuthorCooldownInput {
@@ -71,6 +73,7 @@ export interface UnblockEligibilityInput {
   readonly headCommitAuthorIsBot?: boolean | undefined;
   readonly activeAuthorCooldownMinutes?: number | undefined;
   readonly triggerEvent?: string | undefined;
+  readonly isMergeRejected?: boolean | undefined;
   readonly nowIso?: string | undefined;
 }
 
@@ -200,6 +203,9 @@ export function computeAttemptKey(input: AttemptKeyInput): string {
   if (head === "") {
     return "";
   }
+  if (input.rejectedRunId !== undefined) {
+    return `${head}:rejected:${normalizeAttemptKeySegment(input.rejectedRunId)}`;
+  }
   const failed = normalizeAttemptKeySegment(input.failedHeadSha);
   const trigger = normalizeAttemptKeySegment(input.triggerEvent);
   if (trigger === "merge_group") {
@@ -263,7 +269,7 @@ function checkPreconditionBlockers(
       "Base branch is red; pausing non-break-glass PR unblock until main recovers",
     );
   }
-  if (!isStartedByHand(input.triggerEvent)) {
+  if (!isStartedByHand(input.triggerEvent) && !input.isMergeRejected) {
     const cooldown = evaluateActiveAuthorCooldown({
       headCommitTimestamp: input.headCommitTimestamp,
       headCommitAuthorLogin: input.headCommitAuthorLogin,
@@ -333,6 +339,13 @@ export function evaluateUnblockEligibility(
   }
   if (input.attemptCount >= maxAttempts) {
     return rejectUnblock(`Unblock attempt cap (${maxAttempts}) reached`);
+  }
+  if (input.isMergeRejected) {
+    return {
+      eligible: true,
+      targetMode: "resolve-rejection",
+      reason: "A maintainer rejected the merge with a comment",
+    };
   }
   if (hasFailingCheck) {
     return { eligible: true, targetMode: "fix-checks", reason: "Failing check run detected on PR" };

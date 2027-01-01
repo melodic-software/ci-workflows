@@ -14,7 +14,7 @@ const SCRIPT_ACTION = ".github/actions/run-automation-script";
 const SCRIPT_DISPATCHER = `${SCRIPT_ACTION}/dispatch.mjs`;
 const ACTIONS_SHARED_BY_EVERY_LANE = new Set([CORE_ACTION, SCRIPT_ACTION]);
 const WORKFLOWS_AFTER_THE_VERDICT = new Set([".github/workflows/merge-pull-request.yml"]);
-const COMMANDS_OF_THE_ACTION_ITSELF = new Set(["ensure-provider-cli", "ensure-check-tools"]);
+const COMMANDS_OF_THE_ACTION_ITSELF = new Set(["ensure-provider-cli"]);
 const BATCH_COMMAND = "batch";
 const STAGE_PAYLOAD_PREFIX = "stage-workflow-payload:";
 const STAGE_PAYLOAD_SCRIPT = `${SCRIPTS_DIR}/stage-workflow-payload.mjs`;
@@ -33,35 +33,10 @@ const COMPUTED_LOADS = new Map([
     PACKAGES_OF_THE_LOCK_FILE,
   ],
 ]);
-const CHECK_TOOLS_MANIFEST = `${CORE_ACTION}/check-tools-manifest.json`;
-const listFilesOfCheckTools = (name) => (rootDir) =>
-  JSON.parse(fs.readFileSync(path.join(rootDir, CHECK_TOOLS_MANIFEST), "utf8"))
-    .tools.map((tool) => `.github/actions/${tool}/${name}`)
-    .filter((file) => isFile(path.join(rootDir, file)));
-const STATIC_ANALYSIS_TOOLS = ".github/actions/check-static-analysis/tools";
 const COMPUTED_SHELL_PATHS = new Map([
-  [
-    `${CORE_ACTION}/install-check-tools.sh`,
-    new Map([
-      ["/$tool/action.yml", listFilesOfCheckTools("action.yml")],
-      ["/$action_name/action.yml", [".github/actions/pyright/action.yml"]],
-      [
-        "/check-static-analysis/tools/$file",
-        ["ast-grep", "biome", "complexipy", "gdscript", "knip", "tombi", "ty", "yamllint"].map(
-          (tool) => `${STATIC_ANALYSIS_TOOLS}/${tool}.mjs`,
-        ),
-      ],
-    ]),
-  ],
   [
     `${SCRIPT_ACTION}/dispatch-bash.sh`,
     new Map([["/../../scripts/$AUTOMATION_SCRIPT", REACHED_BY_THE_COMMAND_OF_EACH_STEP]]),
-  ],
-]);
-const COMPUTED_CODE_PATHS = new Map([
-  [
-    `${STATIC_ANALYSIS_TOOLS}/pinned-tool.mjs`,
-    [".github/actions/install-golangci-lint/action.yml", ".github/actions/ruff/action.yml"],
   ],
 ]);
 const MODULES_WITH_KNOWN_LOCATION_USES = new Set([
@@ -72,6 +47,8 @@ const SCRIPTS_THAT_RUN_FROM_A_COPY = new Set([
   ".github/actions/install-agent-packages/dotnet.sh",
   ".github/actions/install-agent-packages/go-command.sh",
 ]);
+
+const VARIABLES_OF_OTHER_FOLDERS = new Set(["RUNNER_TEMP", "STANDARDS_CHECKOUT"]);
 
 const TEST_FILE_RE = /(?:\.test\.|(?:^|[-/])test-helpers\.|[-.]fixtures?\.)[^/]+$/u;
 const CODE_FILE_RE = /\.(?:cjs|js|mjs|mts|ts)$/u;
@@ -188,7 +165,7 @@ function resolveKnownShellPath(rootDir, fromRel, { suffix, directories }) {
   if (suffix.includes("$")) {
     const targets = COMPUTED_SHELL_PATHS.get(fromRel)?.get(suffix);
     if (targets === undefined) throw unresolved(fromRel, suffix);
-    return typeof targets === "function" ? targets(rootDir) : targets;
+    return targets;
   }
   const located = directories
     .map((directory) => path.posix.join(directory, suffix))
@@ -209,7 +186,7 @@ function resolveOtherShellPaths(rootDir, fromRel, text) {
   }
   const temporary = new Set([...text.matchAll(TEMPORARY_DIRECTORY_RE)].map(([, name]) => name));
   const scripts = [...text.matchAll(VARIABLE_SCRIPT_RE)]
-    .filter(([, name]) => name !== "RUNNER_TEMP" && !temporary.has(name))
+    .filter(([, name]) => !VARIABLES_OF_OTHER_FOLDERS.has(name) && !temporary.has(name))
     .map(([, , reference]) => reference);
   const parents = [...text.matchAll(PARENT_PATH_RE)].map(([, reference]) => reference);
   return [...parents, ...scripts].map((reference) => {
@@ -325,8 +302,6 @@ function resolveModuleRelativePaths(rootDir, fromRel, source, filesReadAsData) {
   }
   const built = paths.flatMap(({ reference, target, isComplete }) => {
     if (isComplete) return resolveLocatedPath(rootDir, fromRel, target, reference);
-    const listed = COMPUTED_CODE_PATHS.get(fromRel);
-    if (listed !== undefined) return listed;
     const files = isDirectory(target)
       ? resolveLocatedPath(rootDir, fromRel, target, reference)
       : [];

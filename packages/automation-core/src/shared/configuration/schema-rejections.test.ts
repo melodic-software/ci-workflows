@@ -15,7 +15,11 @@ const REJECTED: readonly (readonly [string, object, string])[] = [
   ["no version", {}, "schemaVersion"],
   ["version 2", { schemaVersion: 2 }, "schemaVersion"],
   ["version 1 as text", { schemaVersion: "1" }, "schemaVersion"],
-  ["an object of tools", { ...VERSION_1, checks: { tools: { biome: true } } }, "checks.tools"],
+  [
+    "an object of languages",
+    { ...VERSION_1, checks: { languages: { go: true } } },
+    "checks.languages",
+  ],
   [
     "an unknown effort",
     executionStage({ effort: "extreme" }),
