@@ -198,7 +198,7 @@ export function resolveOutcomeAndPublish(
   if (input.pushStatus === "withheld") {
     return blocked(
       "failed",
-      "the content scan found a secret, a path of one machine, or an entry it does not accept (link, submodule or path outside the repository), or it could not run, so the change was not stored",
+      "the content scan found a secret, a path of one machine, an entry it does not accept (link, submodule or path outside the repository) or a file that is too large to read, or it could not run, so the change was not stored",
       "Read the error of the step Export workspace patch in the job of the agent. Then start the run again with instructions that avoid the finding.",
     );
   }

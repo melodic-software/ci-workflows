@@ -51,6 +51,18 @@ test("a draft with a link stores no patch, because the scan does not read its ta
   assert.match(run.log, /^::error .*symlink mode 120000 \(link\)/mu);
 });
 
+test("a draft with a file over the size limit of the scan stores no patch and names the file", () => {
+  const overLimit = 1024 * 1024 + 1;
+  for (const [name, content] of [
+    ["image.bin", `\0${"x".repeat(overLimit)}`],
+    ["table.txt", "clean line\n".repeat(overLimit / 10)],
+  ]) {
+    const run = exportPatch(startWithChange({ [name]: content }), { stage: DRAFT, standardsDir });
+    assertNothingStored(run);
+    assert.match(run.log, new RegExp(`^::error .*did not read the whole patch: .*${name}`, "mu"));
+  }
+});
+
 test("a draft that cannot be scanned stores no patch", () => {
   const run = exportPatch(startWithChange({ "notes.txt": "clean\n" }), { stage: DRAFT });
   assertNothingStored(run);
