@@ -162,6 +162,29 @@ test("report-harness-problems names the check tools that could not be installed"
   );
 });
 
+test("the page of the run gets a long problem in full, and telemetry gets it shortened", async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "full-problem-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  setEnv(t, "AUTOMATION_RUN_RESULT_FILE", "");
+  setEnv(t, "RUNNER_TEMP", dir);
+  const summary = `${"word ".repeat(58)}the end`;
+  const problem = { category: "environment", subject: "s".repeat(60), summary };
+  const { outputs, summaryMarkdown, logText } = await executeCommandAsync({
+    command: "report-harness-problems",
+    workspaceDir: dir,
+    stage: "ad-hoc-draft",
+    payload: { harness_problems: [problem] },
+  });
+  const [full] = JSON.parse(outputs["environment-problems"] ?? "[]");
+  assert.match(full, /^\[environment\] s{60}: word .* the end$/u);
+  assert.match(
+    summaryMarkdown,
+    /^### Environment problems reported by `ad-hoc-draft`\n[\s\S]*the end\n/u,
+  );
+  assert.equal(logText, `Environment problem: ${full}`);
+  assert.doesNotMatch(outputs["harness-problems-json"] ?? "", /the end/u);
+});
+
 for (const [name, telemetry, expected] of [
   ["is empty by default", {}, ""],
   [

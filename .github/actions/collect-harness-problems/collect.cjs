@@ -22,7 +22,7 @@ function run({ core, env = process.env }) {
   }
   const listed = [...problems.values()].slice(0, MAX_PROBLEMS_PER_RUN);
   if (listed.length < problems.size) {
-    core.warning(
+    core.info(
       `This run counts ${listed.length} of ${problems.size} harness problems, the most for one run.`,
     );
   }

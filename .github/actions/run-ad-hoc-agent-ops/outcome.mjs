@@ -1,12 +1,21 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 
-import { buildRefusedAdHocResult, isFailedAdHocRun } from "#automation-core/capabilities/ad-hoc";
-import { sanitizeProseLine } from "#automation-core/presentation";
+import {
+  buildRefusedAdHocResult,
+  isFailedAdHocRun,
+  renderAdHocRunSummary,
+} from "#automation-core/capabilities/ad-hoc";
 import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
 import workflowCommands from "#scripts/workflow-commands";
+
+import { buildPatchRecoverySteps } from "../publish-agent-output/patch-recovery.mjs";
+import {
+  annotateEnvironmentProblems,
+  readEnvironmentProblems,
+} from "../report-agent-leftovers/environment-problems.mjs";
 
 const PLANNED_ON_SCHEDULE = /^(?:open-pr-limit-reached|provider-disabled|stage-disabled)\b/u;
 const BUDGET_PAUSED =
@@ -53,12 +62,16 @@ function storeRefusal(reason, env) {
   return reportDir;
 }
 
-function judgeRun(env) {
-  const results = JSON.parse(env.RESULTS_JSON);
+function judgeRun(results, env) {
   const refusal = findRefusal(results["verify-trigger"], results["resolve-ad-hoc"]);
   if (refusal) {
     const isPlanned = env.EVENT_NAME === "schedule" && PLANNED_ON_SCHEDULE.test(refusal);
-    return { outcome: "refused", message: refusal, level: isPlanned ? "notice" : "error" };
+    return {
+      outcome: "refused",
+      message: refusal,
+      reason: refusal,
+      level: isPlanned ? "notice" : "error",
+    };
   }
   const published = results["publish-ad-hoc-result"].outputs;
   const outcome = published.outcome || "failed";
@@ -68,20 +81,68 @@ function judgeRun(env) {
   return {
     outcome,
     message: describeOutcome(outcome, published),
+    reason: publishBlockedReason,
     level: isFailed ? "error" : openLevel,
   };
 }
 
+function readStoredReport(dir) {
+  const read = (name) => {
+    const file = path.join(dir, name);
+    return existsSync(file) ? readFileSync(file, "utf8") : "";
+  };
+  try {
+    return { result: JSON.parse(read("result.json") || "null"), markdown: read("report.md") };
+  } catch {
+    return { result: null, markdown: "" };
+  }
+}
+
+function findPullRequest(number, env) {
+  if (!/^[1-9]\d*$/u.test(number ?? "")) return null;
+  const server = env.GITHUB_SERVER_URL || "https://github.com";
+  return { number, url: `${server}/${env.GITHUB_REPOSITORY}/pull/${number}` };
+}
+
+function collectEnvironmentProblems(agent, result) {
+  const reported = readEnvironmentProblems(agent["environment-problems"]);
+  return reported.length > 0 ? reported : (result?.harnessProblems ?? []);
+}
+
 export async function runReportOutcome({ env = process.env } = {}) {
-  const { outcome, message, level } = judgeRun(env);
+  const results = JSON.parse(env.RESULTS_JSON);
+  const { outcome, message, reason, level } = judgeRun(results, env);
+  const outputsOf = (job) => results[job]?.outputs ?? {};
+  const published = outputsOf("publish-ad-hoc-result");
+  const agent = outputsOf("run-ad-hoc-agent");
+  const isPushed = outputsOf("push-ad-hoc-draft").pushed === "true";
+  const { result, markdown } = readStoredReport(env.STORED_REPORT_DIR ?? "");
+  const environmentProblems = collectEnvironmentProblems(agent, result);
   const title = `Ad-hoc run: ${outcome}`;
   if (level) {
     process.stdout.write(
       `::${level} title=${workflowCommands.escapeProperty(title)}::${workflowCommands.escapeData(message)}\n`,
     );
   }
+  process.stdout.write(annotateEnvironmentProblems(environmentProblems));
   await writeStepSummary(
-    [`## ${title}`, sanitizeProseLine(message)].join("\n\n").trim(),
+    renderAdHocRunSummary({
+      outcome,
+      mode: env.MODE ?? "",
+      reason,
+      result,
+      pullRequest: findPullRequest(published["pr-number"], env),
+      isPushed,
+      reportUrl: published["report-url"] ?? "",
+      environmentProblems,
+      reportMarkdown: markdown,
+      recoveryMarkdown: buildPatchRecoverySteps({
+        repository: env.GITHUB_REPOSITORY,
+        runId: env.GITHUB_RUN_ID,
+        artifactName: agent["patch-artifact"],
+        isPushed,
+      }),
+    }),
     env.GITHUB_STEP_SUMMARY ?? "",
   );
   const isRefused = outcome === "refused";

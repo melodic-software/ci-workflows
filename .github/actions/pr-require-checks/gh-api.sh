@@ -46,9 +46,6 @@ gh_api_calls_report() {
   rm -rf -- "${gh_api_calls_dir:?}" 2>/dev/null || true
   [[ -n "$line" ]] || return 0
   printf '%s\n' "$line"
-  if [[ -n "${GITHUB_STEP_SUMMARY:-}" && ! -d "${GITHUB_STEP_SUMMARY:-}" ]]; then
-    printf '\nAPI calls: %s\n' "${line#api-calls }" 2>/dev/null >>"$GITHUB_STEP_SUMMARY" || true
-  fi
   return 0
 }
 

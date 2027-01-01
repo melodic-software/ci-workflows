@@ -251,7 +251,7 @@ test("api_budget_emit writes a line for each refused reading, cost=na with no ea
   );
 });
 
-test("the action reads the named gh api -i files, then emits each token with the summary and costs output", () => {
+test("the action reads the named gh api -i files, then logs each token, writes the costs output and no summary", () => {
   const dir = makeTemporaryDirectory("api-budget-action-");
   record(dir, { used: 13 }, { used: 41 });
   fs.writeFileSync(path.join(dir, "compare.http"), `${head({ used: 42 })}${"d".repeat(40)}\n`);
@@ -269,10 +269,7 @@ test("the action reads the named gh api -i files, then emits each token with the
   const route = "github-token other=4";
   assert.doesNotMatch(out, /::notice title=api-/u);
   assert.equal(out, `${CALLS}${job}\n${ROUTES}${route}\n${NOTICE}${graphql}\n${NOTICE}${core}\n`);
-  assert.equal(
-    summary,
-    `api-calls ${job}\napi-routes ${route}\napi-budget: ${graphql}\napi-budget: ${core}\ngithub-token-cost=29\n`,
-  );
+  assert.equal(summary, "");
   assert.equal(output, "costs=github-token-cost=29\n");
 });
 

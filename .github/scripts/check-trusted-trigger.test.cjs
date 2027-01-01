@@ -635,7 +635,8 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, and opt
     const sumPath = path.join(dir, `sum-${Math.random()}`);
     fs.writeFileSync(outPath, "");
     fs.writeFileSync(sumPath, "");
-    execFileSync("bash", [scriptPath], {
+    const log = execFileSync("bash", [scriptPath], {
+      encoding: "utf8",
       env: {
         PATH: process.env.PATH,
         GITHUB_OUTPUT: outPath,
@@ -651,15 +652,23 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, and opt
         ...extraEnv,
       },
     });
-    const summary = fs.readFileSync(sumPath, "utf8");
-    assert.match(summary, /^### Verify Trigger$/mu);
-    return Object.fromEntries(
+    const outputs = Object.fromEntries(
       fs
         .readFileSync(outPath, "utf8")
         .trim()
         .split(/\r?\n/)
         .map((line) => line.split("=")),
     );
+    const summary = fs.readFileSync(sumPath, "utf8");
+    if (outputs.proceed === "true") {
+      assert.equal(summary, "");
+      assert.match(log, /^Trigger accepted: reason ok, /u);
+    } else {
+      assert.match(summary, /^### Verify Trigger$/mu);
+      assert.ok(summary.includes(`| Reason | \`${outputs.reason}\` |`), summary);
+      assert.match(summary, /^\| Fix \| (?:Set|Start) /mu);
+    }
+    return outputs;
   }
 
   assert.deepEqual(

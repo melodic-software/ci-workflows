@@ -405,6 +405,13 @@ jobs:
         with:
           options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"triage-work-item","task-name":"work-triage","stage":"work-triage","capability":"work-triage","task-result":{0},"entity-kind":"issue","entity-id":{1},"parent-traceparent":{2},"artifact-name":{3},"file-stem":{4},"include-rollup":"true","retention-days":"7"}}', toJSON(steps.mint.outputs.skip-status == 'skipped-kill-switch' && 'skipped' || ((steps.apply.outputs.triage-applied == 'true' || (needs.resolve-config.outputs.restore-todo == 'true' && steps.apply.outcome == 'success')) && 'success' || 'failure')), toJSON(needs.resolve-config.outputs.issue-number), toJSON(needs.resolve-config.outputs.traceparent), toJSON(format('automation-otel-triage-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('triage-{0}-{1}', github.run_id, github.run_attempt))) }}
 
+      - name: Report environment problems
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/report-agent-leftovers
+        with:
+          environment-problems: ${{ needs.triage-work-item.outputs.environment-problems }}
+
       - name: Revoke triage write lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true

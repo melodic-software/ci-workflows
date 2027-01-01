@@ -565,6 +565,9 @@ outputs:
   harness-problem-reports:
     description: JSON array of the redacted harness problems whose affected subject has a fingerprint, or empty.
     value: ${{ steps.run.outputs.harness-problem-reports }}
+  environment-problems:
+    description: JSON array of the redacted harness problems in full (max 10) for a person who reads the run page, or empty.
+    value: ${{ steps.run.outputs.environment-problems }}
   telemetry-available:
     description: "`true` when optional `telemetry-summary.v1.json` was loaded."
     value: ${{ steps.run.outputs.telemetry-available }}

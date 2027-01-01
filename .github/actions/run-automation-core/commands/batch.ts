@@ -48,6 +48,7 @@ export interface CommandExecutionContext {
 export interface CommandResult {
   readonly outputs: Readonly<Record<string, string>>;
   readonly summaryMarkdown: string;
+  readonly logText?: string;
   readonly alwaysSummarize?: boolean;
 }
 

@@ -117,6 +117,7 @@ export async function runFromEnvironment(): Promise<void> {
     ...parseInlinePayload(env.AUTOMATION_PAYLOAD_JSON),
   });
   writeGithubOutputs(result.outputs, env.GITHUB_OUTPUT);
+  if (result.logText) process.stdout.write(`${result.logText}\n`);
   if (
     (env.AUTOMATION_WRITE_SUMMARY !== "false" || result.alwaysSummarize) &&
     result.summaryMarkdown !== ""

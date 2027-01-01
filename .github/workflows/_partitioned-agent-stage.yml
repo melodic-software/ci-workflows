@@ -108,6 +108,9 @@ on:
       harness-problems-json:
         description: JSON array of bounded, redacted harness problems from the winning unit.
         value: ${{ jobs.run-fallback.outputs.outcome != '' && (jobs.run-fallback.outputs.harness-problems-json || '[]') || jobs.run-primary.outputs.harness-problems-json || '[]' }}
+      environment-problems:
+        description: JSON array of arrays with the harness problems of the primary and the fallback units in full, for the page of the run. Of several partitions it holds the last one that reported any.
+        value: ${{ format('[{0},{1}]', jobs.run-primary.outputs.environment-problems || '[]', jobs.run-fallback.outputs.environment-problems || '[]') }}
       has-harness-problem-reports:
         description: "`true` when any unit uploaded harness problem reports with a fingerprint, else empty."
         value: ${{ jobs.run-fallback.outputs.has-harness-problem-reports || jobs.run-primary.outputs.has-harness-problem-reports }}

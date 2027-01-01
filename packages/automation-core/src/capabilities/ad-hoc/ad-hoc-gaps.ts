@@ -40,8 +40,12 @@ function describeStop({ agentOutcome, failureClass, maxTurns, maxSubagents }: Ag
   return `The agent stopped before it was done (\`${safeCodeSpan(failureClass || agentOutcome || "unknown")}\`).`;
 }
 
+function listRemainingWork(output: AdHocStructuredOutput | null): string[] {
+  return (output?.remaining_work ?? []).map((work) => `Left to do: ${safeProse(work)}`);
+}
+
 function listUnfinished(stop: AgentStop, output: AdHocStructuredOutput | null): string[] {
-  const remaining = (output?.remaining_work ?? []).map((work) => `Left to do: ${safeProse(work)}`);
+  const remaining = listRemainingWork(output);
   if (stop.agentOutcome === "success" && output !== null) return remaining;
   return [
     describeStop(stop),
@@ -59,17 +63,25 @@ function describeCheck({ command, result, detail }: AdHocCheck): string {
     : `Checks not run: ${check}, because ${reason || "the agent gave no reason"}`;
 }
 
+function listOpenChecks(checks: readonly AdHocCheck[]): string[] {
+  return [
+    ...checks.filter(({ result }) => result === "failed"),
+    ...checks.filter(({ result }) => result === "not-run"),
+  ].map(describeCheck);
+}
+
+/** What a report without a pull request leaves open. */
+export function describeOpenWork(output: AdHocStructuredOutput): readonly string[] {
+  return [...listRemainingWork(output), ...listOpenChecks(output.checks)];
+}
+
 function listUnproven(
   output: AdHocStructuredOutput | null,
   benchmarkGate: BenchmarkGateEvaluation,
 ): string[] {
   const checks = output?.checks ?? [];
-  const open = [
-    ...checks.filter(({ result }) => result === "failed"),
-    ...checks.filter(({ result }) => result === "not-run"),
-  ];
   return [
-    ...open.map(describeCheck),
+    ...listOpenChecks(checks),
     ...(checks.length === 0 ? ["Checks not run: the agent reported none."] : []),
     ...(benchmarkGate.passed ? [] : [`Speedup not proven: ${safeProse(benchmarkGate.reason)}`]),
     ...(output && output.status !== "changes-proposed"

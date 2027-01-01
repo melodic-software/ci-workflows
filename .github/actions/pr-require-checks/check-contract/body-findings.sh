@@ -15,7 +15,7 @@ write_contract_settings() {
 policy_manifest() {
   local standards_dir="${resolved_standards_dir:-}"
   if [[ -z "$standards_dir" ]]; then
-    standards_dir="$(GITHUB_STEP_SUMMARY='' bash "${BASH_SOURCE[0]%/*}/../../download-standards/checkout.sh")" || return 1
+    standards_dir="$(bash "${BASH_SOURCE[0]%/*}/../../download-standards/checkout.sh")" || return 1
   fi
   printf '%s/components/preflight-providers/manifest.json' "$standards_dir"
 }

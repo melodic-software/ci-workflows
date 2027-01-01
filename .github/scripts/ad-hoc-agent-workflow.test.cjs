@@ -151,10 +151,16 @@ function readScriptOutputs(needs) {
 test("every run that started ends in a job that is named after its outcome", () => {
   const caller = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["report-outcome"];
   assert.equal(caller.uses, "$/.github/workflows/_report-ad-hoc-outcome.yml");
-  assert.deepEqual(caller.needs, ["verify-trigger", "resolve-ad-hoc", "publish-ad-hoc-result"]);
+  assert.deepEqual(caller.needs, [
+    "verify-trigger",
+    "resolve-ad-hoc",
+    "run-ad-hoc-agent",
+    "push-ad-hoc-draft",
+    "publish-ad-hoc-result",
+  ]);
   const { jobs } = parseWorkflow(fs.readFileSync(OUTCOME_WORKFLOW_PATH, "utf8"));
   const job = jobs["report-ad-hoc-outcome"];
-  const [step] = job.steps;
+  const step = job.steps.at(-1);
   assert.equal(step.with.operation, "report-outcome");
   const trusted = { result: "success", outputs: { proceed: "true" } };
   const ready = { result: "success", outputs: { "should-run": "true" } };
@@ -223,7 +229,7 @@ test("the name of the stored report reaches the caller, also after a refusal", (
     github: { run_id: "42", run_attempt: "1" },
   };
   const env = { REPORT_ARTIFACT: evaluate(job.env.REPORT_ARTIFACT, contexts) };
-  assert.equal(evaluate(job.steps[0].with["report-artifact"], { env }), env.REPORT_ARTIFACT);
+  assert.equal(evaluate(job.steps.at(-1).with["report-artifact"], { env }), env.REPORT_ARTIFACT);
   for (const [reportDir, name] of [
     ["/tmp/ad-hoc-refusal", "automation-ad-hoc-report-custom-draft-pr-42-1"],
     ["", ""],
@@ -600,7 +606,12 @@ test("ad-hoc-agent.yml gates branch push and PR open on can-publish, enforces ex
     publishStep.env.EXCLUDE_PATHS_JSON,
     "$" + "{{ needs.resolve-ad-hoc.outputs.exclude-paths }}",
   );
-  assert.equal(publishStep.env.FINAL_REPORT, "true");
+  for (const pushed of ["true", undefined]) {
+    const needs = { "push-ad-hoc-draft": { outputs: { pushed } } };
+    assert.equal(evaluate(publishStep.env.PUSHED, { needs }), pushed ?? "false");
+  }
+  const { steps: pushSteps } = wf.jobs["push-ad-hoc-draft"];
+  assert.equal(pushSteps.find(({ id }) => id === "evaluate").env.PUSHED, undefined);
 
   assert.match(publishStep.with["report-artifact"], /automation-ad-hoc-report-/u);
   const opsFile = path.join(REPO_ROOT, ".github/actions/run-ad-hoc-agent-ops/action.yml");
@@ -781,4 +792,67 @@ test("the checked issue number reaches the step that opens the pull request", ()
     const needs = { "resolve-ad-hoc": { outputs: { "closes-issue": forwarded } } };
     assert.equal(evaluate(publish.env.CLOSES_ISSUE, { needs }), number);
   }
+});
+
+test("only the last job of an accepted run writes a job summary", async () => {
+  const { executeCommandAsync } = await import("../actions/run-automation-core/cli.ts");
+  const readJobs = (name) =>
+    parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, ".github/workflows", name), "utf8")).jobs;
+  const { "report-outcome": last, ...earlier } = readJobs("ad-hoc-agent.yml");
+  assert.equal(last.uses, "$/.github/workflows/_report-ad-hoc-outcome.yml");
+  const jobs = [
+    ...Object.values(earlier),
+    ...Object.values(readJobs("_partitioned-agent-stage.yml")),
+    ...Object.values(readJobs("_execute-agent.yml")),
+  ];
+  for (const mode of ["readonly", "verify", "draft-pr", "pr"]) {
+    const needs = { "resolve-ad-hoc": { outputs: { mode } } };
+    const inputs = { stage: evaluate(earlier["run-ad-hoc-agent"].with.stage, { needs }) };
+    const writers = jobs
+      .flatMap((job) => flattenSteps(job.steps ?? []))
+      .filter(
+        ({ uses, run, with: options }) =>
+          /GITHUB_STEP_SUMMARY/u.test(run ?? "") ||
+          (/\/(?:run-automation-core|publish-agent-output)$/u.test(uses ?? "") &&
+            String(evaluateTemplate(options["write-summary"] ?? "true", { inputs })) !== "false"),
+      );
+    assert.deepEqual(
+      writers.map(({ with: options }) => options.command),
+      ["resolve-config"],
+    );
+  }
+
+  const workspaceDir = makeTemporaryDirectory("ad-hoc-config-");
+  const resolve = () =>
+    executeCommandAsync({ command: "resolve-config", stage: "ad-hoc", workspaceDir });
+  const accepted = await resolve();
+  assert.equal(accepted.summaryMarkdown, "");
+  assert.match(accepted.logText, /^ad-hoc - PASS: /u);
+  fs.writeFileSync(
+    path.join(workspaceDir, "automation.json"),
+    JSON.stringify({ schemaVersion: 1, execution: { stages: { "ad-hoc": { enabled: false } } } }),
+  );
+  const refused = await resolve();
+  assert.match(refused.summaryMarkdown, /Not started: .*Fix: /u);
+});
+
+test("the last job downloads the report that the publish job stored, and nothing else", () => {
+  const { jobs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const reporter = parseWorkflow(fs.readFileSync(OUTCOME_WORKFLOW_PATH, "utf8"));
+  const [download, report] = reporter.jobs["report-ad-hoc-outcome"].steps;
+  for (const [outputs, name] of [
+    [{ "report-url": "https://github.com/a", "report-artifact": "stored" }, "stored"],
+    [{ "report-url": "", "report-artifact": "stored" }, ""],
+    [{}, ""],
+  ]) {
+    const needs = { "publish-ad-hoc-result": { outputs } };
+    const inputs = {
+      "stored-report": evaluate(jobs["report-outcome"].with["stored-report"], { needs }),
+    };
+    assert.equal(inputs["stored-report"], name);
+    assert.equal(evaluate(download.if, { inputs }), name !== "");
+    assert.equal(evaluate(download.with.name, { inputs }), name);
+  }
+  assert.equal(download["continue-on-error"], true);
+  assert.equal(download.with.path, report.env.STORED_REPORT_DIR);
 });
