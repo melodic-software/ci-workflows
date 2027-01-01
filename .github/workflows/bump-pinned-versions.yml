@@ -32,7 +32,10 @@ on:
         default: ""
     secrets:
       MELODIC_PRIVATE_KEY:
-        description: Private key of the melodic-ai App.
+        description: >-
+          Not read. The melodic-ai App signs in without a stored key, through a
+          workload federation policy that names the calling workflow. Accepted
+          until no caller passes it.
         required: false
       PLUGIN_RELEASE_APP_PRIVATE_KEY:
         description: >-
@@ -64,6 +67,7 @@ jobs:
       deployment: false
     permissions:
       contents: read
+      id-token: write
       pull-requests: read
     outputs:
       full-run: ${{ steps.options.outputs.full-run }}
@@ -102,10 +106,7 @@ jobs:
             ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY != '' && vars.PLUGIN_RELEASE_APP_CLIENT_ID
             || secrets.STANDARDS_SYNC_APP_PRIVATE_KEY != '' && secrets.STANDARDS_SYNC_APP_CLIENT_ID
             || (secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY == '' && secrets.STANDARDS_SYNC_APP_PRIVATE_KEY == '' && 'Iv23liB36cN0ipXYShXh' || '') }}
-          private-key: >-
-            ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY
-            || secrets.STANDARDS_SYNC_APP_PRIVATE_KEY
-            || secrets.MELODIC_PRIVATE_KEY }}
+          private-key: ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY || secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
@@ -138,6 +139,9 @@ jobs:
           key: Fix the failing version bump run
           failed: ${{ needs.bump.result != 'success' }}
           labels: ${{ needs.bump.outputs.issue-labels || 'recurring' }}
+          goal: >-
+            The version bump finishes, so that every pin moves to its newest
+            allowed release.
           body: >-
             The version bump did not finish, so some pins may not have moved.
             Fix: open the run below and fix the cause that its job summary

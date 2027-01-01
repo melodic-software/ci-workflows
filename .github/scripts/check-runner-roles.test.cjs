@@ -419,14 +419,19 @@ jobs:
   );
 });
 
-test("every LIGHT and HOSTED_LIGHT job in this repository falls back to ubuntu-slim", () => {
+test("every LIGHT and HOSTED_LIGHT job falls back to ubuntu-slim, except two that each review waits for", () => {
+  const reviewWaitsFor = {
+    "_resolve-pr-context.yml::resolve-pr-context": "ubuntu-24.04",
+    "review-pull-request.yml::publish-pipeline-verdict": "ubuntu-24.04",
+  };
   const violations = parsedRepositoryWorkflows().flatMap(([name, workflow]) => {
     return Object.entries(workflow.jobs ?? {}).flatMap(([jobId, target]) => {
+      const expected = reviewWaitsFor[`${name}::${jobId}`] ?? "ubuntu-slim";
       const runsOn = typeof target["runs-on"] === "string" ? target["runs-on"] : "";
       const match = /^\$\{\{ vars\.RUNNER_ROLE_(LIGHT|HOSTED_LIGHT) \|\| '([^']+)' \}\}$/u.exec(
         runsOn,
       );
-      return match && match[2] !== "ubuntu-slim"
+      return match && match[2] !== expected
         ? [`${name}::${jobId} (${match[1]} -> '${match[2]}')`]
         : [];
     });

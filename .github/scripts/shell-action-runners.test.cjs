@@ -72,6 +72,23 @@ test("check-tsc says how to fix a type error or a missing compiler, and what doe
   assert.equal(readStepOutput(env.GITHUB_OUTPUT), "judged=true\n");
 });
 
+test("check-tsc fails on a planted type error with the real tsc and passes once it is corrected", () => {
+  const cwd = makeTemporaryDirectory("check-tsc-");
+  const stubs = makeTemporaryDirectory("check-tsc-stubs-");
+  const tsc = path.join(__dirname, "../../node_modules/typescript/bin/tsc");
+  writeStub(path.join(stubs, "tsc"), `exec "${process.execPath}" "${tsc}" "$@"`);
+  fs.writeFileSync(path.join(cwd, "tsconfig.json"), '{ "files": ["a.ts"] }');
+  const check = (value) => {
+    fs.writeFileSync(path.join(cwd, "a.ts"), `export const count: number = ${value};\n`);
+    return runAction("check-tsc/run.sh", { cwd, stubs });
+  };
+  const planted = check('"one"');
+  assert.notEqual(planted.status, 0);
+  assert.match(planted.out, /^a\.ts\(1,14\): error TS2322: /mu);
+  const corrected = check("1");
+  assert.equal(corrected.status, 0, `${corrected.out}${corrected.err}`);
+});
+
 for (const [end, stub] of [
   [134, 'echo "FATAL ERROR: heap out of memory"; kill -ABRT $$'],
   [1, 'echo "SyntaxError: Unexpected token" >&2; exit 1'],

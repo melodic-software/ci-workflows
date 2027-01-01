@@ -106,6 +106,17 @@ for (const [fault, env] of [
   });
 }
 
+test("a find that cannot search for the browser is not taken for a missing browser", () => {
+  const staged = stage("");
+  fs.writeFileSync(path.join(staged.bin, "find"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const result = staged.run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /::error::setup-agent-runner: find could not search/u);
+  assert.match(result.stderr, /::warning::Playwright was not installed/u);
+  assert.equal(staged.readCalls().length, 1, "no system packages are installed");
+  assert.equal(fs.existsSync(staged.pathFile), false);
+});
+
 test("a failed download of PowerShell stops the run", () => {
   const staged = stage("", { INSTALL_PWSH: "true" });
   for (const tool of ["bash", "dirname", "mktemp", "rm", "uname"]) {

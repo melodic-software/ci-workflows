@@ -47,18 +47,11 @@ test("only a job after the context jobs counts as the review itself", async () =
 });
 
 test("copies of the review names and labels that cannot import the shared ones agree with them", async () => {
-  const { CI_STATUS_CHECK_NAME, REVIEW_CALLER_FILE, REVIEW_CALLER_PATH } = await import(
-    "#automation-core/code-hosting"
-  );
+  const { REVIEW_CALLER_FILE, REVIEW_CALLER_PATH } = await import("#automation-core/code-hosting");
   const { MERGE_HOLD_LABELS, PR_LABEL_POLICIES } = await import("#automation-core/work-tracking");
   assert.equal(REVIEW_WORKFLOW_FILE, REVIEW_CALLER_FILE);
   assert.ok(
     read(".github/actions/zizmor/check-review-trigger.cjs").includes(`"${REVIEW_CALLER_PATH}"`),
-  );
-  assert.ok(
-    read(".github/actions/detect-earlier-pass/detect.mjs").includes(
-      `GATE_JOB = "${CI_STATUS_CHECK_NAME}"`,
-    ),
   );
   const byName = (a, b) => a.localeCompare(b);
   assert.deepEqual([...HOLD_LABELS].sort(byName), [...MERGE_HOLD_LABELS].sort(byName));

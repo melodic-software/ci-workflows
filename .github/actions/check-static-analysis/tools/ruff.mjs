@@ -247,7 +247,8 @@ function resolveJudgedInvocation(cwd, file, judged) {
 }
 
 export function checkRuff(ctx) {
-  const { rootDir, env, standardsDir, snapshot } = ctx;
+  const { rootDir, standardsDir, snapshot } = ctx;
+  const env = { ...ctx.env, RUFF_NO_CACHE: "true" };
   return runConfiguredFileScopedRatchet(ctx, {
     tool: "ruff",
     isConfig: (file) => /(?:^|\/)(?:\.?ruff[^/]*|pyproject)\.toml$/u.test(file),

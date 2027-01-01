@@ -26,13 +26,13 @@ on:
         default: ""
         required: false
       live-lanes:
-        description: Review lanes to run on the real model against the labeled pull requests.
+        description: Review lanes to run on the real model; `all` leaves out spec-verify.
         type: choice
-        options: [none, all, code-review, security-review, merge-risk-classifier]
+        options: [none, all, code-review, security-review, merge-risk-classifier, spec-verify]
         default: none
         required: true
       reps:
-        description: Repeats per case for the live lanes; empty uses the baseline's number, or 3.
+        description: Repeats per case for the live lanes; empty uses the baseline's number, or 3 (spec-verify 1).
         type: string
         default: ""
         required: false
@@ -152,6 +152,16 @@ jobs:
         run: npm ci
       - name: Install Claude Code
         uses: $/.github/actions/install-claude-code
+      - name: Install the system packages of the shared checks
+        if: ${{ matrix.lane == 'spec-verify' }}
+        continue-on-error: true
+        uses: $/.github/actions/setup-check-tools
+        with: { part: system-packages }
+      - name: Set up uv
+        if: ${{ matrix.lane == 'spec-verify' }}
+        uses: $/.github/actions/setup-uv
+        with:
+          python-version: "3.14.11"
       - name: Install subprocess isolation
         uses: $/.github/actions/install-subprocess-isolation
         with:
@@ -159,10 +169,17 @@ jobs:
       - name: Check out standards
         id: standards
         uses: $/.github/actions/download-standards
+      - name: Set up Go for the pull requests that need it
+        if: ${{ matrix.lane == 'spec-verify' }}
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
       - name: Run the lane against the labeled pull requests
         timeout-minutes: 85
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.EVALS_CLAUDE_CODE_OAUTH_TOKEN }}
+          AUTOMATION_INVOKE_STANDARDS_DIR: ${{ steps.standards.outputs.path }}
           AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH: ${{ steps.standards.outputs.path }}/components/global-agent-instructions/instructions.md
           GH_TOKEN: ${{ github.token }}
           LANE: ${{ matrix.lane }}

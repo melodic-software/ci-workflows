@@ -57,6 +57,7 @@ test("the second run opens the issue, and the runs around it change nothing", as
   await report(3);
   assert.deepEqual(writes, [["create", "Fix the harness problem with GUIDE.md"]]);
   const [{ body }] = issues;
+  assert.match(body, /^## Goal\n\nNo agent run has the problem with `GUIDE\.md` any more/u);
   for (const text of ["`code-review`", "`GUIDE.md`", PROBLEM.summary, "/runs/1\n", "/runs/2"]) {
     assert.ok(body.includes(text), text);
   }
@@ -83,6 +84,19 @@ test("after the issue is closed, only newer reports open another one", async () 
   assert.equal(writes.length, 1);
   await report(4, { daysAgo: 1 });
   assert.equal(writes.length, 2);
+});
+
+test("reports from before the close do not count, whichever bot opened the issue", async () => {
+  const { issues, writes, report } = repository();
+  await report(1, { daysAgo: 5 });
+  await report(2, { daysAgo: 4 });
+  Object.assign(issues[0], {
+    user: { type: "Bot", login: "lanes-app[bot]" },
+    state: "closed",
+    closed_at: new Date(NOW - 3 * DAY_MS).toISOString(),
+  });
+  await report(3, { daysAgo: 2 });
+  assert.equal(writes.length, 1);
 });
 
 test("agent text can neither leave its code span nor add a marker", async () => {

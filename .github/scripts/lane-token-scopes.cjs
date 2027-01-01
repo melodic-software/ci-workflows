@@ -10,7 +10,7 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const REPO_ROOT = path.join(__dirname, "..", "..");
 const ACTIONS_DIR = path.join(__dirname, "..", "actions");
 const LOCAL_ACTION = /^\$\/\.github\/actions\/([^@]+)$/u;
-const SCRIPT_ACTION = "run-automation-script";
+const OPERATION_ACTION = "run-github-operation";
 const TOKEN_INPUTS = ["github-token", "token"];
 const SOURCE_FILE = /\.(?:[cm]?js|[cm]?ts)$/u;
 const TEST_FILE = /\.(?:test|fixture)\.|fixtures?\.c?js$/u;
@@ -191,7 +191,7 @@ function collectModuleTreeSource(entryFile, visited = new Set()) {
 }
 
 function operationSource(operation) {
-  const directory = path.join(ACTIONS_DIR, SCRIPT_ACTION);
+  const directory = path.join(ACTIONS_DIR, OPERATION_ACTION);
   const dispatch = fs.readFileSync(path.join(directory, "dispatch.mjs"), "utf8");
   const call = new RegExp(
     `"${operation}": async \\(runtime\\) =>\\s*\\(await (\\w+)\\(\\)\\)\\.(\\w+)`,
@@ -216,12 +216,9 @@ function tokenOf(step) {
 function readsOfStep(step, token) {
   const action = localAction(step);
   if (!action) return [];
-  if (action === SCRIPT_ACTION) {
-    const operation = String(step.with?.script ?? "");
-    const isBash = step.with?.runner === "bash" || operation === "";
-    return isBash
-      ? []
-      : [{ reader: operation, token, scopes: readScopes(operationSource(operation)) }];
+  if (action === OPERATION_ACTION) {
+    const operation = String(step.with?.operation ?? "");
+    return [{ reader: operation, token, scopes: readScopes(operationSource(operation)) }];
   }
   const nested = flattenSteps(readAction(action).runs?.steps).flatMap((inner) =>
     readsOfStep(inner, tokenOf(inner).includes("inputs.") ? token : tokenOf(inner)),

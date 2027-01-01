@@ -12,6 +12,7 @@ import {
   asRecord,
   extractUsageFromRecord,
   type MutableParseState,
+  parseJsonRecord,
   pushEvent,
 } from "../../stream-state.ts";
 
@@ -93,7 +94,6 @@ function handleClaudeRateLimit(state: MutableParseState, obj: Record<string, unk
   });
   state.events.push(rateEvent);
   state.limitRejected = info.status === "rejected" && !info.isUsingOverage;
-  // Why: an earlier event may name the time of another limit, so a refusal never takes it over.
   state.resetsAt = rateEvent.rateLimit?.resetsAt ?? (state.limitRejected ? null : state.resetsAt);
 }
 
@@ -217,6 +217,10 @@ export function parseClaudeLiveLogLine(rawLine: string): LiveLogParsedLine | nul
 
   const entries = messageBlocks(message).flatMap(extractBlockLiveEntries);
   return entries.length > 0 ? { kind: "turn-lines", entries } : null;
+}
+
+export function isClaudeResultLine(line: string): boolean {
+  return line.includes('"result"') && parseJsonRecord(line)?.type === "result";
 }
 
 export function handleClaudeEvent(state: MutableParseState, obj: Record<string, unknown>): void {

@@ -95,7 +95,7 @@ test("agent-stage-export-patch.sh emits patch-kind=none when workspace has no di
       RUNNER_TEMP: tempDir,
       STAGE: "work-implementation",
       LEG_ID: "p01-primary",
-      RUN_ATTEMPT: "1",
+      GITHUB_RUN_ATTEMPT: "1",
       BASE_SHA: baseSha,
       STAGE_OUTCOME: "success",
     },

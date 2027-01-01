@@ -11,7 +11,11 @@ import {
   type LocalFileSystemPort,
   type SanitizedFeedbackRecord,
 } from "./feedback-contract.ts";
-import { feedbackMarkerStart, renderUntrustedFeedbackMarkdown } from "./feedback-markdown.ts";
+import {
+  feedbackMarkerStart,
+  renderFeedbackIssueBody,
+  renderUntrustedFeedbackMarkdown,
+} from "./feedback-markdown.ts";
 
 const DEFAULT_GITHUB_API_BASE = "https://api.github.com";
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -169,11 +173,14 @@ export class GitHubIssueSink implements FeedbackSink {
   }
 
   async persist(record: SanitizedFeedbackRecord): Promise<FeedbackSinkResult> {
-    const body = renderUntrustedFeedbackMarkdown(record);
     const payload =
       record.targetNumber === null
-        ? { title: buildFeedbackIssueTitle(record), body, labels: [...this.defaultLabels] }
-        : { body };
+        ? {
+            title: buildFeedbackIssueTitle(record),
+            body: renderFeedbackIssueBody(record),
+            labels: [...this.defaultLabels],
+          }
+        : { body: renderUntrustedFeedbackMarkdown(record) };
     return this.resultFor(record, await this.request("POST", this.endpointFor(record), payload));
   }
 }

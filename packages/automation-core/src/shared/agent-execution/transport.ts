@@ -7,6 +7,8 @@ import {
   DEFAULT_OUTPUT_MAX_BYTES,
   MAX_OUTPUT_MAX_BYTES,
   MAX_STDOUT_LINE_BYTES,
+  OUTPUT_DRAIN_MS,
+  STOP_GRACE_MS,
 } from "./constants.ts";
 
 export interface TransportRequest {
@@ -27,6 +29,7 @@ export interface TransportResponse {
   readonly stderr: string;
   readonly timedOut: boolean;
   readonly outputCut?: "stdout" | "stderr" | undefined;
+  readonly lastResult?: "kept" | "lost" | undefined;
 }
 
 export interface ExecutionTransport {
@@ -101,6 +104,7 @@ function defaultSpawnExecutor(
     readonly maxOutputBytes?: number | undefined;
     readonly onStdoutLine?: ((line: string) => void) | undefined;
   },
+  stopGraceMs: number,
 ): Promise<{
   readonly exitCode: number;
   readonly stdout: string;
@@ -127,11 +131,25 @@ function defaultSpawnExecutor(
     const lineSplitter = createLineSplitter(options.onStdoutLine);
 
     const timeoutMs = options.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
+    let killTimer: NodeJS.Timeout | undefined;
+    let drainTimer: NodeJS.Timeout | undefined;
     const timer = setTimeout(() => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
       timedOut = true;
       child.kill("SIGTERM");
+      killTimer = setTimeout(() => child.kill("SIGKILL"), stopGraceMs);
     }, timeoutMs);
     timer.unref?.();
+    const clearTimers = () => {
+      for (const pending of [timer, killTimer, drainTimer]) clearTimeout(pending);
+    };
+    const closePipesOfLeftoverPrograms = () => {
+      child.stdout.destroy();
+      child.stderr.destroy();
+    };
+    child.on("exit", () => {
+      drainTimer = setTimeout(closePipesOfLeftoverPrograms, OUTPUT_DRAIN_MS);
+    });
 
     child.stdout.on("data", (chunk: Buffer) => {
       const remaining = Math.max(0, maxBytes - stdoutBytes);
@@ -158,7 +176,7 @@ function defaultSpawnExecutor(
     });
     child.on("error", (err: Error) => {
       if (child.pid !== undefined && options.signal?.aborted) return;
-      clearTimeout(timer);
+      clearTimers();
       lineSplitter.flush();
       resolve({
         exitCode: 127,
@@ -169,7 +187,7 @@ function defaultSpawnExecutor(
       });
     });
     child.on("close", (code: number | null) => {
-      clearTimeout(timer);
+      clearTimers();
       lineSplitter.flush();
       resolve({
         exitCode: code ?? (timedOut ? 124 : 1),
@@ -189,8 +207,13 @@ function defaultSpawnExecutor(
   });
 }
 
-export function createProcessTransport(executor?: ProcessExecutor): ExecutionTransport {
-  const run = executor ?? defaultSpawnExecutor;
+export function createProcessTransport(
+  executor?: ProcessExecutor,
+  stopGraceMs = STOP_GRACE_MS,
+): ExecutionTransport {
+  const run: ProcessExecutor =
+    executor ??
+    ((command, args, options) => defaultSpawnExecutor(command, args, options, stopGraceMs));
   return Object.freeze({
     async execute(request: TransportRequest): Promise<TransportResponse> {
       const command = request.command ?? "";

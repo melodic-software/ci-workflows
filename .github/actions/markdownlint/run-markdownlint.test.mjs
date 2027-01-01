@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
+import workflowYaml from "../../scripts/workflow-yaml.cjs";
 import { changeFixtureRepo, writeFiles } from "../check-static-analysis/git-fixture.mjs";
 import { findMarkdownlintCli2Dir, parseArgs, runMarkdownlint } from "./run-markdownlint.mjs";
 
@@ -206,18 +207,26 @@ function installPinnedMarkdownlintCli2() {
   );
 }
 
+const DEFAULT_GLOBS = workflowYaml
+  .parseWorkflow(fs.readFileSync(path.join(import.meta.dirname, "action.yml"), "utf8"))
+  .inputs.globs.default.split(" ");
 const NO_HEADING = "Missing heading.\n";
 const HEADING = "# Valid\n";
 
 for (const [
   label,
-  { config, globs = ["**/*.md", "!bad/**"], baseRef = "main", folder = "", ...scenario },
+  { config, globs = [...DEFAULT_GLOBS, "!bad/**"], baseRef = "main", folder = "", ...scenario },
   expected,
 ] of [
   [
     "a violation in a changed file, and not one in an unchanged file",
     { base: { "old.md": NO_HEADING }, edit: { "docs/new.md": NO_HEADING, "good.md": HEADING } },
     { files: ["docs/new.md"], scope: /only the files that this change adds or edits/u },
+  ],
+  [
+    "a violation in a changed .markdown file",
+    { base: {}, edit: { "docs/new.markdown": NO_HEADING } },
+    { files: ["docs/new.markdown"], scope: /only the files/u },
   ],
   [
     "no violation in a changed file that the globs, .gitignore or a nested configuration leave out",

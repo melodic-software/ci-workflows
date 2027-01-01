@@ -34,25 +34,18 @@ on:
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
-        required: false
       CLAUDE_API_KEY:
         description: Console API key secret for Claude API-key execution.
-        required: false
       CLAUDE_CODE_OAUTH_TOKEN:
         description: Subscription OAuth token secret for Claude subscription execution.
-        required: false
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret.
-        required: false
       CODEX_AUTH_JSON:
         description: Optional Codex OAuth auth.json secret for OpenAI Codex execution.
-        required: false
       OPENAI_API_KEY:
         description: Optional metered OpenAI API key secret (gated by METERED_API_KEYS_ENABLED).
-        required: false
       GEMINI_API_KEY:
         description: Optional metered Gemini API key secret (gated by METERED_API_KEYS_ENABLED).
-        required: false
     outputs:
       has-gemini-key:
         description: Whether the hosted agent has a dedicated Gemini key available.
@@ -94,8 +87,11 @@ on:
         description: Artifact name holding exported git patch, or empty.
         value: ${{ jobs.run-agent.outputs.patch-artifact }}
       patch-kind:
-        description: Exported patch classification (`final` or `checkpoint`), or empty.
+        description: Exported patch classification (`final`, `checkpoint`, `none`, or `rejected` when the content scan withheld the change), or empty.
         value: ${{ jobs.run-agent.outputs.patch-kind }}
+      patch-rejected-reason:
+        description: Reason why the content scan withheld the change, or empty.
+        value: ${{ jobs.run-agent.outputs.patch-rejected-reason }}
       traceparent:
         description: Propagated W3C `traceparent`.
         value: ${{ jobs.run-agent.outputs.traceparent }}
@@ -122,8 +118,8 @@ jobs:
     environment: ${{ inputs.environment }}
     timeout-minutes: 90
     cache-mode: none
-    permissions:
-      contents: read
+    permissions: { contents: read }
+    env: { NODE_DISABLE_COMPILE_CACHE: "1" }
     outputs:
       has-gemini-key: ${{ runner.environment == 'github-hosted' && secrets.GEMINI_API_KEY != '' }}
       provider: ${{ steps.prepare.outputs.provider }}
@@ -139,6 +135,7 @@ jobs:
       structured-output-artifact: ${{ steps.publish-output.outputs.artifact-name }}
       patch-artifact: ${{ steps.export-patch.outputs.artifact-name }}
       patch-kind: ${{ steps.export-patch.outputs.patch-kind }}
+      patch-rejected-reason: ${{ steps.export-patch.outputs.patch-rejected-reason }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.prepare.outputs.traceparent }}
       otel-artifact: ${{ steps.emit-telemetry.outputs.artifact-name }}
       harness-problems: ${{ steps.publish-output.outputs.harness-problems }}
@@ -154,6 +151,7 @@ jobs:
           defaults-json: '{"credential-kind":"primary","permission-mode":"auto","block-outside-reads":false,"sandbox":"true","otel-receiver":"true","cli-version":"latest","timeout-minutes":"45","trusted-prompts-only":true,"export-patch":false,"soft-fail":"false","config-path":"automation.json","install-pwsh":"false","install-playwright":"false","pre-sandbox-command":"","pre-sandbox-script-sha256":"","pre-sandbox-trusted-ref":""}'
 
       - name: Prepare agent runner environment
+        id: runner
         uses: $/.github/actions/setup-agent-runner
         with:
           timeout-minutes: ${{ steps.opts.outputs.timeout-minutes }}
@@ -163,8 +161,7 @@ jobs:
         if: ${{ runner.os == 'Linux' }}
         timeout-minutes: 10
         uses: $/.github/actions/install-subprocess-isolation
-        with:
-          remove-sudo: "true"
+        with: { remove-sudo: "true" }
 
       - name: Check out the trusted default-branch commit for setup
         if: ${{ steps.opts.outputs.pre-sandbox-command != '' }}
@@ -201,31 +198,18 @@ jobs:
       - name: Start from an empty workspace when the checkout is withheld
         if: ${{ steps.checkout.outcome == 'skipped' }}
         uses: $/.github/actions/run-automation-script
-        with:
-          runner: bash
-          script: agent-stage-empty-workspace.sh
+        with: { script: agent-stage-empty-workspace.sh }
 
       - name: Remove setup outputs that the target commit does not ignore
         id: clean-setup
         if: ${{ steps.pre-sandbox-setup.outcome == 'success' }}
         uses: $/.github/actions/run-automation-script
-        with:
-          runner: bash
-          script: agent-stage-remove-unignored-setup-outputs.sh
+        with: { script: agent-stage-remove-unignored-setup-outputs.sh }
 
       - name: Record checkout base SHA
         id: base-sha
         shell: bash
         run: echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
-
-      - name: Ensure requested check tools
-        if: ${{ steps.opts.outputs.tools-to-install != '' && steps.opts.outputs.tools-to-install != '[]' }}
-        uses: $/.github/actions/run-automation-core
-        env:
-          AUTOMATION_CHECK_TOOLS: ${{ steps.opts.outputs.tools-to-install }}
-        with:
-          command: ensure-check-tools
-          write-summary: "false"
 
       - name: Download shared files
         id: shared-files
@@ -248,9 +232,7 @@ jobs:
       - name: Exclude staged context folder from git status
         if: ${{ steps.opts.outputs.context-artifact != '' }}
         uses: $/.github/actions/run-automation-script
-        with:
-          runner: bash
-          script: agent-stage-exclude-context.sh
+        with: { script: agent-stage-exclude-context.sh }
 
       - name: Flatten partition context directory
         if: ${{ steps.opts.outputs.context-artifact != '' && steps.opts.outputs.context-subdir != '' }}
@@ -264,9 +246,7 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           SHARED_FILES_OUTCOME: ${{ steps.shared-files.outcome }}
-        with:
-          runner: bash
-          script: agent-stage-describe-shared-files.sh
+        with: { script: agent-stage-describe-shared-files.sh }
 
       - name: Resolve stage prompt, trace context, and provider
         id: prepare
@@ -326,18 +306,34 @@ jobs:
           PATCH_NAME: ${{ steps.opts.outputs.prior-patch-artifact }}
           FALLBACK_REASON: ${{ inputs.fallback-reason }}
         with:
-          runner: bash
           script: agent-stage-apply-prior-patch.sh
 
       - name: Check out standards
         id: standards
         uses: $/.github/actions/download-standards
 
+      - name: Set up uv
+        if: ${{ steps.opts.outputs.has-shell == 'true' }}
+        continue-on-error: true
+        uses: $/.github/actions/setup-uv
+        with:
+          python-version: "3.14.11"
+
+      - name: Give the agent the tools of the shared checks
+        if: ${{ steps.opts.outputs.has-shell == 'true' }}
+        uses: $/.github/actions/setup-check-tools
+        with: { base-ref: "${{ steps.opts.outputs.base-branch || steps.opts.outputs.base-ref }}" }
+
       - name: Install the repository's locked packages
         if: ${{ steps.opts.outputs.export-patch == 'true' || inputs.stage == 'spec-verify' || inputs.install-packages == true }}
         continue-on-error: ${{ inputs.stage == 'pull-request-unblocking' || steps.opts.outputs.prior-patch-artifact != '' || (inputs.stage == 'work-implementation' && steps.opts.outputs.checkout-ref != github.sha) }}
         timeout-minutes: 20
         uses: $/.github/actions/install-agent-packages
+
+      - name: Install the git hooks of the repository
+        if: ${{ steps.opts.outputs.has-shell == 'true' }}
+        uses: $/.github/actions/setup-check-tools
+        with: { part: git-hooks }
 
       - name: Invoke headless agent adapter
         id: adapter
@@ -371,6 +367,8 @@ jobs:
           AUTOMATION_INVOKE_EFFORT: ${{ steps.opts.outputs.effort }}
           AUTOMATION_INVOKE_MAX_TURNS: ${{ steps.opts.outputs.max-turns }}
           AUTOMATION_INVOKE_TIMEOUT_MINUTES: ${{ steps.opts.outputs.timeout-minutes }}
+          AUTOMATION_INVOKE_JOB_STARTED_AT: ${{ steps.runner.outputs.job-started-at }}
+          AUTOMATION_INVOKE_JOB_TIMEOUT_MINUTES: "90"
           AUTOMATION_INVOKE_PERMISSION_MODE: ${{ steps.opts.outputs.permission-mode }}
           AUTOMATION_INVOKE_TOOL_PROFILE: ${{ steps.opts.outputs.tool-profile }}
           AUTOMATION_INVOKE_TOOLS: ${{ steps.opts.outputs.tools }}
@@ -414,7 +412,6 @@ jobs:
           LANE_MESSAGES_FILE: ${{ (steps.prepare.outputs.harness || steps.opts.outputs.harness || 'claude-code') == 'claude-code' && steps.adapter.outputs.transcript-file || '' }}
           LANE_LEG_JOB_ID: ${{ inputs.stage }}-${{ inputs.leg-id }}
         with:
-          runner: bash
           script: agent-stage-normalize-outputs.sh
 
       - name: Upload the videos and images of the agent
@@ -423,17 +420,16 @@ jobs:
 
       - name: Export workspace patch
         id: export-patch
-        if: ${{ always() && !cancelled() && steps.opts.outputs.export-patch == 'true' && (steps.normalize.outputs.outcome == 'success' || steps.opts.outputs.export-checkpoint == 'true') && steps.normalize.outputs.execution-file-clean == 'true' }}
+        if: ${{ !cancelled() && steps.opts.outputs.export-patch == 'true' && (steps.normalize.outputs.outcome == 'success' || steps.opts.outputs.export-checkpoint == 'true') && (steps.normalize.outputs.execution-file-clean == 'true' || (inputs.stage == 'ad-hoc-draft' && steps.normalize.outputs.failure-class == 'schema-invalid')) }}
         uses: $/.github/actions/run-automation-script
         env:
           STAGE: ${{ inputs.stage }}
           LEG_ID: ${{ inputs.leg-id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
           BASE_SHA: ${{ steps.base-sha.outputs.sha }}
           SETUP_OUTPUTS: ${{ steps.clean-setup.outputs.setup-outputs }}
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
           STAGE_OUTCOME: ${{ steps.normalize.outputs.outcome }}
         with:
-          runner: bash
           script: agent-stage-export-patch.sh
 
       - name: Remove the agent's git data
@@ -476,7 +472,7 @@ jobs:
           lane: ${{ inputs.stage }}
           lane-id: ${{ inputs.stage }}
           credential: ${{ steps.normalize.outputs.credential }}
-          options-json: ${{ format('{{"log-file":{0},"fallback-reason":{1},"max-turns":{2},"handoff":{3},"known-failure-class":{4},"parent-traceparent":{5},"detect-failed-shell":{6}}}', toJSON(steps.normalize.outputs.log-file), toJSON(steps.opts.outputs.fallback-reason), toJSON(steps.opts.outputs.max-turns), toJSON(steps.normalize.outputs.handoff), toJSON(steps.normalize.outputs.failure-class), toJSON(steps.prepare.outputs.traceparent), toJSON((contains(steps.opts.outputs.allowed-tools, 'Bash') || steps.opts.outputs.tool-profile == 'workspace-edit' || steps.opts.outputs.tool-profile == 'readonly-verify') && 'true' || 'false')) }}
+          options-json: ${{ format('{{"log-file":{0},"fallback-reason":{1},"max-turns":{2},"handoff":{3},"known-failure-class":{4},"parent-traceparent":{5},"detect-failed-shell":{6}}}', toJSON(steps.normalize.outputs.log-file), toJSON(steps.opts.outputs.fallback-reason), toJSON(steps.opts.outputs.max-turns), toJSON(steps.normalize.outputs.handoff), toJSON(steps.normalize.outputs.failure-class), toJSON(steps.prepare.outputs.traceparent), toJSON(steps.opts.outputs.has-shell == 'true' && 'true' || 'false')) }}
 
       - name: Publish stage trace telemetry
         id: emit-telemetry

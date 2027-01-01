@@ -27,26 +27,65 @@ async function lastClosedAt(github, repo, marker, since) {
   const issues = await github.paginate(github.rest.issues.listForRepo, {
     ...repo,
     state: "closed",
-    creator: "github-actions[bot]",
     since: new Date(since).toISOString(),
     per_page: 100,
   });
-  const closed = issues.filter((issue) => String(issue.body ?? "").includes(marker));
+  const closed = issues.filter(
+    ({ user, body }) => user?.type === "Bot" && String(body ?? "").includes(marker),
+  );
   return Math.max(since, ...closed.map((issue) => Date.parse(issue.closed_at)));
 }
 
-function issueBody({ stage, category, subject, summary }, { runs, windowDays, runsUrl }) {
+function describeProblem({ stage, category, summary }) {
   return [
-    "## Summary",
-    `Agents in ${runs.length} runs within ${windowDays} days reported a problem with ${asCode(subject)} in their task or environment.`,
-    [
-      `- Stage: ${asCode(stage)}`,
-      `- Category: ${asCode(category)}`,
-      `- Latest report, in the words of the agent: ${asCode(summary)}`,
-    ].join("\n"),
-    "## Evidence",
+    `- Stage: ${asCode(stage)}`,
+    `- Category: ${asCode(category)}`,
+    `- Latest report, in the words of the agent: ${asCode(summary)}`,
+  ].join("\n");
+}
+
+function recurringBody(problem, { runs, windowDays, runsUrl }) {
+  return [
+    `Agents in ${runs.length} runs within ${windowDays} days reported a problem with ${asCode(problem.subject)} in their task or environment.`,
+    describeProblem(problem),
+    "Runs that reported it:",
     runs.map((run) => `- ${runsUrl}/${run}`).join("\n"),
   ].join("\n\n");
+}
+
+async function openIssue({ github, context, core, problem, body, closes }) {
+  const { issue } = await reportFailure({
+    github,
+    context,
+    core,
+    issue: null,
+    wording: { run: "Opened by run", closes },
+    env: {
+      ISSUE_KEY: `Fix the harness problem with ${problem.subject}`,
+      ISSUE_MARKER: nameFor(problem.fingerprint),
+      FAILED: "true",
+      ISSUE_GOAL: `No agent run has the problem with ${asCode(problem.subject)} any more, so that it no longer stops or slows their work.`,
+      BODY: body,
+    },
+  });
+  return issue;
+}
+
+async function reportStop({ github, context, core, problem, buildLabel }) {
+  const marker = markerFor(nameFor(problem.fingerprint));
+  const [open] = await findMarked(github, context.repo, marker);
+  if (open) return open.number;
+  return await openIssue({
+    github,
+    context,
+    core,
+    problem,
+    body: [
+      `A build stopped because of a problem with ${asCode(problem.subject)} in its task or environment.`,
+      describeProblem(problem),
+    ].join("\n\n"),
+    closes: `A workflow opened this issue without a model. Later reports add nothing here, but each issue whose build this problem stopped links to this one. Close it once the cause is fixed, then add the label ${asCode(buildLabel)} to those issues again.`,
+  });
 }
 
 async function report({ github, context, core, env, now = Date.now() }) {
@@ -67,25 +106,17 @@ async function report({ github, context, core, env, now = Date.now() }) {
   const runs = runsSince(await lastClosedAt(github, repo, marker, windowStart));
   if (runs.length < threshold) return;
 
-  await reportFailure({
+  await openIssue({
     github,
     context,
     core,
-    issue: null,
-    wording: {
-      run: "Opened by run",
-      closes: `A workflow opened this issue without a model, because ${threshold} runs named the same subject. Later reports add nothing here. Close it once the cause is fixed: a new issue then needs ${threshold} new runs.`,
-    },
-    env: {
-      ISSUE_KEY: `Fix the harness problem with ${problem.subject}`,
-      ISSUE_MARKER: name,
-      FAILED: "true",
-      BODY: issueBody(problem, {
-        runs,
-        windowDays,
-        runsUrl: `${serverUrl}/${repo.owner}/${repo.repo}/actions/runs`,
-      }),
-    },
+    problem,
+    body: recurringBody(problem, {
+      runs,
+      windowDays,
+      runsUrl: `${serverUrl}/${repo.owner}/${repo.repo}/actions/runs`,
+    }),
+    closes: `A workflow opened this issue without a model, because ${threshold} runs named the same subject. Later reports add nothing here. Close it once the cause is fixed: a new issue then needs ${threshold} new runs.`,
   });
 }
 
@@ -95,4 +126,4 @@ async function run({ env = process.env, ...rest }) {
   await COMMANDS[env.COMMAND]({ env, ...rest });
 }
 
-module.exports = { run };
+module.exports = { asCode, reportStop, run };

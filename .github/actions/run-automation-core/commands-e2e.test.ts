@@ -6,7 +6,6 @@ import process from "node:process";
 import test from "node:test";
 
 import { DEPENDABOT_USER_ID, WEB_FLOW_USER_ID } from "#automation-core";
-import { DEFAULT_AUTOMATION_CONFIG } from "#automation-core/config";
 import { compileSchemaFromFile, readJsonlRecords } from "#automation-core/runtime";
 
 import { executeCommandAsync } from "./cli.ts";
@@ -62,50 +61,6 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
   assert.match(parsed.results.prm.outputs["resolved-prompt-file"], /work-triage\.md$/);
   assert.match(parsed.results.dag.outputs["pipeline-waves"], /code-review/);
   assert.ok(["anthropic", "claude"].includes(parsed.results.adp.outputs.provider));
-
-  const specBatchDir = makeTempDir("resolve-spec-tools-");
-  try {
-    writeFileSync(
-      path.join(specBatchDir, "automation.json"),
-      JSON.stringify({ schemaVersion: 1, checks: { tools: ["shfmt", "biome"] } }),
-      "utf8",
-    );
-    const withTools = await executeCommandAsync({
-      command: "batch",
-      workspaceDir: specBatchDir,
-      payload: [{ id: "spec", command: "resolve-config", stage: "spec-verify" }],
-    });
-    assert.equal(withTools.outputs["spec-check-tools"], '["shfmt","biome"]');
-
-    writeFileSync(
-      path.join(specBatchDir, "automation.json"),
-      JSON.stringify({ schemaVersion: 1 }),
-      "utf8",
-    );
-    const withDefaultTools = await executeCommandAsync({
-      command: "batch",
-      workspaceDir: specBatchDir,
-      payload: [{ id: "spec", command: "resolve-config", stage: "spec-verify" }],
-    });
-    assert.equal(
-      withDefaultTools.outputs["spec-check-tools"],
-      JSON.stringify(DEFAULT_AUTOMATION_CONFIG.checks.tools),
-    );
-
-    writeFileSync(
-      path.join(specBatchDir, "automation.json"),
-      JSON.stringify({ schemaVersion: 1, checks: { tools: [] } }),
-      "utf8",
-    );
-    const withEmptyTools = await executeCommandAsync({
-      command: "batch",
-      workspaceDir: specBatchDir,
-      payload: [{ id: "spec", command: "resolve-config", stage: "spec-verify" }],
-    });
-    assert.equal(withEmptyTools.outputs["spec-check-tools"], "[]");
-  } finally {
-    rmSync(specBatchDir, { recursive: true, force: true });
-  }
 
   await assert.rejects(
     executeCommandAsync({
@@ -248,12 +203,12 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
   }
 });
 
-test("resolve-config reports the spec-verify stage-mode a repository sets, and the advisory default", async () => {
+test("resolve-config reports the spec-verify stage-mode a repository sets, and the enforcing default", async () => {
   for (const [specVerify, expected] of [
     [{ enabled: true, mode: "advisory" }, "advisory"],
     [{ enabled: true, mode: "enforcing" }, "enforcing"],
-    [undefined, "advisory"],
-    [{ enabled: true }, "advisory"],
+    [undefined, "enforcing"],
+    [{ enabled: true }, "enforcing"],
   ] as const) {
     const dir = makeTempDir("resolve-config-spec-mode-");
     try {

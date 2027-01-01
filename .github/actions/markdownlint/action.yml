@@ -11,7 +11,7 @@ inputs:
     description: >-
       markdownlint-cli2 glob arguments, space-separated (word-split on the
       runner). Prefix a glob with '!' to exclude. Default lints all markdown.
-    default: "**/*.md"
+    default: "**/*.md **/*.markdown"
   config:
     description: >-
       Path to the caller's markdownlint-cli2 config. On the default path,

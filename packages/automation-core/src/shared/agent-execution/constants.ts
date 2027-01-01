@@ -3,9 +3,13 @@ export const SAFE_STAGE_NAME_PATTERN = /^[a-z][a-z0-9-]{0,63}$/u;
 export const DEFAULT_MAX_TURNS = 25;
 export const DEFAULT_TIMEOUT_MINUTES = 45;
 export const DEFAULT_COMMAND_TIMEOUT_MS = DEFAULT_TIMEOUT_MINUTES * 60_000;
+export const SAVE_RESERVE_MINUTES = 10;
+export const STOP_GRACE_MS = 30_000;
+export const OUTPUT_DRAIN_MS = 5000;
 export const DEFAULT_OUTPUT_MAX_BYTES = 16 * 1024 * 1024;
 export const MAX_OUTPUT_MAX_BYTES = 256 * 1024 * 1024;
 export const MAX_STDOUT_LINE_BYTES = 16 * 1024 * 1024;
+export const MAX_RESULT_LINE_BYTES = 4 * 1024 * 1024;
 
 export const SEAL_ALGORITHM_ID = "X25519-HKDF-SHA256-AES-256-GCM";
 export const SEAL_FORMAT_VERSION = 1;
@@ -28,6 +32,7 @@ export const SAFE_BASE_ENV_KEYS: readonly string[] = Object.freeze([
   "TMP",
   "TZ",
   "GITHUB_ACTIONS",
+  "PLAYWRIGHT_BROWSERS_PATH",
   "SSL_CERT_FILE",
   "SSL_CERT_DIR",
   "NODE_EXTRA_CA_CERTS",

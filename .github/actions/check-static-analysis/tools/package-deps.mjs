@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { compareCodeUnits } from "#automation-core/types";
 
-import { isReachedThroughLink, isRealFolder, linkPackages } from "./dependency-links.mjs";
+import { isReachedThroughLink, isRealFolder } from "./dependency-links.mjs";
 import { baseFile } from "./git-snapshots.mjs";
 import { withEnclosingFolders } from "./knip-package-roots.mjs";
 import { buildIsolatedNpmEnv } from "./npm-provisioner.mjs";
@@ -21,9 +21,9 @@ import { writeError } from "./step-log.mjs";
 export {
   isReachedThroughLink,
   isRealFolder,
+  lacksPackages,
   linkInstalledPackages,
   linkPackageFolders,
-  removeDependencyLinks,
 } from "./dependency-links.mjs";
 
 const ALLOW_SETTINGS = ["allow-git", "allow-remote", "allow-file", "allow-directory"];
@@ -219,7 +219,8 @@ function installUnchangedPackage({ rootDir, baseRef, env }, pkg, run) {
   if (!env.RUNNER_TEMP) return { reason: "RUNNER_TEMP is not set" };
   const { stageDir, reason } = installStage({ texts }, env, run);
   if (reason) return { reason };
-  return linkPackages(path.join(stageDir, "node_modules"), path.join(rootDir, pkg, "node_modules"));
+  const installedDir = path.join(stageDir, "node_modules");
+  return { reason, links: fs.existsSync(installedDir) ? [{ installedDir, folder: pkg }] : [] };
 }
 
 function readHeadManifest(rootDir, folder) {

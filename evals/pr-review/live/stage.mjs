@@ -9,13 +9,15 @@ import { runOptIn, runStage } from "#actions/collect-review-standards/collect.mj
 import { executeCommandAsync } from "#actions/run-automation-core/cli.ts";
 import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 import { buildPolicyDiscoveryPlan, sha256Hex } from "#automation-core";
-import { DEFAULT_STAGE_ROUTING, SECTIONED_PROMPT_STAGES } from "#automation-core/config";
 import { runPrPayloadAction } from "#scripts/stage-pr-payloads.mjs";
 
-import { laneSettings } from "./lanes.mjs";
+import { laneSettings, SPEC_LANE } from "./lanes.mjs";
 import { withTrialOverrides } from "./overrides.mjs";
+import { plantFault } from "./plant.mjs";
+import { prepareCheckout } from "./prepare.mjs";
+import { OWNER, productionEnv } from "./production-env.mjs";
+import { hasCriterion } from "./spec.mjs";
 
-const OWNER = "melodic-software";
 const FETCH_TIMEOUT_MS = 600_000;
 const HEAD_REF = "refs/staging/head";
 const STANDARDS_CHECKOUT = path.join(
@@ -34,12 +36,6 @@ export const PATCH_DIFF_ARGS = Object.freeze([
   ...DIFF_PREFIX,
   ..."diff --no-color --no-ext-diff --no-textconv --no-renames --unified=3".split(" "),
 ]);
-
-const PRODUCTION_PROMPT_FILES = JSON.stringify(
-  Object.fromEntries(
-    SECTIONED_PROMPT_STAGES.map((stage) => [stage, DEFAULT_STAGE_ROUTING[stage].prompt]),
-  ),
-);
 
 class StagingError extends Error {
   constructor(failureClass, message, options) {
@@ -125,6 +121,16 @@ async function fetchMetadata(caseDef, api) {
   };
 }
 
+function assertCriterionIsInIssue({ fault }, linkedIssues) {
+  const bodies = linkedIssues.map(({ body }) => body);
+  if (fault && !hasCriterion(bodies, fault.criterion)) {
+    throw new StagingError(
+      "source-drift",
+      `no linked issue has the criterion of this case: ${fault.criterion}`,
+    );
+  }
+}
+
 async function initRepository(git, { dir, repo }) {
   fs.mkdirSync(dir, { recursive: true });
   const url = `https://github.com/${OWNER}/${repo}`;
@@ -136,7 +142,7 @@ const checkoutDetached = (git, cwd, commit) =>
   git(["-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", commit], { cwd });
 
 async function fetchBaseWorkspace(git, dir, caseDef) {
-  const { repo, baseSha, baseRef, headSha } = caseDef;
+  const { repo, baseSha, baseRef, headSha, fault } = caseDef;
   await initRepository(git, { dir, repo });
   await orFail("fetch-failed", `git fetch of ${repo}`, () =>
     git(
@@ -153,39 +159,11 @@ async function fetchBaseWorkspace(git, dir, caseDef) {
     ),
   );
   await checkoutDetached(git, dir, baseSha);
-}
-
-function productionEnv(caseDef, { dir, standardsRoot }) {
-  const at = (name) => path.join(dir, name);
-  return {
-    GITHUB_WORKSPACE: at("base"),
-    GITHUB_REPOSITORY: `${OWNER}/${caseDef.repo}`,
-    GITHUB_STEP_SUMMARY: "",
-    STANDARDS_REF: caseDef.standardsRef,
-    STANDARDS_DIR: standardsRoot,
-    HEAD_SHA: caseDef.headSha,
-    MERGE_BASE: caseDef.baseSha,
-    EVENT_BASE_REF: caseDef.baseRef,
-    EVENT_BASE_SHA: caseDef.baseSha,
-    DEFAULT_BRANCH: caseDef.baseRef,
-    OWNER_THREAT_MODEL_PREFETCHED: "true",
-    ALL_AI_DISABLED: "false",
-    META_FILE: at("pr-meta.json"),
-    COMBINED_DIFF_FILE: at("pr-combined.bin"),
-    RAW_FILE: at("pr-raw.tsv"),
-    NUMSTAT_FILE: at("pr-numstat.tsv"),
-    SELECT_PAYLOAD: at("select-paths-payload.json"),
-    PATHS_FILE: at("paths-to-fetch.nul"),
-    RENAMES_FILE: at("edited-renames.nul"),
-    PATCH_FILE: at("pr-full.patch"),
-    PARTITION_PAYLOAD: at("partition-payload.json"),
-    RISK_FILE: at("merge-risk-input.json"),
-    CONTEXT_ARTIFACT: "context",
-    PARTITIONS_ARTIFACT: "partitions",
-    CONTEXT_DIR: at("pr-context"),
-    PARTITIONS_OUT_DIR: at("pr-partitions"),
-    PROMPT_FILES: PRODUCTION_PROMPT_FILES,
-  };
+  if (!fault) return headSha;
+  const scratchDir = path.join(dir, ".git");
+  const planted = await plantFault(git, { cwd: dir, headSha, edits: fault.edits, scratchDir });
+  await git(["update-ref", HEAD_REF, planted], { cwd: dir });
+  return planted;
 }
 
 async function runCoreCommand(env, command, payloadFile) {
@@ -247,20 +225,27 @@ async function assertPolicyStaged(git, env) {
   }
 }
 
+const checkOutStandards = (env) =>
+  orFail("fetch-failed", "standards checkout", () =>
+    execFileSync("bash", [STANDARDS_CHECKOUT], {
+      env: { ...process.env, ...env },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "inherit"],
+    }).trim(),
+  );
+
+function checkOutOwnStandards(env, caseDir) {
+  const root = path.join(caseDir, "standards");
+  fs.mkdirSync(root, { recursive: true });
+  return checkOutStandards({ ...env, STANDARDS_DIR: root });
+}
+
 async function stageReviewRules(git, env, overrides) {
   const { optedIn } = runOptIn({
     env: { REPOSITORY: env.GITHUB_REPOSITORY },
     cwd: env.GITHUB_WORKSPACE,
   });
-  const standardsDir = optedIn
-    ? await orFail("fetch-failed", "standards checkout", () =>
-        execFileSync("bash", [STANDARDS_CHECKOUT], {
-          env: { ...process.env, ...env },
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "inherit"],
-        }).trim(),
-      )
-    : "";
+  const standardsDir = optedIn ? await checkOutStandards(env) : "";
   await orFail("policy-missing", "review policy", async () => {
     runPrPayloadAction("owner-threat-model", env);
     runPrPayloadAction("review-prompts", await withTrialOverrides(git, env, overrides));
@@ -294,7 +279,7 @@ async function recordSecurityCoverage(env) {
 }
 
 function planPartitions(env, lane, matrix) {
-  if (lane === "merge-risk-classifier") {
+  if (["merge-risk-classifier", SPEC_LANE].includes(lane)) {
     return [{ partitionId: "01", coverage: null, sources: [env.CONTEXT_DIR] }];
   }
   const { partitions } = readJson(path.join(env.CONTEXT_DIR, "partition-summary.json"));
@@ -309,11 +294,12 @@ function planPartitions(env, lane, matrix) {
   });
 }
 
-async function checkoutPartition(git, env, { repo, workingDir, sources }) {
+async function checkoutPartition(git, env, { lane, repo, workingDir, sources }) {
   await initRepository(git, { dir: workingDir, repo });
   const inPartition = { cwd: workingDir };
   const source = pathToFileURL(env.GITHUB_WORKSPACE).href;
-  await git(["fetch", "--quiet", "--no-tags", "--depth=1", source, HEAD_REF], inPartition);
+  const commits = lane === SPEC_LANE ? [HEAD_REF, env.MERGE_BASE] : [HEAD_REF];
+  await git(["fetch", "--quiet", "--no-tags", "--depth=1", source, ...commits], inPartition);
   await checkoutDetached(git, workingDir, env.HEAD_SHA);
   fs.rmSync(path.join(workingDir, ".git/FETCH_HEAD"));
   const contextDir = path.join(workingDir, ".automation-context");
@@ -325,11 +311,26 @@ async function checkoutPartition(git, env, { repo, workingDir, sources }) {
   return fs.existsSync(manifest) ? readJson(manifest) : null;
 }
 
+async function prepareForCommands(git, { caseId, caseDir, workingDir, standardsDir }) {
+  const tracked = (await git(["ls-files", "-z"], { cwd: workingDir })).toString("utf8");
+  const env = await orFail("fetch-failed", "preparing the checkout", () =>
+    prepareCheckout({
+      caseId,
+      workingDir,
+      runnerTemp: path.join(caseDir, "temp"),
+      trackedFiles: tracked.split("\0").filter(Boolean),
+      standardsDir,
+    }),
+  );
+  return { env };
+}
+
 async function stageInto(caseDir, caseDef, { lane, git, standardsRoot, overridesDir, api }) {
   const stagingDir = path.join(caseDir, "staging");
-  const env = productionEnv(caseDef, { dir: stagingDir, standardsRoot });
   const meta = await fetchMetadata(caseDef, api);
-  await fetchBaseWorkspace(git, env.GITHUB_WORKSPACE, caseDef);
+  assertCriterionIsInIssue(caseDef, meta.linkedIssues);
+  const headSha = await fetchBaseWorkspace(git, path.join(stagingDir, "base"), caseDef);
+  const env = productionEnv({ ...caseDef, headSha }, { dir: stagingDir, standardsRoot });
   const settings = laneSettings(lane, caseDef.repo, { repoDir: env.GITHUB_WORKSPACE });
   writeJson(env.META_FILE, meta);
   const { coverageMode, matrix } = await partitionDiff(git, env);
@@ -342,11 +343,22 @@ async function stageInto(caseDir, caseDef, { lane, git, standardsRoot, overrides
   const partitions = [];
   for (const { partitionId, coverage, sources } of planPartitions(env, lane, matrix)) {
     const workingDir = path.join(caseDir, partitionId);
-    const manifest = await checkoutPartition(git, env, { repo: caseDef.repo, workingDir, sources });
-    partitions.push({ partitionId, workingDir, coverage, manifest });
+    const manifest = await checkoutPartition(git, env, {
+      lane,
+      repo: caseDef.repo,
+      workingDir,
+      sources,
+    });
+    const prepared =
+      lane === SPEC_LANE &&
+      (await prepareForCommands(git, {
+        ...{ caseId: caseDef.id, caseDir, workingDir },
+        standardsDir: await checkOutOwnStandards(env, caseDir),
+      }));
+    partitions.push({ partitionId, workingDir, coverage, manifest, ...prepared });
   }
   fs.rmSync(stagingDir, { recursive: true });
-  return { caseId: caseDef.id, headSha: caseDef.headSha, partitions, coverageMode, settings };
+  return { caseId: caseDef.id, headSha, partitions, coverageMode, settings };
 }
 
 export async function stageCase(

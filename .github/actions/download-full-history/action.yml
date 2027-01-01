@@ -1,8 +1,9 @@
 name: Download Full History
 description: >-
   Deepen a shallow checkout to full commit history and fetch the base branch on
-  pull_request events. On public repositories it leaves out the file contents
-  of older commits (--filter=blob:none) unless full-blobs is `true`.
+  pull_request events. Unless full-blobs is `true`, it leaves out file contents
+  of older commits: all of them on public repositories, where git downloads a
+  missing one without a credential, and files of 100 KiB or more on private ones.
 
 inputs:
   token:

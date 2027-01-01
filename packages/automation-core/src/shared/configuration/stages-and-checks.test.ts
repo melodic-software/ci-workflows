@@ -104,6 +104,13 @@ test("execution.stages normalizes scanArchitecture and specVerify aliases into c
   assert.equal(overridden.execution.stages["architecture-scanning"]?.enabled, true);
 });
 
+test("without a setting, the verification runs and an unmet criterion fails the verdict", () => {
+  const { stages, execution } = loadConfigStrict({ schemaVersion: 1 });
+  for (const stage of [stages["spec-verify"], execution.stages["spec-verify"]]) {
+    assert.deepEqual([stage?.enabled, stage?.mode], [true, "enforcing"]);
+  }
+});
+
 test("execution.stageOverrides parses per schema and execution.stages wins over it", () => {
   const overridden = loadConfigStrict({
     schemaVersion: 1,
@@ -133,7 +140,6 @@ test("checks.staticAnalysis parses per-tool toggles and modes and rejects unknow
     schemaVersion: 1,
     checks: {
       languages: ["python", "dockerfile", "yaml", "toml"],
-      tools: ["ty", "hadolint", "yamllint", "tombi"],
       staticAnalysis: {
         mode: "advisory",
         tools: {

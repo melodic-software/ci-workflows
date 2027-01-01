@@ -24,7 +24,7 @@ export {
   planAllowScriptsPinFix,
   planPipGroupParityFix,
 } from "./dependabot-deterministic-fix.ts";
-export { isReviewOnHold, isReviewVerdictCheck } from "./review-hold.ts";
+export { findRejectionBlocker, isReviewOnHold, isReviewVerdictCheck } from "./review-hold.ts";
 export {
   type BranchMergeHttpResponse,
   type BranchMergePort,

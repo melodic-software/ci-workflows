@@ -11,7 +11,6 @@ const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
 const TIER_B_ACTIONS = [
   { dir: ".github/actions/resolve-diff-base", expectedName: "Resolve Diff Base" },
-  { dir: ".github/actions/clean-merge-group-zombies", expectedName: "Clean Merge Group Zombies" },
   {
     dir: ".github/actions/pr-require-checks/require-review-verdict",
     expectedName: "Require Review Verdict",

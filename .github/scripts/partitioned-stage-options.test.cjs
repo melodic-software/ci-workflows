@@ -127,9 +127,13 @@ test("the planner treats the primary leg as missing whenever run-primary is gate
 });
 
 test("a primary run that a limit refused gets its fallback although its job succeeded", async () => {
-  const job = readWorkflow("_partitioned-agent-stage.yml").jobs["select-fallback-partitions"];
+  const stage = readWorkflow("_partitioned-agent-stage.yml");
+  const job = stage.jobs["select-fallback-partitions"];
   const plan = job.steps.find((step) => step.id === "plan");
-  const inputs = { "stage-flags": "primary=true;metered=false;partitions=1;provider=claude" };
+  const inputs = {
+    "stage-flags": "primary=true;metered=false;partitions=1;provider=claude",
+    "retry-outcome": stage.on.workflow_call.inputs["retry-outcome"].default,
+  };
   for (const [failureClass, handoff, expected] of [
     ["rate-limit", "false", ["true", "limit-stop"]],
     ["credit-stop", "", ["true", "credit-stop"]],

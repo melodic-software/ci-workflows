@@ -35,6 +35,7 @@ const FILES_CHECKED = {
     "a.cs",
     "a.sh",
     "a.bash",
+    "a.lua",
     ".github/workflows/x.yml",
     ".github/actions/x/action.yaml",
   ],

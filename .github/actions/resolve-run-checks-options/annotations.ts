@@ -42,7 +42,7 @@ export function reportTogglesWithoutDefault(toggles: readonly string[]): void {
   if (toggles.length === 0) return;
   annotate(
     "warning",
-    `check-defaults.json has no default for ${toggles.join(", ")}, so each is off unless a repository switches it on. Fix: if the check is new, add the key to components/check-defaults/check-defaults.json in melodic-software/standards and merge the standards sync; if the check was removed there, remove its support and its name in CHECK_TOGGLES of check-defaults.ts. Not a fix: editing the synced copy.`,
+    `check-defaults.json has no default for ${toggles.join(", ")}, so each is off unless a repository switches it on. Fix: if the check is new, add the key to components/check-defaults/check-defaults.json in melodic-software/standards; if the check was removed there, remove its support and its name in CHECK_TOGGLES of check-defaults.ts. Not a fix: a default value here.`,
   );
 }
 

@@ -4,6 +4,9 @@ import {
   validatePartitionReviewOutput,
 } from "#automation-core/capabilities/pull-request-review";
 
+import { SPEC_LANE } from "./lanes.mjs";
+import { gradeSpec } from "./spec.mjs";
+
 const LINE_TOLERANCE = 10;
 export const GRADERS = Object.freeze(["judge", "location"]);
 
@@ -103,7 +106,15 @@ function missForBothLabels(failureClass, reason) {
   return { modelFailure: failureClass, reason, scores: sameScore(0) };
 }
 
-export function gradeRun({ lane, caseDef, partitions, judgeMatches = [], policySelfEdit = false }) {
+export function gradeRun({
+  lane,
+  caseDef,
+  partitions,
+  judgeMatches = [],
+  policySelfEdit = false,
+  criteria = [],
+}) {
+  if (lane === SPEC_LANE) return gradeSpec({ caseDef, partitions, criteria });
   const failed = partitions.find(({ failureClass }) => failureClass);
   if (lane === "merge-risk-classifier") {
     return failed

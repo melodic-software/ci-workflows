@@ -2,6 +2,7 @@ import { DEFAULT_MAX_FAILURE_ATTEMPTS } from "#automation-core/capabilities/work
 import { RUN_IMPLEMENT_LABEL, STATUS_FIELD_PLACEHOLDER } from "#automation-core/work-tracking";
 
 import { TODO_STATUS } from "../../scripts/issue-status.mjs";
+import { buildPatchCommands } from "../publish-agent-output/patch-recovery.mjs";
 
 export const OUTCOME_COMMENT_MARKER = "<!-- automation-work-outcome -->";
 export const CHECKPOINT_COMMENT_MARKER = "<!-- automation-checkpoint:v1 -->";
@@ -14,10 +15,13 @@ export const INFRA_ESCALATION_ATTEMPT_THRESHOLD = 2;
 const ADD_AGAIN = `add the label \`${RUN_IMPLEMENT_LABEL}\` again.`;
 const REMOVE_AND_ADD = `remove the label \`${RUN_IMPLEMENT_LABEL}\` and add it again.`;
 
+export const HARNESS_PROBLEM_STATUS = "harness-problem";
+
 const ALLOWED_WORK_STATUSES = new Set([
   "ready",
   "already-fixed",
   "needs-human",
+  HARNESS_PROBLEM_STATUS,
   "blocked",
   "skipped",
 ]);
@@ -76,12 +80,14 @@ export function buildIssueOutcomeComment({
   verificationCommands,
   runUrl,
   stop,
+  problemLines = [],
 }) {
   const safeStatus = sanitizeCommentText(status) || "needs-human";
   const heading =
-    safeStatus === "already-fixed"
-      ? "### Automation Work: Already Fixed"
-      : `### Automation Work: Escalated (${safeStatus})`;
+    {
+      "already-fixed": "### Automation Work: Already Fixed",
+      [HARNESS_PROBLEM_STATUS]: "### Automation Work: Stopped by a Harness Problem",
+    }[safeStatus] ?? `### Automation Work: Escalated (${safeStatus})`;
   const actionLines =
     safeStatus === "already-fixed"
       ? ["Closing this issue as completed because the fix is already present."]
@@ -98,6 +104,7 @@ export function buildIssueOutcomeComment({
   ];
   if (runUrl) lines.push(`- **Run:** ${runUrl}`);
   for (const line of actionLines) lines.push("", line);
+  lines.push(...problemLines);
 
   const safeSummary = sanitizeCommentText(summary);
   if (safeSummary) lines.push("", "#### Summary", "", safeSummary);
@@ -145,6 +152,7 @@ export function buildCheckpointComment({
   branch,
   patchArtifact,
   failureClass,
+  repository,
   runId,
   runUrl,
   pushed,
@@ -173,8 +181,7 @@ export function buildCheckpointComment({
     lines.push(`- **Run:** ${runUrl}`);
   }
   if (runId && safePatch && !safeRejected) {
-    const safeRunId = String(runId).replace(/[^0-9]/gu, "");
-    const safeFile = safePatch.replace(/[^A-Za-z0-9._-]/gu, "");
+    const commands = buildPatchCommands({ repository, runId, artifactName: safePatch });
     lines.push(
       "",
       "#### Resume Locally",
@@ -182,8 +189,8 @@ export function buildCheckpointComment({
       "Read the downloaded patch before you apply it:",
       "",
       "```bash",
-      `gh run download ${safeRunId} -n ${safeFile}`,
-      `git apply --stat ${safeFile} && git apply ${safeFile}`,
+      commands.download,
+      commands.apply,
       "```",
     );
   }

@@ -19,7 +19,8 @@ test("an agent that edits or runs spec-verify gets locked packages after the bub
   const probeAt = steps.findIndex(({ name }) => name?.startsWith("Verify bubblewrap"));
   const step = steps[at];
   assert.ok(probeAt !== -1 && probeAt < at);
-  assert.equal(steps[at + 1].id, "adapter");
+  assert.equal(steps[at + 1].with.part, "git-hooks");
+  assert.equal(steps[at + 2].id, "adapter");
   assert.equal(step.env, undefined);
   const runsFor = (exportPatch, stage = "work-implementation") =>
     evaluate(step.if, {
@@ -79,10 +80,10 @@ test("each package manager runs only for its own root or nested lockfile, also a
   assert.match(String(setupGo.with["go-version"]), /^\d+\.\d+\.\d+$/u);
 });
 
-test("a Python project without a uv lock gets the Python that it declares", () => {
+test("no second Python hides the one with the packages of the shared checks", () => {
   const { steps } = readYaml("action.yml").runs;
-  const setup = steps.find(({ uses }) => uses?.startsWith("actions/setup-python@"));
-  assert.deepEqual(setup?.with, { "python-version-file": "pyproject.toml" });
-  assert.match(setup.if, /hashFiles\('pyproject\.toml'\) != ''/u);
-  assert.match(setup.if, /hashFiles\('\*\*\/uv\.lock'\) == ''/u);
+  assert.deepEqual(
+    steps.filter(({ uses }) => uses?.includes("setup-python")),
+    [],
+  );
 });

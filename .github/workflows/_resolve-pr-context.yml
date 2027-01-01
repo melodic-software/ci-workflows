@@ -154,8 +154,6 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.spec-max-turns }}
       spec-prompt:
         value: ${{ jobs.resolve-pr-context.outputs.spec-prompt }}
-      spec-check-tools:
-        value: ${{ jobs.resolve-pr-context.outputs.spec-check-tools }}
       classifier-provider:
         value: ${{ jobs.resolve-pr-context.outputs.classifier-provider }}
       stage-budgets-json:
@@ -188,7 +186,7 @@ permissions: { actions: read, checks: read, contents: read, issues: read, pull-r
 jobs:
   resolve-pr-context:
     name: Resolve
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 15
     cache-mode: none
     permissions: { actions: read, checks: read, contents: read, issues: read, pull-requests: read }
@@ -261,7 +259,6 @@ jobs:
       spec-effort: ${{ steps.opts.outputs.effort || steps.stage-configs.outputs.spec-effort }}
       spec-max-turns: ${{ steps.stage-configs.outputs.spec-max-turns }}
       spec-prompt: ${{ steps.stage-configs.outputs.spec-prompt }}
-      spec-check-tools: ${{ steps.stage-configs.outputs.spec-check-tools || '[]' }}
       classifier-provider: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.classifier-provider }}
       stage-budgets-json: ${{ format('{{"code":{{"timeoutMinutes":{0},"modelLevel":{1}}},"sec":{{"timeoutMinutes":{2},"modelLevel":{3}}},"spec":{{"timeoutMinutes":{4},"modelLevel":{5}}},"classifier":{{"timeoutMinutes":{6},"modelLevel":{7}}}}}', toJSON(steps.stage-configs.outputs.code-timeout-minutes), toJSON(steps.stage-configs.outputs.code-model-level), toJSON(steps.stage-configs.outputs.sec-timeout-minutes), toJSON(steps.stage-configs.outputs.sec-model-level), toJSON(steps.stage-configs.outputs.spec-timeout-minutes), toJSON(steps.stage-configs.outputs.spec-model-level), toJSON(steps.stage-configs.outputs.classifier-timeout-minutes), toJSON(steps.stage-configs.outputs.classifier-model-level)) }}
       harness-problem-issues: ${{ steps.stage-configs.outputs.code-harness-problem-issues }}
@@ -338,7 +335,6 @@ jobs:
           SEC_PROV: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.sec-provider }}
           SPEC_PROV: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.spec-provider }}
         with:
-          runner: bash
           script: automation-pr-switch-matrix.sh
       - name: Download standards
         id: standards
@@ -348,7 +344,7 @@ jobs:
       - name: Fetch PR metadata, review threads, and open PR files
         id: fetch
         if: ${{ steps.trigger.outputs.proceed != 'false' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           PR_NUMBER: ${{ steps.trigger.outputs.pr-number || inputs.pr-number }}
           HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
@@ -356,7 +352,7 @@ jobs:
           OVERLAP_OPEN_PRS_FILE: ${{ runner.temp }}/pr-open-files.json
           STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
-          script: pr-review:fetch-metadata
+          operation: pr-review:fetch-metadata
       - name: Compute local git diff raw and numstat metadata
         id: git-diff
         if: ${{ steps.trigger.outputs.proceed != 'false' }}
@@ -367,7 +363,6 @@ jobs:
           HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
           CHECKED_OUT_SHA: ${{ steps.validate.outputs.base-sha }}
         with:
-          runner: bash
           script: automation-pr-diff-stage.sh
       - name: Triage bot review threads inline
         id: triage-inline
@@ -415,7 +410,6 @@ jobs:
           OVERLAP_OPEN_PRS_FILE: ${{ runner.temp }}/pr-open-files.json
           OVERLAP_PAYLOAD: ${{ runner.temp }}/pr-overlap-payload.json
         with:
-          runner: bash
           script: stage-workflow-payload:pr-partition-payload
       - name: Partition PR diff
         id: partition
@@ -482,7 +476,6 @@ jobs:
           ALL_AI_DISABLED: ${{ steps.cred.outputs.all-ai-disabled }}
           CLASSIFIER_STAGE_CONFIG: ${{ steps.stage-configs.outputs.classifier-stage-config || '{}' }}
         with:
-          runner: bash
           script: stage-workflow-payload:pr-plan-stages
       - name: Plan review stage execution DAG
         id: dag

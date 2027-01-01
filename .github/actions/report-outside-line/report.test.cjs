@@ -50,6 +50,7 @@ test("one issue per group names every release, its pin, the fix and what is no f
   assert.deepEqual(await report([row(), row(pin)]), [["create", TITLE]]);
   const [{ body, labels }] = issues;
   assert.deepEqual(labels, ["recurring"]);
+  assert.match(body, /^## Goal\n\nEach release of node outside its allowed line is reviewed/u);
   assert.match(body, /- `node` 26\.15\.0, pinned in `\.node-version`/u);
   assert.match(body, /- `node-image` 26\.15\.0, pinned in `Dockerfile`/u);
   assert.match(body, /`line` in `bumps\/policy\.yaml` keeps/u);
@@ -107,10 +108,11 @@ test("a group with a failed tool still gets its first issue", async () => {
 });
 
 test("a group whose name starts another's keeps its own issue", async () => {
+  const byBot = { user: { type: "Bot" }, labels: ["recurring"] };
   const { report, outputs } = tracker([
-    { number: 1, labels: ["recurring"], body: marker("node-image") },
-    { number: 2, labels: ["recurring"], body: "An issue that somebody else wrote" },
-    { number: 3, labels: ["recurring"], body: null },
+    { ...byBot, number: 1, body: marker("node-image") },
+    { ...byBot, number: 2, body: "An issue of another automation" },
+    { ...byBot, number: 3, body: null },
   ]);
   assert.deepEqual(await report([row()], ["node-image"]), [["create", TITLE]]);
   assert.equal(outputs["output-mode"], "issue");
@@ -121,6 +123,18 @@ test("a group whose name starts another's keeps its own issue", async () => {
     ["closed", 1],
   ];
   assert.deepEqual(await report([row()]), closesOther, "the search did see the other group");
+});
+
+test("an issue that a person wrote neither replaces the group's own issue nor closes", async () => {
+  const { report } = tracker([
+    { number: 1, user: { type: "User" }, labels: ["recurring"], body: marker("node") },
+  ]);
+  assert.deepEqual(await report([]), []);
+  assert.deepEqual(await report([row()]), [["create", TITLE]]);
+  assert.deepEqual(await report([]), [
+    ["comment", 2],
+    ["closed", 2],
+  ]);
 });
 
 test("default digest mode writes Markdown + JSON telemetry to GITHUB_STEP_SUMMARY with zero GitHub issue calls", async () => {
