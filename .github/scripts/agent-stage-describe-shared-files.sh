@@ -9,4 +9,4 @@ mkdir -p .automation-context
     echo 'The files that the tracked `shared-files.json` names are missing or incomplete, because they could not be fetched. Do not assume what they hold. If a conclusion needs one, say so in your result.'
   fi
   echo 'If `.automation-context/shared-files-changes.diff` exists, it shows how their content changes with the recorded commits.'
-} >.automation-context/shared-files.md
+} >>.automation-context/shared-files.md

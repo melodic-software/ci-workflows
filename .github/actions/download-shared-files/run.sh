@@ -71,6 +71,7 @@ case "${1:-}" in
     git worktree add --quiet --detach --no-checkout "$before" "$MERGE_BASE"
     git --literal-pathspecs -C "$before" checkout --quiet "$MERGE_BASE" -- "${changed[@]}"
     for list in "${changed[@]}"; do
+      (cd -- "$before" && refuse_unsafe_folders "$list")
       printf '# %s\n' "$list" >>"$changes"
       "${run_tool[@]}" "$before/${list%"$LIST"}" changes "$COMPARE_TO" >>"$changes" ||
         fail_list "$list" "the changes of the files that $list names could not be shown. The message above names the cause."

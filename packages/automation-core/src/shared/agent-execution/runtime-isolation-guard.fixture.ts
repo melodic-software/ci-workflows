@@ -1,6 +1,6 @@
 import { bwrapWorks } from "./parity.fixture.ts";
 
-const inCi = Boolean(process.env.CI);
-const withBwrap = { skip: !bwrapWorks && !inCi && "bwrap unavailable on this host" };
+const isCheckRun = Boolean(process.env.CI && process.env.GITHUB_RUN_ID);
+const withBwrap = { skip: !bwrapWorks && !isCheckRun && "bwrap unavailable on this host" };
 
-export { bwrapWorks, inCi, withBwrap };
+export { bwrapWorks, isCheckRun, withBwrap };
