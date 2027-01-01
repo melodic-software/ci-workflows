@@ -42,7 +42,15 @@ function envAfter(pathFile, envFile, pathBefore) {
 
 async function runScript([script, ...args], options) {
   try {
-    await promisify(execFile)("bash", [path.join(BUNDLED_ROOT, script), ...args], options);
+    const { stdout } = await promisify(execFile)(
+      "bash",
+      [path.join(BUNDLED_ROOT, script), ...args],
+      options,
+    );
+    const source = path.basename(options.cwd);
+    for (const line of stdout.split("\n").filter(Boolean)) {
+      process.stdout.write(`${source} | ${line}\n`);
+    }
   } catch (error) {
     const output = `${error.stdout}${error.stderr}`.trim().slice(-MAX_REASON_LENGTH);
     throw new Error(`${path.basename(script)} failed: ${output || error.message}`, {
