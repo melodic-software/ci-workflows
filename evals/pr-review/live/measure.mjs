@@ -90,6 +90,10 @@ class LaneRun {
     return { failureClass: "stopped" };
   }
 
+  get canChangeCheckout() {
+    return this.options.lane === SPEC_LANE;
+  }
+
   async stageOnce(caseDef) {
     try {
       return await this.deps.stageCase(caseDef, {
@@ -104,14 +108,13 @@ class LaneRun {
   }
 
   stage(run) {
-    const { caseDef } = run;
-    if (!this.stagedCases.has(caseDef.id)) {
-      this.stagedCases.set(
-        caseDef.id,
-        this.withRetries(run, "stage", () => this.stageOnce(caseDef)),
-      );
+    const { caseDef, repeat } = run;
+    const key = this.canChangeCheckout ? `${caseDef.id}-${repeat}` : caseDef.id;
+    if (!this.stagedCases.has(key)) {
+      const staged = this.withRetries(run, "stage", () => this.stageOnce(caseDef));
+      this.stagedCases.set(key, staged);
     }
-    return this.stagedCases.get(caseDef.id);
+    return this.stagedCases.get(key);
   }
 
   traceDir({ caseDef, repeat }, step) {

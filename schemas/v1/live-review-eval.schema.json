@@ -117,7 +117,7 @@
         "notCounted": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
         "faults": { "$ref": "#/$defs/count" },
         "correct": { "$ref": "#/$defs/count" },
-        "decision": { "enum": ["limits-met", "limits-missed", "incomplete"] }
+        "decision": { "enum": ["limits-met", "limits-missed", "incomplete", "partial"] }
       }
     },
     "usage": {

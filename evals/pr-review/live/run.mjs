@@ -152,7 +152,8 @@ export async function runEval(options, overrides = {}) {
 
   saveTranscriptsOneMessagePerLine(outDir);
 
-  const summary = summarize([...saved, ...rows], meta);
+  const casesOfLane = readLaneCases(options.lane, deps.casesDir).length;
+  const summary = summarize([...saved, ...rows], meta, casesOfLane);
   if (baselineSummary) {
     summary.comparison = compareToBaseline(summary, baselineSummary);
   }

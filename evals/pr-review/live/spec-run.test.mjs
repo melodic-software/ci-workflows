@@ -72,8 +72,10 @@ function setUp(t) {
     fs.writeFileSync(path.join(dir, SPEC_LANE, `${label}s.json`), JSON.stringify({ cases }));
   }
   const requests = [];
+  const stagings = [];
   async function stageCase(item, { workRoot }) {
-    const workingDir = path.join(workRoot, item.id);
+    stagings.push(item.id);
+    const workingDir = path.join(workRoot, String(stagings.length), item.id);
     const context = path.join(workingDir, ".automation-context");
     fs.mkdirSync(context, { recursive: true });
     const prContext = { linked_issues: [{ number: 7, body: ISSUE }] };
@@ -117,7 +119,7 @@ function setUp(t) {
     return summary;
   };
   const markdown = () => fs.readFileSync(path.join(dir, "out/summary.md"), "utf8");
-  return { run, requests, markdown };
+  return { run, requests, stagings, markdown };
 }
 
 test("the summary counts each result of the verification apart", async (t) => {
@@ -169,4 +171,12 @@ test("a perfect verifier meets the limits and one that always passes does not", 
   assert.equal((await run({}, { mode: "oracle" })).spec.decision, "limits-met");
   const { spec } = await run({}, { mode: "null" });
   assert.deepEqual([spec.faultsMissed, spec.decision], [3, "limits-missed"]);
+});
+
+test("each repeat gets its own checkout, because the verification can change files", async (t) => {
+  const { run, requests, stagings } = setUp(t);
+  const { spec } = await run(REPLIES, { cases: ["found"], reps: 2 });
+  assert.deepEqual(stagings, ["found", "found"]);
+  assert.equal(new Set(requests.map(({ partition }) => partition.workingDir)).size, 2);
+  assert.equal(spec.decision, "partial");
 });

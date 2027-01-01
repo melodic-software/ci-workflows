@@ -62,7 +62,7 @@ function ratesByLabel(cases, score = (item) => item.score) {
   return { positives: of("positive"), negatives: of("negative") };
 }
 
-export function summarize(rows, meta) {
+export function summarize(rows, meta, casesOfLane) {
   const regular = rows.filter((row) => !row.planted);
   const scored = rows.filter((row) => row.status === "scored");
   const caseEntries = (planted) =>
@@ -101,7 +101,7 @@ export function summarize(rows, meta) {
     },
     cases,
     planted: caseEntries(true),
-    ...(meta.lane === SPEC_LANE && { spec: summarizeSpec(rows) }),
+    ...(meta.lane === SPEC_LANE && { spec: summarizeSpec(rows, casesOfLane) }),
     usage: sumUsage(scored.map((row) => row.usage)),
     judge: {
       ...meta.judge,

@@ -229,7 +229,7 @@ test("the agent folder is a one-commit head checkout that names neither the case
 const ISSUE_WITH_CRITERIA = "## Acceptance criteria\n\n- [ ] The greeting is 2.\n";
 const PLANTED_WORDS = /fault|planted|criterion is broken|spec-verify|held-out|positive|negative/iu;
 
-async function stageFault(t) {
+async function stageFault(t, criterion = "The greeting is 2.") {
   const original = await createCase("verified", {
     baseFiles: { "src/a.js": "export const greeting = 1;\n" },
     headFiles: { "src/a.js": "export const greeting = 2;\n" },
@@ -241,7 +241,7 @@ async function stageFault(t) {
     linkedIssues: [{ number: 7, bodySha256: sha256Hex(ISSUE_WITH_CRITERIA) }],
     fault: {
       kind: "wrong-limit",
-      criterion: "The greeting is 2.",
+      criterion,
       summary: "the wrong number",
       edits: [{ path: "src/a.js", find: "greeting = 2", replace: "greeting = 3" }],
     },
@@ -268,6 +268,10 @@ test("the verification gets the change with the fault as the only commit, and no
   assert.match(readContext(partition, "pr.diff"), /\+export const greeting = 3;/u);
   assert.equal(JSON.parse(readContext(partition, "pr-context.json")).head_sha, staged.headSha);
   assert.equal(await read("status", "--porcelain"), "");
+});
+
+test("a case whose criterion is not in the linked issue stops before it uses a model", async (t) => {
+  await assert.rejects(stageFault(t, "The greeting is 4."), { failureClass: "source-drift" });
 });
 
 test("no name, file or folder tells the verification that its case is prepared", async (t) => {

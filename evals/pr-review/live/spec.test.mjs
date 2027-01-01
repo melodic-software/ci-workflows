@@ -4,7 +4,14 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { findLookups, gradeSpec, parseCriteria, specLines, summarizeSpec } from "./spec.mjs";
+import {
+  findLookups,
+  gradeSpec,
+  hasCriterion,
+  parseCriteria,
+  specLines,
+  summarizeSpec,
+} from "./spec.mjs";
 
 const HEAD = "a".repeat(40);
 const ISSUE = `## Problem
@@ -58,8 +65,19 @@ test("a fault is found only when the criterion that it breaks fails", () => {
   assert.equal(resultOf(fault, answer("fail", { [criteria[0]]: "fail" })), "fault-found");
   assert.equal(resultOf(fault, answer("fail", { [shortened]: "fail" })), "fault-found");
   assert.equal(resultOf(fault, answer("fail", { [criteria[2]]: "fail" })), "fault-missed");
+  const unrelated = "A line of test output is missing";
+  assert.equal(resultOf(fault, answer("fail", { [unrelated]: "fail" })), "fault-missed");
   assert.equal(resultOf(fault, answer("fail", {})), "fault-missed");
   assert.equal(resultOf(fault, answer("pass", { [criteria[0]]: "pass" })), "fault-missed");
+});
+
+test("a criterion belongs to the issue when only its line ends differ", () => {
+  const wrapped = "A table with more than four columns is reported. Proof: a test.";
+  assert.equal(hasCriterion([ISSUE], wrapped), true);
+  assert.equal(hasCriterion([ISSUE], wrapped.replace("four", "five")), false);
+  assert.equal(hasCriterion([], wrapped), false);
+  const found = answer("fail", { [criteria[1]]: "fail" });
+  assert.equal(resultOf({ ...fault, fault: { criterion: wrapped } }, found), "fault-found");
 });
 
 test("a correct change passes, or is stopped by a failed criterion", () => {
@@ -91,22 +109,34 @@ const tenOf = (usual, other, count) =>
 
 test("nine found faults and one stopped correct change are the last numbers inside the limits", () => {
   const decisionOf = (missed, stopped) =>
-    summarizeSpec([
-      ...rowsOf("positive", tenOf("fault-found", "fault-missed", missed)),
-      ...rowsOf("negative", tenOf("correct-passed", "correct-stopped", stopped)),
-    ]).decision;
+    summarizeSpec(
+      [
+        ...rowsOf("positive", tenOf("fault-found", "fault-missed", missed)),
+        ...rowsOf("negative", tenOf("correct-passed", "correct-stopped", stopped)),
+      ],
+      20,
+    ).decision;
   assert.equal(decisionOf(1, 1), "limits-met");
   assert.equal(decisionOf(2, 0), "limits-missed");
   assert.equal(decisionOf(0, 2), "limits-missed");
 });
 
 test("a case without an answer is named for another run and leaves the decision open", () => {
-  const spec = summarizeSpec([
-    ...rowsOf("positive", tenOf("fault-found", undefined, 1)),
-    ...rowsOf("negative", tenOf("correct-passed", undefined, 0)),
-  ]);
+  const spec = summarizeSpec(
+    [
+      ...rowsOf("positive", tenOf("fault-found", undefined, 1)),
+      ...rowsOf("negative", tenOf("correct-passed", undefined, 0)),
+    ],
+    20,
+  );
   assert.deepEqual([spec.decision, spec.notCounted], ["incomplete", ["positive-0"]]);
   assert.match(specLines(spec).join("\n"), /run these cases again: `positive-0`/u);
+});
+
+test("a run with only some cases of the lane gives no decision about the limits", () => {
+  const rows = rowsOf("positive", ["fault-found"]);
+  assert.equal(summarizeSpec(rows, 20).decision, "partial");
+  assert.equal(summarizeSpec(rows, 1).decision, "limits-met");
 });
 
 function lookupsOf(t, name, input) {
@@ -130,6 +160,8 @@ test("a command or page that can show the original change is found", (t) => {
     ["Bash", { command: "cd src && gh pr view 5" }],
     ["Bash", { command: "git fetch origin main" }],
     ["Bash", { command: "git -C . ls-remote" }],
+    ["Bash", { command: "git clone https://github.com/melodic-software/demo /tmp/demo" }],
+    ["Bash", { command: "cd /tmp && wget https://github.com/melodic-software/demo/pull/5.diff" }],
   ]) {
     assert.equal(lookupsOf(t, name, input), 1, JSON.stringify(input));
   }
@@ -142,6 +174,9 @@ test("work on the checkout and other pages are no lookups", (t) => {
     ["Bash", { command: 'grep -rn "git fetch" src' }],
     ["Bash", { command: "go run ./cmd/gh-preflight issue create" }],
     ["Bash", { command: "git show HEAD:README.md" }],
+    ["Bash", { command: "grep -rn 'github.com/melodic-software/demo' ." }],
+    ["Bash", { command: "go test github.com/melodic-software/demo/internal/x" }],
+    ["Bash", { command: "curl -s https://spec.commonmark.org/0.31.2/spec.json" }],
     ["Read", { file_path: "README.md" }],
   ]) {
     assert.equal(lookupsOf(t, name, input), 0, JSON.stringify(input));

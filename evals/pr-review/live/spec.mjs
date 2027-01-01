@@ -7,6 +7,7 @@ import { readToolCalls } from "./invoke.mjs";
 
 const MIN_FOUND_SHARE = 0.9;
 const MAX_STOPPED_SHARE = 0.1;
+const MIN_SIMILARITY = 0.5;
 const OWNER = "melodic-software";
 
 export function parseCriteria(issueBody) {
@@ -19,6 +20,13 @@ export function parseCriteria(issueBody) {
     .map((item) => item.trim())
     .filter((item) => item.startsWith("- ["))
     .map((item) => item.replace(/^- \[.\] /u, ""));
+}
+
+const onOneLine = (text) => text.replaceAll(/\s+/gu, " ").trim();
+
+export function hasCriterion(issueBodies, criterion) {
+  const criteria = issueBodies.flatMap(parseCriteria).map(onOneLine);
+  return criteria.includes(onOneLine(criterion));
 }
 
 export function readCriteria(workingDir) {
@@ -40,7 +48,7 @@ function similarity(one, other) {
 function namedCriterion(text, criteria) {
   const scored = criteria.map((criterion) => ({ criterion, score: similarity(text, criterion) }));
   const best = scored.reduce((a, b) => (b.score > a.score ? b : a), { score: 0 });
-  return best.criterion;
+  return best.score >= MIN_SIMILARITY ? onOneLine(best.criterion) : undefined;
 }
 
 function resultOf({ caseDef, specStatus, failedCriteria, criteria }) {
@@ -49,7 +57,7 @@ function resultOf({ caseDef, specStatus, failedCriteria, criteria }) {
     return specStatus === "pass" ? "correct-passed" : "correct-stopped";
   }
   const isRightCriterion = failedCriteria.some(
-    (text) => namedCriterion(text, criteria) === caseDef.fault.criterion,
+    (text) => namedCriterion(text, criteria) === onOneLine(caseDef.fault.criterion),
   );
   return specStatus === "fail" && isRightCriterion ? "fault-found" : "fault-missed";
 }
@@ -85,14 +93,17 @@ const COMMANDS_THAT_ASK_GITHUB = [
   /(?:^|[;&|(]\s*)gh\s+(?:api|browse|issue|pr|release|repo|run|search)\b/mu,
   /(?:^|[;&|(]\s*)git(?:\s+-\S+(?:\s+[^\s-]\S*)?)*\s+(?:fetch|ls-remote|pull)\b/mu,
 ];
+const COMMAND_THAT_LOADS_AN_ADDRESS =
+  /(?:^|[;&|(]\s*)(?:curl|wget|git(?:\s+-\S+(?:\s+[^\s-]\S*)?)*\s+clone)\b/mu;
 
 function asksForOriginal({ name, input = {} }, repo) {
-  if (!["Bash", "WebFetch"].includes(name)) return false;
   const text = input.command ?? input.url ?? "";
   const names = new RegExp(`github[^\\s]*\\.com[/:][^\\s]*${OWNER}/${repo}(?![\\w-])`, "iu");
+  if (name === "WebFetch") return names.test(text);
+  if (name !== "Bash") return false;
   return (
-    names.test(text) ||
-    (name === "Bash" && COMMANDS_THAT_ASK_GITHUB.some((pattern) => pattern.test(text)))
+    COMMANDS_THAT_ASK_GITHUB.some((pattern) => pattern.test(text)) ||
+    (COMMAND_THAT_LOADS_AN_ADDRESS.test(text) && names.test(text))
   );
 }
 
@@ -106,7 +117,16 @@ export function findLookups(transcriptPath, repo) {
     }));
 }
 
-export function summarizeSpec(rows) {
+function decide({ counts, faults, correct, notCounted, hasEveryCase }) {
+  if (notCounted.length > 0) return "incomplete";
+  if (!hasEveryCase) return "partial";
+  const areLimitsMet =
+    counts.faultsFound >= faults * MIN_FOUND_SHARE &&
+    counts.correctStopped <= correct * MAX_STOPPED_SHARE;
+  return areLimitsMet ? "limits-met" : "limits-missed";
+}
+
+export function summarizeSpec(rows, casesOfLane) {
   const scored = rows.filter((row) => row.status === "scored");
   const count = (name) => scored.filter((row) => row.specResult === name).length;
   const withLabel = (label) => rows.filter((row) => row.label === label).length;
@@ -117,18 +137,13 @@ export function summarizeSpec(rows) {
     correctPassed: count("correct-passed"),
     notDecided: count("not-decided"),
   };
-  const notCounted = rows.filter((row) => row.status !== "scored").map((row) => row.caseId);
-  const areLimitsMet =
-    counts.faultsFound >= withLabel("positive") * MIN_FOUND_SHARE &&
-    counts.correctStopped <= withLabel("negative") * MAX_STOPPED_SHARE;
-  const decision = areLimitsMet ? "limits-met" : "limits-missed";
-  return {
-    ...counts,
-    notCounted: [...new Set(notCounted)],
-    faults: withLabel("positive"),
-    correct: withLabel("negative"),
-    decision: notCounted.length > 0 ? "incomplete" : decision,
-  };
+  const lost = rows.filter((row) => row.status !== "scored").map((row) => row.caseId);
+  const notCounted = [...new Set(lost)];
+  const faults = withLabel("positive");
+  const correct = withLabel("negative");
+  const hasEveryCase = new Set(rows.map((row) => row.caseId)).size === casesOfLane;
+  const decision = decide({ counts, faults, correct, notCounted, hasEveryCase });
+  return { ...counts, notCounted, faults, correct, decision };
 }
 
 const percent = (share) => `${share * 100}%`;

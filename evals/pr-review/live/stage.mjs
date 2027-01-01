@@ -16,6 +16,7 @@ import { laneSettings, SPEC_LANE } from "./lanes.mjs";
 import { withTrialOverrides } from "./overrides.mjs";
 import { plantFault } from "./plant.mjs";
 import { prepareCheckout } from "./prepare.mjs";
+import { hasCriterion } from "./spec.mjs";
 
 const OWNER = "melodic-software";
 const FETCH_TIMEOUT_MS = 600_000;
@@ -125,6 +126,16 @@ async function fetchMetadata(caseDef, api) {
     commitsTruncated: caseDef.commits > 250,
     linkedIssues,
   };
+}
+
+function assertCriterionIsInIssue({ fault }, linkedIssues) {
+  const bodies = linkedIssues.map(({ body }) => body);
+  if (fault && !hasCriterion(bodies, fault.criterion)) {
+    throw new StagingError(
+      "source-drift",
+      `no linked issue has the criterion of this case: ${fault.criterion}`,
+    );
+  }
 }
 
 async function initRepository(git, { dir, repo }) {
@@ -353,6 +364,7 @@ async function prepareForCommands(git, { caseDir, workingDir, checkTools }) {
 async function stageInto(caseDir, caseDef, { lane, git, standardsRoot, overridesDir, api }) {
   const stagingDir = path.join(caseDir, "staging");
   const meta = await fetchMetadata(caseDef, api);
+  assertCriterionIsInIssue(caseDef, meta.linkedIssues);
   const headSha = await fetchBaseWorkspace(git, path.join(stagingDir, "base"), caseDef);
   const env = productionEnv({ ...caseDef, headSha }, { dir: stagingDir, standardsRoot });
   const settings = laneSettings(lane, caseDef.repo, { repoDir: env.GITHUB_WORKSPACE });
