@@ -117,24 +117,46 @@ test("publish.mjs blocks excluded patches, persists report-dir before PR open fa
   assert.equal(mintSkipped.outputs.outcome, "skipped");
   assert.equal(mintSkipped.outputs["should-publish"], "false");
 
-  const reused = await ensureDraftPullRequest({
-    apiUrl: "https://api.github.com",
-    token: "tok",
-    repository: "melodic-software/ci-workflows",
-    title: "t",
-    body: "b",
-    headBranch: "automation/ad-hoc-perf-hill-climb-55",
-    baseBranch: "main",
-    fetchImpl: async (url, init) => {
-      assert.equal(init?.method ?? "GET", "GET");
-      assert.match(url, /head=melodic-software%3Aautomation/u);
-      return {
-        ok: true,
-        json: async () => [{ number: 123, html_url: "https://github.com/org/repo/pull/123" }],
-      };
+  const rerun = (patchResponse) => {
+    const patches = [];
+    const publication = ensureDraftPullRequest({
+      apiUrl: "https://api.github.com",
+      token: "tok",
+      repository: "melodic-software/ci-workflows",
+      title: "fix: the proven change",
+      body: "Checks: passed",
+      headBranch: "automation/ad-hoc-perf-hill-climb-55",
+      baseBranch: "main",
+      fetchImpl: async (url, init) => {
+        if (init?.method === "PATCH") {
+          patches.push({ url, body: JSON.parse(init.body) });
+          return patchResponse;
+        }
+        assert.match(url, /head=melodic-software%3Aautomation/u);
+        return {
+          ok: true,
+          json: async () => [{ number: 123, html_url: "https://github.com/org/repo/pull/123" }],
+        };
+      },
+    });
+    return { patches, publication };
+  };
+
+  const updated = rerun({ ok: true });
+  assert.equal((await updated.publication).number, "123");
+  assert.deepEqual(updated.patches, [
+    {
+      url: "https://api.github.com/repos/melodic-software/ci-workflows/pulls/123",
+      body: { title: "fix: the proven change", body: "Checks: passed" },
     },
+  ]);
+
+  const refused = rerun({ ok: false, status: 422, text: async () => "refused" });
+  await assert.rejects(refused.publication, (error) => {
+    assert.match(error.message, /Failed to update the text of PR #123 \(HTTP 422\): refused/u);
+    assert.equal(error.pr.number, "123");
+    return true;
   });
-  assert.equal(reused.number, "123");
 });
 
 function makeLabelFailFetch(status, failRequests) {
@@ -313,6 +335,9 @@ test("publish.mjs creates mode=pr hold PR directly with draft:false, closes fail
           },
         ],
       };
+    }
+    if (init.method === "PATCH" && url.endsWith("/pulls/323")) {
+      return { ok: true };
     }
     if (url.endsWith("/labels")) {
       return { ok: true, json: async () => [] };
