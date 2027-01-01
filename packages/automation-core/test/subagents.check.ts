@@ -181,6 +181,7 @@ test("a workflow above the limit is stopped", async (t) => {
       : [workflowOf(["Go.", "Go.", "Go."])],
   );
   assert.equal(report.runResult.stopReason, "budget-exhausted");
+  assert.equal(report.runResult.failureClass, "subagent-limit");
   assert.match(JSON.stringify(report.outcome.harnessProblems), /asked for more than 2 subagents/u);
 });
 

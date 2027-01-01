@@ -3,7 +3,7 @@
 The owner decided that cloud agents with Claude Code may start subagents and dynamic workflows, where a repository allows it. The setting is `execution.harnessSettings["claude-code"].maxSubagents` in `automation.json`: the most subagents that one run may start. It is off by default.
 
 - **One setting.** It loads the tools `Agent` and `Workflow`. The driver derives the number that may work at the same time from it, and the time Claude Code waits for background work from the time limit of the job.
-- **Limit.** Claude Code limits only how many work at the same time. So the pipeline counts them in the output stream, nested ones and those of workflows too, and stops a run that asks for more. A subagent that is resumed counts once. The run fails and names the setting.
+- **Limit.** Claude Code limits only how many work at the same time. So the pipeline counts them in the output stream, nested ones and those of workflows too, and stops a run that asks for more. A subagent that is resumed counts once. The run fails and names the setting, and no second attempt starts, because it would get the whole limit again.
 - **Same boundaries.** Subagents run inside the same sandbox, with the tools, deny rules and auto mode of the agent that starts them. `subagents.check.ts` tests this with the real Claude Code in CI. A subagent on another machine would leave the sandbox, so a deny rule refuses it, and Claude Code refuses it to a workflow. If work still goes to a cloud session, the run is stopped as a policy violation and hands over nothing, with or without the setting.
 - **Same records.** The stream lacks the messages of workflow agents, so the pipeline adds them to the transcript from Claude Code's own files. Usage is the total over all agents.
 
