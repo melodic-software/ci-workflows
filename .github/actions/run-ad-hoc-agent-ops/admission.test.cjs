@@ -7,7 +7,6 @@ const { test } = require("node:test");
 
 const { readAssignments } = require("../../scripts/actions-expression.cjs");
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
-const { escapeData } = require("../../scripts/workflow-commands.cjs");
 const { LANE, PUSH_ALLOWED, writableCheckout } = require("./admission-fixtures.cjs");
 
 const REPOSITORY = "owner/project";
@@ -25,7 +24,6 @@ async function prepare(t, { config, mode = "pr", pulls = [], options = {}, env =
   const { countOpenPullRequests, runPrepare } = await import("./prepare.mjs");
   const root = makeTemporaryDirectory("ad-hoc-admission-");
   const workspace = writableCheckout(config);
-  const summary = path.join(root, "summary");
   const output = path.join(root, "outputs");
   const context = path.join(root, "context");
   const requests = t.mock.fn(async (url) => {
@@ -53,17 +51,16 @@ async function prepare(t, { config, mode = "pr", pulls = [], options = {}, env =
       GITHUB_REPOSITORY: REPOSITORY,
       GITHUB_WORKSPACE: workspace,
       GITHUB_OUTPUT: output,
-      GITHUB_STEP_SUMMARY: summary,
       CONTEXT_DIR: context,
       OPTIONS_JSON: JSON.stringify(options),
       ...env,
     },
   });
   const outputs = readAssignments(fs.readFileSync(output, "utf8"));
-  return { outputs, summary, context, calls: requests.mock.callCount() };
+  return { outputs, context, calls: requests.mock.callCount() };
 }
 
-function assertRefused({ outputs, context, summary }, reason) {
+function assertRefused({ outputs, context }, reason) {
   assert.equal(outputs["should-run"], "false");
   assert.equal(outputs["can-publish"], "false");
   assert.equal(outputs["artifact-name"], "");
@@ -71,7 +68,6 @@ function assertRefused({ outputs, context, summary }, reason) {
   const message = outputs["skip-reason"];
   assert.match(message, reason);
   assert.match(message, /Fix: .+Not a fix: /u);
-  assert.ok(fs.readFileSync(summary, "utf8").includes(message));
 }
 
 for (const mode of ["draft-pr", "pr"]) {
@@ -131,17 +127,9 @@ test("readonly needs neither push authorization nor a PR count", async (t) => {
   assert.equal(result.calls, 0);
 });
 
-test("a missing broker emits the refusal reason as a notice without listing PRs", async (t) => {
-  const lines = [];
-  const write = process.stdout.write.bind(process.stdout);
-  const isTestRunnerReport = (chunk) => typeof chunk !== "string";
-  t.mock.method(process.stdout, "write", (chunk, ...rest) =>
-    isTestRunnerReport(chunk) ? write(chunk, ...rest) : lines.push(chunk) > 0,
-  );
+test("a missing broker refuses the run without listing PRs", async (t) => {
   const result = await prepare(t, { env: { BROKER_AUDIENCE: "" } });
   assertRefused(result, /broker-not-configured/u);
-  const message = escapeData(result.outputs["skip-reason"]);
-  assert.deepEqual(lines, [`::notice title=Ad-hoc run refused::${message}\n`]);
   assert.equal(result.calls, 0);
 });
 

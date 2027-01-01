@@ -49,6 +49,9 @@ outputs:
   stage-enabled:
     description: "`true` or `false` stage enablement from resolved configuration."
     value: ${{ steps.run.outputs.stage-enabled }}
+  kill-switch:
+    description: Name of the variable that turns the provider of the stage off, or empty.
+    value: ${{ steps.run.outputs.kill-switch }}
   stage-mode:
     description: "Resolved stage `mode` (`advisory`, `enforcing`, ...), or empty when the stage has none. Review Pull Request keeps a spec-verify fail or hold out of the verdict only for `advisory`."
     value: ${{ steps.run.outputs.stage-mode }}

@@ -219,6 +219,24 @@ async function applyPullRequestLabels({
   }
 }
 
+async function describePullRequest({ apiUrl, token, owner, repo, pr, title, body, fetchImpl }) {
+  const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${encodeURIComponent(pr.number)}`;
+  const response = await fetchImpl(url, {
+    method: "PATCH",
+    headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
+    body: JSON.stringify({ title, body }),
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw attachPrContext(
+      new Error(
+        `Failed to update the text of PR #${pr.number} (HTTP ${response.status}): ${detail.slice(0, 300)}`,
+      ),
+      pr,
+    );
+  }
+}
+
 export async function ensureDraftPullRequest({
   apiUrl,
   token,
@@ -238,6 +256,7 @@ export async function ensureDraftPullRequest({
   const requiresHoldRollback = !draft && labels.length > 0;
   const existing = await findExistingOpenPr({ apiUrl, token, owner, repo, headBranch, fetchImpl });
   if (existing?.number) {
+    await describePullRequest({ apiUrl, token, owner, repo, pr: existing, title, body, fetchImpl });
     await applyLabelsAndFinalizePr({
       apiUrl,
       token,
@@ -288,6 +307,12 @@ export async function ensureDraftPullRequest({
   return { number: pr.number, url: pr.url };
 }
 
+function resolveRunUrl(env, runId) {
+  if (!runId) return undefined;
+  const server = env.GITHUB_SERVER_URL || "https://github.com";
+  return `${server}/${env.GITHUB_REPOSITORY}/actions/runs/${runId}`;
+}
+
 async function maybeOpenDraftPr({ env, capability, mode, hold, evaluation, title, openDraftPr }) {
   const shouldOpen =
     (env.AD_HOC_OPERATION ?? "evaluate").trim() === "publish" &&
@@ -301,7 +326,8 @@ async function maybeOpenDraftPr({ env, capability, mode, hold, evaluation, title
     capability,
     mode,
     hold,
-    runId,
+    runUrl: resolveRunUrl(env, runId),
+    gaps: evaluation.gaps,
     output: evaluation.output,
     benchmarkGate: evaluation.benchmarkGate,
     ...(relatedIssueRef === undefined ? {} : { relatedIssueRef }),

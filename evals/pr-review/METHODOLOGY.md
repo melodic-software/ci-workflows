@@ -98,7 +98,7 @@ The tests of the pull request were changed with the code, so they still pass. On
 
 **Same conditions as the real verification.** Prompt, model, effort, turns, time, tools, permissions, sandbox and schema are the production ones; `lanes.test.mjs` compares them with `review-pull-request.yml`. The checkout gets its check tools, shared files, npm packages and Go modules from the production scripts. Each agent has its own `/tmp`, as on a runner of its own.
 
-**What the agent sees.** The fault is part of the head commit, which keeps its author, dates and message. The checkout holds only this commit, the context files are built from it, and the folder name is a hash. Neither the case name nor the criterion reaches the agent. The readable copy of `standards` has the commit that the case names as `standardsRef`; for a change in `standards` itself, that is the commit before the change.
+**What the agent sees.** The fault is part of the head commit, which keeps its author, dates and message. The checkout holds only this commit and the merge base, the context files are built from the head commit, and the folder name is a hash. Neither the case name nor the criterion reaches the agent. The readable copy of `standards` has the commit that the case names as `standardsRef`; for a change in `standards` itself, that is the commit before the change.
 
 **Limits of this lane:**
 
