@@ -2,6 +2,7 @@
 
 import process from "node:process";
 
+import { runReportOutcome } from "./outcome.mjs";
 import { runPrepare } from "./prepare.mjs";
 import { runPublish } from "./publish.mjs";
 import { runStageRepos } from "./stage-repos.mjs";
@@ -19,6 +20,11 @@ async function main() {
   }
   if (operation === "evaluate" || operation === "publish") {
     await runPublish();
+    return;
+  }
+  if (operation === "report-outcome") {
+    const { isFailed } = await runReportOutcome();
+    if (isFailed) process.exitCode = 1;
     return;
   }
   throw new Error(`Unsupported run-ad-hoc-agent-ops operation: ${operation}`);

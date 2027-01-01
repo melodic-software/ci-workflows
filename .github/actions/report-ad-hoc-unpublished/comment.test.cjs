@@ -16,11 +16,21 @@ const PATCH = "diff --git a/src/a.ts b/src/a.ts\n";
 const VERIFIED = {
   status: "changes-proposed",
   summary: "Changed a.",
-  verification_command: "node --test",
-  verification_passed: true,
+  checks: [{ command: "node --test", result: "passed", detail: "" }],
 };
 
-async function storeResult({ output = VERIFIED, patch = PATCH, env = {}, publishError } = {}) {
+const UNVERIFIED = {
+  ...VERIFIED,
+  checks: [{ command: "node --test", result: "failed", detail: "1 test fails." }],
+};
+
+async function storeResult({
+  output = VERIFIED,
+  mode = "draft-pr",
+  patch = PATCH,
+  env = {},
+  publishError,
+} = {}) {
   const { evaluateReport, recordPublishFailure } = await import(
     "../run-ad-hoc-agent-ops/report.mjs"
   );
@@ -29,7 +39,7 @@ async function storeResult({ output = VERIFIED, patch = PATCH, env = {}, publish
   fs.writeFileSync(path.join(root, "changes.patch"), patch);
   const { evaluation, reportDir } = evaluateReport({
     capability: "custom",
-    mode: "draft-pr",
+    mode,
     env: {
       AGENT_OUTCOME: "success",
       STRUCTURED_OUTPUT_PATH: path.join(root, "structured.json"),
@@ -65,19 +75,24 @@ async function report(env) {
 }
 
 const REASONS = [
-  [{ env: { AGENT_OUTCOME: "failure" } }, /agent stage outcome was failure/u],
-  [{ output: {} }, /invalid or missing structured output/u],
-  [{ output: { ...VERIFIED, status: "skipped" } }, /reported skipped/u],
-  [{ output: { ...VERIFIED, status: "findings-reported" } }, /reported findings-reported/u],
-  [{ env: { OPEN_PR_LIMIT_REACHED: "true" } }, /open PR cap/u],
+  [{ patch: "", env: { AGENT_OUTCOME: "failure" } }, /agent stage outcome was failure/u],
+  [{ patch: "", output: {} }, /invalid or missing structured output/u],
+  [{ patch: "", output: { ...VERIFIED, status: "skipped" } }, /reported skipped/u],
+  [
+    { patch: "", output: { ...VERIFIED, status: "findings-reported" } },
+    /reported findings-reported/u,
+  ],
   [{ patch: "" }, /exported patch is empty/u],
-  [{ output: { ...VERIFIED, verification_passed: false } }, /verification_passed=true/u],
+  [{ mode: "pr", output: UNVERIFIED }, /every check must pass/u],
   [{ env: { EXCLUDE_PATHS_JSON: '["src/**"]' } }, /excluded path/u],
   [{ patch: "diff --git broken\n", env: { EXCLUDE_PATHS_JSON: '["x/**"]' } }, /unparsable/u],
   [{ env: { PUSHED: "false", PUSH_RESULT: "failure" } }, /push job failed/u],
   [{ env: { PUSHED: "false" } }, /was not pushed/u],
-  [{ env: { MINT_SKIP_STATUS: "skipped-kill-switch" } }, /token mint was skipped/u],
-  [{ output: { ...VERIFIED, status: "clean" } }, /reported clean but exported a change/u],
+  [{ env: { MINT_SKIP_STATUS: "skipped-kill-switch" } }, /token was skipped/u],
+  [
+    { mode: "pr", output: { ...VERIFIED, status: "clean" } },
+    /reported clean but exported a change/u,
+  ],
   [{ publishError: new Error("HTTP 502") }, /PR creation failed: HTTP 502/u],
 ];
 
@@ -94,7 +109,14 @@ for (const [run, reason] of REASONS) {
 }
 
 test("a refusal gives its reason, and a run without a result says that it is missing", async () => {
-  const refused = await report({ REFUSAL_REASON: "cap-reached" });
+  const { runReportOutcome } = await import("../run-ad-hoc-agent-ops/outcome.mjs");
+  const root = makeTemporaryDirectory("ad-hoc-refusal-");
+  const results = {
+    "verify-trigger": { result: "success", outputs: { proceed: "true" } },
+    "resolve-ad-hoc": { result: "success", outputs: { "skip-reason": "cap-reached" } },
+  };
+  await runReportOutcome({ env: { RESULTS_JSON: JSON.stringify(results), RUNNER_TEMP: root } });
+  const refused = await report({ REPORT_DIR: path.join(root, "ad-hoc-refusal") });
   assert.match(refused.posted[0].body, /ended without a pull request[\s\S]*cap-reached/u);
   const silent = await report({});
   assert.match(silent.posted[0].body, /result of the ad-hoc \[run\]\(\S+\) is missing/u);
@@ -112,6 +134,7 @@ test("only a run for an issue of this repository without a pull request is repor
   const nothing = { posted: [], isGreen: true };
   assert.deepEqual(await report({ CLOSES_ISSUE: "", ISSUE_ARTIFACT_REF: "o/other#9" }), nothing);
   assert.deepEqual(await report(await storeResult()), nothing);
+  assert.deepEqual(await report(await storeResult({ output: UNVERIFIED })), nothing);
 });
 
 test("a run that failed after it opened a pull request names both", async () => {

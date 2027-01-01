@@ -1,12 +1,12 @@
 name: Run Ad Hoc Agent Ops
 description: >-
   Prepare bounded context, evaluate structured outputs (including exclude_paths,
-  perf-hill-climb benchmark gates, and mandatory harnessProblems), and publish
-  draft pull requests for ad-hoc-agent.yml.
+  perf-hill-climb benchmark gates, and mandatory harnessProblems), publish
+  pull requests, and report the outcome of the run for ad-hoc-agent.yml.
 
 inputs:
   operation:
-    description: Operation to run (`prepare`, `stage-repos`, `evaluate`, or `publish`).
+    description: Operation to run (`prepare`, `stage-repos`, `evaluate`, `publish`, or `report-outcome`, which fails when the task failed or the run was refused).
     required: true
   github-token:
     description: Scoped GitHub token for API reads or pull request publication.
@@ -80,13 +80,16 @@ outputs:
     description: Number of the issue that the merge of the pull request closes, or empty.
     value: ${{ steps.run.outputs.closes-issue }}
   outcome:
-    description: Evaluated ad-hoc run outcome (`changes-proposed`, `clean`, `findings-reported`, `skipped`, or `failed`).
+    description: Outcome of the run. The README lists the values.
     value: ${{ steps.run.outputs.outcome }}
+  refusal-reason:
+    description: Reason and corrective action of a refused run, or empty.
+    value: ${{ steps.run.outputs.refusal-reason }}
   task-result:
     description: Normalized telemetry task result (`success`, `skipped`, or `failure`).
     value: ${{ steps.run.outputs.task-result }}
   should-publish:
-    description: "`true` when mode is `draft-pr` or `pr` and verified patch passes all policy and benchmark gates."
+    description: "`true` when the change may be published: any change that breaks no path or push rule in mode `draft-pr`, and only a finished change whose checks and benchmark passed in mode `pr`."
     value: ${{ steps.run.outputs.should-publish }}
   pr-title:
     description: Validated title for the commit and pull request, or empty to use their defaults.
@@ -101,7 +104,7 @@ outputs:
     description: Bounded JSON array of redacted harness problems persisted in result.json.
     value: ${{ steps.run.outputs.harness-problems-json }}
   report-dir:
-    description: Local directory containing canonical `result.json` and `report.md` artifacts.
+    description: Local directory with `result.json` and `report.md`, or with only `result.json` after a refusal.
     value: ${{ steps.run.outputs.report-dir }}
   pr-number:
     description: Opened or reused pull request number, or empty.
