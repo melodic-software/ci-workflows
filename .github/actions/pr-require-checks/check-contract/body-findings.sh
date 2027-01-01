@@ -1,17 +1,5 @@
 # shellcheck shell=bash
 
-write_contract_settings() {
-  local settings="$1" response_file="$2"
-  mkdir -p -- "$settings/.github"
-  printf '%s\n' '{"prContract":{"titleMode":"off","linkageMode":"enforce"}}' >"$settings/.preflight.json" || return 1
-  jq -r '
-    (.data.repository.pullRequestTemplates // [])
-    | map(select(type == "object" and (.body | type) == "string" and (.body | test("\\S"))))
-    | (map(select((.filename // "") | test("(^|/)pull_request_template\\.md$"; "i"))) | first) // first
-    | .body // empty
-  ' <"$response_file" >"$settings/.github/PULL_REQUEST_TEMPLATE.md"
-}
-
 policy_manifest() {
   local standards_dir="${resolved_standards_dir:-}"
   if [[ -z "$standards_dir" ]]; then
@@ -21,9 +9,10 @@ policy_manifest() {
 }
 
 body_findings() {
-  local scratch_dir="$1" response_file="$2" settings="$1/contract" report="$1/body-report.json" manifest status=0
+  local scratch_dir="$1" settings="$1/contract" report="$1/body-report.json" manifest status=0
   env -u GH_TOKEN -u GITHUB_TOKEN bash "${BASH_SOURCE[0]%/*}/install-gh-preflight.sh" >/dev/null || return 1
-  write_contract_settings "$settings" "$response_file" || return 1
+  mkdir -p -- "$settings" || return 1
+  printf '%s\n' '{"prContract":{"titleMode":"off","linkageMode":"enforce"}}' >"$settings/.preflight.json" || return 1
   manifest="$(policy_manifest)" || return 1
   env -u GH_TOKEN -u GITHUB_TOKEN XDG_CONFIG_HOME="$settings" GH_PREFLIGHT_PROVIDERS="$manifest" \
     "${RUNNER_TEMP:?}/ci-workflows/bin/gh-preflight" pr -C "$settings" --title-file "$scratch_dir/title.txt" --body-file "$scratch_dir/body.txt" --json >"$report" || status=$?
