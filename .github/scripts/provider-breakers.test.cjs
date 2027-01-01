@@ -182,7 +182,17 @@ const RUNS_UNLESS_STAGE_IS_OFF = "publish-unblock";
 const REPORTS_WITHOUT_TOKEN = "report-outcome";
 const isReadOnly = ({ permissions, secrets }) =>
   !secrets && JSON.stringify(permissions) === '{"contents":"read"}';
-const isRequired = (condition, gate) => !condition.includes("||") && condition.includes(gate);
+const isRequired = (condition, gate) => {
+  const conjunction = condition.replaceAll(/&& \([^()]*\)/gu, "");
+  return !conjunction.includes("||") && conjunction.includes(gate);
+};
+
+test("a gate counts only when nothing beside it can start the job", () => {
+  assert.ok(isRequired("gate && (one || two)", "gate"));
+  for (const condition of ["gate || one", "one && (gate || two)", "(gate || one) && two", "one"]) {
+    assert.ok(!isRequired(condition, "gate"), condition);
+  }
+});
 
 test("the gates cover every lane that runs an agent", () => {
   assert.deepEqual(Object.keys(GATES), LANES);

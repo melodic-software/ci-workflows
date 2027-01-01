@@ -40,7 +40,7 @@ const SPLITS = [
     publish: "publish-tidying",
     pushActivity: "tidy-code",
     pushIf:
-      "needs.select-tidy-targets.outputs.can-publish == 'true' && format('{0}{1}', needs.tidy-code.outputs.patch-artifact, needs.tidy-code.outputs.patch-rejected-reason) != ''",
+      "needs.select-tidy-targets.outputs.can-publish == 'true' && (needs.tidy-code.outputs.patch-artifact != '' || needs.tidy-code.outputs.patch-rejected-reason != '')",
     pushOutputs: {
       branch: "branch",
       "rejected-reason":
@@ -56,7 +56,7 @@ const SPLITS = [
     publish: "publish-simplification",
     pushActivity: "simplify-code",
     pushIf:
-      "needs.select-simplify-targets.outputs.can-publish == 'true' && format('{0}{1}', needs.simplify-code.outputs.patch-artifact, needs.simplify-code.outputs.patch-rejected-reason) != ''",
+      "needs.select-simplify-targets.outputs.can-publish == 'true' && (needs.simplify-code.outputs.patch-artifact != '' || needs.simplify-code.outputs.patch-rejected-reason != '')",
     pushOutputs: { branch: "branch" },
     expectedHead:
       "needs.select-simplify-targets.outputs.pr-number != '' && needs.select-simplify-targets.outputs.head-sha || ''",
