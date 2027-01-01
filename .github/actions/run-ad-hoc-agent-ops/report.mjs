@@ -190,9 +190,9 @@ export function evaluateReport({ env, capability, mode, hold }) {
   });
 
   const branch = env.PUSHED === "true" ? (env.TARGET_BRANCH ?? "") : "";
-  const evaluation = { ...result, resultJson: { ...result.resultJson, branch } };
+  const title = result.shouldPublishPr ? validatedPrTitle(rawOutput?.pr_title, env) : "";
+  const evaluation = { ...result, resultJson: { ...result.resultJson, branch, title } };
   writeReportArtifacts({ reportDir, evaluation, patchFile, env });
-  const title = evaluation.shouldPublishPr ? validatedPrTitle(rawOutput?.pr_title, env) : "";
   const baseOutputs = buildBaseOutputs(evaluation, reportDir, title);
   if (env.GITHUB_OUTPUT) {
     writeGithubOutputs(baseOutputs, env.GITHUB_OUTPUT);

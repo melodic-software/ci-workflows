@@ -6,6 +6,7 @@ import process from "node:process";
 import {
   buildRefusedAdHocResult,
   isFailedAdHocRun,
+  OPEN_PULL_REQUEST,
   renderAdHocRunSummary,
 } from "#automation-core/capabilities/ad-hoc";
 import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
@@ -25,10 +26,6 @@ const STAGE_DISABLED =
 const UNKNOWN_EVENT =
   "event-not-supported: the on-demand agent starts by hand or on a schedule. Fix: start it that way.";
 const NO_RESULT = "The run stored no result. Read the log of the job that failed.";
-const OPEN_DRAFT = {
-  "changes-unfinished": "but the agent stopped before it was done",
-  "changes-unverified": "but something is left to check or to do",
-};
 
 function findRefusal(trigger, preparation) {
   if (trigger.result === "skipped") return BUDGET_PAUSED;
@@ -43,9 +40,9 @@ function findRefusal(trigger, preparation) {
 }
 
 function describeOutcome(outcome, published) {
-  const gap = OPEN_DRAFT[outcome];
-  if (gap) {
-    return `Draft pull request #${published["pr-number"]} is open, ${gap}. Read its text first.`;
+  const state = OPEN_PULL_REQUEST[outcome];
+  if (state) {
+    return `Draft pull request #${published["pr-number"]} is open, ${state}. Read its text first.`;
   }
   return published["publish-blocked-reason"] || (outcome === "failed" ? NO_RESULT : "");
 }

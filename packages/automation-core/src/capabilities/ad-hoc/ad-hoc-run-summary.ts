@@ -8,7 +8,7 @@ export interface AdHocRunSummaryInput {
   readonly mode: string;
   /** Reason of a refusal or of a stop, in the words of the code that decided it. */
   readonly reason: string;
-  readonly result: (AdHocResultJson & { readonly branch?: string }) | null;
+  readonly result: (AdHocResultJson & { readonly branch?: string; readonly title?: string }) | null;
   readonly pullRequest: { readonly number: string; readonly url: string } | null;
   readonly isPushed: boolean;
   readonly reportUrl: string;
@@ -19,10 +19,10 @@ export interface AdHocRunSummaryInput {
   readonly recoveryMarkdown: string;
 }
 
-const OPEN_PULL_REQUEST: Readonly<Record<string, string>> = {
+export const OPEN_PULL_REQUEST: Readonly<Record<string, string>> = {
   "changes-proposed": "and every check passed",
-  "changes-unverified": "but not every check passed",
-  "changes-unfinished": "but the task is not finished",
+  "changes-unverified": "but something is left to check or to do",
+  "changes-unfinished": "but the agent stopped before it was done",
 };
 const READ_LOG = "Read the log of the job that failed, then start the run again.";
 
@@ -67,7 +67,9 @@ function describeResult(input: AdHocRunSummaryInput): string {
   if (state !== undefined) {
     const kind = mode === "draft-pr" ? "Draft pull request" : "Pull request";
     const name = pullRequest ? ` ${linkTo(`#${pullRequest.number}`, pullRequest.url)}` : "";
-    return `${kind}${name} is open, ${state}.`;
+    const title = input.result?.title;
+    const subject = title ? `**${safeProse(title)}**\n\n` : "";
+    return `${subject}${kind}${name} is open, ${state}.`;
   }
   switch (outcome) {
     case "refused":

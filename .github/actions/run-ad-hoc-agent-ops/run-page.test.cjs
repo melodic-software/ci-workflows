@@ -126,12 +126,12 @@ for (const [name, run, expected] of [
   [
     "an unproven draft",
     { report: { ...REPORT, checks: [{ ...PASSED, result: "failed" }] } },
-    `Draft pull request ${PULL_REQUEST} is open, but not every check passed.`,
+    `Draft pull request ${PULL_REQUEST} is open, but something is left to check or to do.`,
   ],
   [
     "an unfinished draft without a report",
     { report: null, env: { AGENT_OUTCOME: "failure", AGENT_FAILURE_CLASS: "timeout" } },
-    `Draft pull request ${PULL_REQUEST} is open, but the task is not finished.`,
+    `Draft pull request ${PULL_REQUEST} is open, but the agent stopped before it was done.`,
   ],
   [
     "a clean run",
@@ -222,7 +222,7 @@ test("the page of a run with open points names them, then the environment proble
   assert.equal(
     top.replaceAll("\u{200B}", ""),
     [
-      `Draft pull request ${PULL_REQUEST} is open, but the task is not finished.`,
+      `Draft pull request ${PULL_REQUEST} is open, but something is left to check or to do.`,
       "### Open points",
       "- Left to do: Port the parser of the tests. @octocat &lt;b>x&lt;/b>\n- Checks not run: `npm run e2e`, because no browser",
       "### Environment problems",
@@ -234,6 +234,15 @@ test("the page of a run with open points names them, then the environment proble
   const warnings = log.split("\n").filter((line) => line.includes("title=2 environment problems"));
   assert.equal(warnings.length, 1);
   assert.ok(warnings[0].includes(PROBLEM));
+});
+
+test("the page of a draft starts with the title of its change", async () => {
+  const title = "feat(parser): refuse duplicate keys";
+  const { page } = await showRun({
+    report: { ...REPORT, pr_title: title },
+    env: { VALIDATED_PR_TITLE: title },
+  });
+  assert.ok(page.startsWith(`**${title}**\n\nDraft pull request ${PULL_REQUEST} is open`), page);
 });
 
 test("only a page of a run that pushed nothing offers the stored patch", async () => {
