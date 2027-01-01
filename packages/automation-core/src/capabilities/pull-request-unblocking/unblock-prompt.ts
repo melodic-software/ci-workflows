@@ -60,6 +60,10 @@ export function buildUnblockPrompt(input: UnblockPromptInput): UnblockPromptArti
     `Unblock pull request #${input.snapshot.number} at HEAD ${sanitizeInlineText(input.snapshot.headSha)} (base: ${sanitizeInlineText(input.snapshot.baseRef)}, mode: ${input.targetMode}).`,
   ];
 
+  if (input.extraContext !== undefined && input.extraContext.trim().length > 0) {
+    sections.push(`## Notes\n${sanitizeMultilineText(input.extraContext)}`);
+  }
+
   if (input.unresolvedThreadNotes !== undefined && input.unresolvedThreadNotes.length > 0) {
     const items = input.unresolvedThreadNotes.map((note) => `- ${sanitizeInlineText(note)}`);
     sections.push(`## Unresolved review threads\n${items.join("\n")}`);
@@ -75,10 +79,6 @@ export function buildUnblockPrompt(input: UnblockPromptInput): UnblockPromptArti
     sections.push(
       `## Failing check: ${sanitizeInlineText(check.name)}${sourceSuffix}\n\`\`\`\n${logBlock}\n\`\`\``,
     );
-  }
-
-  if (input.extraContext !== undefined && input.extraContext.trim().length > 0) {
-    sections.push(`## Notes\n${sanitizeMultilineText(input.extraContext)}`);
   }
 
   const rawPrompt = sections.join("\n\n");

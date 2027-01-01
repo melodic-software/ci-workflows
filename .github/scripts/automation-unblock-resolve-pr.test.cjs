@@ -406,3 +406,147 @@ test("resolveUnblockPrNumber returns none when display_title PR number returns H
   assert.equal(core.outputs["pr-number"], "");
   assert.equal(core.outputs["head-sha"], "");
 });
+
+const SHA_QUEUE = "7c1f0f2f6f0a4e0a9a7be0c5d1ce6c2f0c9a5b31";
+const SHA_QUEUE_BASE = "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b";
+
+const QUEUE_RUN_CREATED_AT = "2026-12-31T20:00:00Z";
+
+async function resolveQueueRun({
+  pull = {},
+  env = {},
+  compare,
+  headRunCreatedAt = "2026-12-31T19:00:00Z",
+} = {}) {
+  const { resolveUnblockPrNumber } = await loadOps();
+  const core = { ...makeCore(), infos: [], warnings: [] };
+  core.info = (message) => core.infos.push(message);
+  core.warning = (message) => core.warnings.push(message);
+  const compared = [];
+  const github = {
+    rest: {
+      pulls: {
+        get: async ({ pull_number }) => ({
+          data: {
+            number: pull_number,
+            state: "open",
+            draft: false,
+            labels: [],
+            base: { ref: "main" },
+            head: { ref: "feat/queued", sha: SHA_PR, repo: { full_name: REPO_FULL_NAME } },
+            ...pull,
+          },
+        }),
+        list: async () => ({ data: [] }),
+      },
+      actions: {
+        listWorkflowRunsForRepo: async ({ head_sha: headSha, created }) => {
+          const isListed = headSha === SHA_PR && `<${headRunCreatedAt}` < created;
+          return { data: { total_count: isListed ? 1 : 0 } };
+        },
+      },
+      repos: {
+        compareCommitsWithBasehead: async ({ basehead }) => {
+          compared.push(basehead);
+          if (compare) return compare();
+          return { data: { merge_base_commit: { sha: SHA_QUEUE_BASE } } };
+        },
+      },
+    },
+  };
+  const resolved = await resolveUnblockPrNumber({
+    github,
+    context: { repo: REPO, payload: {} },
+    core,
+    env: sameRepoEnv({
+      WORKFLOW_RUN_EVENT: "merge_group",
+      WORKFLOW_RUN_PATH: ".github/workflows/pr-require-checks.yml",
+      WORKFLOW_RUN_HEAD_BRANCH: `gh-readonly-queue/main/pr-255-${SHA_MAIN}`,
+      WORKFLOW_RUN_CREATED_AT: QUEUE_RUN_CREATED_AT,
+      FAILED_HEAD_SHA: SHA_QUEUE,
+      ...env,
+    }),
+  });
+  return { core, compared, resolved };
+}
+
+test("a failed queue run names its pull request, the failed test merge, and the base commit under it", async () => {
+  const { core, compared } = await resolveQueueRun();
+  assert.deepEqual(core.outputs, {
+    "pr-number": "255",
+    "head-sha": SHA_QUEUE,
+    "merge-group-base-sha": SHA_QUEUE_BASE,
+  });
+  assert.deepEqual(compared, [`main...${SHA_QUEUE}`]);
+});
+
+test("a failed queue run resolves its pull request when the base branch contains slashes", async () => {
+  const { core, compared } = await resolveQueueRun({
+    pull: { base: { ref: "release/2026/pr-7" } },
+    env: {
+      DEFAULT_BRANCH: "release/2026/pr-7",
+      WORKFLOW_RUN_HEAD_BRANCH: `gh-readonly-queue/release/2026/pr-7/pr-267-${SHA_MAIN}`,
+    },
+  });
+  assert.equal(core.outputs["pr-number"], "267");
+  assert.deepEqual(compared, [`release/2026/pr-7...${SHA_QUEUE}`]);
+});
+
+for (const [name, change, notices = []] of [
+  ["a draft", { pull: { draft: true } }],
+  ["a closed pull request", { pull: { state: "closed" } }],
+  [
+    "a held pull request",
+    { pull: { labels: [{ name: "do-not-merge" }] } },
+    ["Unblock skipped pull request #255 (hold-label-present)."],
+  ],
+  [
+    "a pull request from a fork",
+    { pull: { head: { sha: SHA_PR, repo: { full_name: "attacker/standards" } } } },
+  ],
+  ["a pull request into another branch", { pull: { base: { ref: "release/1" } } }],
+  [
+    "a pull request with a newer commit than the test merge",
+    { headRunCreatedAt: "2026-12-31T20:05:00Z" },
+    ["Unblock skipped pull request #255 (pushed-after-queue-run)."],
+  ],
+  [
+    "a run of another repository",
+    {
+      env: {
+        WORKFLOW_RUN_HEAD_REPO_ID: "9999999",
+        WORKFLOW_RUN_HEAD_REPO_FULL_NAME: "attacker/standards",
+      },
+    },
+  ],
+  ["a cancelled run", { env: { WORKFLOW_RUN_CONCLUSION: "cancelled" } }],
+]) {
+  test(`a queue run starts nothing for ${name}`, async () => {
+    const control = await resolveQueueRun();
+    assert.equal(control.core.outputs["pr-number"], "255", "the same run without the change");
+    const { core, compared } = await resolveQueueRun(change);
+    assert.deepEqual(core.outputs, { "pr-number": "", "head-sha": "", "merge-group-base-sha": "" });
+    assert.deepEqual(core.notices, notices);
+    assert.deepEqual(compared, []);
+  });
+}
+
+test("a queue run with an unreadable branch name starts nothing and says so", async () => {
+  const branch = "gh-readonly-queue/main/pr-255";
+  const { core } = await resolveQueueRun({ env: { WORKFLOW_RUN_HEAD_BRANCH: branch } });
+  assert.equal(core.outputs["pr-number"], "");
+  assert.equal(core.warnings.length, 1);
+  assert.match(core.warnings[0], /gh-readonly-queue\/main\/pr-255/u);
+});
+
+test("a queue run whose base commit cannot be read still starts the unblock", async () => {
+  const { core } = await resolveQueueRun({
+    compare: async () => {
+      throw Object.assign(new Error("Not Found"), { status: 404 });
+    },
+  });
+  assert.equal(core.outputs["pr-number"], "255");
+  assert.equal(core.outputs["head-sha"], SHA_QUEUE);
+  assert.equal(core.outputs["merge-group-base-sha"], "");
+  assert.equal(core.infos.length, 1);
+});
