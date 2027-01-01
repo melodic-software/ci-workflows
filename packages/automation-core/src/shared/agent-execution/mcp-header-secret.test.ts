@@ -6,8 +6,7 @@ import test from "node:test";
 import { createExecutionPipeline } from "./index.ts";
 import { EXPLORATION_REQUEST, makeInvocation, withTempRoot } from "./pipeline.fixture.ts";
 
-// Why: no token pattern matches it, so only the scrub of `mcpSecrets` can remove it.
-const SECRET = "plain-mcp-value-4821";
+const UNPATTERNED_SECRET = "plain-mcp-value-4821";
 
 test("a secret in an MCP header reaches the MCP config file and no other place", async () => {
   await withTempRoot("mcp-header-", async (tempRoot, outputDir) => {
@@ -23,18 +22,18 @@ test("a secret in an MCP header reaches the MCP config file and no other place",
           assert.deepEqual(JSON.parse(fs.readFileSync(configPath, "utf8")).mcpServers.docs, {
             type: "http",
             url: "https://mcp.example.com/",
-            headers: { Authorization: `Bearer ${SECRET}` },
+            headers: { Authorization: `Bearer ${UNPATTERNED_SECRET}` },
           });
-          assert.ok(!JSON.stringify(args).includes(SECRET), "arguments");
-          assert.ok(!JSON.stringify(request.env).includes(SECRET), "environment");
-          assert.ok(!(request.stdinText ?? "").includes(SECRET), "prompt");
+          assert.ok(!JSON.stringify(args).includes(UNPATTERNED_SECRET), "arguments");
+          assert.ok(!JSON.stringify(request.env).includes(UNPATTERNED_SECRET), "environment");
+          assert.ok(!(request.stdinText ?? "").includes(UNPATTERNED_SECRET), "prompt");
 
           const harnessRoot = path.dirname(path.dirname(fs.realpathSync(configPath)));
           const holding = fs
             .readdirSync(harnessRoot, { recursive: true, encoding: "utf8" })
             .map((entry) => path.join(harnessRoot, entry))
             .filter((file) => fs.statSync(file).isFile())
-            .filter((file) => fs.readFileSync(file, "utf8").includes(SECRET));
+            .filter((file) => fs.readFileSync(file, "utf8").includes(UNPATTERNED_SECRET));
           assert.deepEqual(holding, [fs.realpathSync(configPath)]);
 
           const settings = JSON.parse(fs.readFileSync(argOf("--settings"), "utf8"));
@@ -44,10 +43,15 @@ test("a secret in an MCP header reaches the MCP config file and no other place",
 
           const stdout = `${JSON.stringify({
             type: "assistant",
-            message: { content: [{ type: "text", text: `sent Bearer ${SECRET}` }] },
+            message: { content: [{ type: "text", text: `sent Bearer ${UNPATTERNED_SECRET}` }] },
           })}\n${JSON.stringify({ type: "result", subtype: "success", num_turns: 1 })}\n`;
           for (const line of stdout.split("\n")) request.onStdoutLine?.(line);
-          return { exitCode: 0, stdout, stderr: `401 for Bearer ${SECRET}`, timedOut: false };
+          return {
+            exitCode: 0,
+            stdout,
+            stderr: `401 for Bearer ${UNPATTERNED_SECRET}`,
+            timedOut: false,
+          };
         },
       },
     });
@@ -70,7 +74,7 @@ test("a secret in an MCP header reaches the MCP config file and no other place",
           headers: { Authorization: `Bearer \${API_TOKEN}` },
         },
       ],
-      mcpSecrets: { API_TOKEN: SECRET },
+      mcpSecrets: { API_TOKEN: UNPATTERNED_SECRET },
       outputDir,
       tempRootDir: tempRoot,
       liveLog: true,
@@ -80,15 +84,16 @@ test("a secret in an MCP header reaches the MCP config file and no other place",
     });
 
     assert.ok(inRun);
-    assert.ok(!JSON.stringify(report).includes(SECRET), "report");
+    assert.ok(!JSON.stringify(report).includes(UNPATTERNED_SECRET), "report");
     assert.match(logged.join(""), /line withheld: it matched the credential check/u);
-    assert.ok(!logged.join("").includes(SECRET), "live log");
+    assert.ok(!logged.join("").includes(UNPATTERNED_SECRET), "live log");
     const written = fs
       .readdirSync(outputDir, { recursive: true, encoding: "utf8" })
       .map((entry) => path.join(outputDir, entry))
       .filter((file) => fs.statSync(file).isFile());
     const transcript = written.find((file) => path.basename(file) === "transcript.jsonl");
     assert.match(fs.readFileSync(transcript ?? "", "utf8"), /sent Bearer \[REDACTED\]/u);
-    for (const file of written) assert.ok(!fs.readFileSync(file, "utf8").includes(SECRET), file);
+    for (const file of written)
+      assert.ok(!fs.readFileSync(file, "utf8").includes(UNPATTERNED_SECRET), file);
   });
 });

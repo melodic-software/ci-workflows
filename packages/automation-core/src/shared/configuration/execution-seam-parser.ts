@@ -167,7 +167,6 @@ function readServerHeaders(
   const headers: [string, string][] = [];
   for (const [name, raw] of Object.entries(value)) {
     if (!HEADER_NAME.test(name)) {
-      // Why: a whole header line with its key may stand where the name belongs.
       rejectFound(
         name,
         path,

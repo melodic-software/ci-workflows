@@ -81,3 +81,11 @@ for (const { name, server, path, message, refusedBySchema } of REFUSED) {
     assert.match(outcome.rejections[0]?.message ?? "", /\. Fix: .+\. Not a fix: ./u);
   });
 }
+
+test("a whole header line in the place of a name does not show its key", () => {
+  const outcome = parseAutomationConfig({
+    raw: configWith({ headers: { "Authorization: Bearer plain-key-4821": "" } }),
+  });
+  assert.ok(!outcome.ok);
+  assert.ok(!JSON.stringify(outcome.rejections).includes("plain-key-4821"));
+});
