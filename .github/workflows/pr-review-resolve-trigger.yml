@@ -40,6 +40,9 @@ on:
       traceparent:
         description: Propagated or derived W3C `traceparent` for verified `workflow_dispatch` runs.
         value: ${{ jobs.resolve-dispatch-review.outputs.traceparent }}
+      report-status:
+        description: "`true` when the status `Pull Request Review` needs an answer although no review starts: for a hold label, a merge group, a pull request of an app, and while workflows are paused."
+        value: ${{ github.event.label.name == 'needs-human' || github.event.workflow_run.event == 'merge_group' || vars.WORKFLOWS_DISABLED == 'true' || endsWith(github.event.workflow_run.actor.login, '[bot]') }}
 
 permissions: {}
 

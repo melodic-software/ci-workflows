@@ -53,6 +53,20 @@ test("PR_REVIEW_STATUS_DISABLED leaves out a pass, never what withdraws one", ()
   assert.equal(evaluate(jobs["approve-merge"].if, { needs: skipped }), false);
 });
 
+test("the trigger workflow says when a status is due although no review starts", () => {
+  const { value } = readWorkflow("pr-review-resolve-trigger.yml").on.workflow_call.outputs[
+    "report-status"
+  ];
+  const isDue = (event, vars = {}) => evaluateTemplate(value, { github: { event }, vars });
+  const runOf = (event, login = "maintainer") => ({ workflow_run: { event, actor: { login } } });
+  assert.equal(isDue({ label: { name: "needs-human" } }), "true");
+  assert.equal(isDue({ label: { name: "documentation" } }), "false");
+  assert.equal(isDue(runOf("merge_group")), "true");
+  assert.equal(isDue(runOf("pull_request", "sync[bot]")), "true");
+  assert.equal(isDue(runOf("pull_request")), "false");
+  assert.equal(isDue(runOf("pull_request"), { WORKFLOWS_DISABLED: "true" }), "true");
+});
+
 test("PR_REVIEW_STATUS_DISABLED leaves out the success of an unreviewed change, never what blocks", async () => {
   const { describeUnreviewed } = await import("#automation-core/types");
   const { steps } = readWorkflow("pr-review-report-status.yml").jobs["report-review-status"];
