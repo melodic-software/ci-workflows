@@ -146,7 +146,6 @@ test("shell installers, setup-uv, and osv-scanner support Linux ARM64 with disti
     "install-gh-extension/install.sh",
     "repin-actions-lock/relock.sh",
     "install-golangci-lint/install-linux.sh",
-    "run-automation-core/install-check-tools.sh",
     "check-static-analysis/install-golangci.sh",
     "check-static-analysis/install-hadolint.sh",
     "check-static-analysis/install-osv.sh",

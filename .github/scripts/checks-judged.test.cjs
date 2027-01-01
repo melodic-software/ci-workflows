@@ -152,6 +152,9 @@ test("a static-analysis step that stops before it judged any code fails the run 
   const { resolveRunChecksOptions } = await import(
     "../actions/resolve-run-checks-options/resolve.ts"
   );
+  const { readCheckDefaults } = await import(
+    "../actions/resolve-run-checks-options/check-defaults.ts"
+  );
   const { outputs } = readYaml("actions/check-static-analysis/action.yml");
   const repository = makeTemporaryDirectory("stopped-analysis-");
   const runChecks = {
@@ -163,7 +166,11 @@ test("a static-analysis step that stops before it judged any code fails the run 
     path.join(repository, "automation.json"),
     JSON.stringify({ schemaVersion: 1, checks: { runChecks } }),
   );
-  const opts = { outcome: "success", outputs: resolveRunChecksOptions({ rootDir: repository }) };
+  const checkDefaults = readCheckDefaults(STANDARDS_ROOT);
+  const opts = {
+    outcome: "success",
+    outputs: resolveRunChecksOptions({ rootDir: repository, checkDefaults }),
+  };
   const payload = path.join(repository, "payload.json");
   const toolsThatAreOn = STATIC_ANALYSIS_TOOLS.filter(
     (tool) => !["osv-scanner", "jq"].includes(tool),

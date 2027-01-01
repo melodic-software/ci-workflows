@@ -11,7 +11,7 @@ import {
   renderAdHocPrBody,
 } from "#automation-core/capabilities/ad-hoc";
 import { buildGithubApiHeaders } from "#automation-core/code-hosting";
-import { writeGithubOutputs } from "#automation-core/runtime";
+import { withBoundedRetry, writeGithubOutputs } from "#automation-core/runtime";
 
 import { evaluateReport, recordPublishFailure } from "./report.mjs";
 
@@ -37,21 +37,31 @@ function resolveRelatedIssueRef(env) {
   return `${targetRepo}#${parsed.ref.issueNumber}`;
 }
 
+async function describeRefusal(action, response) {
+  const detail = await response.text();
+  return Object.assign(
+    new Error(`Failed to ${action} (HTTP ${response.status}): ${detail.slice(0, 300)}`),
+    { status: response.status, headers: response.headers },
+  );
+}
+
+const toPullRequest = (data) => ({
+  number: String(data?.number ?? ""),
+  url: String(data?.html_url ?? ""),
+  nodeId: String(data?.node_id ?? ""),
+  isDraft: Boolean(data?.draft),
+});
+
 async function findExistingOpenPr({ apiUrl, token, owner, repo, headBranch, fetchImpl = fetch }) {
   const headQuery = encodeURIComponent(`${owner}:${headBranch}`);
   const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=open&head=${headQuery}&per_page=1`;
   const response = await fetchImpl(url, {
     headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
   });
-  if (!response.ok) return null;
+  if (!response.ok) throw await describeRefusal("look for an open PR", response);
   const pulls = await response.json();
   if (!Array.isArray(pulls) || pulls.length === 0) return null;
-  return {
-    number: String(pulls[0]?.number ?? ""),
-    url: String(pulls[0]?.html_url ?? ""),
-    nodeId: String(pulls[0]?.node_id ?? ""),
-    isDraft: Boolean(pulls[0]?.draft),
-  };
+  return toPullRequest(pulls[0]);
 }
 
 const MARK_READY_FOR_REVIEW_MUTATION =
@@ -237,6 +247,24 @@ async function describePullRequest({ apiUrl, token, owner, repo, pr, title, body
   }
 }
 
+function findOrOpenPullRequest(target, payload, retryOptions) {
+  const { apiUrl, token, owner, repo, fetchImpl } = target;
+  let isRequested = false;
+  return withBoundedRetry(async () => {
+    const found = await findExistingOpenPr({ ...target, headBranch: payload.head });
+    if (found?.number) return { pr: found, isNew: isRequested };
+    isRequested = true;
+    const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`;
+    const response = await fetchImpl(url, {
+      method: "POST",
+      headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) throw await describeRefusal("open PR", response);
+    return { pr: toPullRequest(await response.json()), isNew: true };
+  }, retryOptions);
+}
+
 export async function ensureDraftPullRequest({
   apiUrl,
   token,
@@ -248,60 +276,26 @@ export async function ensureDraftPullRequest({
   draft = true,
   labels = [],
   fetchImpl = fetch,
+  retryOptions,
 }) {
   const [owner = "", repo = ""] = repository.split("/");
   if (!owner || !repo || !token) {
     throw new Error("Pull request publication requires repository and scoped token");
   }
-  const requiresHoldRollback = !draft && labels.length > 0;
-  const existing = await findExistingOpenPr({ apiUrl, token, owner, repo, headBranch, fetchImpl });
-  if (existing?.number) {
-    await describePullRequest({ apiUrl, token, owner, repo, pr: existing, title, body, fetchImpl });
-    await applyLabelsAndFinalizePr({
-      apiUrl,
-      token,
-      owner,
-      repo,
-      pr: existing,
-      labels,
-      promoteToReady: !draft && existing.isDraft,
-      fetchImpl,
-    });
-    return { number: existing.number, url: existing.url };
-  }
-  const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`;
-  const response = await fetchImpl(url, {
-    method: "POST",
-    headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
-    body: JSON.stringify({
-      title,
-      body,
-      head: headBranch,
-      base: baseBranch,
-      draft: Boolean(draft),
-    }),
-  });
-  if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`Failed to open PR (HTTP ${response.status}): ${detail.slice(0, 300)}`);
-  }
-  const created = await response.json();
-  const pr = {
-    number: String(created.number ?? ""),
-    url: String(created.html_url ?? ""),
-    nodeId: String(created.node_id ?? ""),
-  };
+  const target = { apiUrl, token, owner, repo, fetchImpl };
+  const { pr, isNew } = await findOrOpenPullRequest(
+    target,
+    { title, body, head: headBranch, base: baseBranch, draft: Boolean(draft) },
+    retryOptions,
+  );
+  if (!isNew) await describePullRequest({ ...target, pr, title, body });
   if (pr.number) {
     await applyLabelsAndFinalizePr({
-      apiUrl,
-      token,
-      owner,
-      repo,
+      ...target,
       pr,
       labels,
-      promoteToReady: false,
-      closeOnLabelFailure: requiresHoldRollback,
-      fetchImpl,
+      promoteToReady: !isNew && !draft && pr.isDraft,
+      closeOnLabelFailure: isNew && !draft && labels.length > 0,
     });
   }
   return { number: pr.number, url: pr.url };

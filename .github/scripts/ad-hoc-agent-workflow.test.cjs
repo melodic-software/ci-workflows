@@ -606,28 +606,6 @@ test("ad-hoc-agent.yml renders valid options-json with capability tool-profile f
   }
 });
 
-test("only a Claude Code run with a shell gets the check tools", () => {
-  const { outputs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["resolve-ad-hoc"];
-  const configured = '["biome","knip"]';
-  for (const [mode, harness, expected] of [
-    ["verify", "claude-code", configured],
-    ["draft-pr", "claude-code", configured],
-    ["pr", "claude-code", configured],
-    ["verify", "", configured],
-    ["draft-pr", "", configured],
-    ["pr", "", configured],
-    ["readonly", "claude-code", "[]"],
-    ["draft-pr", "codex", "[]"],
-    ["draft-pr", "gemini", "[]"],
-  ]) {
-    const steps = {
-      config: { outputs: { harness, "check-tools": configured } },
-      prepare: { outputs: { mode } },
-    };
-    assert.equal(evaluate(outputs["check-tools"], { steps }), expected, `${mode} ${harness}`);
-  }
-});
-
 test("ad-hoc-agent.yml supports verify mode with readonly-verify profile, install-packages, report-only publishing, and parallel draft-pr concurrency", () => {
   const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
   const runJob = wf.jobs["run-ad-hoc-agent"];

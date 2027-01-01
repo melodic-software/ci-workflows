@@ -1,4 +1,3 @@
-import { AGENT_TOOLS, LANGUAGES, toolsForLanguages } from "./agent-tools.ts";
 import {
   parseCodeqlChecksConfig,
   parsePrContractChecksConfig,
@@ -28,7 +27,6 @@ import {
 
 const CHECKS_KEYS: ReadonlySet<string> = new Set([
   "languages",
-  "tools",
   "staticAnalysis",
   "runChecks",
   "codeql",
@@ -39,12 +37,23 @@ const CHECKS_KEYS: ReadonlySet<string> = new Set([
   "customChecks",
   "statefulVerification",
 ]);
-const LANGUAGE_SPEC = { allowed: LANGUAGES, label: "language", notAFix: DEFAULT_THEN_APPLIES };
-const AGENT_TOOL_SPEC = {
-  allowed: AGENT_TOOLS,
-  label: "tool for agent runs",
-  otherFix: "delete the entry if agent runs do not need it",
-  notAFix: "switching a check on or off here, because this list only names what agent runs install",
+const LANGUAGE_SPEC = {
+  allowed: [
+    "shell",
+    "javascript",
+    "typescript",
+    "python",
+    "dotnet",
+    "go",
+    "powershell",
+    "markdown",
+    "yaml",
+    "rust",
+    "dockerfile",
+    "toml",
+  ] as const,
+  label: "language",
+  notAFix: DEFAULT_THEN_APPLIES,
 };
 const CUSTOM_CHECK_KEYS: ReadonlySet<string> = new Set(["id", "command", "mode", "paths"]);
 const STATEFUL_VERIFICATION_KEYS: ReadonlySet<string> = new Set(["command", "mode", "seedFlag"]);
@@ -182,9 +191,6 @@ export function parseChecksConfig(
   const languages =
     readEnumList(raw.languages, "checks.languages", LANGUAGE_SPEC, rejections) ??
     defaults.languages;
-  const tools =
-    readEnumList(raw.tools, "checks.tools", AGENT_TOOL_SPEC, rejections) ??
-    toolsForLanguages(languages);
   const staticAnalysis = parseStaticAnalysisChecksConfig(raw.staticAnalysis, rejections);
   const runChecks = parseRunChecksConfig(raw.runChecks, rejections);
   const codeql = parseCodeqlChecksConfig(raw.codeql, rejections);
@@ -196,7 +202,6 @@ export function parseChecksConfig(
 
   return {
     languages,
-    tools,
     ...(staticAnalysis === undefined ? {} : { staticAnalysis }),
     ...(runChecks === undefined ? {} : { runChecks }),
     ...(codeql === undefined ? {} : { codeql }),

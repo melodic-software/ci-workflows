@@ -1,4 +1,3 @@
-import path from "node:path";
 import process from "node:process";
 
 import {
@@ -24,7 +23,6 @@ import {
   type HarnessId,
   inferAgentEffectsForStage,
   inferWorkTypeForStage,
-  type SandboxPolicy,
 } from "#automation-core/types";
 
 import { prepareOutputDir, resolveCliDir } from "./adapter-paths.ts";
@@ -39,8 +37,8 @@ import {
   parseStrictBoolean,
   readInvokePayload,
   resolveJudgeProvenance,
-  toStringArray,
 } from "./adapter-payload.ts";
+import { readLock, readSandboxPolicy } from "./adapter-sandbox.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { publishableHarnessProblems } from "./harness-problems.ts";
 import { maxSubagentsFor } from "./harness-settings.ts";
@@ -121,19 +119,6 @@ const readMaxTurns = (raw: unknown): number => {
 const readTimeoutMs = (raw: unknown): number | undefined =>
   typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : undefined;
 const isTrueFlag = (value: unknown): boolean => typeof value === "boolean" && value;
-const isFalseFlag = (value: unknown): boolean => typeof value === "boolean" && !value;
-
-function readSandboxPolicy(payload: InvokePayload, workingDir: string): SandboxPolicy {
-  const isExternal = payload.sandboxMode === "external" || isFalseFlag(payload.sandbox);
-  const checkToolsDir = readTrimmedString(process.env.AUTOMATION_CHECK_TOOLS_DIR);
-  const readOnlyPaths = [
-    ...new Set([
-      ...toStringArray(payload.readOnlyPaths),
-      ...(checkToolsDir !== "" && path.isAbsolute(checkToolsDir) ? [checkToolsDir] : []),
-    ]),
-  ];
-  return { workspaceDir: workingDir, readOnlyPaths, mode: isExternal ? "external" : "bwrap" };
-}
 
 function readInvocation(
   ctx: CommandExecutionContext,
@@ -160,7 +145,7 @@ function readInvocation(
     strictIsolation:
       (parseStrictBoolean(payload.strictIsolation, "strictIsolation") ?? false) ||
       (parseStrictBoolean(payload.verifyIsolation, "verifyIsolation") ?? false),
-    sandbox: readSandboxPolicy(payload, resolved.workingDir),
+    sandbox: readSandboxPolicy(payload, resolved.workingDir, resolved.harness),
     standardsDir: nonEmptyString(payload.standardsDir),
     traceparent: nonEmptyString(payload.traceparent) ?? `00-${"0".repeat(32)}-${"1".repeat(16)}-01`,
   };
@@ -213,10 +198,9 @@ function readPipelineInput(
     writeLogFile: isTrueFlag(payload.writeLogFile),
     writeTranscriptJson: isTrueFlag(payload.writeTranscriptJson),
     verifyIsolation: parseStrictBoolean(payload.verifyIsolation, "verifyIsolation") ?? false,
-    lockFileCommands: parseStrictBoolean(payload.lockFileCommands, "lockFileCommands"),
+    ...readLock(payload, selected.harness),
     managedSettingsPath: nonEmptyString(payload.managedSettingsPath),
     cliDir: resolveCliDir(payload),
-    isolationLockDirs: nonEmptyList(toStringArray(payload.isolationLockDirs)),
     exportPatchOnSuccess:
       typeof payload.exportPatchOnSuccess === "boolean" ? payload.exportPatchOnSuccess : undefined,
     processExecutor: ctx.runProcess,

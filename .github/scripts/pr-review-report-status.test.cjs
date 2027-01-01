@@ -158,3 +158,18 @@ test("the answer of an approval request is recorded, a withdrawn request is not"
     );
   }
 });
+
+test("a repository without the token service writes no status, asks nobody and says so", () => {
+  const { jobs } = readWorkflow("pr-review-report-status.yml");
+  const [notice, status] = jobs["report-review-status"].steps;
+  assert.match(notice.run, /^echo "::notice::.*LANES_BROKER_URL/u);
+  const runs = (step, url) => evaluate(step.if, { vars: { LANES_BROKER_URL: url } });
+  assert.deepEqual([runs(notice, ""), runs(status, "")], [true, false]);
+  const url = "https://broker.example";
+  assert.deepEqual([runs(notice, url), runs(status, url)], [false, true]);
+
+  const needs = {
+    "report-review-status": { result: "success", outputs: { "approval-environment": "" } },
+  };
+  assert.equal(evaluate(jobs["approve-merge"].if, { needs }), false);
+});

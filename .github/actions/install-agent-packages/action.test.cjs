@@ -19,7 +19,8 @@ test("an agent that edits or runs spec-verify gets locked packages after the bub
   const probeAt = steps.findIndex(({ name }) => name?.startsWith("Verify bubblewrap"));
   const step = steps[at];
   assert.ok(probeAt !== -1 && probeAt < at);
-  assert.equal(steps[at + 1].id, "adapter");
+  assert.equal(steps[at + 1].with.part, "git-hooks");
+  assert.equal(steps[at + 2].id, "adapter");
   assert.equal(step.env, undefined);
   const runsFor = (exportPatch, stage = "work-implementation") =>
     evaluate(step.if, {

@@ -174,7 +174,7 @@ jobs:
       stage: spec-verify
       role: ${{ needs.resolve-pr-context.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-pr-context.outputs.use-metered-api-keys || 'false' }};partitions=1;provider=${{ needs.resolve-pr-context.outputs.spec-provider || 'claude' }}
-      options-json: ${{ format('{{"ctx":{0},"prompt-file":{1},"json-schema-file":"packages/automation-core/src/capabilities/pull-request-review/spec-verify.schema.json","trusted-prompts-only":true,"model":{2},"model-level":{10},"effort":{3},"max-turns":{4},"timeout-minutes":{11},"tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch\nBash","allowed-tools":"Read\nGrep\nGlob\nBash","block-outside-reads":true,"checkout-ref":{5},"provider":{6},"harness":{7},"soft-fail":{8},"tools-to-install":{9}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(needs.resolve-pr-context.outputs.spec-prompt), toJSON(needs.resolve-pr-context.outputs.spec-model), toJSON(needs.resolve-pr-context.outputs.spec-effort), toJSON(needs.resolve-pr-context.outputs.spec-max-turns), toJSON(needs.resolve-pr-context.outputs.head-sha), toJSON(needs.resolve-pr-context.outputs.spec-provider), toJSON(needs.resolve-pr-context.outputs.spec-harness), toJSON(needs.resolve-pr-context.outputs.spec-verify-mode == 'advisory' && 'true' || 'limit'), toJSON(needs.resolve-pr-context.outputs.spec-check-tools || '[]'), toJSON(fromJSON(needs.resolve-pr-context.outputs.stage-budgets-json || '{}').spec.modelLevel), toJSON(fromJSON(needs.resolve-pr-context.outputs.stage-budgets-json || '{}').spec.timeoutMinutes)) }}
+      options-json: ${{ format('{{"ctx":{0},"prompt-file":{1},"json-schema-file":"packages/automation-core/src/capabilities/pull-request-review/spec-verify.schema.json","trusted-prompts-only":true,"model":{2},"model-level":{9},"effort":{3},"max-turns":{4},"timeout-minutes":{10},"tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch\nBash","allowed-tools":"Read\nGrep\nGlob\nBash","block-outside-reads":true,"checkout-ref":{5},"provider":{6},"harness":{7},"soft-fail":{8}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(needs.resolve-pr-context.outputs.spec-prompt), toJSON(needs.resolve-pr-context.outputs.spec-model), toJSON(needs.resolve-pr-context.outputs.spec-effort), toJSON(needs.resolve-pr-context.outputs.spec-max-turns), toJSON(needs.resolve-pr-context.outputs.head-sha), toJSON(needs.resolve-pr-context.outputs.spec-provider), toJSON(needs.resolve-pr-context.outputs.spec-harness), toJSON(needs.resolve-pr-context.outputs.spec-verify-mode == 'advisory' && 'true' || 'limit'), toJSON(fromJSON(needs.resolve-pr-context.outputs.stage-budgets-json || '{}').spec.modelLevel), toJSON(fromJSON(needs.resolve-pr-context.outputs.stage-budgets-json || '{}').spec.timeoutMinutes)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -203,7 +203,7 @@ jobs:
     name: Publish Pipeline Verdict
     needs: [resolve-pr-context, review-code, review-security, verify-spec, assess-merge-risk]
     if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.workflow-modified-skip != 'true' && needs.resolve-pr-context.outputs.trigger-proceed != 'false' && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
