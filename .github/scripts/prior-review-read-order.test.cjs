@@ -39,7 +39,47 @@ before(() => {
   history = { cwd, base, reviewed, untrusted, head };
 });
 
-function runOf({ id, event = "workflow_run", trusted = true, conclusion = "success" }) {
+function makeShallowCheckout({ failedFetch = 0 } = {}) {
+  const root = makeTemporaryDirectory("read-order-shallow-");
+  const origin = path.join(root, "origin");
+  const cwd = path.join(root, "work");
+  fs.mkdirSync(origin);
+  fs.mkdirSync(cwd);
+  git(origin, "init", "--quiet", "--initial-branch=main");
+  for (const setting of ["allowFilter", "allowAnySHA1InWant"]) {
+    git(origin, "config", `uploadpack.${setting}`, "true");
+  }
+  const runBase = commitFiles(origin, { [CALLER]: `jobs:\n  review:\n    uses: ${SHARED}\n` });
+  const mergeBase = commitFiles(origin, { "main.ts": "1\n" });
+  const base = commitFiles(origin, { "main.ts": "2\n" });
+  git(origin, "checkout", "--quiet", "-b", "feat/demo", mergeBase);
+  const reviewed = commitFiles(origin, { "a.ts": "1\n" });
+  const head = commitFiles(origin, { "a.ts": "2\n" });
+  git(cwd, "init", "--quiet");
+  git(cwd, "remote", "add", "origin", `file://${origin}`);
+  git(cwd, "fetch", "--quiet", "--depth=1", "origin", base);
+  git(cwd, "fetch", "--quiet", "--depth=1", "--filter=blob:none", "origin", head, mergeBase);
+  const log = path.join(root, "requests");
+  const upload = path.join(root, "upload-pack.sh");
+  fs.writeFileSync(log, "");
+  fs.writeFileSync(
+    upload,
+    `#!/bin/sh\necho >>"${log}"\n[ "$(wc -l <"${log}")" -ne ${failedFetch} ] || exit 1\nexec git-upload-pack "$@"\n`,
+    { mode: 0o755 },
+  );
+  git(cwd, "config", "remote.origin.uploadpack", upload);
+  const countRequests = () => fs.readFileSync(log, "utf8").length;
+  return { commits: { cwd, base, mergeBase, runBase, reviewed, head }, countRequests };
+}
+
+function runOf({
+  id,
+  event = "workflow_run",
+  trusted = true,
+  conclusion = "success",
+  ofBase,
+  reviewed = history.reviewed,
+}) {
   const repository = { full_name: REPOSITORY };
   const isOfBase = event === "workflow_run";
   return {
@@ -50,8 +90,10 @@ function runOf({ id, event = "workflow_run", trusted = true, conclusion = "succe
     status: "completed",
     conclusion,
     head_branch: isOfBase ? "main" : "feat/demo",
-    head_sha: (isOfBase && trusted && history.base) || history[trusted ? "reviewed" : "untrusted"],
-    display_title: `PR review ${history.reviewed}`,
+    head_sha:
+      (isOfBase && trusted && (ofBase ?? history.base)) ||
+      history[trusted ? "reviewed" : "untrusted"],
+    display_title: `PR review ${reviewed}`,
     repository,
     head_repository: repository,
     referenced_workflows: [{ path: SHARED }],
@@ -77,7 +119,17 @@ const stateOf = (id, changes) => ({
   ...changes,
 });
 
-async function loadFrom(runs, { delays = {}, faults = {} } = {}) {
+async function loadFrom(
+  runs,
+  {
+    delays = {},
+    faults = {},
+    headRef = "feat/demo",
+    stagedHeadRef,
+    baseTag,
+    commits = { ...history, mergeBase: history.base },
+  } = {},
+) {
   const { loadStateOfAncestorReview } = await load("automation-pr-review-runs.mjs");
   const numbered = runs.map((run, index) => ({ id: 9 - index, ...run }));
   const calls = [];
@@ -94,18 +146,26 @@ async function loadFrom(runs, { delays = {}, faults = {} } = {}) {
     if (faults[name]) throw Object.assign(new Error(name), { status: faults[name] });
     return { data };
   };
+  const searches = [];
+  const search = (name, data) => {
+    searches.push(name);
+    if (faults[name]) throw Object.assign(new Error(name), { status: faults[name] });
+    return data;
+  };
   let asked = 0;
   const actions = {
-    listWorkflowRunsForRepo: async ({ branch }) => ({
-      data: {
-        workflow_runs: numbered
-          .map(runOf)
-          .filter((run) => run.head_branch === branch && run.event !== "workflow_run"),
-      },
-    }),
-    listWorkflowRuns: async ({ event }) => ({
-      data: { workflow_runs: numbered.map(runOf).filter((run) => run.event === event) },
-    }),
+    listWorkflowRunsForRepo: async ({ branch }) =>
+      search("runs of head", {
+        data: {
+          workflow_runs: numbered
+            .map(runOf)
+            .filter((run) => run.head_branch === branch && run.event !== "workflow_run"),
+        },
+      }),
+    listWorkflowRuns: async ({ event }) =>
+      search(`runs of ${event}`, {
+        data: { workflow_runs: numbered.map(runOf).filter((run) => run.event === event) },
+      }),
     listWorkflowRunArtifacts: ({ run_id: id }) => {
       const { artifact = "state" } = byId(id);
       const artifacts = artifact ? [{ id, name: `automation-review-${artifact}-7-${id}-1` }] : [];
@@ -133,21 +193,32 @@ async function loadFrom(runs, { delays = {}, faults = {} } = {}) {
     return answer(name ? "resolve-check" : "checks", asked, { check_runs: numbered.map(check) });
   };
   const entry = { baseRefName: "main", baseChanges: { nodes: [] } };
-  const { cwd, base, head } = history;
+  const { cwd, base, mergeBase, head } = commits;
+  const temporary = makeTemporaryDirectory("read-order-temp-");
+  if (stagedHeadRef !== undefined) {
+    fs.writeFileSync(
+      path.join(temporary, "pr-meta.json"),
+      JSON.stringify({ headRef: stagedHeadRef }),
+    );
+  }
+  const pulls = { pageInfo: {}, nodes: [{ ...entry, number: 7 }] };
+  const otherPulls = { pageInfo: {}, nodes: [{ ...entry, baseRefName: "release", number: 8 }] };
   const notes = [];
   const result = await loadStateOfAncestorReview({
     github: {
-      graphql: async () => ({
-        repository: {
-          pullRequest: { ...entry, headRefName: "feat/demo" },
-          pullRequests: { pageInfo: {}, nodes: [{ ...entry, number: 7 }] },
-        },
-      }),
+      graphql: async (query, { number, head: name }) =>
+        search(["history", number && "pull", name].filter(Boolean).join(" "), {
+          repository: {
+            ...(query.includes("baseTag") && { baseTag }),
+            ...(number && { pullRequest: { ...entry, headRefName: "feat/demo" } }),
+            ...(name && { pullRequests: name === "feat/demo" ? pulls : otherPulls }),
+          },
+        }),
       rest: { actions, checks: { listForRef } },
     },
     context: { repo: { owner: "melodic-software", repo: "demo" } },
     core: { info: (note) => notes.push(note), warning: (note) => notes.push(note) },
-    env: { GITHUB_HEAD_REF: "feat/demo", GITHUB_RUN_ID: "99" },
+    env: { GITHUB_HEAD_REF: headRef, GITHUB_RUN_ID: "99", RUNNER_TEMP: temporary },
     inputs: {
       repository: REPOSITORY,
       eventName: "workflow_run",
@@ -155,7 +226,7 @@ async function loadFrom(runs, { delays = {}, faults = {} } = {}) {
       headSha: head,
       baseSha: base,
       baseRef: "main",
-      mergeBase: base,
+      mergeBase,
       policyDigest: DIGEST,
     },
     cwd,
@@ -166,6 +237,7 @@ async function loadFrom(runs, { delays = {}, faults = {} } = {}) {
     used: result.state?.run_id ?? null,
     releasable: result.releasable,
     calls: calls.toSorted(byName),
+    searches,
     together,
     notes: notes.join("\n"),
   };
@@ -265,4 +337,85 @@ test("when the list asks for other checks than expected, they are read again and
   const { used, calls } = await loadFrom([held, USABLE, USABLE]);
   assert.equal(used, 9);
   assert.deepEqual(calls, ["checks 1", "download 9", "jobs 9", "list 9", "resolve-check 2"]);
+});
+
+const RUN_LISTS = ["runs of head", "runs of workflow_dispatch", "runs of workflow_run"];
+
+test("a staged branch name saves a question only when it is the live name", async () => {
+  const ask = (stagedHeadRef, faults) =>
+    loadFrom([USABLE], { headRef: "", stagedHeadRef, baseTag: null, faults });
+  const same = await ask("feat/demo");
+  assert.deepEqual([same.used, same.searches], [9, ["history pull feat/demo", ...RUN_LISTS]]);
+  for (const [staged, first] of [
+    ["feat/old", "history pull feat/old"],
+    ["", "history pull"],
+    [undefined, "history pull"],
+  ]) {
+    const renamed = await ask(staged);
+    assert.deepEqual(renamed.searches, [first, "history feat/demo", ...RUN_LISTS]);
+    assert.equal(renamed.used, 9);
+    const broken = await ask(staged, { "history feat/demo": 502 });
+    assert.deepEqual([broken.used, broken.releasable], [null, false]);
+    assert.deepEqual(broken.searches, [first, "history feat/demo"]);
+  }
+});
+
+test("each failed read of the search ends in a full review", async () => {
+  for (const status of [403, 502]) {
+    for (const read of ["history pull feat/demo", ...RUN_LISTS]) {
+      const { used, releasable, calls, searches, notes } = await loadFrom([USABLE], {
+        faults: { [read]: status },
+        headRef: "",
+        stagedHeadRef: "feat/demo",
+        baseTag: null,
+      });
+      const isHistory = read.startsWith("history");
+      assert.deepEqual([used, releasable], [null, !isHistory && status !== 403], read);
+      assert.deepEqual(calls, [], read);
+      assert.equal(searches.length, isHistory ? 1 : 4, read);
+      assert.match(notes, new RegExp(read, "u"));
+    }
+  }
+});
+
+test("a tag with the name of the base stops the reuse, and without an answer git asks for it", async () => {
+  const tagged = await loadFrom([USABLE], { baseTag: { id: "REF" } });
+  assert.deepEqual([tagged.used, tagged.calls], [null, []]);
+  const ask = async (baseTag, failedFetch) => {
+    const { commits, countRequests } = makeShallowCheckout({ failedFetch });
+    const run = { ofBase: commits.base, reviewed: commits.reviewed };
+    const state = { base_sha: commits.base, merge_base: commits.mergeBase };
+    const reviewed = { head_sha: commits.reviewed, origin_security_reviewed_sha: commits.reviewed };
+    const { used } = await loadFrom([{ ...run, state: { ...state, ...reviewed } }], {
+      baseTag,
+      commits,
+    });
+    return [used, countRequests()];
+  };
+  assert.deepEqual(await ask(null), [9, 1]);
+  assert.deepEqual(await ask(undefined), [9, 2]);
+  assert.deepEqual(await ask(undefined, 2), [null, 2]);
+});
+
+test("the history of the base brings the commit of the run, and each failed fetch stops the reuse", async () => {
+  const load = async (failedFetch, pickRun = ({ runBase }) => runBase) => {
+    const { commits, countRequests } = makeShallowCheckout({ failedFetch });
+    const { base, mergeBase, reviewed } = commits;
+    const state = {
+      base_sha: base,
+      merge_base: mergeBase,
+      head_sha: reviewed,
+      origin_security_reviewed_sha: reviewed,
+    };
+    const run = { ofBase: pickRun(commits), reviewed, state };
+    const { used, calls } = await loadFrom([run], { baseTag: null, commits });
+    return { used, calls: calls.length, requests: countRequests() };
+  };
+  assert.deepEqual(await load(0), { used: 9, calls: 4, requests: 2 });
+  assert.deepEqual(await load(1), { used: null, calls: 0, requests: 1 });
+  assert.deepEqual(await load(2), { used: null, calls: 0, requests: 2 });
+  const elsewhere = await load(0, ({ reviewed }) => reviewed);
+  assert.deepEqual([elsewhere.used, elsewhere.calls], [null, 0]);
+  const unknown = await load(0, () => "f".repeat(40));
+  assert.deepEqual([unknown.used, unknown.calls], [null, 0]);
 });
