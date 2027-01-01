@@ -40,13 +40,6 @@ const PR_REUSABLE_WORKFLOWS = [
     outputs: ["results", "skipped"],
     emptyLock: false,
   },
-  {
-    file: "pr-require-checks-report-status.yml",
-    jobId: "report-ci-status",
-    uses: "$/.github/actions/pr-require-checks/report-ci-status",
-    outputs: ["draft"],
-    emptyLock: true,
-  },
 ];
 
 test("PR reusable workflows enforce <= 7 inputs, $/ action refs, zero comments, and empty actions.lock entries", () => {

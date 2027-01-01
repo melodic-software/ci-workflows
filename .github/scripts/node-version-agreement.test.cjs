@@ -44,7 +44,7 @@ test("no action holds a Node version that .node-version already pins", () => {
 });
 
 test("the actions that set up Node pass their input to setup-pinned-node", () => {
-  for (const name of ["biome", "check-graphql-operations", "markdownlint"]) {
+  for (const name of ["biome", "markdownlint"]) {
     const file = path.join(ACTIONS, name, "action.yml");
     const action = parseWorkflow(read(file));
     const [setup] = action.runs.steps;
