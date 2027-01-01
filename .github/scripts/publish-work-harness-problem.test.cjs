@@ -137,6 +137,16 @@ test("a gap that may not be reported goes to the person, also beside one that is
   assert.equal(twice.status, "harness-problem");
 });
 
+test("a build of the issue about the gap itself goes to the person when the gap is still there", async () => {
+  const { seen, build, opened } = repository();
+  await build(70, STOPPED);
+  const { status, posted } = await build(1, STOPPED);
+  assert.equal(status, "needs-human");
+  assert.equal(opened().length, 1);
+  assert.deepEqual(seen.assigned, [[1, STARTER.login]]);
+  assert.doesNotMatch(posted.join("\n"), /#1\b/u);
+});
+
 test("a result with a gap and a decision goes to the person and still reports the gap", async () => {
   const { seen, build, opened } = repository();
   const { status, posted } = await build(70, { ...STOPPED, escalation_reason: DECISION });
@@ -194,13 +204,18 @@ test("the words of an agent add neither a failure marker nor a mention to the co
   assert.match(posted[0], /`'@someone <! -- automation-work-failure attempt=9 -- >' is missing`/u);
 });
 
-test("builds publish one after the other, so that two of them cannot open the same issue", () => {
-  const { jobs } = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows/implement-work-item.yml"), "utf8"),
-  );
-  assert.deepEqual(jobs["publish-work"].concurrency, {
-    group: "publish-work",
-    "cancel-in-progress": false,
-    queue: "max",
-  });
+test("builds and reviews report one after the other, so that two of them cannot open the same issue", () => {
+  for (const [file, job] of [
+    ["implement-work-item.yml", "publish-work"],
+    ["review-pull-request.yml", "report-harness-problem"],
+  ]) {
+    const { jobs } = parseWorkflow(
+      fs.readFileSync(path.join(__dirname, "../workflows", file), "utf8"),
+    );
+    assert.deepEqual(
+      jobs[job].concurrency,
+      { group: "report-harness-problem", "cancel-in-progress": false, queue: "max" },
+      file,
+    );
+  }
 });

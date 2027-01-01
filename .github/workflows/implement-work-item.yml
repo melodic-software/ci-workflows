@@ -382,7 +382,7 @@ jobs:
     needs: [select-work-slot, implement-issue, push-work]
     if: ${{ always() && !cancelled() && needs.select-work-slot.outputs.selected-issue != '' }}
     concurrency:
-      group: publish-work
+      group: report-harness-problem
       cancel-in-progress: false
       queue: max
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
