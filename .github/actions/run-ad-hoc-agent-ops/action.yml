@@ -81,6 +81,9 @@ outputs:
   refusal-reason:
     description: Reason and corrective action of a refused run, or empty.
     value: ${{ steps.run.outputs.refusal-reason }}
+  is-planned-refusal:
+    description: "`true` when a limit or a switch refused a scheduled run, which is not a failure."
+    value: ${{ steps.run.outputs.is-planned-refusal }}
   task-result:
     description: Normalized telemetry task result (`success`, `skipped`, or `failure`).
     value: ${{ steps.run.outputs.task-result }}

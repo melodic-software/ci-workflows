@@ -33,7 +33,7 @@ Name the issue or pull request and do not copy its text into `task_instructions`
 
 ## How a run of the on-demand agent ends
 
-The last job of [`ad-hoc-agent.yml`](.github/workflows/ad-hoc-agent.yml), `Report Outcome / <outcome>`, names the outcome and decides the color of the run. The same value is the output `outcome` and, for each run that reached the agent or was refused, `outcome` in `result.json` of the artifact `automation-ad-hoc-report-*`.
+The job `Report Outcome / <outcome>` of [`ad-hoc-agent.yml`](.github/workflows/ad-hoc-agent.yml) names the outcome and decides the color of the run. The same value is the output `outcome` and, for each run that reached the agent or was refused, `outcome` in `result.json` of the artifact `automation-ad-hoc-report-*`.
 
 | Outcome | Meaning | Color |
 | --- | --- | --- |
@@ -49,6 +49,7 @@ The last job of [`ad-hoc-agent.yml`](.github/workflows/ad-hoc-agent.yml), `Repor
 - The page of a run has one summary, which `Report Outcome` writes: the title of the change when a pull request is open, one sentence on the result with the link to the pull request or the report, the open points, the environment problems in full, and the report to unfold. Another job writes a summary only when it stopped something, with the reason.
 - Mode `draft-pr` publishes every change, whatever the checks say and also when the agent stopped early or wrote no valid report. Only a patch with a secret, a path of one machine or a forbidden path, or a broken sandbox rule, stops it. The patch is scanned before it is stored; if the scan finds something or cannot run, the patch is not stored either. If nothing was pushed, the run summary names the commands that fetch a stored patch and apply it.
 - Mode `pr` opens a pull request only when the task is finished and every check passed.
+- In modes `draft-pr` and `pr`, a run for an issue that ends without a pull request comments on the issue: the reason and what is left to do. So the caller must grant `issues: write`; with less, GitHub does not start the workflow in any mode.
 
 ## Set up security triage
 
