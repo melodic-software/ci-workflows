@@ -31,7 +31,7 @@ inputs:
       `defaults` are added is treated as relevant, with a warning. May be
       empty when `defaults` is set. A group named `run-nothing` holds the
       files that no job reads; with it, a changed file that matches no group
-      makes every group relevant.
+      makes every group relevant. It can't be combined with `defaults`.
     required: false
     default: ""
   defaults:
