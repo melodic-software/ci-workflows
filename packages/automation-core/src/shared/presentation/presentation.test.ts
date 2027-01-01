@@ -55,6 +55,7 @@ test("sticky card uses automation marker, partition vocabulary, short SHA, prove
   assert.equal(shouldExpandStickyDetails("fail"), true);
   assert.equal(shouldExpandStickyDetails("blocked"), true);
   assert.equal(shouldExpandStickyDetails("needs-human"), true);
+  assert.equal(shouldExpandStickyDetails("hold"), true);
 
   const passCard = renderPrVerdictComment({
     heading: "Review Pull Request - Clean",
