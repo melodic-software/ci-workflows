@@ -211,7 +211,7 @@ jobs:
   push-tidying:
     name: Push Tidying
     needs: [select-tidy-targets, tidy-code]
-    if: ${{ always() && !cancelled() && needs.select-tidy-targets.outputs.can-publish == 'true' && needs.tidy-code.outputs.patch-artifact != '' }}
+    if: ${{ always() && !cancelled() && needs.select-tidy-targets.outputs.can-publish == 'true' && format('{0}{1}', needs.tidy-code.outputs.patch-artifact, needs.tidy-code.outputs.patch-rejected-reason) != '' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -221,9 +221,17 @@ jobs:
     outputs:
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
       branch: ${{ steps.push.outputs.branch }}
-      rejected-reason: ${{ steps.push.outputs.rejected-reason }}
+      rejected-reason: ${{ steps.push.outputs.rejected-reason || needs.tidy-code.outputs.patch-rejected-reason }}
       skip-status: ${{ steps.mint.outputs.skip-status }}
     steps:
+      - name: Stop when the change was not stored
+        if: ${{ needs.tidy-code.outputs.patch-rejected-reason != '' }}
+        env:
+          REJECTED_REASON: ${{ needs.tidy-code.outputs.patch-rejected-reason }}
+        run: |
+          echo "::error::Nothing was pushed: $REJECTED_REASON"
+          exit 1
+
       - name: Check out target revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

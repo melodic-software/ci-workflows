@@ -288,7 +288,7 @@ jobs:
   push-unblock:
     name: Push Unblock
     needs: [resolve-unblock, unblock-pr]
-    if: ${{ always() && !cancelled() && (needs.unblock-pr.outputs.has-structured-success == 'true' || (needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.has-structured-patch == 'true')) }}
+    if: ${{ always() && !cancelled() && (needs.unblock-pr.outputs.patch-rejected-reason != '' || needs.unblock-pr.outputs.has-structured-success == 'true' || (needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.has-structured-patch == 'true')) }}
     concurrency:
       group: pull-request-unblocking-pr-${{ needs.resolve-unblock.outputs.pr-number }}
       cancel-in-progress: false
@@ -301,7 +301,7 @@ jobs:
     outputs:
       mint-outcome: ${{ steps.mint.outcome }}
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
-      rejected-reason: ${{ steps.push.outputs.rejected-reason }}
+      rejected-reason: ${{ steps.push.outputs.rejected-reason || needs.unblock-pr.outputs.patch-rejected-reason }}
       skipped-in-merge-queue: ${{ steps.merge-queue-guard.outputs.in-merge-queue || 'false' }}
       head-sha: ${{ steps.push.outputs.head-sha }}
       closing-failed: ${{ steps.validate-threads.outcome == 'failure' || steps.standards.outcome == 'failure' || steps.resolve-threads.outcome == 'failure' || (steps.resolve-threads.outputs.failed-thread-count != '0' && steps.resolve-threads.outputs.failed-thread-count != '') }}
@@ -309,6 +309,13 @@ jobs:
       resolved-thread-count: ${{ steps.resolve-threads.outputs.resolved-thread-count }}
       resolved-threads-json: ${{ steps.resolve-threads.outputs.resolved-threads-json }}
     steps:
+      - name: Stop when the change was not stored
+        if: ${{ needs.unblock-pr.outputs.patch-rejected-reason != '' }}
+        env:
+          REJECTED_REASON: ${{ needs.unblock-pr.outputs.patch-rejected-reason }}
+        run: |
+          echo "::error::Nothing was pushed: $REJECTED_REASON"
+          exit 1
       - name: Check out PR head
         if: ${{ needs.unblock-pr.outputs.has-structured-patch == 'true' && needs.resolve-unblock.outputs.head-ref != '' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

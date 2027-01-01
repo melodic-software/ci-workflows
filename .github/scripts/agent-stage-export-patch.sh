@@ -85,14 +85,17 @@ if [[ -n "${SETUP_OUTPUTS:-}" ]]; then
   git_isolated update-index -z --force-remove --stdin <"$SETUP_OUTPUTS"
 fi
 git_isolated diff --cached --binary "$BASE_SHA" >"$patch_path"
-if [[ -s "$patch_path" && "$STAGE" == ad-hoc-draft ]]; then
+if [[ -s "$patch_path" ]]; then
   git config --file "$isolated/config" core.bare false
   git_isolated update-ref --no-deref HEAD "$BASE_SHA"
   mkdir "$isolated/scan-tools"
-  if ! GIT_DIR="$isolated" GIT_WORK_TREE="$PWD" SCAN_TOOLS_DIR="$isolated/scan-tools" \
+  rejection_file="$isolated/rejection"
+  if ! GIT_DIR="$isolated" GIT_WORK_TREE="$PWD" SCAN_TOOLS_DIR="$isolated/scan-tools" SCAN_REJECTION_FILE="$rejection_file" \
     node "$SCRIPT_DIR/agent-stage-scan-patch.mjs"; then
     rm -f -- "$patch_path"
-    printf 'patch-kind=rejected\n' >>"$GITHUB_OUTPUT"
+    [[ -s "$rejection_file" ]] ||
+      printf 'content scan did not run: it stopped without a result. Fix: read the log of the job of the agent, then start the run again.' >"$rejection_file"
+    printf 'patch-kind=rejected\npatch-rejected-reason=%s\n' "$(<"$rejection_file")" >>"$GITHUB_OUTPUT"
     exit 0
   fi
 fi

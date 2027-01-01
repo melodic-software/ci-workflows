@@ -8,6 +8,7 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { evaluate } = require("./actions-expression.cjs");
+const { skipScan } = require("./agent-stage-export-fixture.mjs");
 const { NO_GIT_CONFIG } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -135,6 +136,7 @@ test("agent-stage-export-patch.sh emits patch-kind=checkpoint on failure and str
     cwd: repoDir,
     env: {
       ...process.env,
+      ...skipScan(),
       GITHUB_OUTPUT: outputFile,
       RUNNER_TEMP: tempDir,
       STAGE: "work-implementation",
@@ -192,36 +194,39 @@ test("publishWork upserts sticky automation-checkpoint:v1 comment with local rep
     },
   };
 
-  await publishWork({
-    github,
-    context: {
-      serverUrl: "https://github.com",
-      repo: { owner: "acme", repo: "demo" },
-      runId: 7777,
-    },
-    core: { info() {}, warning() {}, setOutput() {} },
-    env: {
-      SELECTED_ISSUE: "42",
-      RESOLVE_OUTCOME: "failure",
-      RESOLVE_FAILURE_CLASS: "limit-stop",
-      PUSHED: "true",
-      BRANCH: "automation/issue-42",
-      PATCH_KIND: "checkpoint",
-      PATCH_ARTIFACT: "automation-patch-work-implementation-p01-primary-1.patch",
-    },
-  });
+  for (const failureClass of ["limit-stop", "max-turns", "timeout"]) {
+    updated.length = 0;
+    await publishWork({
+      github,
+      context: {
+        serverUrl: "https://github.com",
+        repo: { owner: "acme", repo: "demo" },
+        runId: 7777,
+      },
+      core: { info() {}, warning() {}, setOutput() {} },
+      env: {
+        SELECTED_ISSUE: "42",
+        RESOLVE_OUTCOME: "failure",
+        RESOLVE_FAILURE_CLASS: failureClass,
+        PUSHED: "true",
+        BRANCH: "automation/issue-42",
+        PATCH_KIND: "checkpoint",
+        PATCH_ARTIFACT: "automation-patch-work-implementation-p01-primary-1.patch",
+      },
+    });
 
-  assert.equal(updated.length, 1);
-  assert.equal(updated[0].comment_id, 901);
-  assert.match(updated[0].body, /<!-- automation-checkpoint:v1 -->/u);
-  assert.match(
-    updated[0].body,
-    /gh run download 7777 -n automation-patch-work-implementation-p01-primary-1\.patch/u,
-  );
-  assert.match(
-    updated[0].body,
-    /git apply --stat automation-patch-work-implementation-p01-primary-1\.patch && git apply automation-patch-work-implementation-p01-primary-1\.patch/u,
-  );
+    assert.equal(updated.length, 1);
+    assert.equal(updated[0].comment_id, 901);
+    assert.match(updated[0].body, /<!-- automation-checkpoint:v1 -->/u);
+    assert.match(
+      updated[0].body,
+      /gh run download 7777 -n automation-patch-work-implementation-p01-primary-1\.patch/u,
+    );
+    assert.match(
+      updated[0].body,
+      /git apply --stat automation-patch-work-implementation-p01-primary-1\.patch && git apply automation-patch-work-implementation-p01-primary-1\.patch/u,
+    );
+  }
 
   const outDir = makeTemporaryDirectory("checkpoint-ready-art-");
   fs.writeFileSync(

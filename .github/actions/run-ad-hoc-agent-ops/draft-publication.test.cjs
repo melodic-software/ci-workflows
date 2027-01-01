@@ -63,15 +63,13 @@ test("a change that the scan withheld ends as failed and says so, whatever the a
         AD_HOC_OPERATION: "evaluate",
         PATCH_PATH: "",
         PUSHED: "false",
-        PUSH_RESULT: "withheld",
+        PUSH_RESULT: "failure",
+        PUSH_REJECTED_REASON: "notes.txt:1: GitHub PAT",
       },
     });
     assert.equal(requests.length, 0);
     assert.equal(outputs.outcome, "failed");
-    assert.match(
-      result.publishBlockedReason,
-      /content scan .*secret.*link, submodule.*could not run.* was not stored/u,
-    );
+    assert.equal(result.publishBlockedReason, "Nothing was pushed: notes.txt:1: GitHub PAT");
   }
 });
 
@@ -104,6 +102,33 @@ test("a change of an agent that stopped at its limit of turns becomes a draft wi
   );
   assert.equal(outputs["task-result"], "failure");
   assert.equal(result.outcome, "changes-unfinished");
+});
+
+test("a change of an agent that stopped at its time limit becomes a draft that says so", async () => {
+  const { requests, outputs, result } = await publish({
+    report: null,
+    env: { AGENT_OUTCOME: "failure", AGENT_FAILURE_CLASS: "timeout" },
+  });
+  assert.equal(requests[0].draft, true);
+  assert.match(requests[0].body, /^## Not finished\n\n- The agent stopped at its time limit\./u);
+  assert.equal(outputs["task-result"], "failure");
+  assert.equal(result.outcome, "changes-unfinished");
+});
+
+test("an agent that stopped at its time limit without a change opens nothing and ends as failed", async () => {
+  const { requests, outputs, result } = await publish({
+    report: null,
+    env: {
+      AGENT_OUTCOME: "failure",
+      AGENT_FAILURE_CLASS: "timeout",
+      PATCH_PATH: "",
+      PUSHED: "false",
+      PUSH_RESULT: "skipped",
+    },
+  });
+  assert.equal(requests.length, 0);
+  assert.equal(outputs.outcome, "failed");
+  assert.match(result.publishBlockedReason, /time limit|timeout/u);
 });
 
 test("a patch that the push rejected, such as one with a secret, opens nothing in any mode", async () => {

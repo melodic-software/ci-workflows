@@ -215,34 +215,37 @@ test("the name of the stored report reaches the caller, also after a refusal", (
   }
 });
 
-test("a change that the scan withheld reaches the report as withheld", () => {
+test("the report gets the reason of the scan, whether the export or the push refused the change", () => {
   const { jobs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
   const { env } = jobs["publish-ad-hoc-result"].steps.find(({ id }) => id === "publish");
-  for (const [patchKind, result] of [
-    ["rejected", "withheld"],
-    ["none", "skipped"],
+  for (const [exportReason, pushReason, expected] of [
+    ["a.txt:1: rule", "", "a.txt:1: rule"],
+    ["", "b.txt:1: rule", "b.txt:1: rule"],
+    ["", "", ""],
   ]) {
     const needs = {
-      "run-ad-hoc-agent": { outputs: { "patch-kind": patchKind } },
-      "push-ad-hoc-draft": { result: "skipped" },
+      "run-ad-hoc-agent": { outputs: { "patch-rejected-reason": exportReason } },
+      "push-ad-hoc-draft": { result: "failure", outputs: { "rejected-reason": pushReason } },
     };
-    assert.equal(evaluate(env.PUSH_RESULT, { needs }), result);
+    assert.equal(evaluate(env.PUSH_REJECTED_REASON, { needs }), expected);
+    assert.equal(evaluate(env.PUSH_RESULT, { needs }), "failure");
   }
 });
 
 test("a change of an agent that stopped early reaches the push of a draft, and only there", () => {
   const { jobs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
-  const stopped = {
-    result: "failure",
-    outputs: { outcome: "failure", "failure-class": "max-turns", "patch-artifact": "a.patch" },
-  };
   const template = jobs["run-ad-hoc-agent"].with["options-json"];
-  for (const [mode, exportsUnfinished] of [
-    ["draft-pr", true],
-    ["pr", false],
-    ["verify", false],
-    ["readonly", false],
+  for (const [mode, exportsUnfinished, failureClass] of [
+    ["draft-pr", true, "max-turns"],
+    ["draft-pr", true, "timeout"],
+    ["pr", false, "max-turns"],
+    ["verify", false, "max-turns"],
+    ["readonly", false, "max-turns"],
   ]) {
+    const stopped = {
+      result: "failure",
+      outputs: { outcome: "failure", "failure-class": failureClass, "patch-artifact": "a.patch" },
+    };
     const needs = {
       "resolve-ad-hoc": { outputs: { mode, "can-publish": "true", "max-turns": "45" } },
       "run-ad-hoc-agent": stopped,
@@ -255,7 +258,7 @@ test("a change of an agent that stopped early reaches the push of a draft, and o
     const gate = jobs["push-ad-hoc-draft"].steps.find(({ id }) => id === "evaluate");
     const publish = jobs["publish-ad-hoc-result"].steps.find(({ id }) => id === "publish");
     for (const { env } of [gate, publish]) {
-      assert.equal(evaluate(env.AGENT_FAILURE_CLASS, { needs }), "max-turns");
+      assert.equal(evaluate(env.AGENT_FAILURE_CLASS, { needs }), failureClass);
     }
     assert.equal(evaluate(publish.env.AGENT_MAX_TURNS, { needs }), "45");
   }
@@ -307,10 +310,12 @@ test("a stopped agent of a draft keeps its fallback although its job ends green,
   }
 });
 
+const REJECTED_REASON = "a.txt:1: rule";
 const agent = (outcome, patch, report, failureClass = "", patchKind = "none") => ({
   outcome,
   "patch-artifact": patch,
   "patch-kind": patch ? { success: "final", failure: "checkpoint" }[outcome] : patchKind,
+  "patch-rejected-reason": patchKind === "rejected" ? REJECTED_REASON : "",
   "structured-output-artifact": report,
   "failure-class": failureClass,
 });

@@ -335,7 +335,7 @@ jobs:
   push-work:
     name: Push Work
     needs: [select-work-slot, implement-issue]
-    if: ${{ always() && !cancelled() && needs.select-work-slot.outputs.selected-issue != '' && needs.implement-issue.outputs.patch-artifact != '' }}
+    if: ${{ always() && !cancelled() && needs.select-work-slot.outputs.selected-issue != '' && format('{0}{1}', needs.implement-issue.outputs.patch-artifact, needs.implement-issue.outputs.patch-rejected-reason) != '' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -346,8 +346,16 @@ jobs:
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
       branch: ${{ steps.push.outputs.branch || '' }}
       head-sha: ${{ steps.push.outputs.head-sha }}
-      rejected-reason: ${{ steps.push.outputs.rejected-reason }}
+      rejected-reason: ${{ steps.push.outputs.rejected-reason || needs.implement-issue.outputs.patch-rejected-reason }}
     steps:
+      - name: Stop when the change was not stored
+        if: ${{ needs.implement-issue.outputs.patch-rejected-reason != '' }}
+        env:
+          REJECTED_REASON: ${{ needs.implement-issue.outputs.patch-rejected-reason }}
+        run: |
+          echo "::error::Nothing was pushed: $REJECTED_REASON"
+          exit 1
+
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

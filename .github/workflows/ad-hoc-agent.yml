@@ -328,7 +328,7 @@ jobs:
       ${{ !cancelled()
       && needs.resolve-ad-hoc.outputs.can-publish == 'true'
       && contains(',draft-pr,pr,', format(',{0},', needs.resolve-ad-hoc.outputs.mode))
-      && needs.run-ad-hoc-agent.outputs.patch-artifact != '' }}
+      && format('{0}{1}', needs.run-ad-hoc-agent.outputs.patch-artifact, needs.run-ad-hoc-agent.outputs.patch-rejected-reason) != '' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -340,6 +340,7 @@ jobs:
       branch: ${{ steps.push.outputs.branch }}
       head-sha: ${{ steps.push.outputs.head-sha }}
       pr-title: ${{ steps.evaluate.outputs.pr-title }}
+      rejected-reason: ${{ steps.push.outputs.rejected-reason || needs.run-ad-hoc-agent.outputs.patch-rejected-reason }}
     steps:
       - name: Check out target revision and download ad-hoc artifacts
         uses: $/.github/actions/download-ad-hoc-artifacts
@@ -347,6 +348,14 @@ jobs:
           checkout-ref: ${{ needs.resolve-ad-hoc.outputs.head-sha || github.sha }}
           structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
           patch-artifact: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact }}
+
+      - name: Stop when the change was not stored
+        if: ${{ needs.run-ad-hoc-agent.outputs.patch-rejected-reason != '' }}
+        env:
+          REJECTED_REASON: ${{ needs.run-ad-hoc-agent.outputs.patch-rejected-reason }}
+        run: |
+          echo "::error::Nothing was pushed: $REJECTED_REASON"
+          exit 1
 
       - name: Evaluate the publish gate
         id: evaluate
@@ -451,7 +460,8 @@ jobs:
           EXCLUDE_PATHS_JSON: ${{ needs.resolve-ad-hoc.outputs.exclude-paths }}
           PUSHED: ${{ needs.push-ad-hoc-draft.outputs.pushed || 'false' }}
           VALIDATED_PR_TITLE: ${{ needs.push-ad-hoc-draft.outputs.pr-title }}
-          PUSH_RESULT: ${{ needs.run-ad-hoc-agent.outputs.patch-kind == 'rejected' && 'withheld' || needs.push-ad-hoc-draft.result }}
+          PUSH_RESULT: ${{ needs.push-ad-hoc-draft.result }}
+          PUSH_REJECTED_REASON: ${{ needs.run-ad-hoc-agent.outputs.patch-rejected-reason || needs.push-ad-hoc-draft.outputs.rejected-reason }}
           MINT_SKIP_STATUS: ${{ steps.mint.outputs.skip-status }}
           FINAL_REPORT: "true"
           TARGET_BRANCH: ${{ needs.push-ad-hoc-draft.outputs.branch || needs.resolve-ad-hoc.outputs.target-branch }}

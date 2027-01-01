@@ -8,6 +8,7 @@ const { test } = require("node:test");
 
 const { TOOL_PINS } = require("../actions/check-static-analysis/tools/tool-adapters.mjs");
 const { evaluate } = require("./actions-expression.cjs");
+const { skipScan } = require("./agent-stage-export-fixture.mjs");
 const { commitFiles, git, writeFiles } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -99,6 +100,7 @@ function exportPatchWithLog(root, repo, baseSha) {
     timeout: 30_000,
     env: {
       ...process.env,
+      ...skipScan(),
       STAGE: "work",
       LEG_ID: "primary",
       GITHUB_RUN_ATTEMPT: "1",
@@ -192,6 +194,20 @@ test("_execute-agent.yml installs requested check tools via run-automation-core 
   assert.doesNotMatch(patch, /^diff --git a\/submodule/mu);
   assert.doesNotMatch(patch, /\.automation-context|\.npmrc/u);
   assert.equal(fs.existsSync(planted), false, "nothing planted in .git ran");
+});
+
+test("the exported patch is uploaded compressed under the name that the push downloads", () => {
+  const call = executeAgentSteps().find(({ id }) => id === "publish-output");
+  assert.equal(
+    call.with["patch-artifact-name"],
+    `\${{ steps.export-patch.outputs.artifact-name }}`,
+  );
+  const file = path.join(REPO_ROOT, ".github/actions/publish-agent-output/action.yml");
+  const { steps } = parseWorkflow(fs.readFileSync(file, "utf8")).runs;
+  const upload = steps.find((s) => s.with?.path === `\${{ inputs.patch-artifact-path }}`);
+  assert.equal(upload.with.name, `\${{ inputs.patch-artifact-name }}`);
+  assert.equal(upload.with.archive, undefined, "archive: false uploads without compression");
+  assert.notEqual(upload.with["compression-level"], 0);
 });
 
 function makeRepository(root) {

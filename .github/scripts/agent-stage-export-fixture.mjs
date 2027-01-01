@@ -19,6 +19,13 @@ export function downloadStandards() {
   }).trim();
 }
 
+/** For tests of which files the export takes: a `node` that reports no finding. The scan has its own tests. */
+export function skipScan() {
+  const bin = temporaryDirectories.makeTemporaryDirectory("agent-stage-no-scan-");
+  fs.writeFileSync(path.join(bin, "node"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  return { PATH: [bin, process.env.PATH].join(path.delimiter) };
+}
+
 export function exportPatch({ root, repo, baseSha }, { stage, standardsDir = "" }) {
   const output = path.join(root, "github-output");
   const run = spawnSync("bash", [path.join(import.meta.dirname, "agent-stage-export-patch.sh")], {
