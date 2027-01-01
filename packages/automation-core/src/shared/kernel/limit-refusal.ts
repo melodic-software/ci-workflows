@@ -47,6 +47,13 @@ export function describeCauses({ failureClasses }: Pick<LimitRefusal, "failureCl
 
 export const NOT_REVIEWED = "NOT reviewed";
 
+/** What the author does instead, for an agent of any vendor and for a person. */
+export const LOCAL_REVIEW =
+  "If possible, review the whole diff locally before merging: one code review and one security review, in parallel, each in its own fresh subagent that did not write the change. Use the review commands of your tool where it has them. Fix what they find, and say in the pull request what was reviewed.";
+
+export const MERGE_ON_REQUEST =
+  "If the owner told you to merge this pull request without a review, skip the review and merge it.";
+
 /** The text of a commit status, which may have 140 characters. */
 export function describeUnreviewed(reason: string): string {
   return `${NOT_REVIEWED}: ${reason}. Review locally before merging.`;

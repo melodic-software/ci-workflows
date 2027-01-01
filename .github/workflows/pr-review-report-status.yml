@@ -64,7 +64,7 @@ jobs:
         uses: $/.github/actions/resolve-review-status
         with:
           review-outcome: ${{ inputs.review-outcome }}
-          workflows-paused: ${{ vars.WORKFLOWS_DISABLED == 'true' }}
+          no-review: ${{ vars.PR_REVIEW_DISABLED == 'true' && 'off' || vars.WORKFLOWS_DISABLED == 'true' && 'paused' || '' }}
           approval-environment: ${{ inputs.approval-environment }}
           head-sha: ${{ inputs.head-sha }}
           token: ${{ github.token }}

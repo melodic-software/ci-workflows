@@ -4,6 +4,8 @@ import {
   DEGRADED_DETERMINISTIC_PROVENANCE,
   describeCauses,
   describeOutage,
+  LOCAL_REVIEW,
+  MERGE_ON_REQUEST,
   NOT_REVIEWED,
   type ReducedPipelineVerdicts,
 } from "#automation-core";
@@ -186,10 +188,11 @@ export function buildOutageLines(
   return [
     `**${NOT_REVIEWED}: ${describeOutage(waiting)}** (${describeCauses(waiting)}). Not finished: ${waiting.stages.join(", ")}.`,
     "",
-    "1. If possible, do a local code and security review of the whole diff before merging, and fix what it finds.",
+    `1. ${LOCAL_REVIEW}`,
     waiting.needsApproval
-      ? `2. This change is security-sensitive, so it can merge only after ${sensitive}.`
-      : "2. Then merge as usual. Auto-merge that was on before is switched off, so start the merge yourself.",
+      ? `2. This change is security-sensitive, so it can merge only after ${sensitive}.${approval ? " An agent that the owner told to merge this pull request gives that approval for the owner." : ""}`
+      : "2. Then merge as usual. Auto-merge that was on before is switched off, so start the merge yourself. " +
+        MERGE_ON_REQUEST,
     "3. A pull request that is still open when the reviewers are back is reviewed automatically.",
     "",
   ];

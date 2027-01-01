@@ -7,8 +7,7 @@ description: >-
   While a pull request carries `needs-human`, a pass is reported as pending;
   without the label, a review that already passed counts again. A hold that names
   an approval environment waits there, and the answer of a trusted person decides
-  the status. While the AI review is down, or while workflows are paused and no
-  review ran, the status is a success that says that nobody reviewed the change.
+  the status. While the AI review is down, switched off, or paused with all workflows, the status is a success that says that nobody reviewed the change.
   A security-sensitive change whose security review is down waits for approval.
   While auto-merge is armed, an unreviewed change stays pending. A review that
   failed or holds keeps its status. GitHub does not say whether an app answered
@@ -24,10 +23,10 @@ inputs:
     description: 40-hex head commit of the pull request; defaults to the commit of the `workflow_run` or `pull_request` event.
     required: false
     default: ""
-  workflows-paused:
-    description: "`true` while `WORKFLOWS_DISABLED` stops every review."
+  no-review:
+    description: "Why no review starts: `paused` while `WORKFLOWS_DISABLED` is on, `off` while `PR_REVIEW_DISABLED` is on, else empty."
     required: false
-    default: "false"
+    default: ""
   approval-environment:
     description: Environment in which a held pull request waits for approval, or empty when no approval is asked.
     required: false
@@ -80,7 +79,7 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
         REVIEW_OUTCOME: ${{ inputs.review-outcome }}
         HEAD_SHA: ${{ inputs.head-sha }}
-        WORKFLOWS_PAUSED: ${{ inputs.workflows-paused }}
+        NO_REVIEW: ${{ inputs.no-review }}
         APPROVAL_ENVIRONMENT: ${{ inputs.approval-environment }}
         APPROVAL_RESULT: ${{ inputs.approval-result }}
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}

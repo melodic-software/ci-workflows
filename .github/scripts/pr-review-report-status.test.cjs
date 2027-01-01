@@ -65,6 +65,26 @@ test("the trigger workflow says when a status is due although no review starts",
   assert.equal(isDue(runOf("pull_request", "sync[bot]")), "true");
   assert.equal(isDue(runOf("pull_request")), "false");
   assert.equal(isDue(runOf("pull_request"), { WORKFLOWS_DISABLED: "true" }), "true");
+  assert.equal(isDue(runOf("pull_request"), { PR_REVIEW_DISABLED: "true" }), "true");
+});
+
+test("PR_REVIEW_DISABLED starts no AI review, whatever the trigger says", () => {
+  const { value } = readWorkflow("pr-review-resolve-trigger.yml").on.workflow_call.outputs.proceed;
+  const ids = [
+    "resolve-review-trigger",
+    "resolve-workflow-run-review",
+    "resolve-dependabot-review",
+    "resolve-dispatch-review",
+  ];
+  for (const started of ids) {
+    const jobs = Object.fromEntries(
+      ids.map((id) => [id, { outputs: { proceed: id === started ? "true" : "" } }]),
+    );
+    const starts = (vars) => evaluateTemplate(value, { jobs, vars });
+    assert.equal(starts({}), "true", started);
+    assert.equal(starts({ PR_REVIEW_DISABLED: "false" }), "true", started);
+    assert.equal(starts({ PR_REVIEW_DISABLED: "true" }), "false", started);
+  }
 });
 
 test("PR_REVIEW_STATUS_DISABLED leaves out the success of an unreviewed change, never what blocks", async () => {
@@ -83,9 +103,10 @@ test("PR_REVIEW_STATUS_DISABLED leaves out the success of an unreviewed change, 
   assert.equal(writes("success", "No review needed: release pull request", "true"), true);
   assert.equal(writes("", "", ""), false);
   const resolve = steps.find(({ id }) => id === "status");
-  const passed = (value) =>
-    evaluateTemplate(resolve.with["workflows-paused"], { vars: { WORKFLOWS_DISABLED: value } });
-  assert.deepEqual([passed("true"), passed("")], ["true", "false"]);
+  const passed = (vars) => evaluateTemplate(resolve.with["no-review"], { vars });
+  assert.equal(passed({}), "");
+  assert.equal(passed({ WORKFLOWS_DISABLED: "true" }), "paused");
+  assert.equal(passed({ PR_REVIEW_DISABLED: "true", WORKFLOWS_DISABLED: "true" }), "off");
 });
 
 test("the approval request waits only for a written hold and is withdrawn by the next review", () => {

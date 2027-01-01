@@ -65,7 +65,8 @@ export type Report = Verdict & { prNumber: number; sha: string };
 export type ReportRequest = Reader & {
   reviewOutcome: string;
   headSha: string;
-  isPaused: boolean;
+  /** Why no review starts: workflows are paused, or AI reviews are switched off. */
+  noReview: "" | "paused" | "off";
   approvalEnvironment: string;
   approvalAnswer: ApprovalAnswer | null;
   trustedPeople: ReadonlySet<number>;

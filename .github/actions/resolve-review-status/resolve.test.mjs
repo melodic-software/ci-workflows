@@ -120,7 +120,7 @@ const report = ({
   mergeGroup = null,
   comments = [],
   hasPassedReview = () => false,
-  isPaused = false,
+  noReview = "",
 }) => {
   const answers = [
     [/\/commits\/\w+\/pulls/u, [pr]],
@@ -143,7 +143,7 @@ const report = ({
     request,
     repository: REPO,
     headSha: HEAD,
-    isPaused,
+    noReview,
     reviewOutcome,
     approvalEnvironment,
     approvalAnswer,
@@ -255,7 +255,7 @@ describe("the status on the head commit", () => {
   ]) {
     test(`keeps blocking when an earlier review of the commit ${name}`, async () => {
       assert.equal(await report({ ...down, statuses }), null);
-      assert.equal(await report({ isPaused: true, statuses }), null);
+      assert.equal(await report({ noReview: "paused", statuses }), null);
     });
   }
 
@@ -267,12 +267,12 @@ describe("the status on the head commit", () => {
   test("waits for a person while needs-human is set and the AI review is down", async () => {
     assert.deepEqual(await report(labeled(down)), LABEL_HOLD);
     assert.deepEqual(await report(labeled({ ...down, comments: sensitive })), LABEL_HOLD);
-    assert.deepEqual(await report(labeled({ isPaused: true })), LABEL_HOLD);
+    assert.deepEqual(await report(labeled({ noReview: "paused" })), LABEL_HOLD);
   });
 
   test("starts no merge of an unreviewed change by an armed auto-merge", async () => {
     const pr = pullBy(HUMAN, "feat/change", { auto_merge: { merge_method: "squash" } });
-    for (const scenario of [down, { isPaused: true }]) {
+    for (const scenario of [down, { noReview: "paused" }]) {
       const { state, description } = await report({ ...scenario, pr });
       assert.equal(state, "pending");
       assert.match(description, /^NOT reviewed: .*Turn off auto-merge/u);
@@ -280,29 +280,43 @@ describe("the status on the head commit", () => {
     }
     assert.equal((await report({ reviewOutcome: "pass", pr })).state, "success");
 
-    const { description } = await report({ isPaused: true, pr });
+    const { description } = await report({ noReview: "paused", pr });
     const statuses = [status(LANES, "pending", CONTEXT, description)];
-    const again = await report({ isPaused: true, statuses });
+    const again = await report({ noReview: "paused", statuses });
     assert.equal(again.state, "success", "a re-run after auto-merge is off lets it merge");
   });
 
   test("keeps a sensitive change waiting while workflows are paused", async () => {
     const description = `Waits for approval: security-sensitive change, NOT reviewed, ${UNKNOWN}`;
     const statuses = [status(LANES, "pending", CONTEXT, description)];
-    assert.equal(await report({ isPaused: true, statuses }), null);
+    assert.equal(await report({ noReview: "paused", statuses }), null);
   });
 
   test("is a success that claims no review while workflows are paused", async () => {
-    assert.deepEqual(await report({ isPaused: true }), unreviewed("workflows are paused"));
-    assert.equal(await report({ isPaused: false }), null);
-    const exempt = await report({ ...sync(), isPaused: true });
+    assert.deepEqual(await report({ noReview: "paused" }), unreviewed("workflows are paused"));
+    assert.equal(await report({ noReview: "" }), null);
+    const exempt = await report({ ...sync(), noReview: "paused" });
     assert.match(exempt.description, /^No review needed: /u);
   });
 
+  test("lets every change merge while AI reviews are switched off, unless a review blocks", async () => {
+    const off = unreviewed("AI reviews are switched off");
+    assert.deepEqual(await report({ noReview: "off" }), off);
+    const pr = pullBy(HUMAN, "feat/change", { auto_merge: { merge_method: "squash" } });
+    assert.deepEqual(await report({ noReview: "off", pr }), off);
+    const waits = `Waits for approval: security-sensitive change, NOT reviewed, ${UNKNOWN}`;
+    const outage = [status(LANES, "pending", CONTEXT, waits)];
+    assert.deepEqual(await report({ noReview: "off", statuses: outage }), off);
+    for (const statuses of [[status(LANES, "failure")], [reviewHold], [status(LANES, "success")]]) {
+      assert.equal(await report({ noReview: "off", statuses }), null);
+    }
+    assert.deepEqual(await report(labeled({ noReview: "off" })), LABEL_HOLD);
+  });
+
   test("keeps the status of a real review while workflows are paused", async () => {
-    assert.equal(await report({ isPaused: true, statuses: [status(LANES, "success")] }), null);
+    assert.equal(await report({ noReview: "paused", statuses: [status(LANES, "success")] }), null);
     const foreign = [status(HUMAN, "failure")];
-    assert.equal((await report({ isPaused: true, statuses: foreign })).state, "success");
+    assert.equal((await report({ noReview: "paused", statuses: foreign })).state, "success");
   });
 
   test("does not become a success by an exemption while the security review is down", async () => {
@@ -581,7 +595,7 @@ describe("the status on the commit of a merge group", () => {
   });
 
   test("is a success that claims no review while workflows are paused, unless a review blocks", async () => {
-    const paused = { mergeGroup, isPaused: true };
+    const paused = { mergeGroup, noReview: "paused" };
     assert.deepEqual(await report(paused), {
       prNumber: NUMBER,
       sha: GROUP,

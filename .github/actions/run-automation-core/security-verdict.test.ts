@@ -609,7 +609,7 @@ test("a review that is down tells the author what to do, merges nothing and does
       visible.includes(`**NOT reviewed: ${outage}** (${cause}). Not finished: security-review.`),
       comment,
     );
-    assert.match(visible, /local code and security review of the whole diff before merging/u);
+    assert.match(visible, /one code review and one security review, in parallel/u);
     assert.match(visible, /merge as usual\. Auto-merge that was on before is switched off/u);
     assert.match(visible, /still open when the reviewers are back is reviewed automatically/u);
     assert.doesNotMatch(comment, /Do not merge/iu);

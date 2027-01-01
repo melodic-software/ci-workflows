@@ -1,5 +1,5 @@
 // @ts-check
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
@@ -10,6 +10,8 @@ import {
   describeOutage,
   describeUnreviewed,
   earliestReset,
+  LOCAL_REVIEW,
+  MERGE_ON_REQUEST,
   NOT_REVIEWED,
 } from "#automation-core/types";
 import { PR_LABELS } from "#automation-core/work-tracking";
@@ -37,7 +39,11 @@ const NO_PASSING_REVIEW =
   "No passing review of the queued commit. Start the review by hand, then queue again.";
 const WAITS_FOR_REVIEW_DECISION = "Waits for a person: see the review";
 const WAITS_FOR_APPROVAL = "Waits for approval";
-const PAUSED = "workflows are paused";
+/** @type {Readonly<Record<Exclude<ReportRequest["noReview"], "">, string>>} */
+const NO_REVIEW_REASONS = Object.freeze({
+  paused: "workflows are paused",
+  off: "AI reviews are switched off",
+});
 /** @type {Readonly<Record<string, string>>} */
 const DECISION_BY_RESULT = Object.freeze({ success: "approved", failure: "rejected" });
 /** @type {Readonly<Verdict>} */
@@ -83,8 +89,8 @@ async function carryToMergeGroup(params) {
   if (!entry) throw new Error(`'${mergeGroup.ref}' is not the branch of a merge group`);
   const pull = await readPull(params, `pulls/${entry.ownPr}`);
   const [newest] = await readOwnStatuses(params, pull.head.sha);
-  if (params.isPaused && !newest && !isHeld(pull)) {
-    const description = describeUnreviewed(PAUSED);
+  if (params.noReview && !newest && !isHeld(pull)) {
+    const description = describeUnreviewed(NO_REVIEW_REASONS[params.noReview]);
     return { prNumber: entry.ownPr, sha: mergeGroup.sha, state: "success", description };
   }
   const isPassed = newest?.state === "success" && !isHeld(pull);
@@ -106,10 +112,10 @@ function decideReviewed(outcome, pull) {
   return { state, description };
 }
 
-/** @param {string} reason @param {Pull} pull @returns {Verdict} */
-function allowUnreviewed(reason, pull) {
+/** @param {string} reason @param {Pull} pull @param {boolean} [mayAutoMerge] @returns {Verdict} */
+function allowUnreviewed(reason, pull, mayAutoMerge = false) {
   if (isHeld(pull)) return HELD_BY_LABEL;
-  return pull.auto_merge
+  return pull.auto_merge && !mayAutoMerge
     ? {
         state: "pending",
         description: `${NOT_REVIEWED}: ${reason}. Turn off auto-merge, re-run this job, then review locally before merging.`,
@@ -125,6 +131,9 @@ const isBlockedByReview = ({ state, description }) =>
   state === "failure" ||
   description === WAITS_FOR_REVIEW_DECISION ||
   description === WAITS_FOR_APPROVAL;
+
+/** @param {CommitStatus} status */
+const isAllowedUnreviewed = ({ description }) => Boolean(description?.startsWith(NOT_REVIEWED));
 
 /** @param {CommitStatus} status */
 const isOutage = ({ description }) =>
@@ -207,13 +216,14 @@ async function decideUnreviewed(params, pull) {
   if (newest && isLabelHold(newest) && params.hasPassedReview(pull)) {
     return decideReviewed("pass", pull);
   }
-  const reviewed = statuses.find(
-    (status) => !isLabelHold(status) && !status.description?.startsWith(NOT_REVIEWED),
-  );
+  const isOpen = params.noReview === "off" ? isOutage : isAllowedUnreviewed;
+  const reviewed = statuses.find((status) => !isLabelHold(status) && !isOpen(status));
   if (reviewed && reviewed.state !== "success") return null;
   const reason = await findExemption({ ...params, pull });
   if (reason) return { state: "success", description: `No review needed: ${reason}` };
-  return params.isPaused && !reviewed ? allowUnreviewed(PAUSED, pull) : null;
+  if (!params.noReview || reviewed) return null;
+  const isSwitchedOff = params.noReview === "off";
+  return allowUnreviewed(NO_REVIEW_REASONS[params.noReview], pull, isSwitchedOff);
 }
 
 /** @param {ReportRequest} params @returns {Promise<Report | null>} */
@@ -237,6 +247,19 @@ export function describeReport(report, isAnswer) {
     : "No review status to report";
 }
 
+/** @param {Report | null} report @param {string | undefined} summaryFile */
+function writeLocalReviewSummary(report, summaryFile) {
+  if (!summaryFile || !report?.description.includes(NOT_REVIEWED)) return;
+  const text = `**${report.description}**\n\n${LOCAL_REVIEW} ${MERGE_ON_REQUEST}\n`;
+  appendFileSync(summaryFile, text);
+}
+
+/** @param {string} value @returns {ReportRequest["noReview"]} */
+function readNoReview(value) {
+  if (value === "" || value === "paused" || value === "off") return value;
+  throw new Error(`no-review is '${value}'. Fix: pass paused, off or nothing.`);
+}
+
 /** @param {NodeJS.ProcessEnv} env */
 async function main(env) {
   /** @type {TriggerEvent} */
@@ -253,7 +276,7 @@ async function main(env) {
     request: createRequest({ apiUrl: env.GITHUB_API_URL ?? "", token: env.GH_TOKEN }),
     repository: env.GITHUB_REPOSITORY ?? "",
     reviewOutcome: env.REVIEW_OUTCOME ?? "",
-    isPaused: env.WORKFLOWS_PAUSED === "true",
+    noReview: readNoReview(env.NO_REVIEW ?? ""),
     approvalEnvironment: env.APPROVAL_ENVIRONMENT ?? "",
     approvalAnswer: env.APPROVAL_RESULT
       ? { runId: env.GITHUB_RUN_ID ?? "", result: env.APPROVAL_RESULT }
@@ -267,6 +290,7 @@ async function main(env) {
     hasPassedReview: (pr) => hasPassedReview({ env, pr: /** @type {ReviewPull} */ (pr) }),
   });
   process.stdout.write(`${describeReport(report, Boolean(env.APPROVAL_RESULT))}\n`);
+  writeLocalReviewSummary(report, env.GITHUB_STEP_SUMMARY);
   writeGithubOutputs(
     {
       context: POLICY.context,
