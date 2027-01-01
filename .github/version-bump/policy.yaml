@@ -487,23 +487,6 @@ tools:
         # spellchecker:ignore-next-line
         digest: { assetFile: multiple.intoto.jsonl }
 
-  osv-scanner-workflow:
-    class: third-party
-    trustTier: platform
-    group: osv-scanner
-    line: major
-    file: .github/workflows/pr-scan-dependencies.yml
-    version: .jobs.scan.env.OSV_VERSION
-    source: { type: github-release, repo: google/osv-scanner, tagPrefix: v }
-    verify:
-      checksums: { asset: osv-scanner_SHA256SUMS, algo: sha256 }
-    fields:
-      - path: .jobs.scan.env.OSV_SHA256
-        digest: { asset: osv-scanner_linux_amd64 }
-      - path: .jobs.scan.env.OSV_PROVENANCE_SHA256
-        # spellchecker:ignore-next-line
-        digest: { assetFile: multiple.intoto.jsonl }
-
   python-check-static-analysis:
     class: third-party
     trustTier: platform
