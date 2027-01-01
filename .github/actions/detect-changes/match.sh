@@ -196,4 +196,15 @@ for index in "${!names[@]}"; do
   values+=("$value")
 done
 
+run_nothing_index="$(index_of_group run-nothing)"
+if [[ -n "$run_nothing_index" ]]; then
+  unmatched="$(LC_ALL=C comm -23 <(LC_ALL=C sort -u "$files_list_path") <(LC_ALL=C sort -u "$scratch"/matches-*))"
+  if [[ -n "$unmatched" ]]; then
+    echo "No filter group matches these changed files, so every filter group is relevant. Fix: add each to the groups of the jobs that read it, or to 'run-nothing' if no job reads it:"
+    printf '%s\n' "$unmatched"
+    emit_all_relevant
+    exit 0
+  fi
+fi
+
 emit_results
