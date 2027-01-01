@@ -148,17 +148,20 @@ for (const [picker, file, step] of PICKERS) {
   });
 
   test(`${picker} skips an issue when not all of its comments can be read`, async () => {
-    for (const [comments, options] of [
-      [chatter(1_001), {}],
-      [chatter(31), { unreadable: true }],
-    ]) {
-      for (const env of ROUTES) {
-        const run = await runStep(file, step, pickerIssue({ comments }), options, env);
-        assert.deepEqual(run.candidates, []);
-        assert.ok(
-          run.messages.some((message) => message.includes("not all of its comments could be read")),
-        );
-      }
+    for (const env of ROUTES) {
+      const issue = pickerIssue({ comments: chatter(31) });
+      const run = await runStep(file, step, issue, { unreadable: true }, env);
+      assert.deepEqual(run.candidates, []);
+      assert.ok(
+        run.messages.some((message) => message.includes("not all of its comments could be read")),
+      );
+    }
+  });
+
+  test(`${picker} accepts an issue with more than 1,000 comments`, async () => {
+    for (const env of ROUTES) {
+      const run = await runStep(file, step, pickerIssue({ comments: chatter(1_001) }), {}, env);
+      assert.equal(run.candidates.length, 1);
     }
   });
 

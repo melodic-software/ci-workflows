@@ -50,8 +50,6 @@ export const WORK_EXPLICIT_ISSUE_FALLBACK_QUERY =
 export const WORK_ISSUE_COMMENTS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { issue(number: $number) { comments(last: 100, before: $cursor) { pageInfo { hasPreviousPage startCursor } nodes { databaseId author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation editor { __typename login } lastEditedAt createdAt body bodyText } } } } }";
 
-const MAX_ISSUE_COMMENT_PAGES = 10;
-
 const MAX_OPEN_PR_PAGES = 20;
 const OPEN_PR_PAGE_SIZE = 100;
 const CONTEXT_ARTIFACT_PATTERN = /^automation-work-context-([1-9][0-9]*)-([1-9][0-9]*)$/u;
@@ -419,7 +417,7 @@ export async function fetchIssueComments(github, repo, issueNumber) {
   if (typeof github?.graphql === "function") {
     const pages = [];
     let cursor = null;
-    for (let page = 0; page < MAX_ISSUE_COMMENT_PAGES; page += 1) {
+    do {
       const data = await withBoundedRetry(() =>
         github.graphql(WORK_ISSUE_COMMENTS_QUERY, {
           owner: repo.owner,
@@ -429,17 +427,10 @@ export async function fetchIssueComments(github, repo, issueNumber) {
         }),
       );
       const conn = data?.repository?.issue?.comments;
-      pages.push(conn?.nodes || []);
-      if (!conn?.pageInfo?.hasPreviousPage || !conn?.pageInfo?.startCursor) {
-        break;
-      }
-      cursor = conn.pageInfo.startCursor;
-    }
-    const ordered = [];
-    for (let idx = pages.length - 1; idx >= 0; idx -= 1) {
-      ordered.push(...pages[idx]);
-    }
-    return ordered;
+      pages.unshift(conn?.nodes || []);
+      cursor = conn?.pageInfo?.hasPreviousPage ? conn.pageInfo.startCursor : null;
+    } while (cursor);
+    return pages.flat();
   }
   return fetchIssueCommentsByRest(github, repo, issueNumber);
 }
