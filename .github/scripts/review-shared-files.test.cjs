@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { evaluate, evaluateTemplate } = require("./actions-expression.cjs");
+const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -20,24 +20,11 @@ const download = agentSteps.find(({ uses }) => uses === ACTION);
 const tell = agentSteps.find((step) => step.with?.script === SCRIPT);
 
 test("every stage gets the shared files with its checkout, with or without a shell", () => {
-  const jobs = fs
-    .globSync("workflows/*.yml", { cwd: path.join(__dirname, "..") })
-    .flatMap((file) => Object.values(readYaml(file).jobs ?? {}))
-    .filter(({ uses }) => uses?.endsWith("/_partitioned-agent-stage.yml"));
-  const stages = ["verify", "draft-pr"].flatMap((mode) =>
-    jobs.map((job) =>
-      evaluateTemplate(job.with.stage, { needs: { "resolve-ad-hoc": { outputs: { mode } } } }),
-    ),
-  );
-  for (const stage of ["ad-hoc", "ad-hoc-draft", "work-implementation", "code-review"]) {
-    assert.ok(stages.includes(stage), stage);
-  }
-  const runsFor = (stage, outcome) =>
-    evaluate(download.if, { inputs: { stage }, steps: { checkout: { outcome } } });
-  for (const stage of stages) {
-    assert.equal(runsFor(stage, "success"), true, stage);
-    assert.equal(runsFor(stage, "skipped"), false, stage);
-  }
+  const checkout = agentSteps.findIndex(({ name }) => name === "Check out target repository");
+  assert.ok(checkout >= 0);
+  assert.ok(agentSteps.indexOf(download) > checkout);
+  assert.equal(agentSteps[checkout].if, undefined);
+  assert.equal(download.if, undefined);
 });
 
 test("a target chosen by the pull request cannot reach the trusted context folder", () => {
