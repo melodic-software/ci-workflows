@@ -73,6 +73,7 @@ function setUp(t) {
   }
   const requests = [];
   const stagings = [];
+  const printed = [];
   async function stageCase(item, { workRoot }) {
     stagings.push(item.id);
     const workingDir = path.join(workRoot, String(stagings.length), item.id);
@@ -106,6 +107,7 @@ function setUp(t) {
         stageCase,
         env: { PATH: "/usr/bin" },
         cliVersion: () => "1.0.0",
+        print: (text) => printed.push(text),
         invoke: async (request) => {
           requests.push(request);
           const id = path.basename(request.partition.workingDir);
@@ -119,7 +121,7 @@ function setUp(t) {
     return summary;
   };
   const markdown = () => fs.readFileSync(path.join(dir, "out/summary.md"), "utf8");
-  return { run, requests, stagings, markdown };
+  return { run, requests, stagings, printed, markdown };
 }
 
 test("the summary counts each result of the verification apart", async (t) => {
@@ -187,4 +189,11 @@ test("a run that broke off after the agent had worked is not repeated in the sam
   const { spec } = await run({ ...REPLIES, found: broken }, { cases: ["found"] });
   assert.equal(requests.length, 1);
   assert.deepEqual(spec.notCounted, ["found"]);
+});
+
+test("a line in the log tells for each case how long it took", async (t) => {
+  const { run, printed } = setUp(t);
+  const slow = { ...reply("pass", CRITERION), turnsUsed: 13, durationMs: 1_811_000 };
+  await run({ ...REPLIES, passed: slow }, { cases: ["passed"] });
+  assert.deepEqual(printed, ["passed, run 1: scored, 1811 s, 13 turns"]);
 });
