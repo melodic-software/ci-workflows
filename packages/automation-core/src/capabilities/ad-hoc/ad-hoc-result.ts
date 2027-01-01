@@ -49,7 +49,7 @@ const NO_BENCHMARK_GATE: BenchmarkGateEvaluation = Object.freeze({
   reason: "",
 });
 
-interface AdHocResultJson extends Omit<AdHocEvaluation, "resultJson" | "reportMarkdown"> {
+export interface AdHocResultJson extends Omit<AdHocEvaluation, "resultJson" | "reportMarkdown"> {
   readonly schemaVersion: typeof AD_HOC_RESULT_SCHEMA_VERSION;
   readonly capability: string;
   readonly mode: string;

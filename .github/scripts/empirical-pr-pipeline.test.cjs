@@ -262,11 +262,12 @@ test("resolve-config merges nested stages.merge-risk.semanticClassifier, resolve
     cfgPath,
     JSON.stringify({
       schemaVersion: 1,
+      reviewPolicy: { riskConfidence: 0.8 },
       stages: {
         "merge-risk": {
           enabled: true,
           mode: "tiered",
-          semanticClassifier: { enabled: true, mode: "enforcing", confidenceThreshold: 0.8 },
+          semanticClassifier: { enabled: true, mode: "enforcing" },
         },
       },
     }),

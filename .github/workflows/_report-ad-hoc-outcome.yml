@@ -16,9 +16,13 @@ on:
         type: string
         required: true
       results-json:
-        description: The `needs` context of the caller as JSON, with `verify-trigger`, `resolve-ad-hoc` and `publish-ad-hoc-result`.
+        description: The `needs` context of the caller as JSON, with `verify-trigger`, `resolve-ad-hoc`, `run-ad-hoc-agent`, `push-ad-hoc-draft` and `publish-ad-hoc-result`.
         type: string
         required: true
+      stored-report:
+        description: Name of the artifact with the report of a run that started, or empty.
+        type: string
+        default: ""
     outputs:
       outcome:
         description: Outcome of the run. The README explains the values.
@@ -47,6 +51,14 @@ jobs:
       refusal-reason: ${{ steps.report.outputs.refusal-reason }}
       report-artifact: ${{ steps.report.outputs.report-dir != '' && env.REPORT_ARTIFACT || '' }}
     steps:
+      - name: Download the stored report
+        if: ${{ inputs.stored-report != '' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.stored-report }}
+          path: ${{ runner.temp }}/ad-hoc-stored-report
+
       - name: Report the outcome and fail when the task did
         id: report
         uses: $/.github/actions/run-ad-hoc-agent-ops
@@ -55,6 +67,7 @@ jobs:
           MODE: ${{ inputs.mode }}
           EVENT_NAME: ${{ github.event_name }}
           RESULTS_JSON: ${{ inputs.results-json }}
+          STORED_REPORT_DIR: ${{ runner.temp }}/ad-hoc-stored-report
         with:
           operation: report-outcome
           report-artifact: ${{ env.REPORT_ARTIFACT }}

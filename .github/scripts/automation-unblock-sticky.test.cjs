@@ -53,6 +53,39 @@ test("a post without a round limit names the default limit", async () => {
   assert.match(comments[0].body, /round 1\/2\b/iu);
 });
 
+const policyOf = (overrides) => ({ REVIEW_POLICY: JSON.stringify(overrides) });
+
+test("a post without a round limit names the limit of the repository", async () => {
+  const comments = [];
+  await post(comments, {
+    ...pushed(HEAD_1, 1),
+    MAX_ROUNDS: "",
+    ...policyOf({ maxRepairRounds: 3 }),
+  });
+  assert.match(comments[0].body, /round 1\/3\b/iu);
+});
+
+test("the limit of the repository decides after how many failed pushes a session is asked for", async () => {
+  for (const [limit, labels] of [
+    [1, [["needs-session"]]],
+    [3, [[], [], ["needs-session"]]],
+  ]) {
+    const comments = [];
+    for (const expected of labels) {
+      const env = { ...failedPush(HEAD_1, 1), ...policyOf({ maxPushFailuresPerCommit: limit }) };
+      assert.deepEqual((await postWithDetails(comments, env)).addedLabels, expected);
+    }
+  }
+});
+
+test("a wrong review policy is refused", async () => {
+  const env = { ...failedPush(HEAD_1, 1), ...policyOf({ maxPushFailuresPerCommit: 0 }) };
+  await assert.rejects(
+    post([], env),
+    /maxPushFailuresPerCommit: Expected a whole number from 1 to 10/u,
+  );
+});
+
 for (const [name, env, failures] of [
   ["a failed push", failedPush(HEAD_2, 2), [0, 1]],
   ["an escalation", escalation(HEAD_2), [0, 0]],

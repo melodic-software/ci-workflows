@@ -147,12 +147,9 @@ export function renderAdHocReportMarkdown(params: RenderAdHocReportInput): strin
           params.textRules,
         )
       : ["", "No valid structured agent output was produced."]),
-    "",
-    "## Harness Problems",
-    "",
     ...(params.harnessProblems.length === 0
-      ? ["None reported."]
-      : params.harnessProblems.map((problem) => `- ${safeProse(problem)}`)),
+      ? []
+      : ["", "## Environment Problems", "", ...toBullets(params.harnessProblems.map(safeProse))]),
     "",
   ];
   return lines.join("\n");

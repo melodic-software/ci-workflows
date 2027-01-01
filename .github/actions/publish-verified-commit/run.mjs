@@ -205,7 +205,11 @@ export function formatCommitSummary(result) {
   ].join("\n");
 }
 
-function writeCommitSummary(result, summaryPath) {
+export function reportCommit(result, summaryPath) {
+  if (result.pushed) {
+    process.stdout.write(formatCommitSummary(result));
+    return;
+  }
   if (!summaryPath) return;
   try {
     if (statSync(summaryPath, { throwIfNoEntry: false })?.isDirectory()) return;
@@ -265,7 +269,7 @@ async function main() {
     "head-sha": result.headSha,
     ...(result.rejectedReason ? { "rejected-reason": result.rejectedReason } : {}),
   });
-  writeCommitSummary(result, env.GITHUB_STEP_SUMMARY || "");
+  reportCommit(result, env.GITHUB_STEP_SUMMARY || "");
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

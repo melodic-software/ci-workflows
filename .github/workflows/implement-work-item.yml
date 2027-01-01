@@ -80,7 +80,7 @@ jobs:
       pre-sandbox-script-sha256: ${{ steps.config.outputs.setup-pre-sandbox-script-sha256 }}
       pre-sandbox-trusted-ref: ${{ steps.config.outputs.setup-trusted-ref }}
       install-playwright: ${{ steps.config.outputs.setup-install-playwright || 'false' }}
-      required-sections: ${{ steps.pr-template.outputs.required-sections || steps.local-pr-template.outputs.required-sections }}
+      required-sections: ${{ steps.pr-template.outputs.required-sections }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
@@ -159,16 +159,6 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/download-standards
 
-      - name: Resolve local repository PR template
-        id: local-pr-template
-        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-core
-        env:
-          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
-        with:
-          command: resolve-pr-template
-          write-summary: "false"
-
       - name: Fetch candidate queue and WIP counts
         id: queue
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
@@ -229,25 +219,13 @@ jobs:
           payload-file: ${{ runner.temp }}/work-precheck-input.json
           write-summary: "false"
 
-      - name: Fetch org PR template fallback
-        if: ${{ steps.allocate.outputs.selected-issue != '' && steps.local-pr-template.outputs.pr-template-source != 'repo' }}
-        uses: $/.github/actions/run-github-operation
-        env:
-          TEMPLATE_PAYLOAD: ${{ runner.temp }}/pr-template-input.json
+      - name: Resolve PR template
+        id: pr-template
+        if: ${{ steps.allocate.outputs.selected-issue != '' }}
+        uses: $/.github/actions/resolve-pr-template
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          operation: work:fetch-org-pr-template
-
-      - name: Resolve org PR template fallback
-        id: pr-template
-        if: ${{ steps.allocate.outputs.selected-issue != '' && steps.local-pr-template.outputs.pr-template-source != 'repo' }}
-        uses: $/.github/actions/run-automation-core
-        env:
-          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
-        with:
-          command: resolve-pr-template
-          payload-file: ${{ runner.temp }}/pr-template-input.json
-          write-summary: "false"
+          standards-path: ${{ steps.standards.outputs.path }}
 
       - name: Stage work implementation context
         id: stage
@@ -262,8 +240,8 @@ jobs:
           EXISTING_FIX_PIVOT: ${{ steps.precheck.outputs.existing-fix-pivot || 'false' }}
           EXISTING_FIX_MODE: ${{ steps.precheck.outputs.existing-fix-mode || 'author-fix' }}
           EXISTING_FIX_EVIDENCE: ${{ steps.precheck.outputs.existing-fix-evidence || '' }}
-          PR_TEMPLATE: ${{ steps.pr-template.outputs.pr-template-markdown || steps.local-pr-template.outputs.pr-template-markdown }}
-          REQUIRED_SECTIONS: ${{ steps.pr-template.outputs.required-sections || steps.local-pr-template.outputs.required-sections }}
+          PR_TEMPLATE: ${{ steps.pr-template.outputs.pr-template-markdown }}
+          REQUIRED_SECTIONS: ${{ steps.pr-template.outputs.required-sections }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           CONTEXT_DIR: ${{ runner.temp }}/work-context
           WIP_BRANCH_SHA: ${{ steps.wip-branch.outputs.head-sha }}
@@ -444,6 +422,15 @@ jobs:
           selected-issue: ${{ needs.select-work-slot.outputs.selected-issue }}
           traceparent: ${{ needs.select-work-slot.outputs.traceparent }}
           options-json: ${{ format('{{"slot-id":{0},"required-sections":{1},"artifact-name":{2},"pushed":{3},"branch":{4},"resolve-outcome":{5},"resolve-failure-class":{6},"push-work-result":{7},"push-rejected-reason":{8},"patch-kind":{9},"patch-artifact":{10},"wip-branch-sha":{11},"harness-problems":{12},"harness-problems-json":{13},"evidence":{14},"commit":{15}}}', toJSON(needs.select-work-slot.outputs.slot-id), toJSON(needs.select-work-slot.outputs.required-sections), toJSON(needs.implement-issue.outputs.structured-output-artifact), toJSON((needs.push-work.outputs.pushed == 'true' || (needs.select-work-slot.outputs.wip-branch-sha != '' && needs.implement-issue.outputs.outcome == 'success' && needs.implement-issue.outputs.patch-kind == 'none')) && 'true' || 'false'), toJSON(needs.push-work.outputs.branch || (needs.select-work-slot.outputs.wip-branch-sha != '' && format('automation/issue-{0}', needs.select-work-slot.outputs.selected-issue) || '')), toJSON(needs.implement-issue.outputs.outcome || needs.implement-issue.result), toJSON(needs.implement-issue.outputs.failure-class), toJSON(needs.push-work.result), toJSON(needs.push-work.outputs.rejected-reason), toJSON(needs.implement-issue.outputs.patch-kind), toJSON(needs.implement-issue.outputs.patch-artifact), toJSON(needs.select-work-slot.outputs.wip-branch-sha), toJSON(needs.implement-issue.outputs.harness-problems), toJSON(needs.implement-issue.outputs.harness-problems-json), toJSON(needs.select-work-slot.outputs.evidence), toJSON(needs.push-work.outputs.head-sha || needs.select-work-slot.outputs.wip-branch-sha)) }}
+
+      - name: Report environment problems and an unpushed change
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/report-agent-leftovers
+        with:
+          environment-problems: ${{ needs.implement-issue.outputs.environment-problems }}
+          patch-artifact: ${{ needs.implement-issue.outputs.patch-artifact }}
+          pushed: ${{ needs.push-work.outputs.pushed }}
 
       - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

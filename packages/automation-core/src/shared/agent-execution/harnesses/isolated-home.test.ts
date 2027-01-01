@@ -88,6 +88,43 @@ test("the isolated home has the extensions of gh that the setup installed", asyn
   });
 });
 
+test("an agent can write to its copy of the Python and packages of uv, and the prepared ones stay as they are", async (t) => {
+  await withTempRoot("uv-downloads-", async (root) => {
+    const tools = path.join(root, "check-tools");
+    const pythons = path.join(tools, "share/uv/python");
+    const version = path.join(pythons, "cpython-3.1.4");
+    const cache = path.join(tools, "home/.cache/uv/wheels");
+    for (const folder of [version, cache]) {
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, "file"), "prepared");
+    }
+    fs.symlinkSync(version, path.join(pythons, "cpython-3.1"));
+    const saved = process.env.AUTOMATION_CHECK_TOOLS_DIR;
+    t.after(() => {
+      if (saved === undefined) delete process.env.AUTOMATION_CHECK_TOOLS_DIR;
+      else process.env.AUTOMATION_CHECK_TOOLS_DIR = saved;
+    });
+    process.env.AUTOMATION_CHECK_TOOLS_DIR = tools;
+
+    const { homeDir, xdgDataHome } = createIsolatedHomeLayout(root);
+
+    const copiedPythons = path.join(homeDir, ".local/share/uv/python");
+    assert.deepEqual(fs.readdirSync(copiedPythons), ["cpython-3.1.4"]);
+    assert.equal(
+      fs.realpathSync(path.join(xdgDataHome, "uv/python")),
+      fs.realpathSync(copiedPythons),
+    );
+    for (const [copy, prepared] of [
+      [path.join(copiedPythons, "cpython-3.1.4"), version],
+      [path.join(homeDir, ".cache/uv/wheels"), cache],
+    ] as const) {
+      assert.equal(fs.readFileSync(path.join(copy, "file"), "utf8"), "prepared");
+      fs.writeFileSync(path.join(copy, "file"), "changed");
+      assert.equal(fs.readFileSync(path.join(prepared, "file"), "utf8"), "prepared");
+    }
+  });
+});
+
 test("cleanup deletes the read-only folders that an agent left in its home", () => {
   const layout = createIsolatedHomeLayout();
   const module = path.join(layout.homeDir, "go/pkg/mod/example.test@v1.0.0");

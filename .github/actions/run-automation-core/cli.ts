@@ -2,6 +2,7 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { neutralizeWorkflowCommands } from "#automation-core/agent-execution";
 import { DEFAULT_CONFIG_PATH } from "#automation-core/config";
 import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
 
@@ -117,6 +118,7 @@ export async function runFromEnvironment(): Promise<void> {
     ...parseInlinePayload(env.AUTOMATION_PAYLOAD_JSON),
   });
   writeGithubOutputs(result.outputs, env.GITHUB_OUTPUT);
+  if (result.logText) process.stdout.write(`${neutralizeWorkflowCommands(result.logText)}\n`);
   if (
     (env.AUTOMATION_WRITE_SUMMARY !== "false" || result.alwaysSummarize) &&
     result.summaryMarkdown !== ""

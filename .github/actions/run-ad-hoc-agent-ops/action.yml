@@ -106,6 +106,9 @@ outputs:
   report-dir:
     description: Local directory with `result.json` and `report.md`, or with only `result.json` after a refusal.
     value: ${{ steps.run.outputs.report-dir }}
+  report-url:
+    description: Address that downloads the uploaded report, or empty.
+    value: ${{ steps.upload-report.outputs.artifact-url }}
   pr-number:
     description: Opened or reused pull request number, or empty.
     value: ${{ steps.run.outputs.pr-number }}
@@ -147,6 +150,7 @@ runs:
         github-token: ${{ inputs.github-token }}
 
     - name: Upload canonical ad-hoc report and evidence artifact
+      id: upload-report
       if: ${{ !cancelled() && inputs.report-artifact != '' && steps.run.outputs.report-dir != '' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:

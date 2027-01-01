@@ -157,7 +157,7 @@ function handleEvaluateSemanticClassifier(ctx: CommandExecutionContext): Command
     confidenceThreshold:
       typeof payload.confidenceThreshold === "number"
         ? payload.confidenceThreshold
-        : stageCfg?.confidenceThreshold,
+        : config.reviewPolicy.riskConfidence,
     policySelfEdit,
     breakGlassEligible: Boolean(payload.breakGlassEligible),
   });

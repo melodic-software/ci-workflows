@@ -71,6 +71,9 @@ const otherRuns = (count, actor) =>
     reviewRun(index.toString(16).padStart(40, "0"), index + 1, actor),
   );
 
+const httpError = (status) => Object.assign(new Error(`HTTP ${status}`), { status });
+const NOT_FOUND = httpError(404);
+
 async function resolve({
   pr = pull(),
   commits = [commitTo("7.0.0", "major")],
@@ -81,11 +84,15 @@ async function resolve({
   run = {},
   policyText = POLICY,
   isDependabotReviewEnabled = true,
+  config = NOT_FOUND,
+  isPrivate = false,
 } = {}) {
   const routes = [];
   const request = async (route) => {
     routes.push(decodeURIComponent(route));
     const body = [
+      [/\/contents\/automation\.json$/u, config],
+      [/\/contents\//u, NOT_FOUND],
       [/\/pulls\?/u, [pr]],
       [/\/commits\?/u, commits],
       [/\/comments\?/u, comments],
@@ -93,7 +100,7 @@ async function resolve({
       [/\/jobs\?/u, { total_count: jobs.length, jobs }],
     ].find(([pattern]) => pattern.test(route))[1];
     if (body instanceof Error) throw body;
-    return { json: async () => body };
+    return { json: async () => body, text: async () => JSON.stringify(body) };
   };
   const decision = await resolveReviewTrigger(
     {
@@ -101,6 +108,7 @@ async function resolve({
       repository: REPO,
       repositoryId: String(REPO_ID),
       payload: {
+        repository: { private: isPrivate },
         workflow_run: {
           event: "pull_request",
           actor: { id: DEPENDABOT_ID },
@@ -160,7 +168,7 @@ test("a Dependabot update that the policy sends to an AI review gets one at its 
     headRef: BRANCH,
   });
   assert.ok(routes[0].endsWith(`&head=melodic-software:${BRANCH}`));
-  assert.ok(routes.at(-1).includes("created=>=2026-12-22T12:00:00Z"));
+  assert.ok(routes.some((route) => route.includes("created=>=2026-12-22T12:00:00Z")));
 });
 
 test("completed Dependabot workflow_run must succeed while requested stays backwards-compatible", async () => {
@@ -271,7 +279,7 @@ test("an earlier run that ended without a review does not use up the review of i
   const reviewed = { name: "Review Pull Request / Code Review", conclusion: "failure" };
   const { decision, routes } = await resolve({ runs, jobs: [skipped] });
   assert.equal(decision.reason, "dependabot-review");
-  assert.ok(routes.at(-1).includes(`/actions/runs/${RUN_ID - 1}/jobs?filter=all&`));
+  assert.ok(routes.some((route) => route.includes(`/actions/runs/${RUN_ID - 1}/jobs?filter=all&`)));
   assert.equal(
     await reasonOf({ runs, jobs: [resolvedContext, skipped] }),
     "dependabot-review",
@@ -310,6 +318,47 @@ test("the daily limit stops the review and says so", async (t) => {
   assert.match(lines[0], /^::warning::No review of a{40}: /u);
 });
 
+const policy = (dependabotReviewsPerDay) => ({
+  schemaVersion: 1,
+  reviewPolicy: { dependabotReviewsPerDay },
+});
+
+test("the daily limit is the one of the repository's default branch", async () => {
+  for (const [limit, count, reason] of [
+    [2, 1, "dependabot-review"],
+    [2, 2, "daily-limit"],
+    [DAILY_LIMIT + 5, DAILY_LIMIT, "dependabot-review"],
+  ]) {
+    const { decision, routes } = await resolve({ config: policy(limit), runs: otherRuns(count) });
+    assert.equal(decision.reason, reason);
+    assert.ok(routes.includes(`/repos/${REPO}/contents/automation.json`));
+  }
+});
+
+test("a wrong daily limit starts no review and names its range", async () => {
+  await assert.rejects(
+    resolve({ config: policy(101) }),
+    /dependabotReviewsPerDay: Expected a whole number from 1 to 100, found 101/u,
+  );
+});
+
+test("a file that cannot be read never turns into the default without a word", async (t) => {
+  const lines = [];
+  t.mock.method(process.stdout, "write", (line) => lines.push(line) > 0);
+  const missing = await reasonOf();
+  const silent = lines.length;
+  const hidden = await reasonOf({ isPrivate: true, config: httpError(403) });
+  t.mock.restoreAll();
+  assert.deepEqual([missing, silent, hidden], ["dependabot-review", 0, "dependabot-review"]);
+  assert.equal(lines.length, 1);
+  assert.match(
+    lines[0],
+    /^::warning::This job may not read automation\.json in a private repository/u,
+  );
+  await assert.rejects(resolve({ config: httpError(403) }), /403/u);
+  await assert.rejects(resolve({ isPrivate: true, config: httpError(502) }), /502/u);
+});
+
 test("commits that got no review use up no limit", async () => {
   const runs = otherRuns(DAILY_LIMIT).map((run) => ({ ...run, status: "completed" }));
   const skipped = { name: "Review Pull Request", conclusion: "skipped" };
@@ -326,7 +375,7 @@ test("commits that got no review use up no limit", async () => {
 test("runs that somebody else caused, also from a fork branch dependabot/x, use up no limit", async () => {
   const { decision, routes } = await resolve({ runs: otherRuns(DAILY_LIMIT, { id: 1 }) });
   assert.equal(decision.reason, "dependabot-review");
-  assert.ok(routes.at(-1).includes("event=workflow_run&actor=dependabot[bot]&"));
+  assert.ok(routes.some((route) => route.includes("event=workflow_run&actor=dependabot[bot]&")));
   const direct = await resolveDependabotReview({
     request: async () => {
       throw new Error("should not call API");

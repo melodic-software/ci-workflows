@@ -12,14 +12,16 @@ import gitFixtures from "#scripts/git-fixtures.cjs";
 import temporaryDirectories from "#scripts/temporary-directories.cjs";
 import workflowYaml from "#scripts/workflow-yaml";
 
+import { PATCH_RETENTION_DAYS } from "./patch-recovery.mjs";
+
 const { commitFiles, git, writeFiles } = gitFixtures;
 const REPOSITORY = "acme/demo";
 const RUN_ID = "7777";
 const PLANTED_TOKEN = ["gh", "p_", "a1B2c3".repeat(6)].join("");
 const ACTION_FILE = path.join(import.meta.dirname, "action.yml");
 const { steps } = workflowYaml.parseWorkflow(fs.readFileSync(ACTION_FILE, "utf8")).runs;
+const LEFTOVERS = path.join(import.meta.dirname, "../report-agent-leftovers/run.mjs");
 const upload = steps.find(({ name }) => name === "Upload workspace patch artifact");
-const summarize = steps.find(({ name }) => name === "Name the commands that recover the patch");
 
 function makeChange(files) {
   const root = temporaryDirectories.makeTemporaryDirectory("patch-recovery-");
@@ -32,7 +34,7 @@ function makeChange(files) {
   return { root, repo, baseSha, clone: path.join(root, "clone") };
 }
 
-function publish({ root }, { outputs }) {
+function publish({ root }, { outputs }, { isPushed = false } = {}) {
   const inputs = {
     "patch-artifact-name": outputs["artifact-name"] ?? "",
     "patch-artifact-path": outputs["artifact-path"] ?? "",
@@ -40,21 +42,18 @@ function publish({ root }, { outputs }) {
   const resolve = (value) => expressions.evaluate(value, { inputs });
   const summary = path.join(root, "summary.md");
   fs.writeFileSync(summary, "");
-  if (resolve(summarize.if)) {
-    const run = spawnSync("bash", ["-c", summarize.run], {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        PATCH_ARTIFACT: resolve(summarize.env.PATCH_ARTIFACT),
-        RETENTION_DAYS: summarize.env.RETENTION_DAYS,
-        GITHUB_ACTION_PATH: import.meta.dirname,
-        GITHUB_REPOSITORY: REPOSITORY,
-        GITHUB_RUN_ID: RUN_ID,
-        GITHUB_STEP_SUMMARY: summary,
-      },
-    });
-    assert.equal(run.status, 0, run.stderr);
-  }
+  const run = spawnSync(process.execPath, [LEFTOVERS], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PATCH_ARTIFACT: inputs["patch-artifact-name"],
+      PUSHED: String(isPushed),
+      GITHUB_REPOSITORY: REPOSITORY,
+      GITHUB_RUN_ID: RUN_ID,
+      GITHUB_STEP_SUMMARY: summary,
+    },
+  });
+  assert.equal(run.status, 0, run.stderr);
   return { isStored: Boolean(resolve(upload.if)), summary: fs.readFileSync(summary, "utf8") };
 }
 
@@ -154,6 +153,26 @@ test("the two commands of the summary bring a stored patch into a clone that has
   assert.deepEqual(read("image.bin"), image);
 });
 
+test("the log of the agent job names the same commands, for a run that is cancelled later", () => {
+  const change = makeChange({ "notes.txt": "changed\n" });
+  const exported = exportUnscanned(change);
+  const step = steps.find(({ name }) => name === "Log how to recover the patch");
+  assert.equal(step.if, upload.if);
+  const { status, stdout } = spawnSync("bash", ["-c", step.run], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_ACTION_PATH: import.meta.dirname,
+      GITHUB_REPOSITORY: REPOSITORY,
+      GITHUB_RUN_ID: RUN_ID,
+      PATCH_ARTIFACT: exported.outputs["artifact-name"],
+    },
+  });
+  assert.equal(status, 0);
+  const commands = readCommands(publish(change, exported).summary);
+  assert.deepEqual(stdout.trimEnd().split("\n").slice(1), commands);
+});
+
 test("the patch is stored as a zip file, because gh run download refuses a plain file", async (t) => {
   const change = makeChange({ "notes.txt": "changed\n" });
   const exported = exportUnscanned(change);
@@ -167,10 +186,16 @@ test("the patch is stored as a zip file, because gh run download refuses a plain
 });
 
 test("the summary names how long GitHub keeps the patch", () => {
-  assert.equal(summarize.env.RETENTION_DAYS, String(upload.with["retention-days"]));
+  assert.equal(upload.with["retention-days"], PATCH_RETENTION_DAYS);
   const change = makeChange({ "notes.txt": "changed\n" });
   const { summary } = publish(change, exportUnscanned(change));
   assert.ok(summary.includes(`after ${upload.with["retention-days"]} days`));
+});
+
+test("a change that was pushed needs no recovery", () => {
+  const change = makeChange({ "notes.txt": "changed\n" });
+  const { isStored, summary } = publish(change, exportUnscanned(change), { isPushed: true });
+  assert.deepEqual({ isStored, summary }, { isStored: true, summary: "" });
 });
 
 test("a patch that the scan for secrets refused is neither stored nor offered", () => {

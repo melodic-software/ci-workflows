@@ -41,7 +41,11 @@ const STEPS = {
   "tidy pull request": [OPERATION("tidy:publish-result"), ["workflows/tidy-code.yml"]],
   "default pull request template": [
     COMMAND("resolve-pr-template"),
-    ["workflows/implement-work-item.yml", "workflows/implement-work-item.yml"],
+    ["actions/resolve-pr-template/action.yml", "actions/resolve-pr-template/action.yml"],
+  ],
+  "pull request template of an implementation": [
+    USES("resolve-pr-template"),
+    ["workflows/implement-work-item.yml"],
   ],
   "context of an implementation": [
     OPERATION("work:stage-context"),

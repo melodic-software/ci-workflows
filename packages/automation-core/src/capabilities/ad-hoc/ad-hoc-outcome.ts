@@ -56,7 +56,7 @@ interface AdHocPublication {
   readonly gaps: AdHocGaps;
 }
 
-const READ_LOGS = "Read the log of the job that failed, then start the run again.";
+export const READ_LOGS = "Read the log of the job that failed, then start the run again.";
 const APPLY_BY_HAND =
   "Apply the patch of the run, check the change, and open the pull request yourself, or start the run again.";
 

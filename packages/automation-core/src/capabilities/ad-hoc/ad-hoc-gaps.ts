@@ -41,8 +41,12 @@ function describeStop({ agentOutcome, failureClass, maxTurns, maxSubagents }: Ag
   return `The agent stopped before it was done (\`${safeCodeSpan(failureClass || agentOutcome || "unknown")}\`).`;
 }
 
+function listRemainingWork(output: AdHocStructuredOutput | null): string[] {
+  return (output?.remaining_work ?? []).map((work) => `Left to do: ${safeProse(work)}`);
+}
+
 function listUnfinished(stop: AgentStop, output: AdHocStructuredOutput | null): string[] {
-  const remaining = (output?.remaining_work ?? []).map((work) => `Left to do: ${safeProse(work)}`);
+  const remaining = listRemainingWork(output);
   if (stop.agentOutcome === "success" && output !== null) return remaining;
   return [
     describeStop(stop),
@@ -60,21 +64,33 @@ function describeCheck({ command, result, detail }: AdHocCheck): string {
     : `Checks not run: ${check}, because ${reason || "the agent gave no reason"}`;
 }
 
-function listChecks(
-  output: AdHocStructuredOutput | null,
+function describeChecks(
+  checks: readonly AdHocCheck[],
   wanted: AdHocCheck["result"],
 ): readonly string[] {
-  return (output?.checks ?? []).filter(({ result }) => result === wanted).map(describeCheck);
+  return checks.filter(({ result }) => result === wanted).map(describeCheck);
+}
+
+function listMissingChecks(checks: readonly AdHocCheck[]): readonly string[] {
+  return checks.length === 0
+    ? ["Checks not run: the agent reported none."]
+    : describeChecks(checks, "not-run");
+}
+
+export function describeOpenWork(output: AdHocStructuredOutput): readonly string[] {
+  return [
+    ...listRemainingWork(output),
+    ...describeChecks(output.checks, "failed"),
+    ...listMissingChecks(output.checks),
+  ];
 }
 
 function listUnverified(
   output: AdHocStructuredOutput | null,
   benchmarkGate: BenchmarkGateEvaluation,
 ): string[] {
-  const checks = output?.checks ?? [];
   return [
-    ...listChecks(output, "not-run"),
-    ...(checks.length === 0 ? ["Checks not run: the agent reported none."] : []),
+    ...listMissingChecks(output?.checks ?? []),
     ...(benchmarkGate.passed ? [] : [`Speedup not proven: ${safeProse(benchmarkGate.reason)}`]),
     ...(output && output.status !== "changes-proposed"
       ? [`The agent reported \`${output.status}\`, but it left this change.`]
@@ -89,7 +105,7 @@ export function findGaps(
 ): AdHocGaps {
   return {
     unfinished: listUnfinished(stop, output),
-    failed: listChecks(output, "failed"),
+    failed: describeChecks(output?.checks ?? [], "failed"),
     unverified: listUnverified(output, benchmarkGate),
   };
 }

@@ -419,7 +419,6 @@ test("optional repo-code checks auto-detect from repo files and honor automation
   withTempRepo({}, (dir) => {
     const empty = resolveRunChecksOptions({ rootDir: dir });
     assert.equal(empty.tsc, "false");
-    assert.equal(empty.pyright, "false");
     assert.equal(empty.shfmt, "false");
     assert.equal(empty.psscriptanalyzer, "false");
     assert.equal(empty["dotnet-format"], "false");
@@ -430,7 +429,6 @@ test("optional repo-code checks auto-detect from repo files and honor automation
   withTempRepo(
     {
       "tsconfig.json": "{}",
-      "pyrightconfig.json": "{}",
       "scripts/check.sh": "#!/usr/bin/env bash\n",
       "global.json": '{"sdk":{"version":"10.0.100"}}',
       "src/App.csproj": "<Project />",
@@ -438,7 +436,6 @@ test("optional repo-code checks auto-detect from repo files and honor automation
     (dir) => {
       const detected = resolveRunChecksOptions({ rootDir: dir });
       assert.equal(detected.tsc, "true");
-      assert.equal(detected.pyright, "true");
       assert.equal(detected.shfmt, "true");
       assert.equal(detected["dotnet-format"], "true");
     },
@@ -447,7 +444,6 @@ test("optional repo-code checks auto-detect from repo files and honor automation
   withTempRepo(
     {
       "tsconfig.json": "{}",
-      "pyrightconfig.json": "{}",
       "scripts/check.sh": "#!/usr/bin/env bash\n",
       "Deploy.ps1": "",
       "global.json": '{"sdk":{"version":"10.0.100"}}',
@@ -457,7 +453,6 @@ test("optional repo-code checks auto-detect from repo files and honor automation
         checks: {
           runChecks: {
             tsc: false,
-            pyright: false,
             shfmt: false,
             psscriptanalyzer: false,
             dotnetFormat: false,
@@ -470,7 +465,6 @@ test("optional repo-code checks auto-detect from repo files and honor automation
     (dir) => {
       const optedOut = resolveRunChecksOptions({ rootDir: dir });
       assert.equal(optedOut.tsc, "false");
-      assert.equal(optedOut.pyright, "false");
       assert.equal(optedOut.shfmt, "false");
       assert.equal(optedOut.psscriptanalyzer, "false");
       assert.equal(optedOut["dotnet-format"], "false");

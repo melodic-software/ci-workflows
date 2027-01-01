@@ -49,7 +49,18 @@ fi
 printf 'proceed=%s\nreason=%s\nswitch-enabled=%s\ntrigger-trusted=%s\n' \
   "$proceed" "$reason" "$switch_ok" "$trigger_trusted" >>"$GITHUB_OUTPUT"
 
-if [[ -n "${GITHUB_STEP_SUMMARY:-}" && ! -d "${GITHUB_STEP_SUMMARY:-}" ]]; then
+case "$reason" in
+  automation-lanes-disabled)
+    fix="Set the variables \`AUTOMATION_LANES_ENABLED\` and \`AUTOMATION_LANES_REPO_ENABLED\` to \`true\`."
+    ;;
+  switch-disabled) fix="Set the variable \`$SWITCH_NAME\` to the value that permits this workflow." ;;
+  untrusted-* | bot-actor) fix="Start the run as a person whom the trigger policy trusts." ;;
+  *) fix="Read the log of the step that checks the trigger." ;;
+esac
+
+if [[ "$proceed" == "true" ]]; then
+  echo "Trigger accepted: reason $reason, trigger trusted $trigger_trusted, switches enabled $switch_ok${SWITCH_NAME:+, switch $SWITCH_NAME}"
+elif [[ -n "${GITHUB_STEP_SUMMARY:-}" && ! -d "${GITHUB_STEP_SUMMARY:-}" ]]; then
   {
     printf '### Verify Trigger\n\n'
     printf '| Field | Value |\n| --- | --- |\n'
@@ -57,6 +68,7 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" && ! -d "${GITHUB_STEP_SUMMARY:-}" ]]; then
     printf "| Reason | \`%s\` |\n" "$reason"
     printf "| Trigger trusted | \`%s\` |\n" "$trigger_trusted"
     printf "| Switches enabled | \`%s\` |\n" "$switch_ok"
+    printf '| Fix | %s |\n' "$fix"
     if [[ -n "$SWITCH_NAME" ]]; then
       printf "| Switch | \`%s\` |\n" "$SWITCH_NAME"
     fi

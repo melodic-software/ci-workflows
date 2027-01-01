@@ -82,7 +82,6 @@ test("code-review and security-review enable incremental review by default", () 
     carryForwardSecurityOnNonSensitiveDelta: true,
     allowTestOnlyDelta: false,
     followUpMode: "delta-focused",
-    convergeAfterRound: 2,
   };
   for (const stage of ["code-review", "security-review"] as const) {
     assert.deepEqual(DEFAULT_STAGE_ROUTING[stage]?.incremental, expected, `${stage} routing`);

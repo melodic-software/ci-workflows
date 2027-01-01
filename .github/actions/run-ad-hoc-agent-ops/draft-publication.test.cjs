@@ -36,7 +36,6 @@ async function publish({ mode = "draft-pr", report = REPORT, env = {} } = {}) {
       MODE: mode,
       AGENT_OUTCOME: "success",
       PUSHED: "true",
-      FINAL_REPORT: "true",
       TARGET_BRANCH: "automation/ad-hoc-custom-42",
       GITHUB_REPOSITORY: "acme/demo",
       GITHUB_RUN_ID: "42",
@@ -55,6 +54,7 @@ async function publish({ mode = "draft-pr", report = REPORT, env = {} } = {}) {
     requests,
     outputs: readAssignments(fs.readFileSync(file("output"), "utf8")),
     result: JSON.parse(fs.readFileSync(file("report/result.json"), "utf8")),
+    markdown: fs.readFileSync(file("report/report.md"), "utf8"),
   };
 }
 
@@ -118,9 +118,9 @@ test("a change of an agent that stopped at its time limit becomes a draft that s
   assert.equal(result.outcome, "changes-unfinished");
 });
 
-test("a change of an agent that its limit of subagents stopped becomes a draft, and the text and the run summary name the setting", async () => {
+test("a change of an agent that its limit of subagents stopped becomes a draft, and its text and its stored report name the setting", async () => {
   const summary = path.join(makeTemporaryDirectory("ad-hoc-summary-"), "summary.md");
-  const { requests, outputs, result } = await publish({
+  const { requests, outputs, result, markdown } = await publish({
     report: null,
     env: {
       AGENT_OUTCOME: "failure",
@@ -134,7 +134,8 @@ test("a change of an agent that its limit of subagents stopped becomes a draft, 
   assert.equal(requests[0].draft, true);
   const opening = `## Summary\n\nThis change is not finished:\n\n${reason}`;
   assert.ok(requests[0].body.startsWith(opening), requests[0].body);
-  assert.ok(fs.readFileSync(summary, "utf8").includes(`## Not finished\n\n${reason}`));
+  assert.ok(markdown.includes(`## Not finished\n\n${reason}`));
+  assert.equal(fs.existsSync(summary), false);
   assert.equal(outputs["task-result"], "failure");
   assert.equal(result.outcome, "changes-unfinished");
 });

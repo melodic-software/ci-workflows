@@ -45,7 +45,6 @@ const CHECKS = [
   "shared-files",
   ...STATIC_ANALYSIS_TOOLS,
   "tsc",
-  "pyright",
   "shfmt",
   "psscriptanalyzer",
   "dotnet-format",

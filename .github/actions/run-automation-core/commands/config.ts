@@ -20,6 +20,7 @@ import {
   resolveStageProviderAndHarness,
   resolveStageRuntimeSettings,
 } from "./config-resolution.ts";
+import { renderReviewPolicyDifferences } from "./review-policy.ts";
 import {
   DEFAULT_STAGE_ROUTING,
   loadWorkspaceConfig,
@@ -77,6 +78,25 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       ? resolveTrustedSetup(ctx.workspaceDir, config.setup)
       : { ...NO_SETUP, installPlaywright: enabled && config.setup.installPlaywright };
 
+  const stageName = canonicalStage || "resolve-config";
+  const settings = `model=${model}, effort=${runtime.effort}, maxTurns=${String(runtime.maxTurns)}`;
+  const outcome = enabled
+    ? {
+        summaryMarkdown: "",
+        logText: `${stageName} - PASS: resolved automation configuration from ${source} (${settings})`,
+      }
+    : {
+        summaryMarkdown: renderStageStepSummary({
+          stageId: stageName,
+          status: "skip",
+          summary:
+            killSwitch === undefined
+              ? `Not started: ${source} turns this stage off. Fix: turn it on there when it may run again.`
+              : `Not started: ${killSwitch} is on. Fix: turn it off when the provider may run again.`,
+          detailsBody: settings,
+        }),
+      };
+
   return {
     outputs: buildResolvedConfigOutputs({
       config,
@@ -90,15 +110,7 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       setup,
       ...runtime,
     }),
-    summaryMarkdown: renderStageStepSummary({
-      stageId: canonicalStage || "resolve-config",
-      status: enabled ? "pass" : "skip",
-      summary:
-        killSwitch === undefined
-          ? `Resolved automation configuration from ${source}`
-          : `Not started: ${killSwitch} is on`,
-      detailsBody: `model=${model}, effort=${runtime.effort}, maxTurns=${String(runtime.maxTurns)}`,
-    }),
+    ...outcome,
     alwaysSummarize: killSwitch !== undefined,
   };
 }
@@ -155,9 +167,18 @@ function handlePlanStageDag(ctx: CommandExecutionContext): CommandResult {
   };
 }
 
+function handleReportReviewPolicy(ctx: CommandExecutionContext): CommandResult {
+  const { config } = loadWorkspaceConfig(ctx);
+  return {
+    outputs: { "review-policy": JSON.stringify(config.reviewPolicy) },
+    summaryMarkdown: renderReviewPolicyDifferences(config.reviewPolicy, config.policy.path),
+  };
+}
+
 export const CONFIG_COMMANDS: readonly [string, (ctx: CommandExecutionContext) => CommandResult][] =
   [
     ["resolve-config", handleResolveConfig],
     ["resolve-prompt", handleResolvePrompt],
     ["plan-stage-dag", handlePlanStageDag],
+    ["report-review-policy", handleReportReviewPolicy],
   ];

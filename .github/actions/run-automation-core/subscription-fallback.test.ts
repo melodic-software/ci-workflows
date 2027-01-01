@@ -380,7 +380,12 @@ test("provider fallback enforces execution.harnesses allowlist, refuses ANTHROPI
   let seenArgs: readonly string[] = [];
   for (const nonClaudeModel of ["gpt-5.4", "o3"]) {
     const fallbackLeg = await withEnv(
-      { FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: OTHER_TOKEN, CLAUDE_CODE_OAUTH_TOKEN: undefined },
+      {
+        FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: OTHER_TOKEN,
+        CLAUDE_CODE_OAUTH_TOKEN: undefined,
+        GITHUB_ACTIONS: undefined,
+        RUNNER_TEMP: undefined,
+      },
       () =>
         executeCommandAsync({
           command: "invoke-agent-adapter",

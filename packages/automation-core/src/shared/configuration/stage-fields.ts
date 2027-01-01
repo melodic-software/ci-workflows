@@ -1,4 +1,5 @@
 import { ARCHITECTURE_KEYS } from "./extension-stage-parsers.ts";
+import { movedSettingMessage } from "./review-policy.ts";
 import { normalizeStageKey } from "./stage-normalization.ts";
 import type { Rejection, StageExecutionConfig } from "./types.ts";
 import { DEFAULT_THEN_APPLIES, unknownKeyMessage } from "./validators.ts";
@@ -7,11 +8,7 @@ type StageKey = keyof StageExecutionConfig;
 
 const POLICY_KEYS: readonly StageKey[] = ["enabled", "mode", "escalateOn", "skipPaths"];
 
-const REVIEW_KEYS: readonly StageKey[] = [
-  "incremental",
-  "semanticClassifier",
-  "activeAuthorCooldownMinutes",
-];
+const REVIEW_KEYS: readonly StageKey[] = ["incremental", "semanticClassifier"];
 
 const RUN_KEYS: readonly StageKey[] = [
   ...POLICY_KEYS,
@@ -68,7 +65,7 @@ export function rejectUnknownStageKeys(
   for (const key of Object.keys(stage).filter((name) => !accepted.has(name))) {
     const message = acceptedElsewhere.has(key)
       ? `"${key}" is not a setting of ${mapPath}.${stageId}. Fix: move it to ${otherMapPath}.${stageId}. Not a fix: ${DEFAULT_THEN_APPLIES}`
-      : unknownKeyMessage("stage property", key);
+      : (movedSettingMessage(key) ?? unknownKeyMessage("stage property", key));
     rejections.push({ path: `${mapPath}.${stageId}.${key}`, message, code: "unknown-property" });
   }
 }
