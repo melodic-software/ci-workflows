@@ -280,7 +280,8 @@ test("a changed hash stops the installation of that tool and names it", () => {
   const work = makeTemporaryDirectory("gh-release-");
   const archive = path.join(work, "gh.tar.gz");
   const setup = read(STANDARDS_ROOT, CLOUD, "setup.sh");
-  const release = `gh_${/^GH_VERSION='([^']+)'$/mu.exec(setup)[1]}_linux_amd64`;
+  const machine = process.arch === "arm64" ? "arm64" : "amd64";
+  const release = `gh_${/^GH_VERSION='([^']+)'$/mu.exec(setup)[1]}_linux_${machine}`;
   fs.mkdirSync(path.join(work, release, "bin"), { recursive: true });
   fs.writeFileSync(path.join(work, release, "bin/gh"), "#!/bin/sh\necho gh\n", { mode: 0o755 });
   execFileSync("tar", ["-czf", archive, "-C", work, release]);
@@ -306,7 +307,7 @@ done
     });
     const standards = path.join(root, "standards");
     fs.cpSync(path.join(STANDARDS_ROOT, CLOUD), path.join(standards, CLOUD), { recursive: true });
-    const pinned = setup.replace(/^GH_SHA256='[^']+'$/mu, `GH_SHA256='${sha256}'`);
+    const pinned = setup.replaceAll(/^(GH_SHA256(?:_ARM64)?)='[^']+'$/gmu, `$1='${sha256}'`);
     fs.writeFileSync(path.join(standards, CLOUD, "setup.sh"), pinned);
     run("install.sh", ["tools"], { env: { STANDARDS_CHECKOUT: standards } });
     return {
