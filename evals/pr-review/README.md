@@ -42,7 +42,9 @@ These runs start on their own, and only for a lane that has a baseline:
 - on the first day of each month, because the model setting is an alias and the CLI is the latest one, so both can change without a commit here;
 - on a pull request from this repository that changes how the reviewer of the lane starts: its finished prompt, schema, model, flags, settings or environment.
 
-`live/start.mjs` decides that without a model. It runs the production code of the base and of the pull request with a stand-in for Claude Code, and compares what the stand-in gets. So a new layout of a schema starts nothing. If the base cannot be read this way, the lane runs. The comparison does not see:
+On a pull request, a lane starts only while the pull request is neither a draft nor labeled `needs-human`. Otherwise it starts when the pull request becomes ready or loses the label. A lane starts once for each commit; only a cancelled one starts again. A run that a bot starts, also by removing the label, never starts a lane. Before the merge of such a pull request, start the lane by hand.
+
+`live/start.mjs` decides whether the reviewer starts differently, without a model. It runs the production code of the base and of the pull request with a stand-in for Claude Code, and compares what the stand-in gets. So a new layout of a schema starts nothing. If the base cannot be read this way, the lane runs. The comparison does not see:
 
 - the other files that the reviewer can read, such as the diff, the policy text and the organization rules;
 - how the sections of a repository get into the prompt, because no case has such a file;
