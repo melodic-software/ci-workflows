@@ -46,7 +46,6 @@ const entryAt = (file: string) => fs.lstatSync(file, { throwIfNoEntry: false });
 function createFile(file: string, content: string): void {
   const parent = path.dirname(file);
   if (entryAt(parent) === undefined) fs.mkdirSync(parent);
-  // Why: a branch can make the folder a link to a place outside the checkout.
   if (!entryAt(parent)?.isDirectory()) return;
   fs.writeFileSync(file, content, { flag: "wx" });
 }
@@ -56,7 +55,6 @@ function readRegularFile(file: string): string | undefined {
   return fs.readFileSync(file, "utf8");
 }
 
-// Why: a placeholder is never a folder, so files that the agent puts into a new folder stay visible to Git.
 const excludeLines = (name: string) =>
   PROTECTED_FOLDERS.has(name) ? `/${name}\n!/${name}/\n` : `/${name}\n`;
 
@@ -78,7 +76,6 @@ function hideFromGit(checkout: string, names: readonly string[]): () => void {
   };
 }
 
-// Why: the sandbox leaves its placeholders behind when Claude Code is killed.
 function removePlaceholders(checkout: string, names: readonly string[]): void {
   for (const name of names) {
     const file = path.join(checkout, name);
@@ -86,7 +83,6 @@ function removePlaceholders(checkout: string, names: readonly string[]): void {
   }
 }
 
-// Why: the sandbox mounts an unreadable device over each protected path that is missing. Tools that read the whole checkout then fail on those that look like files they check, and `git add` stops at the first device.
 export function prepareProtectedPaths(
   invocation: AgentInvocation,
   sandboxEnabled: boolean,
