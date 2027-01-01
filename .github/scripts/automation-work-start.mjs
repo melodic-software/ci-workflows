@@ -4,7 +4,6 @@ import { setInProgressStatus, setTodoStatus } from "./issue-status.mjs";
 
 const LANES_APP_LOGIN = "melodic-automation-lanes[bot]";
 
-// Why: in an `assigned` issue event, `actor` is the assigned account and `assigner` made the assignment.
 async function readOwnAssignees({ github, context, issueNumber }) {
   const request = { ...context.repo, issue_number: issueNumber };
   const { data: issue } = await github.rest.issues.get(request);
@@ -33,7 +32,6 @@ async function removeOwnAssignments(options) {
       issue_number: issueNumber,
       assignees,
     });
-    // Why: GitHub ignores a removal it does not allow and still answers with success.
     const left = assignees.filter((login) => data.assignees.some((a) => a.login === login));
     if (left.length > 0) {
       core.warning(`GitHub did not unassign ${left.join(", ")} from issue #${issueNumber}.`);

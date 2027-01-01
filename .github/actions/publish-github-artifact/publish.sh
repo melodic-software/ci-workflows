@@ -73,7 +73,6 @@ case "$kind" in
         echo "publish-github-artifact: ARTIFACT_UNASSOCIATED excludes ARTIFACT_COMMIT" >&2
         exit 2
       fi
-      # Why: gh pr-artifact takes the head commit unless the empty value is explicit.
       cmd+=(--commit "")
     elif [[ -n "$commit" ]]; then
       cmd+=(--commit "$commit")

@@ -36,6 +36,13 @@ test("a rate limit or older checkpoint cannot resume a newer max-turns failure",
   }
 });
 
+test("a failure of unknown time still counts after the build label is added again", () => {
+  const labelEvents = { nodes: [{ createdAt: until, label: { name: "run:implement" } }] };
+  assert.equal(parseLatestFailureMarker([exhausted], { labelEvents })?.failureClass, "max-turns");
+  const older = { ...exhausted, createdAt: "2026-10-05T14:00:00Z" };
+  assert.equal(parseLatestFailureMarker([older], { labelEvents }), null);
+});
+
 test("a max-turns checkpoint resumes after its cooldown", () => {
   const before = evaluate([exhausted, checkpoint], deadline - 1);
   assert.match(before.reason, /cooldown/u);

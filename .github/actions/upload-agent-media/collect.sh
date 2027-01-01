@@ -6,7 +6,6 @@ source_dir=.automation-context/media
 limit_mib="${MEDIA_LIMIT_MIB:-50}"
 
 [[ -d $source_dir ]] || exit 0
-# Why: the upload runs outside the agent's sandbox, so a link could publish a file that the agent itself cannot read.
 if [[ -L .automation-context || -L $source_dir ]]; then
   echo "::warning::The agent's media folder is a link, so nothing is uploaded." >&2
   exit 0
@@ -24,7 +23,6 @@ cp --no-dereference --parents -- "${files[@]}" "$target/"
 kept=()
 for file in "${files[@]}"; do
   signature="$(head -c 12 -- "$target/$file" | od -An -v -tx1 | tr -d ' \n')"
-  # Why: one name with such a character makes upload-artifact refuse the whole upload.
   if [[ $file != *[$'":<>|*?\r\n']* && $signature =~ ^(89504e470d0a1a0a|ffd8ff|1a45dfa3|.{8}66747970) ]]; then
     kept+=("$target/$file")
   else

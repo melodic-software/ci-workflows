@@ -27,7 +27,6 @@ function parseMarker(text) {
 export const latestBuildLabelEvent = (labelEvents) =>
   (labelEvents ?? []).findLast((event) => event?.label?.name === RUN_IMPLEMENT_LABEL);
 
-// Why: adding the build label starts a new series of attempts. An unknown time keeps a failure counted.
 export function commentsSinceBuildLabel(comments, labelEvents) {
   const order = latestBuildLabelEvent(labelEvents);
   const addedAt = Date.parse(order?.createdAt ?? order?.created_at);
