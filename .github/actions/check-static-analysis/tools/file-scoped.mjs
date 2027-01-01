@@ -7,7 +7,7 @@ import { globMatchesPath } from "#automation-core/runtime";
 import { STATIC_ANALYSIS_TOOL_REGISTRY } from "#automation-core/types";
 
 import { judgeWithOwnAndBaseConfig } from "./base-config.mjs";
-import { repoPrefix, withBaseContentInPlace } from "./git-snapshots.mjs";
+import { repoPrefix, withBaseContent } from "./git-snapshots.mjs";
 
 export const leavesOut = ({ glob, rule }, { file, code }) =>
   (rule === undefined || rule === code) && globMatchesPath(glob, file);
@@ -70,10 +70,10 @@ function explainFullScan(params) {
 
 function scanChangedFilesOnBase({ rootDir, snapshot, filePattern, scanDir }) {
   const { diffBaseRef, renames } = snapshot;
-  const changedFiles = collectChangedMatching(rootDir, snapshot, filePattern);
-  if (!changedFiles || !diffBaseRef) return undefined;
-  return withBaseContentInPlace(rootDir, diffBaseRef, changedFiles, renames, (staged, pathOf) =>
-    staged.length > 0 ? scanDir(rootDir, staged, { ref: diffBaseRef, pathOf }) : [],
+  const files = collectChangedMatching(rootDir, snapshot, filePattern);
+  if (!files || !diffBaseRef) return undefined;
+  return withBaseContent(rootDir, diffBaseRef, { files, renames }, (copyDir, staged, pathOf) =>
+    scanDir(copyDir, staged, { ref: diffBaseRef, pathOf }),
   );
 }
 

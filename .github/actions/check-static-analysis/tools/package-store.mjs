@@ -32,7 +32,7 @@ function hashStage(stageDir, env, options) {
     .digest("hex");
 }
 
-function removeUnused(store, now) {
+export function removeUnused(store, now) {
   for (const name of fs.readdirSync(store)) {
     const entry = path.join(store, name);
     const usedAt = fs.statSync(entry, { throwIfNoEntry: false })?.mtimeMs ?? now;

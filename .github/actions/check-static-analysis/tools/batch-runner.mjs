@@ -14,6 +14,7 @@ import {
 } from "./batch-settings.mjs";
 import { createRepoSnapshot } from "./git-snapshots.mjs";
 import { readSkippedFolders } from "./skipped-folders.mjs";
+import { removeAbandonedFolders } from "./temporary-folders.mjs";
 import {
   ACTION_DIR,
   buildExecutionErrorResult,
@@ -27,6 +28,7 @@ const TOOL_WORKER_PATH = fileURLToPath(new URL("./tool-worker.mjs", import.meta.
 function prepareBatchContext(opts) {
   const rootDir = path.resolve(opts.rootDir || process.cwd());
   const env = opts.env || process.env;
+  removeAbandonedFolders();
   const enabledTools = resolveActiveStaticAnalysisTools(opts.tools, {
     rootDir,
     configPath: opts.configPath,
