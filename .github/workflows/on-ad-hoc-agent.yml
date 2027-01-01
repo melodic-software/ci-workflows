@@ -103,6 +103,76 @@ jobs:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
+  collect-harness-problems:
+    name: Collect Harness Problems
+    needs: run-ad-hoc-agent
+    if: ${{ !cancelled() && needs.run-ad-hoc-agent.result != 'skipped' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    continue-on-error: true
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      problems: ${{ steps.collect.outputs.problems }}
+      settings: ${{ steps.config.outputs.harness-problem-issues }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve repository automation configuration
+        id: config
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: resolve-config
+          stage: ad-hoc
+          config-path: automation.json
+          write-summary: "false"
+
+      - name: Download the reports of the agent
+        if: ${{ steps.config.outputs.harness-problem-issues != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: automation-harness-problems-*.json
+          path: ${{ runner.temp }}/harness-problems
+          merge-multiple: true
+
+      - name: List each affected subject once
+        id: collect
+        if: ${{ steps.config.outputs.harness-problem-issues != '' }}
+        uses: $/.github/actions/collect-harness-problems
+        with:
+          reports-dir: ${{ runner.temp }}/harness-problems
+
+  report-harness-problem:
+    name: Report Harness Problem
+    needs: collect-harness-problems
+    if: ${{ !cancelled() && needs.collect-harness-problems.outputs.problems != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        problem: ${{ fromJSON(needs.collect-harness-problems.outputs.problems) }}
+    concurrency:
+      group: report-harness-problem
+      cancel-in-progress: false
+      queue: max
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    continue-on-error: true
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - name: Record the report and open an issue once it recurs
+        uses: $/.github/actions/report-harness-problem
+        with:
+          problem: ${{ toJSON(matrix.problem) }}
+          settings: ${{ needs.collect-harness-problems.outputs.settings }}
+
   report-unpublished:
     name: Report Unpublished Run
     needs: run-ad-hoc-agent

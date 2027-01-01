@@ -47,14 +47,17 @@ test("batch helpers validate steps, build child context, and merge non-result ou
       command: "resolve-config",
       outputs: { "result-json": "{}", model: "claude-opus" },
       summaryMarkdown: "### A",
+      logText: "a - PASS",
     },
     {
       id: "b",
       command: "resolve-prompt",
       outputs: { "result-json": "{}", model: "claude-sonnet", "resolved-prompt-file": "/p.md" },
       summaryMarkdown: "",
+      logText: "b - PASS",
     },
   ]);
+  assert.equal(finalized.logText, "a - PASS\nb - PASS");
   assert.equal(finalized.outputs.model, "claude-sonnet");
   assert.equal(finalized.outputs["a-model"], "claude-opus");
   assert.equal(finalized.outputs["b-model"], "claude-sonnet");

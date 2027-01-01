@@ -38,15 +38,16 @@ The last job of [`ad-hoc-agent.yml`](.github/workflows/ad-hoc-agent.yml), `Repor
 | Outcome | Meaning | Color |
 | --- | --- | --- |
 | `changes-proposed` | A pull request is open and every check passed. | green |
-| `changes-unverified` | A draft is open, but a check failed or was not run. The text of the draft names it first. | green, with a warning |
-| `changes-unfinished` | A draft is open, but the agent stopped early or left work open. | red |
+| `changes-unverified` | A draft is open, but a check failed or was not run, or the agent names work that is left. The text of the draft says so first. | green, with a warning |
+| `changes-unfinished` | A draft is open, but the agent was stopped early or wrote no valid report. | red |
 | `clean` | The agent found nothing to change. | green |
 | `findings-reported` | The agent reports findings and no change. | green; red in `draft-pr` and `pr` |
 | `skipped` | The agent skipped the task, automation is switched off, the CI budget pauses a schedule, or a finished change was not published because the token broker is off. | green; red in `draft-pr` and `pr` when the agent skipped or the change was not published |
 | `refused` | The run ended before the agent started. The summary names the reason and the fix. | red; green for a schedule at its limit of open pull requests or with the agent or its provider turned off |
 | `failed` | Nothing was published, or its publication failed. | red |
 
-- Mode `draft-pr` publishes every change, whatever the checks say and also when the agent stopped early or wrote no valid report. Only a patch with a secret, a path of one machine or a forbidden path, or a broken sandbox rule, stops it. The patch is scanned before it is stored; if the scan finds something or cannot run, the patch is not stored either. The run summary names the commands that fetch a stored patch and apply it.
+- The page of a run has one summary, which `Report Outcome` writes: the title of the change when a pull request is open, one sentence on the result with the link to the pull request or the report, the open points, the environment problems in full, and the report to unfold. Another job writes a summary only when it stopped something, with the reason.
+- Mode `draft-pr` publishes every change, whatever the checks say and also when the agent stopped early or wrote no valid report. Only a patch with a secret, a path of one machine or a forbidden path, or a broken sandbox rule, stops it. The patch is scanned before it is stored; if the scan finds something or cannot run, the patch is not stored either. If nothing was pushed, the run summary names the commands that fetch a stored patch and apply it.
 - Mode `pr` opens a pull request only when the task is finished and every check passed.
 
 ## Set up security triage

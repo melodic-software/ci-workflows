@@ -8,6 +8,7 @@ export {
   HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
   type HarnessProblemInput,
   isHarnessProblemInput,
+  MAX_ENVIRONMENT_PROBLEM_CHARS,
   MAX_TELEMETRY_HARNESS_PROBLEM_LEN,
   MAX_TELEMETRY_HARNESS_PROBLEMS,
   parseHarnessProblemJsonlLine,

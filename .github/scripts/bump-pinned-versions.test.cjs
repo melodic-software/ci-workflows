@@ -57,7 +57,7 @@ const FAILURE_STEP = "Open, update or close the bump failure issue";
 const GROUPS_STEP = "Open, update or close the issue of each group outside its line";
 const FINISH_STEP = "Publish the bumps and report the run";
 
-test("a caller passes options-json, optional environment, and optional App secrets, and grants no more than three scopes", () => {
+test("a caller passes options-json, optional environment, and optional App secrets, and grants no more than four scopes", () => {
   const { inputs, secrets } = workflow.on.workflow_call;
   assert.deepEqual(Object.keys(inputs), ["options-json", "environment"]);
   assert.equal(inputs.environment.default, "");
@@ -72,7 +72,11 @@ test("a caller passes options-json, optional environment, and optional App secre
     assert.equal(spec.required, false);
   }
   assert.deepEqual(workflow.permissions, {});
-  assert.deepEqual(bump.permissions, { contents: "read", "pull-requests": "read" });
+  assert.deepEqual(bump.permissions, {
+    contents: "read",
+    "id-token": "write",
+    "pull-requests": "read",
+  });
   assert.deepEqual(report.permissions, { issues: "write" });
 });
 
@@ -111,8 +115,10 @@ test("the App token reaches only the calling repository, resolves per-App creden
       { MELODIC_PRIVATE_KEY: "melodic-key" },
       { PLUGIN_RELEASE_APP_CLIENT_ID: "unrelated-release-id" },
     ),
-    { clientId: "Iv23liB36cN0ipXYShXh", privateKey: "melodic-key" },
+    { clientId: "Iv23liB36cN0ipXYShXh", privateKey: "" },
+    "the melodic-ai App signs in without a key, also while a caller still passes one",
   );
+  assert.deepEqual(resolveToken({}), { clientId: "Iv23liB36cN0ipXYShXh", privateKey: "" });
   assert.deepEqual(
     resolveToken(
       { PLUGIN_RELEASE_APP_PRIVATE_KEY: "release-key" },
@@ -325,6 +331,35 @@ test("issues outside the line are touched only after a full run that got through
   assert.match(groups.if, /cancelled\(\)/u);
   for (const name of ["outside-line", "unfinished-groups", "output-mode"])
     assert.equal(groups.with[name], `\${{ needs.bump.outputs.${name} }}`);
+});
+
+test("no process of the engine step can request an OIDC token or change the environment of a later step", () => {
+  const engineStep = readYaml("actions/bump-versions/action.yml").runs.steps.find(
+    (candidate) => candidate.id === "run",
+  );
+  const folder = makeTemporaryDirectory("bump-engine-");
+  const findHolders = [
+    "pid=$$",
+    "while ((pid > 1)); do",
+    '  if grep -qa withheld-marker "/proc/$pid/environ"; then echo "holder=$pid" >>"$GITHUB_OUTPUT"; fi',
+    '  if ((pid == TOP)); then echo "reached=top" >>"$GITHUB_OUTPUT"; exit 0; fi',
+    `  pid="$(awk '{ print $4 }' "/proc/$pid/stat")"`,
+    "done",
+  ].join("\n");
+  fs.writeFileSync(path.join(folder, "run.sh"), findHolders);
+  const holders = (command) => {
+    fs.writeFileSync(path.join(folder, "step.sh"), command);
+    return runBash(["-e", path.join(folder, "step.sh")], {
+      ACTIONS_ID_TOKEN_REQUEST_TOKEN: "withheld-marker",
+      ACTIONS_ID_TOKEN_REQUEST_URL: "withheld-marker",
+      GITHUB_ENV: "withheld-marker",
+      GITHUB_PATH: "withheld-marker",
+      GITHUB_ACTION_PATH: folder,
+      TOP: String(process.pid),
+    }).outputs;
+  };
+  assert.deepEqual(holders(engineStep.run), { reached: "top" });
+  assert.notEqual(holders('bash "$GITHUB_ACTION_PATH/run.sh"').holder, undefined);
 });
 
 test("output-mode applies only to report-outside-line while broken-run failure alerts always remain issues", () => {

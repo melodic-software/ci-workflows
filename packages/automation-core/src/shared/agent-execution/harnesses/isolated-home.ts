@@ -15,7 +15,8 @@ import {
 import { assertSafeSyncOutPath, writeIsolatedOutputFile } from "../security.ts";
 import { removeFolder } from "./remove-folder.ts";
 
-export const MISSING_COMMAND_VARIABLES: Readonly<Record<string, string>> = Object.freeze({
+export const SHELL_VARIABLES: Readonly<Record<string, string>> = Object.freeze({
+  CI: "true",
   npm_config_yes: "false",
 });
 
@@ -65,15 +66,40 @@ export function assertSafeExtraEnv(extraEnv: Readonly<Record<string, string>> | 
   }
 }
 
-function shareGhExtensions(dataHomes: readonly string[]): void {
-  const toolsDir = (process.env.AUTOMATION_CHECK_TOOLS_DIR ?? "").trim();
+function shareGhExtensions(toolsDir: string, dataHomes: readonly string[]): void {
   const extensions = path.join(toolsDir, "share", "gh", "extensions");
-  if (!path.isAbsolute(toolsDir) || !fs.existsSync(extensions)) return;
+  if (!fs.existsSync(extensions)) return;
   for (const dataHome of dataHomes) {
     const ghData = path.join(dataHome, "gh");
     fs.mkdirSync(ghData, { recursive: true, mode: 0o700 });
     fs.symlinkSync(extensions, path.join(ghData, "extensions"), "dir");
   }
+}
+
+function copyFolders(source: string, target: string): void {
+  if (!fs.existsSync(source)) return;
+  fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+  for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    fs.cpSync(path.join(source, entry.name), path.join(target, entry.name), {
+      recursive: true,
+      verbatimSymlinks: true,
+    });
+  }
+}
+
+function copyUvDownloads(toolsDir: string, homeDir: string, xdgDataHome: string): void {
+  const uvData = path.join(homeDir, ".local", "share", "uv");
+  copyFolders(path.join(toolsDir, "share", "uv", "python"), path.join(uvData, "python"));
+  copyFolders(path.join(toolsDir, "home", ".cache", "uv"), path.join(homeDir, ".cache", "uv"));
+  if (fs.existsSync(uvData)) fs.symlinkSync(uvData, path.join(xdgDataHome, "uv"), "dir");
+}
+
+function shareCheckTools(homeDir: string, xdgDataHome: string): void {
+  const toolsDir = (process.env.AUTOMATION_CHECK_TOOLS_DIR ?? "").trim();
+  if (!path.isAbsolute(toolsDir)) return;
+  shareGhExtensions(toolsDir, [xdgDataHome, path.join(homeDir, ".local", "share")]);
+  copyUvDownloads(toolsDir, homeDir, xdgDataHome);
 }
 
 function removeOwnFiles(rootDir: string, ownFiles: readonly string[]): number {
@@ -116,7 +142,7 @@ export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayo
   for (const dir of [homeDir, xdgConfigHome, xdgDataHome]) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
-  shareGhExtensions([xdgDataHome, path.join(homeDir, ".local", "share")]);
+  shareCheckTools(homeDir, xdgDataHome);
 
   const createdFiles: string[] = [];
 
@@ -194,7 +220,7 @@ export function buildIsolatedDriverEnv(params: {
   env.XDG_CONFIG_HOME = params.layout.xdgConfigHome;
   env.XDG_DATA_HOME = params.layout.xdgDataHome;
   env.TRACEPARENT = params.invocation.traceparent;
-  Object.assign(env, MISSING_COMMAND_VARIABLES);
+  Object.assign(env, SHELL_VARIABLES);
 
   applyCredentialToEnv(env, params.invocation.credential);
   Object.assign(env, params.driverVars);

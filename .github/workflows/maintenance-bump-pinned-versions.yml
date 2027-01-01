@@ -26,6 +26,7 @@ jobs:
     if: ${{ github.ref == 'refs/heads/main' && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     permissions:
       contents: read
+      id-token: write
       pull-requests: read
       issues: write
     uses: $/.github/workflows/bump-pinned-versions.yml

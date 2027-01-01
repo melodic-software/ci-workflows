@@ -146,9 +146,6 @@ outputs:
   tsc:
     description: Effective boolean toggle (`true` or `false`) for `check-tsc`.
     value: ${{ steps.resolve.outputs.tsc }}
-  pyright:
-    description: Effective boolean toggle (`true` or `false`) for `pyright`.
-    value: ${{ steps.resolve.outputs.pyright }}
   shfmt:
     description: Effective boolean toggle (`true` or `false`) for `shfmt`.
     value: ${{ steps.resolve.outputs.shfmt }}

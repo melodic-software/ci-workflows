@@ -140,7 +140,7 @@ test("_execute-agent.yml uploads each Claude leg's stream-json transcript sealed
   assert.ok(order.indexOf("normalize") < order.indexOf("Upload sealed transcript"));
 });
 
-test("_execute-agent.yml defaults soft-fail to false, warns and exits 0 when soft-fail is true or a limit is allowed, and exits 1 with ::error:: otherwise", async () => {
+test("_execute-agent.yml defaults soft-fail to false, warns and exits 0 when soft-fail is true or a provider that is down is allowed, and exits 1 with ::error:: otherwise", async () => {
   const optsStep = steps.find((s) => s.id === "opts");
   assert.ok(optsStep, "opts step exists");
   const defaults = JSON.parse(optsStep.with["defaults-json"]);
@@ -183,18 +183,18 @@ test("_execute-agent.yml defaults soft-fail to false, warns and exits 0 when sof
   );
   assert.doesNotMatch(advisory.stdout + advisory.stderr, /::error::/u);
 
-  const { LIMIT_FAILURE_CLASSES } = await import("#automation-core/types");
-  for (const limit of LIMIT_FAILURE_CLASSES) {
-    const refused = runFailStep("limit", limit);
+  const { DOWN_FAILURE_CLASSES } = await import("#automation-core/types");
+  for (const limit of DOWN_FAILURE_CLASSES) {
+    const refused = runFailStep("down", limit);
     assert.equal(refused.status, 0, limit);
-    assert.match(refused.stdout, /^::warning::.* The review waits for quota\.$/mu);
+    assert.match(refused.stdout, /^::warning::.* The review starts again later\.$/mu);
     assert.equal(runFailStep("false", limit).status, 1, limit);
   }
-  for (const other of ["auth", "shell-failed", "timeout", "overloaded", "schema-invalid", ""]) {
-    assert.equal(runFailStep("limit", other).status, 1, other);
+  for (const other of ["shell-failed", "timeout", "schema-invalid", "no-outcome", "unknown", ""]) {
+    assert.equal(runFailStep("down", other).status, 1, other);
   }
 
-  for (const nonSoftValue of ["false", "", "yes", "limit", undefined]) {
+  for (const nonSoftValue of ["false", "", "yes", "down", undefined]) {
     const enforcing = runFailStep(nonSoftValue);
     assert.equal(enforcing.status, 1, `expected exit 1 for SOFT_FAIL=${String(nonSoftValue)}`);
     assert.match(

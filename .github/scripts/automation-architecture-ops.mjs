@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
+import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
+
 const MAX_ISSUE_PAGES = 3;
 
 function architectureIssue(item, state) {
@@ -16,6 +18,7 @@ function architectureIssue(item, state) {
     state: item.state || state,
     body: typeof item.body === "string" ? item.body : "",
     labels,
+    authorTrusted: isTrustedAutomationBotComment(item),
   };
 }
 

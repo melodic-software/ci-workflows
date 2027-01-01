@@ -8,10 +8,6 @@ export {
   PROVIDER_CREDENTIAL_ENV,
   resolveModelLevelForAdapter,
 } from "./catalog.ts";
-export {
-  parseCodeqlChecksConfig,
-  parsePrContractChecksConfig,
-} from "./codeql-pr-contract-parsers.ts";
 export { parseConventionsConfig } from "./conventions-parser.ts";
 export {
   CONFIG_DISCOVERY_PATHS,
@@ -44,12 +40,18 @@ export {
   resolveSemanticClassifierConfig,
   resolveSemanticClassifierMode,
 } from "./policy-cascade-parsers.ts";
+export { parsePrContractChecksConfig } from "./pr-contract-parsers.ts";
 export {
   promptOverridePath,
   SECTIONED_PROMPT_STAGES,
   type SectionedPromptStage,
   stagedPromptPath,
 } from "./prompt-files.ts";
+export {
+  DEFAULT_REVIEW_POLICY,
+  REVIEW_POLICY_NAMES,
+  REVIEW_POLICY_RANGES,
+} from "./review-policy.ts";
 export { activeKillSwitch } from "./routing-policy.ts";
 export { WORKFLOW_POLICY_MODES } from "./run-checks-parsers.ts";
 export {
@@ -91,8 +93,6 @@ export type {
   ArchitectureScanningConfig,
   AuthMode,
   CapabilityGrantPolicy,
-  CodeqlChecksConfig,
-  CodeqlLanguage,
   CommentPolicyConventionsConfig,
   CommentPolicyDocScope,
   CommentPolicyLintMode,
@@ -114,6 +114,7 @@ export type {
   ProviderId,
   Rejection,
   ResolvedAutomationConfig,
+  ReviewPolicy,
   SecretProvider,
   SemanticClassifierConfig,
   SemanticClassifierMode,

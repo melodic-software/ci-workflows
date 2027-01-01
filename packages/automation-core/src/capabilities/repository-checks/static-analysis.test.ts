@@ -136,12 +136,12 @@ test("the golangci code names the rule inside a linter that has several", () => 
     JSON.stringify({
       Issues: [
         { FromLinter: "staticcheck", Text: "SA1019: x is deprecated" },
-        { FromLinter: "gocyclo", Text: "cyclomatic complexity 17 is high" },
+        { FromLinter: "gocognit", Text: "cognitive complexity 17 is high" },
         { FromLinter: "errcheck", Text: "Error return value is not checked" },
       ],
     }),
   ).map(({ code }) => code);
-  assert.deepEqual(codes, ["staticcheck/SA1019", "gocyclo", "errcheck"]);
+  assert.deepEqual(codes, ["staticcheck/SA1019", "gocognit", "errcheck"]);
 });
 
 test("the knip parser keeps every category knip reports, including unknown ones", () => {

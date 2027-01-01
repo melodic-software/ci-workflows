@@ -315,6 +315,12 @@ jobs:
           config-path: ${{ steps.opts.outputs.config-path }}
           write-summary: "false"
           options-json: '{"payload-json":"[{\"id\":\"code\",\"command\":\"resolve-config\",\"stage\":\"code-review\"},{\"id\":\"sec\",\"command\":\"resolve-config\",\"stage\":\"security-review\"},{\"id\":\"spec\",\"command\":\"resolve-config\",\"stage\":\"spec-verify\"},{\"id\":\"merge\",\"command\":\"resolve-config\",\"stage\":\"pull-request-merging\"},{\"id\":\"classifier\",\"command\":\"resolve-config\",\"stage\":\"merge-risk-classifier\"}]"}'
+      - name: Show review limits that differ from the default
+        if: ${{ steps.trigger.outputs.proceed != 'false' }}
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: report-review-policy
+          config-path: ${{ steps.opts.outputs.config-path }}
       - name: Check configured switches and credentials
         id: cred
         if: ${{ steps.trigger.outputs.proceed != 'false' }}

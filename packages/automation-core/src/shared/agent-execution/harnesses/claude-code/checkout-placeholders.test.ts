@@ -10,6 +10,7 @@ import { HARNESS_DRIVERS } from "../../index.ts";
 import { prepareProtectedPaths } from "./checkout-placeholders.ts";
 
 const MCP_FILE = ".mcp.json";
+const SUBMODULES_FILE = ".gitmodules";
 
 const shellInvocation = (workingDir: string) =>
   makeInvocation({
@@ -32,7 +33,7 @@ function withCheckout(check: (checkout: string, git: (...args: string[]) => stri
   }
 }
 
-test("a shell agent finds readable JSON where the sandbox protects a missing file, and none stays behind", () => {
+test("a shell agent finds a readable file where the sandbox protects a missing file, and none stays behind", () => {
   withCheckout((checkout, git) => {
     const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
       invocation: shellInvocation(checkout),
@@ -43,10 +44,14 @@ test("a shell agent finds readable JSON where the sandbox protects a missing fil
     for (const name of [MCP_FILE, ".claude/settings.json", ".claude/settings.local.json"]) {
       assert.deepEqual(JSON.parse(fs.readFileSync(path.join(checkout, name), "utf8")), {}, name);
     }
+    assert.equal(fs.readFileSync(path.join(checkout, SUBMODULES_FILE), "utf8"), "");
+    assert.equal(git("submodule", "status"), "");
     assert.equal(git("status", "--short"), "");
     restoreCheckout?.();
     prepared.cleanup();
-    assert.equal(fs.existsSync(path.join(checkout, MCP_FILE)), false);
+    for (const name of [MCP_FILE, SUBMODULES_FILE]) {
+      assert.equal(fs.existsSync(path.join(checkout, name)), false, name);
+    }
   });
 });
 

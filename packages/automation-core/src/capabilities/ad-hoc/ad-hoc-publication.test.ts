@@ -92,7 +92,7 @@ const DRAFTS: readonly [string, Partial<EvaluateAdHocResultInput>, string, strin
   [
     "work that is left",
     { rawOutput: { ...REPORT, remaining_work: ["The test of the empty key."] } },
-    "changes-unfinished",
+    "changes-unverified",
     "Checks: passed\n\n## Not finished\n\n- Left to do: The test of the empty key.",
   ],
   [
@@ -112,6 +112,12 @@ const DRAFTS: readonly [string, Partial<EvaluateAdHocResultInput>, string, strin
     { agentOutcome: "failure", failureClass: "timeout", rawOutput: null },
     "changes-unfinished",
     "## Not finished\n\n- The agent stopped at its time limit.",
+  ],
+  [
+    "the limit of subagents",
+    { agentOutcome: "failure", failureClass: "subagent-limit", maxSubagents: 30, rawOutput: null },
+    "changes-unfinished",
+    "## Not finished\n\n- The agent was stopped by its limit of 30 subagents, the setting `execution.harnessSettings.claude-code.maxSubagents` of `automation.json`.",
   ],
   [
     "an agent that broke off",

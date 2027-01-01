@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   buildSealedDisclosuresPayload,
+  computeProposalFingerprint,
   dropSecurityDisclosures,
   extractTelemetryHotspots,
   normalizeArchitectureScanOutput,
@@ -150,6 +151,7 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
         state: "open",
         title: "[Architecture] Consolidate workflow retry helper",
         body: "Existing tracker issue",
+        authorTrusted: true,
       },
     ],
     maxOpenIssues: 2,
@@ -213,6 +215,38 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
   assert.equal(unrelatedFiltered.openIssueCount, 0);
   assert.equal(unrelatedFiltered.issueSlotsAvailable, 2);
   assert.equal(unrelatedFiltered.accepted.length, 1);
+});
+
+test("only the marker of a trusted author makes an issue an earlier proposal", () => {
+  const candidate = {
+    title: "Consolidate helper A",
+    summary: "Unify helper modules.",
+    rationale: "Reduces duplication.",
+    targetPaths: ["src/helper.ts"],
+    evidence: ["src/helper.ts:5"],
+    acceptanceCriteria: ["Single helper."],
+    category: "duplication",
+    securitySensitive: false,
+  } as const;
+  const planWith = (authorTrusted: boolean) =>
+    planArchitectureProposals({
+      candidates: [candidate],
+      existingIssues: [
+        {
+          number: 7,
+          state: "open",
+          title: "[Architecture] Something else",
+          body: `<!-- automation-scan-architecture -->\n<!-- automation-arch-fp:${computeProposalFingerprint(candidate)} -->`,
+          authorTrusted,
+        },
+      ],
+    });
+  const own = planWith(true);
+  assert.equal(own.openIssueCount, 1);
+  assert.deepEqual(own.skippedDuplicates, [candidate.title]);
+  const foreign = planWith(false);
+  assert.equal(foreign.openIssueCount, 0);
+  assert.equal(foreign.accepted.length, 1);
 });
 
 test("dropSecurityDisclosures judges the out-of-scope list", () => {

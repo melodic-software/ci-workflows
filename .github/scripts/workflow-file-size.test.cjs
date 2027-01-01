@@ -24,8 +24,6 @@ const TEST_OR_HARNESS_RE =
   /(?:\.(?:test|spec)\.[a-z0-9]+|(?:^|-)test-helpers\.sh|-(?:harness|fixtures)\.[cm]?[jt]s)$/iu;
 
 const LEGACY_SCRIPT_LINE_LIMITS = Object.freeze({
-  ".github/actions/_review-verdict/verdict-schema.mjs": 456,
-  ".github/actions/_review-verdict/verify-verdict.mjs": 905,
   ".github/actions/automerge-dependabot/fleet.cjs": 565,
   ".github/actions/automerge-dependabot/gate.cjs": 530,
   ".github/actions/check-graphql-operations/check.cjs": 679,
@@ -39,7 +37,6 @@ const LEGACY_SCRIPT_LINE_LIMITS = Object.freeze({
   ".github/actions/repin-actions-lock/official-tags.cjs": 560,
   ".github/actions/repin-actions-lock/relock.sh": 515,
   ".github/actions/report-lane-outcome/classify.cjs": 478,
-  ".github/actions/resolve-codeql-scan/resolve.mjs": 836,
   ".github/actions/resolve-pr-review-trigger/resolve.mjs": 440,
   ".github/actions/resolve-zizmor-config/merge-config.mjs": 465,
   ".github/actions/run-ad-hoc-agent-ops/publish.mjs": 515,

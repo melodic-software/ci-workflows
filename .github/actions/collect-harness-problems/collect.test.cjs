@@ -17,23 +17,31 @@ function collect(t, files) {
     fs.writeFileSync(path.join(dir, name), JSON.stringify(reports));
   }
   const outputs = {};
-  const warnings = [];
+  const logged = [];
   const core = {
     setOutput: (name, value) => Object.assign(outputs, { [name]: value }),
-    warning: (text) => warnings.push(text),
+    info: (text) => logged.push(text),
   };
   run({ core, env: { REPORTS_DIR: dir } });
-  return { problems: JSON.parse(outputs.problems), warnings };
+  return { problems: JSON.parse(outputs.problems), logged };
 }
 
 test("lists a fingerprint of several stages once and ignores a malformed one", (t) => {
   const other = { ...PROBLEM, fingerprint: "fedcba9876543210" };
-  const { problems, warnings } = collect(t, {
+  const { problems, logged } = collect(t, {
     "a.json": [PROBLEM],
     "b.json": [{ ...PROBLEM, stage: "security-review" }, other, { fingerprint: "../x" }],
   });
   assert.deepEqual(problems, [PROBLEM, other]);
-  assert.deepEqual(warnings, []);
+  assert.deepEqual(logged, []);
+});
+
+test("a run without a report has no problem to list", () => {
+  const outputs = {};
+  const core = { setOutput: (name, value) => Object.assign(outputs, { [name]: value }) };
+  const missing = path.join(os.tmpdir(), "harness-problem-reports-missing");
+  run({ core, env: { REPORTS_DIR: missing } });
+  assert.deepEqual(outputs, { problems: "" });
 });
 
 test("a stage with many problems leaves room for the other stages and says what it dropped", (t) => {
@@ -42,7 +50,7 @@ test("a stage with many problems leaves room for the other stages and says what 
       fingerprint: `${stage}${index}`.padStart(16, "0"),
       stage,
     }));
-  const { problems, warnings } = collect(t, {
+  const { problems, logged } = collect(t, {
     "a.json": reportsOf("a", 7),
     "b.json": reportsOf("b", 2),
   });
@@ -50,5 +58,5 @@ test("a stage with many problems leaves room for the other stages and says what 
     problems.map(({ stage }) => stage),
     ["a", "b", "a", "b", "a"],
   );
-  assert.match(warnings.join(), /5 of 9/u);
+  assert.match(logged.join(), /5 of 9/u);
 });

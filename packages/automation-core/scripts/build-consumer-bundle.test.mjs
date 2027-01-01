@@ -106,6 +106,7 @@ test("flat layout with manifest builds minimal default ESM+DTS bundle, executes 
     });
     assert.ok(contracts.modules.has("configuration/index.js"));
     assert.ok(contracts.modules.has("configuration/index.d.ts"));
+    assert.ok(contracts.modules.has("configuration/review-policy.json"));
     assert.ok(contracts.modules.has("kernel/index.js"));
     assert.ok(contracts.modules.has("kernel/index.d.ts"));
     assert.equal(contracts.modules.has("runtime/retry-policy.js"), false);

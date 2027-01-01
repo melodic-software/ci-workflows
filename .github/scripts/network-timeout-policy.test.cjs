@@ -181,13 +181,10 @@ test("every shared-installer consumer caches its verified release asset", () => 
 });
 
 test("OSV native release downloads are bounded", () => {
-  const workflow = read(".github/workflows/pr-scan-dependencies.yml");
-  const install = read(".github/actions/osv-scanner/install.sh");
-  assert.match(workflow, /uses: \$\/\.github\/actions\/osv-scanner/u);
+  const install = read(".github/actions/check-static-analysis/install-osv.sh");
   assert.equal(occurrences(install, /--connect-timeout 10 --max-time 180/gu), 1);
-  assert.equal(occurrences(install, /--retry 8 --retry-all-errors --retry-max-time 360/gu), 1);
+  assert.equal(occurrences(install, /--retry 5 --retry-all-errors --retry-max-time 240/gu), 1);
   assert.match(install, /download\(\)[\s\S]*?curl --fail/u);
-  assert.doesNotMatch(workflow, /\bdocker\s+(?:run|pull|image|buildx)\b/iu);
   assert.doesNotMatch(install, /\bdocker\s+(?:run|pull|image|buildx)\b/iu);
 });
 

@@ -25,7 +25,7 @@ export const COMMAND_MODULE_SPECS = buildModuleIndex([
   [
     "./commands/config.ts",
     "CONFIG_COMMANDS",
-    ["resolve-config", "resolve-prompt", "plan-stage-dag"],
+    ["resolve-config", "resolve-prompt", "plan-stage-dag", "report-review-policy"],
   ],
   ["./commands/pr-diff.ts", "PR_DIFF_COMMANDS", ["select-diff-paths", "partition-pr-diff"]],
   [

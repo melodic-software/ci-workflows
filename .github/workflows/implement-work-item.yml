@@ -428,6 +428,15 @@ jobs:
           traceparent: ${{ needs.select-work-slot.outputs.traceparent }}
           options-json: ${{ format('{{"slot-id":{0},"required-sections":{1},"artifact-name":{2},"pushed":{3},"branch":{4},"resolve-outcome":{5},"resolve-failure-class":{6},"push-work-result":{7},"push-rejected-reason":{8},"patch-kind":{9},"patch-artifact":{10},"wip-branch-sha":{11},"harness-problems":{12},"harness-problems-json":{13},"evidence":{14},"commit":{15}}}', toJSON(needs.select-work-slot.outputs.slot-id), toJSON(needs.select-work-slot.outputs.required-sections), toJSON(needs.implement-issue.outputs.structured-output-artifact), toJSON((needs.push-work.outputs.pushed == 'true' || (needs.select-work-slot.outputs.wip-branch-sha != '' && needs.implement-issue.outputs.outcome == 'success' && needs.implement-issue.outputs.patch-kind == 'none')) && 'true' || 'false'), toJSON(needs.push-work.outputs.branch || (needs.select-work-slot.outputs.wip-branch-sha != '' && format('automation/issue-{0}', needs.select-work-slot.outputs.selected-issue) || '')), toJSON(needs.implement-issue.outputs.outcome || needs.implement-issue.result), toJSON(needs.implement-issue.outputs.failure-class), toJSON(needs.push-work.result), toJSON(needs.push-work.outputs.rejected-reason), toJSON(needs.implement-issue.outputs.patch-kind), toJSON(needs.implement-issue.outputs.patch-artifact), toJSON(needs.select-work-slot.outputs.wip-branch-sha), toJSON(needs.implement-issue.outputs.harness-problems), toJSON(needs.implement-issue.outputs.harness-problems-json), toJSON(needs.select-work-slot.outputs.evidence), toJSON(needs.push-work.outputs.head-sha || needs.select-work-slot.outputs.wip-branch-sha)) }}
 
+      - name: Report environment problems and an unpushed change
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/report-agent-leftovers
+        with:
+          environment-problems: ${{ needs.implement-issue.outputs.environment-problems }}
+          patch-artifact: ${{ needs.implement-issue.outputs.patch-artifact }}
+          pushed: ${{ needs.push-work.outputs.pushed }}
+
       - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true

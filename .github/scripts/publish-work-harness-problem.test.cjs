@@ -7,6 +7,7 @@ const { test } = require("node:test");
 
 const { issueTracker } = require("../actions/report-failure-issue/issue-tracker-fixture.cjs");
 const { run: reportFromReview } = require("../actions/report-harness-problem/report.cjs");
+const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { LISTED_PERSON, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -93,7 +94,7 @@ test("two builds that the same gap stopped open one issue, and both comments lin
     ...STOPPED,
     harness_problems: [{ ...GAP, category: "tool-error", summary: "The module proxy is off." }],
   });
-  assert.deepEqual(opened(), [["create", "Fix the harness problem with proxy.golang.org"]]);
+  assert.deepEqual(opened(), [["create", "Fix the environment problem with `proxy.golang.org`"]]);
   for (const { posted } of [first, second]) assert.match(posted[0], /#1\b/u);
   for (const text of ["`proxy.golang.org`", GAP.summary, "/runs/70", "`run:implement`"]) {
     assert.ok(issues[0].body.includes(text), text);
@@ -208,6 +209,7 @@ test("builds and reviews report one after the other, so that two of them cannot 
   for (const [file, job] of [
     ["implement-work-item.yml", "publish-work"],
     ["review-pull-request.yml", "report-harness-problem"],
+    ["on-ad-hoc-agent.yml", "report-harness-problem"],
   ]) {
     const { jobs } = parseWorkflow(
       fs.readFileSync(path.join(__dirname, "../workflows", file), "utf8"),
@@ -218,4 +220,35 @@ test("builds and reviews report one after the other, so that two of them cannot 
       file,
     );
   }
+});
+
+test("an on-demand run passes its reports and the settings of the repository to the step that reports", () => {
+  const readYaml = (file) =>
+    parseWorkflow(fs.readFileSync(path.join(__dirname, "..", file), "utf8"));
+  const { jobs } = readYaml("workflows/on-ad-hoc-agent.yml");
+  const { "collect-harness-problems": collect, "report-harness-problem": report } = jobs;
+  for (const [result, runs] of [
+    ["success", true],
+    ["failure", true],
+    ["skipped", false],
+  ]) {
+    assert.equal(evaluate(collect.if, { needs: { "run-ad-hoc-agent": { result } } }), runs, result);
+  }
+
+  const settings = "harness-problem-issues";
+  const { outputs } = readYaml("actions/run-automation-core/action.yml");
+  const run = { outputs: { [settings]: "{}" } };
+  const value = evaluate(outputs[settings].value, { steps: { run } });
+  const steps = {
+    config: { outputs: { [settings]: value } },
+    collect: { outputs: { problems: JSON.stringify([GAP]) } },
+  };
+  const collected = Object.fromEntries(
+    Object.entries(collect.outputs).map(([name, output]) => [name, evaluate(output, { steps })]),
+  );
+  const needs = { "collect-harness-problems": { outputs: collected } };
+  assert.equal(evaluate(report.if, { needs }), true);
+  assert.deepEqual(evaluate(report.strategy.matrix.problem, { needs }), [GAP]);
+  assert.equal(evaluate(report.steps[0].with.settings, { needs }), "{}");
+  assert.deepEqual(report.permissions, { actions: "read", contents: "read", issues: "write" });
 });

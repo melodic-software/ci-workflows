@@ -6,7 +6,7 @@ import { readAll } from "./eligibility.mjs";
 /** @import { Reader, SyncRequest } from "./types.ts" */
 /** @import { ChangedFile } from "../automerge-dependabot/types.ts" */
 
-/** The merge gate exempts these statuses only, so a sync with any other one needs a review. */
+/** The review status exempts these only, so a sync with any other one needs a review. */
 export const UNREVIEWED_SYNC_STATUSES = ["added", "modified"];
 
 const EXEMPTIONS_PATH = ".github/standards-sync-review-exempt.json";

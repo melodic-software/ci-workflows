@@ -248,7 +248,7 @@ export function collectResolverSources(sourceRoot, { slices = [], checkPurity = 
       throw new Error(`Missing upstream source directory: ${dir}`);
     }
     const names = readdirSync(dir)
-      .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
+      .filter((name) => /\.(?:ts|json)$/.test(name) && !name.endsWith(".test.ts"))
       .sort(compareCodeUnits);
     if (names.length === 0) {
       throw new Error(`No .ts files found in ${dir}`);
@@ -318,7 +318,7 @@ export function compileResolverBundle(
     const outDir = join(stageDir, "out");
     const outModules = new Map();
     for (const relOut of walkFiles(outDir)) {
-      if (!/\.(?:js|d\.ts)$/.test(relOut)) {
+      if (!/\.(?:js|json|d\.ts)$/.test(relOut)) {
         throw new Error(`Unexpected compiler artifact: ${relOut}`);
       }
       const text = toLf(readFileSync(join(outDir, relOut), "utf8"));

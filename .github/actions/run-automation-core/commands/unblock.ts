@@ -4,7 +4,6 @@ import {
   type BaseBranchHealth,
   buildUnblockPrompt,
   computeAttemptKey,
-  DEFAULT_MAX_UNBLOCK_ATTEMPTS,
   evaluateStaleBaseSyncPlan,
   evaluateUnblockEligibility,
   findRejectionBlocker,
@@ -21,10 +20,11 @@ import {
   resolveStaleBaseSyncMode,
   type UnblockEligibilityDecision,
 } from "#automation-core";
-import { omitUndefined } from "#automation-core/types";
+import { omitUndefined, type ReviewPolicy } from "#automation-core/types";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { nonBlankString, pickFields, readTrimmedString } from "./payload.ts";
+import { resolveRepairPolicy } from "./review-policy.ts";
 import { readPayload } from "./shared.ts";
 import { buildMergeGroupExtraContext, buildUnblockChecks } from "./unblock-checks.ts";
 import { handleRenderUnblockComment } from "./unblock-comment.ts";
@@ -83,23 +83,14 @@ function readTrigger(payload: Payload) {
   };
 }
 
-function readRounds(payload: Payload) {
-  const { maxRounds = 0, pushedUnblockRounds = 0 } = pickFields(payload, "number", [
-    "maxRounds",
-    "pushedUnblockRounds",
-  ]);
+function readRounds(payload: Payload, policy: ReviewPolicy) {
+  const { pushedUnblockRounds = 0 } = pickFields(payload, "number", ["pushedUnblockRounds"]);
   const lastMarker = parseLatestUnblockMarker(extractTrustedUnblockCommentBodies(payload.comments));
   return {
-    maxRounds: maxRounds >= 1 ? Math.trunc(maxRounds) : DEFAULT_MAX_UNBLOCK_ATTEMPTS,
+    maxRounds: policy.maxRepairRounds,
     priorRounds: Math.max(pushedUnblockRounds, lastMarker.attempt ?? 0),
     lastMarker,
   };
-}
-
-function readCooldownMinutes(raw: unknown): number | undefined {
-  if (typeof raw === "number" && Number.isFinite(raw)) return Math.trunc(raw);
-  const text = readTrimmedString(raw);
-  return /^\d+$/u.test(text) ? Number.parseInt(text, 10) : undefined;
 }
 
 function readHeadCommit(payload: Payload) {
@@ -107,7 +98,6 @@ function readHeadCommit(payload: Payload) {
     headCommitTimestamp: readTrimmedString(payload.headCommitTimestamp) || undefined,
     headCommitAuthorLogin: readTrimmedString(payload.headCommitAuthorLogin) || undefined,
     ...pickFields(payload, "boolean", ["headCommitAuthorIsBot"]),
-    activeAuthorCooldownMinutes: readCooldownMinutes(payload.activeAuthorCooldownMinutes),
     nowIso: readTrimmedString(payload.nowIso) || undefined,
   });
 }
@@ -150,6 +140,7 @@ interface UnblockCase {
   readonly snapshot: PrSnapshotIR;
   readonly trigger: ReturnType<typeof readTrigger>;
   readonly rounds: ReturnType<typeof readRounds>;
+  readonly policy: ReviewPolicy;
   readonly attemptKey: string;
   readonly staleBaseSyncMode: ReturnType<typeof resolveStaleBaseSyncMode>;
   readonly conflictAction: ReturnType<typeof resolveConflictAction>;
@@ -190,7 +181,7 @@ function findSkip(unblock: UnblockCase): { status: string; reason: string } | un
   if (reviewOnHold && comment === undefined && snapshot.checks.length === 0) {
     return {
       status: "skipped",
-      reason: `Pull request review is on hold or waits for quota for HEAD ${headSha.slice(0, 7)}`,
+      reason: `Pull request review is on hold or down for HEAD ${headSha.slice(0, 7)}`,
     };
   }
   return undefined;
@@ -219,6 +210,7 @@ function evaluateEligibility(unblock: UnblockCase): UnblockEligibilityDecision {
     isBreakGlassPr: Boolean(payload.isBreakGlassPr),
     allowDeterministicDependabotFix,
     ...readHeadCommit(payload),
+    activeAuthorCooldownMinutes: unblock.policy.authorCooldownMinutes,
     triggerEvent: trigger.triggerEvent || undefined,
     isMergeRejected: unblock.rejectionComment !== undefined,
   });
@@ -310,7 +302,8 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   const { triggerEvent, failedHeadSha } = trigger;
   const rejectedRunId = readString(payload.rejectedRunId);
   const attemptKey = computeAttemptKey({ headSha, failedHeadSha, triggerEvent, rejectedRunId });
-  const rounds = readRounds(payload);
+  const { policy, differences } = resolveRepairPolicy(ctx, payload);
+  const rounds = readRounds(payload, policy);
   const { priorRounds, maxRounds } = rounds;
   const snapshot = readSnapshot(payload, headSha, checks, work.unresolvedThreads);
   const staleBaseSyncMode = resolveStaleBaseSyncMode(
@@ -325,6 +318,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
     snapshot,
     trigger,
     rounds,
+    policy,
     attemptKey,
     staleBaseSyncMode,
     conflictAction: resolveConflictAction(readString(payload.conflictAction)),
@@ -375,14 +369,19 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       "stale-base-should-merge": String(staleBasePlan.shouldMerge),
       "stale-base-plan-json": staleBasePlan.shouldMerge ? JSON.stringify(staleBasePlan) : "",
     },
-    summaryMarkdown: eligible
-      ? ""
-      : renderStageStepSummary({
-          stageId: "pull-request-unblocking",
-          status: shouldEscalate ? "hold" : "skip",
-          summary: `${status}: ${reason}`,
-          detailsBody: `rounds=${priorRounds}/${maxRounds}`,
-        }),
+    summaryMarkdown: [
+      eligible
+        ? ""
+        : renderStageStepSummary({
+            stageId: "pull-request-unblocking",
+            status: shouldEscalate ? "hold" : "skip",
+            summary: `${status}: ${reason}`,
+            detailsBody: `rounds=${priorRounds}/${maxRounds}`,
+          }),
+      differences,
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
   };
 }
 
