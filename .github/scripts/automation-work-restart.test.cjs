@@ -79,7 +79,6 @@ async function queueAfterFailures(labelHour, { noise = 0 } = {}) {
   for (const [file, name, stepEnv] of [
     ["automation-work-queue.mjs", "fetchCandidateQueue", env],
     ["automation-work-queue.mjs", "fetchCandidateQueue", {}],
-    ["automation-admission-ops.mjs", "fetchAdmissionState", {}],
   ]) {
     const { candidates } = await runStep(file, name, issue, undefined, stepEnv);
     runs.push(candidates.map(({ number }) => number));
@@ -95,7 +94,7 @@ for (const noise of [0, 40]) {
 }
 
 test("a label that was there before the last failure starts nothing", async () => {
-  assert.deepEqual(await queueAfterFailures(0), [[], [], []]);
+  assert.deepEqual(await queueAfterFailures(0), [[], []]);
 });
 
 test("the comment after the last failure names the label, not the manual start", async () => {

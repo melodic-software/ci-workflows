@@ -89,7 +89,7 @@ function toEligibilityFailure(latestFailure) {
   return latestFailure;
 }
 
-export function judgeWorkItem(item, { policyConfig, requiredWorkStatus, openIds, nowMs }) {
+export function judgeWorkItem(item, { policyConfig, openIds, nowMs }) {
   const { workStatus, size, deps } = item;
   return evaluateWorkEligibility(
     {
@@ -110,9 +110,7 @@ export function judgeWorkItem(item, { policyConfig, requiredWorkStatus, openIds,
         ...policyConfig.workAdmission,
         enabled: true,
         statusField: policyConfig.statusField,
-        ...(requiredWorkStatus ? { requiredWorkStatus } : {}),
       },
-      ...(requiredWorkStatus ? { readyLabels: [requiredWorkStatus] } : {}),
       openIds,
       nowMs,
     },

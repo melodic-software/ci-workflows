@@ -308,7 +308,6 @@ const readWorkflow = (name: string) =>
   fs.readFileSync(path.join(REPO_ROOT, ".github/workflows", name), "utf8");
 
 const AGENT_WORKFLOWS = [
-  "admit-work-items.yml",
   "explore.yml",
   "implement-work-item.yml",
   "merge-pull-request.yml",

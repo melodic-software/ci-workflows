@@ -38,7 +38,6 @@ const issueBy = (
     lastEditedAt = null,
     events = [ordered(3)],
     labels = ["run:implement"],
-    workStatus = "ready",
   },
 ) => ({
   number,
@@ -49,7 +48,7 @@ const issueBy = (
   timelineItems: { nodes: events },
   labels: { nodes: labels.map((name) => ({ name })) },
   comments: { nodes: [], pageInfo: { hasPreviousPage: false } },
-  issueFieldValues: { nodes: [{ name: workStatus, field: WORK_STATUS }] },
+  issueFieldValues: { nodes: [{ name: "ready", field: WORK_STATUS }] },
   ...author,
 });
 
@@ -122,10 +121,7 @@ async function runStep(file, name, issue, env, others) {
 const picks = async (file, name, issue, env) =>
   (await runStep(file, name, issue, env)).candidates.map(({ number }) => number);
 
-const PICKERS = [
-  ["the work queue", "automation-work-queue.mjs", "fetchCandidateQueue"],
-  ["admission", "automation-admission-ops.mjs", "fetchAdmissionState"],
-];
+const QUEUE_STEP = ["automation-work-queue.mjs", "fetchCandidateQueue"];
 const stage = (issue, env) => runStep("automation-work-ops.mjs", "stageWorkContext", issue, env);
 
 for (const [name, issue] of [
@@ -171,12 +167,10 @@ for (const [name, issue] of [
     issueBy({ ...OUTSIDER, authorAssociation: "COLLABORATOR" }, { lastEditedAt: at(4) }),
   ],
 ]) {
-  for (const [picker, file, step] of PICKERS) {
-    test(`${picker} holds an outsider's issue ${name}`, async () => {
-      assert.deepEqual(await picks(file, step, issue), []);
-      assert.deepEqual(await picks(file, step, issue, { EXPLICIT_ISSUE: "7" }), []);
-    });
-  }
+  test(`the work queue holds an outsider's issue ${name}`, async () => {
+    assert.deepEqual(await picks(...QUEUE_STEP, issue), []);
+    assert.deepEqual(await picks(...QUEUE_STEP, issue, { EXPLICIT_ISSUE: "7" }), []);
+  });
   test(`the work context refuses an outsider's issue ${name}`, async () => {
     await assert.rejects(stage(issue), /held for a person/u);
   });
@@ -206,41 +200,6 @@ for (const [name, issue] of [
   });
   test(`the work context takes ${name}`, async () => {
     assert.equal((await stage(issue)).issue_number, 7);
-  });
-}
-
-for (const [name, issue, expected] of [
-  ["holds an outsider's unchanged ready issue", issueBy(OUTSIDER, { workStatus: "ready" }), []],
-  [
-    "offers a member's changed ready issue",
-    issueBy(MEMBER, { lastEditedAt: at(4), workStatus: "ready" }),
-    [7],
-  ],
-  [
-    "offers our own lane's changed ready issue",
-    issueBy(LANES, { lastEditedAt: at(4), workStatus: "ready" }),
-    [7],
-  ],
-  [
-    "offers a listed person's changed ready issue",
-    issueBy(
-      { author: LISTED_PERSON, authorAssociation: "CONTRIBUTOR" },
-      { lastEditedAt: at(4), workStatus: "ready" },
-    ),
-    [7],
-  ],
-]) {
-  test(`admission ${name}`, async () => {
-    assert.deepEqual(
-      await picks("automation-admission-ops.mjs", "fetchAdmissionState", issue),
-      expected,
-    );
-    assert.deepEqual(
-      await picks("automation-admission-ops.mjs", "fetchAdmissionState", issue, {
-        EXPLICIT_ISSUE: "7",
-      }),
-      expected,
-    );
   });
 }
 
@@ -282,9 +241,7 @@ test("the work queue warns about a held issue and goes on to the next one", asyn
 test("a person's manual run takes a changed issue", async () => {
   const issue = issueBy(OUTSIDER, { lastEditedAt: at(4) });
   const env = { IS_MANUAL_DISPATCH: "true", EXPLICIT_ISSUE: "7" };
-  for (const [, file, step] of PICKERS) {
-    assert.deepEqual(await picks(file, step, issue, env), [7]);
-  }
+  assert.deepEqual(await picks(...QUEUE_STEP, issue, env), [7]);
   assert.equal(
     (await stage(issue, env)).body,
     "[formatting and any hidden text removed]\nEarlier  body\nshown",
@@ -342,7 +299,7 @@ test("the work context refuses an outsider's issue whose history cannot be read"
 });
 
 for (const [name, file, step] of [
-  PICKERS[0],
+  ["the work queue", ...QUEUE_STEP],
   ["the work context", "automation-work-ops.mjs", "stageWorkContext"],
 ]) {
   test(`${name} fails and writes nothing to the issue when the list of trusted accounts cannot be read`, async () => {

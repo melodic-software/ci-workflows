@@ -72,13 +72,6 @@ export function isLanesApp(author, trustedList) {
   return actor.login === LANES_APP && trustKindOf(actor, undefined, trustedList) === "org-bot";
 }
 
-export function isTrustedPromotionAuthor(author, association, trustedList) {
-  const actor = readActor(author);
-  const kind = trustKindOf(actor, association, trustedList);
-  if (kind === "org-member") return true;
-  return kind === "org-bot" && actor.login !== WORKFLOW_BOT;
-}
-
 const asShown = (corePkg, body, bodyText) => corePkg.replaceUnshownText(body || "", bodyText || "");
 
 const COMMENT_NOTE = "[HTML comment removed]";

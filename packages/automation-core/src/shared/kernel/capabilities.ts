@@ -179,7 +179,7 @@ export const CAPABILITY_METADATA: Readonly<Record<CapabilityId, CapabilityMetada
     }),
     "work-admission": defineCapability({
       id: "work-admission",
-      workflowFile: "admit-work-items.yml",
+      workflowFile: null,
       workType: null,
       defaultModelLevel: null,
       defaultAutonomyTier: 1,

@@ -5,41 +5,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const {
-  now,
-  queueGithub,
-  readyIssue,
-  repoContext,
-  silentCore,
-} = require("./automation-maintenance-fixtures.cjs");
+const { now, repoContext, silentCore } = require("./automation-maintenance-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { requestedPermissions } = require("./workflow-permissions.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
-test("automation-admission-ops and automation-telemetry-ops collect bounded data", async () => {
-  const admissionOps = await import("./automation-admission-ops.mjs");
+test("automation-telemetry-ops collects bounded data", async () => {
   const telemetryOps = await import("./automation-telemetry-ops.mjs");
   const tmpDir = makeTemporaryDirectory("maintenance-ops-");
-
-  const admitPayload = path.join(tmpDir, "admit.json");
-  await admissionOps.fetchAdmissionState({
-    github: queueGithub([readyIssue(77, { labels: { nodes: [{ name: "priority:high" }] } })]),
-    context: repoContext({ runId: 10 }),
-    core: silentCore,
-    env: {
-      STANDARDS_DIR,
-      PAYLOAD_FILE: admitPayload,
-      RUN_ATTEMPT: "1",
-      TARGETS: "packages/automation-core",
-    },
-    now,
-  });
-  const parsedAdmit = JSON.parse(fs.readFileSync(admitPayload, "utf8"));
-  assert.equal(parsedAdmit.candidates[0].number, 77);
-  assert.deepEqual(parsedAdmit.targetsFilter, ["packages/automation-core"]);
 
   const telemetryPayload = path.join(tmpDir, "telemetry.json");
   await telemetryOps.collectTelemetryRuns({
@@ -156,13 +131,8 @@ test("automation-simplify-run and automation-tidy-ops prepare context and upsert
   assert.deepEqual(parsedTidy.targets, ["packages/automation-core"]);
 });
 
-test("admission, telemetry, and cleanup workflows match runner-policy surface, omit legacy tokens, and honor zero-LLM boundaries", () => {
+test("telemetry and cleanup workflows match runner-policy surface, omit legacy tokens, and honor zero-LLM boundaries", () => {
   const expectedSurface = {
-    "admit-work-items.yml": {
-      inputs: ["issue-number", "work-item-id", "options-json"],
-      secrets: [],
-      permissions: { contents: "read", "id-token": "write", issues: "read" },
-    },
     "analyze-telemetry.yml": {
       inputs: [
         "lookback-days",
@@ -205,44 +175,6 @@ test("admission, telemetry, and cleanup workflows match runner-policy surface, o
     assert.deepEqual(Object.keys(call.secrets || {}), spec.secrets, `${file} secrets`);
     assert.deepEqual(requestedPermissions(doc), spec.permissions, `${file} permissions`);
   }
-});
-
-test("queued admission preserves body and GraphQL blockedBy dependencies while unblocking closed blockers", async () => {
-  const admissionOps = await import("./automation-admission-ops.mjs");
-  const { WORK_READY_ISSUES_QUERY } = await import("./automation-work-queue.mjs");
-  assert.match(WORK_READY_ISSUES_QUERY, /\bbody\b/u);
-  assert.match(WORK_READY_ISSUES_QUERY, /\bblockedBy\(first:\s*20\)/u);
-
-  const tmpDir = makeTemporaryDirectory("admit-deps-");
-  const payloadFile = path.join(tmpDir, "admit-deps.json");
-  await admissionOps.fetchAdmissionState({
-    github: queueGithub([
-      {
-        number: 1,
-        body: "Prerequisite issue still open.",
-        labels: { nodes: [] },
-        issueFieldValues: { nodes: [] },
-        comments: { nodes: [] },
-      },
-      readyIssue(2, { body: "Depends on #1" }),
-      readyIssue(3, {
-        body: "Wait for #99 after #99 closed.",
-        blockedBy: { nodes: [{ number: 99, state: "CLOSED" }] },
-      }),
-    ]),
-    context: repoContext({ runId: 20 }),
-    core: silentCore,
-    env: { PAYLOAD_FILE: payloadFile, RUN_ATTEMPT: "1", STANDARDS_DIR },
-    now,
-  });
-
-  const parsed = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
-  const issue2 = parsed.candidates.find((c) => c.number === 2);
-  const issue3 = parsed.candidates.find((c) => c.number === 3);
-  assert.deepEqual(issue2.blockedByIds, ["1"]);
-  assert.equal(issue2.blockedByCount, 1);
-  assert.deepEqual(issue3.blockedByIds, ["99"]);
-  assert.equal(issue3.blockedByCount, 0);
 });
 
 test("batch simplify bootstraps first interval run and telemetry collects failure/rework/MTTR evidence", async () => {
@@ -466,4 +398,250 @@ test("automation-tidy-ops persists and reloads area watermarks across clean and 
   });
   const parsedPlan = JSON.parse(fs.readFileSync(planFile, "utf8"));
   assert.deepEqual(parsedPlan.watermarks, savedAfterFailure.watermarks);
+});
+
+test("publishSimplifyResult and publishTidyResult skip write APIs cleanly when OIDC broker write token is absent", async () => {
+  const simplifyRun = await import("./automation-simplify-run.mjs");
+  const tidyOps = await import("./automation-tidy-ops.mjs");
+  const tmpDir = makeTemporaryDirectory("simplify-tidy-brokerless-");
+  const checkpointFile = path.join(tmpDir, "checkpoint.json");
+  const wmFile = path.join(tmpDir, "wm.json");
+  let writeApiCalled = false;
+
+  const mockGithub = {
+    rest: {
+      pulls: {
+        list: async () => {
+          writeApiCalled = true;
+          return { data: [] };
+        },
+        create: async () => {
+          writeApiCalled = true;
+          return { data: { number: 1 } };
+        },
+      },
+      issues: {
+        createComment: async () => {
+          writeApiCalled = true;
+          return { data: { id: 1 } };
+        },
+      },
+    },
+  };
+
+  await simplifyRun.publishSimplifyResult({
+    github: mockGithub,
+    context: repoContext(),
+    core: silentCore,
+    env: {
+      PR_NUMBER: "42",
+      PUSHED: "false",
+      HAS_WRITE_TOKEN: "false",
+      HEAD_SHA: "a".repeat(40),
+      SIMPLIFY_OUTCOME: "clean",
+      CHECKPOINT_FILE: checkpointFile,
+    },
+  });
+  await tidyOps.publishTidyResult({
+    github: mockGithub,
+    context: repoContext(),
+    core: silentCore,
+    env: {
+      BASE_BRANCH: "main",
+      PUSHED: "false",
+      HAS_WRITE_TOKEN: "false",
+      SELECTED_TARGETS: '["packages/a"]',
+      TIDY_MODE: "periodic-area",
+      TIDY_OUTCOME: "clean",
+      TIDY_SHOULD_PUBLISH: "false",
+      WATERMARKS_FILE: wmFile,
+    },
+    now,
+  });
+
+  assert.equal(writeApiCalled, false);
+  assert.ok(fs.existsSync(wmFile));
+});
+
+test("private brokerless runs avoid forbidden pulls.list calls safely across all Wave 1B workflows", async () => {
+  const telemetryOps = await import("./automation-telemetry-ops.mjs");
+  const simplifyRun = await import("./automation-simplify-run.mjs");
+  const tidyOps = await import("./automation-tidy-ops.mjs");
+  const tmpDir = makeTemporaryDirectory("private-brokerless-");
+
+  const repo = { owner: "melodic-software", repo: "private-repo" };
+  let pullsCalled = false;
+  const privateGithub = {
+    rest: {
+      repos: {
+        get: async () => ({ data: { private: true } }),
+        listCommits: async () => ({ data: [] }),
+        getBranch: async () => ({ data: { commit: { sha: "a".repeat(40) } } }),
+      },
+      actions: { listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: [] } }) },
+      pulls: {
+        list: async () => {
+          pullsCalled = true;
+          throw new Error("should not call pulls.list without PR read token");
+        },
+        get: async () => {
+          pullsCalled = true;
+          throw new Error("should not call pulls.get without PR read token");
+        },
+      },
+    },
+  };
+
+  await telemetryOps.collectTelemetryRuns({
+    github: privateGithub,
+    context: { repo, runId: 2 },
+    core: silentCore,
+    env: { HAS_READ_TOKEN: "false", PAYLOAD_FILE: path.join(tmpDir, "telemetry.json") },
+  });
+
+  await simplifyRun.prepareSimplifyContext({
+    github: privateGithub,
+    context: { repo },
+    core: silentCore,
+    env: {
+      HAS_READ_TOKEN: "false",
+      RUN_ID: "3",
+      RUN_ATTEMPT: "1",
+      PLAN_PAYLOAD_FILE: path.join(tmpDir, "simplify-plan.json"),
+    },
+  });
+
+  await tidyOps.prepareTidyContext({
+    github: privateGithub,
+    context: { repo },
+    core: silentCore,
+    env: {
+      HAS_READ_TOKEN: "false",
+      RUN_ID: "4",
+      RUN_ATTEMPT: "1",
+      PLAN_PAYLOAD_FILE: path.join(tmpDir, "tidy-plan.json"),
+    },
+  });
+
+  assert.equal(pullsCalled, false);
+});
+
+test("prepareBatchSimplifyContext paginates commits beyond 50 for commit-count cadence while bounding file lookups", async () => {
+  const simplifyRun = await import("./automation-simplify-run.mjs");
+  const tmpDir = makeTemporaryDirectory("simplify-paginated-");
+  const contextFile = path.join(tmpDir, "simplify-context.json");
+  const planFile = path.join(tmpDir, "simplify-plan.json");
+
+  const page1 = Array.from({ length: 100 }, (_, i) => ({
+    sha: String(i + 1).padStart(40, "0"),
+    commit: { message: `feat: commit ${i + 1}`, committer: { date: "2026-12-13T12:00:00Z" } },
+  }));
+  const page2 = [
+    ...Array.from({ length: 20 }, (_, i) => ({
+      sha: String(101 + i).padStart(40, "0"),
+      commit: { message: `feat: commit ${101 + i}`, committer: { date: "2026-12-12T10:00:00Z" } },
+    })),
+    {
+      sha: "f".repeat(40),
+      commit: {
+        message: "chore(simplify): previous run",
+        committer: { date: "2026-12-11T10:00:00Z" },
+      },
+    },
+  ];
+  let getCommitCalls = 0;
+
+  await simplifyRun.prepareSimplifyContext({
+    github: {
+      rest: {
+        repos: {
+          listCommits: async ({ page = 1 }) => ({ data: page === 1 ? page1 : page2 }),
+          getCommit: async () => {
+            getCommitCalls += 1;
+            return { data: { files: [{ filename: "packages/automation-core/src/a.ts" }] } };
+          },
+        },
+        pulls: { list: async () => ({ data: [] }) },
+      },
+    },
+    context: repoContext(),
+    core: silentCore,
+    env: { RUN_ID: "5", RUN_ATTEMPT: "1", CONTEXT_FILE: contextFile, PLAN_PAYLOAD_FILE: planFile },
+    now,
+  });
+
+  const plan = JSON.parse(fs.readFileSync(planFile, "utf8"));
+  const ctx = JSON.parse(fs.readFileSync(contextFile, "utf8"));
+  assert.equal(plan.commitsSinceLastRun, 120);
+  assert.equal(plan.mergesSinceLastRun, 120);
+  assert.equal(ctx.commits.length, 50);
+  assert.equal(ctx.changed_files_truncated, true);
+  assert.equal(getCommitCalls, 50);
+});
+
+test("publishSimplifyResult opens a pull request for pushed changes and records the run", async () => {
+  const { publishSimplifyResult } = await import("./automation-simplify-run.mjs");
+  const dir = makeTemporaryDirectory("simplify-publish-");
+  const CHECKPOINT_FILE = path.join(dir, "checkpoint.json");
+  const publish = async (env) => {
+    const created = [];
+    const outputs = {};
+    fs.rmSync(CHECKPOINT_FILE, { force: true });
+    await publishSimplifyResult({
+      github: {
+        rest: {
+          pulls: {
+            list: async () => ({ data: [] }),
+            create: async ({ title, body, head, base }) => {
+              created.push({ title, body, head, base });
+              return { data: { number: 12 } };
+            },
+          },
+        },
+      },
+      context: repoContext(),
+      core: { ...silentCore, setOutput: (name, value) => (outputs[name] = value) },
+      env: { CHECKPOINT_FILE, HEAD_SHA: "a".repeat(40), ...env },
+    });
+    const status = fs.existsSync(CHECKPOINT_FILE)
+      ? JSON.parse(fs.readFileSync(CHECKPOINT_FILE, "utf8")).status
+      : "";
+    return { created, status, number: outputs["pr-number"] };
+  };
+  assert.deepEqual(await publish({ PUSHED: "true", TARGET_BRANCH: "chore/simplify-batch" }), {
+    created: [
+      {
+        title: "chore(simplify): simplify recent changes",
+        body: [
+          "No related issue: periodic code simplification.",
+          "",
+          "## Summary",
+          "- Simplifies recent changes. The run wrote no description.",
+          "",
+          "## Fix",
+          "- See the diff of this pull request.",
+          "",
+          "## Verification",
+          "- Nothing was recorded as checked.",
+        ].join("\n"),
+        head: "chore/simplify-batch",
+        base: "main",
+      },
+    ],
+    status: "opened",
+    number: "12",
+  });
+  for (const [status, env] of [
+    ["opened", { SIMPLIFY_OUTCOME: "Changes-Proposed" }],
+    ["clean", { SIMPLIFY_OUTCOME: "clean" }],
+    ["max-turns", { FAILURE_CLASS: "max-turns" }],
+    ["failed", {}],
+    ["", { SIMPLIFY_OUTCOME: "changes-proposed", HAS_WRITE_TOKEN: "false" }],
+    ["", { PR_NUMBER: "x" }],
+    ["", { HEAD_SHA: "main" }],
+    ["", { CHECKPOINT_FILE: "" }],
+  ]) {
+    const expected = { created: [], status, number: "" };
+    assert.deepEqual(await publish(env), expected, JSON.stringify(env));
+  }
 });

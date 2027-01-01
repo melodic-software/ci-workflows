@@ -43,7 +43,6 @@ test("without a readable list only members are trusted, with a warning", () => {
 
 test("every step that decides who is trusted gets the list", () => {
   const LIST_SCRIPTS = new Set([
-    "admission:fetch-state",
     "investigation:stage-context",
     "pr-review:fetch-metadata",
     "stage-workflow-payload:unblock-stage-context",
