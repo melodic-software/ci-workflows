@@ -341,6 +341,14 @@ flagged .
 [[ "$(cat "$scenario/calls")" == *'-- .github/actions/a/action.yml '*' .github/workflows/ci.yml '*' .github/workflows/ü "x.yml '* ]] || fail 'zizmor is given the tracked files by name, never a directory whose ignore rules it would apply'
 [[ "$got" == *'.github/workflows/ü "x.yml'* ]] || fail 'the reason check reads a workflow whose name Git quotes'
 
+capture_cases=()
+# shellcheck source=fixtures/capture.sh
+. "$fixtures/capture.sh"
+sed 's/Name or service not known$/Temporary failure in name resolution/' "$fixtures/errors/dns.stderr" >"$temporary_directory/dns-unanswered.raw"
+capture_normalize <"$temporary_directory/dns-unanswered.raw" >"$temporary_directory/dns-unanswered.stderr"
+cmp -s "$temporary_directory/dns-unanswered.stderr" "$fixtures/errors/dns.stderr" ||
+  fail 'a failed lookup reads the same whether a DNS server denies the name or none answers'
+
 live="$temporary_directory/live"
 mkdir -p -- "$live/runner-temp"
 install_log="$live/install.log"
@@ -416,9 +424,6 @@ for code in 11 12 13 14; do
   [[ $rc -eq $code ]] || fail "json-v1 output exits $code for its highest severity"
 done
 
-capture_cases=()
-# shellcheck source=fixtures/capture.sh
-. "$fixtures/capture.sh"
 unversioned='s/zizmor v[0-9]+\.[0-9]+\.[0-9]+/zizmor vX.Y.Z/'
 capture_certs "$live"
 for entry in "${capture_cases[@]}"; do
