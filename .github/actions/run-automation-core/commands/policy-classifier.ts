@@ -6,7 +6,6 @@ import {
   buildPolicyDiscoveryPlan,
   buildSemanticClassifierContext,
   decideRedMainRecovery,
-  evaluateBreakGlassEligibility,
   evaluateScopeDeltaCarryForward,
   evaluateSemanticClassifierGate,
   mergePolicyCascade,
@@ -41,9 +40,8 @@ function readOptionalDoc(rootDir: string, relPath: string): PolicyDocumentInput 
 
 function handleResolvePolicyCascade(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const { config } = loadWorkspaceConfig(ctx);
   const changedFiles = toStringArray(payload.changedFiles);
-  const plan = buildPolicyDiscoveryPlan({ changedFiles, config: config.policyCascade });
+  const plan = buildPolicyDiscoveryPlan({ changedFiles });
 
   const baseRoot = readTrimmedString(payload.baseRootDir) || ctx.workspaceDir;
   const standardsDir = readTrimmedString(payload.standardsDir);
@@ -63,19 +61,6 @@ function handleResolvePolicyCascade(ctx: CommandExecutionContext): CommandResult
         .map((candidate) => readOptionalDoc(baseRoot, candidate))
         .filter((doc): doc is PolicyDocumentInput => doc !== null);
 
-  const rawHealth = String(payload.baseBranchHealth ?? "")
-    .trim()
-    .toLowerCase();
-  const baseBranchHealth = rawHealth === "green" || rawHealth === "red" ? rawHealth : "unknown";
-  const breakGlass = evaluateBreakGlassEligibility({
-    labels: toStringArray(payload.labels),
-    headRef: String(payload.headRef ?? ""),
-    baseBranchHealth,
-    policySelfEdit: plan.selfEdit.policySelfEdit,
-    trustedBreakGlassLabels: config.policyCascade?.breakGlassLabels,
-    authorIsTrusted: typeof payload.authorIsTrusted === "boolean" ? payload.authorIsTrusted : true,
-  });
-
   const merged = mergePolicyCascade({
     orgDefaults,
     repoPolicy,
@@ -83,7 +68,6 @@ function handleResolvePolicyCascade(ctx: CommandExecutionContext): CommandResult
     nestedPolicies,
     touchedDirectories: plan.touchedDirectories,
     selfEdit: plan.selfEdit,
-    breakGlass,
   });
 
   for (const rawDir of toStringArray(payload.targetDirs)) {
@@ -94,7 +78,6 @@ function handleResolvePolicyCascade(ctx: CommandExecutionContext): CommandResult
     outputs: {
       "result-json": JSON.stringify(merged),
       "policy-self-edit": String(merged.policySelfEdit),
-      "break-glass-eligible": String(merged.breakGlassEligible),
       "used-fallback-threat-model": String(merged.usedFallbackThreatModel),
       "policy-digest-input": merged.policyDigestInput,
     },
@@ -158,7 +141,6 @@ function handleEvaluateSemanticClassifier(ctx: CommandExecutionContext): Command
         ? payload.confidenceThreshold
         : config.reviewPolicy.riskConfidence,
     policySelfEdit,
-    breakGlassEligible: Boolean(payload.breakGlassEligible),
   });
   const carryForward = evaluateOptionalCarryForward({
     payload,
@@ -205,8 +187,6 @@ function handlePlanSemanticClassifier(ctx: CommandExecutionContext): CommandResu
     files: files.map((f) => ({ ...f, status: "modified" })),
     policySelfEdit: Boolean(payload.policySelfEdit),
     policySelfEditPaths: toStringArray(payload.policySelfEditPaths),
-    breakGlassEligible: Boolean(payload.breakGlassEligible),
-    breakGlassReason: String(payload.breakGlassReason ?? ""),
     priorApprovalSha: String(payload.priorApprovalSha ?? ""),
   });
   const contextOutFile = nonBlankString(payload.contextOutFile);

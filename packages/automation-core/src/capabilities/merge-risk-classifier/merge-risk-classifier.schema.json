@@ -9,7 +9,6 @@
     "axis",
     "confidence",
     "scopeDeltaChanged",
-    "breakGlassApproved",
     "rationale",
     "evidencePaths"
   ],
@@ -31,9 +30,6 @@
       "maximum": 1
     },
     "scopeDeltaChanged": {
-      "type": "boolean"
-    },
-    "breakGlassApproved": {
       "type": "boolean"
     },
     "rationale": {

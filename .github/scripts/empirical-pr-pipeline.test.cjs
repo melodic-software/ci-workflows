@@ -208,7 +208,6 @@ test("run-automation-core exposes resolve-policy-cascade, plan-semantic-classifi
     },
   });
   assert.equal(policyRes.outputs["policy-self-edit"], "true");
-  assert.equal(policyRes.outputs["break-glass-eligible"], "false");
   assert.equal(fs.existsSync(path.join(contextDir, "policy-context.md")), true);
 
   const judge = async (verdict) => {
@@ -223,7 +222,6 @@ test("run-automation-core exposes resolve-policy-cascade, plan-semantic-classifi
           head_sha: headSha,
           confidence: 0.9,
           scopeDeltaChanged: false,
-          breakGlassApproved: true,
           evidencePaths: ["docs/review/policy.md"],
           ...verdict,
         },

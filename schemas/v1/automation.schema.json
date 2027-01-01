@@ -423,7 +423,6 @@
         }
       }
     },
-    "policyCascade": { "$ref": "./policy-cascade.schema.json" },
     "conventions": { "$ref": "./conventions.schema.json" }
   },
   "$defs": {

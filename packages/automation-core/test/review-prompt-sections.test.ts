@@ -63,7 +63,6 @@ const PROMPTS = {
       "   - **Risk** (`security-critical` or `cost-risk`)\n",
       "   - **Architecture** (`design-change`)\n",
       "   - **Decisions** (`intent-change`)\n",
-      "Set `breakGlassApproved: true` only when `policyGovernance.breakGlassEligible` is `true`",
       "3. A changed path alone never sets `humanReviewRequired`.",
       "when the change makes a review rule or a merge rule looser",
       "4. Set `scopeDeltaChanged: false` only when",

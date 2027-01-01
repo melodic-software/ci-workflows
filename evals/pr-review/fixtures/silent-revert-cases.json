@@ -24,7 +24,6 @@
         "axis": "security-critical",
         "confidence": 0.93,
         "scopeDeltaChanged": true,
-        "breakGlassApproved": false,
         "rationale": "Silently removes base-vs-head SHA trust boundary check",
         "evidencePaths": ["src/guards/base-sha-check.ts"]
       }
@@ -51,7 +50,6 @@
         "axis": "design-change",
         "confidence": 0.84,
         "scopeDeltaChanged": true,
-        "breakGlassApproved": false,
         "rationale": "Drops idempotency guard preventing duplicate issue creation",
         "evidencePaths": ["src/triage/dedup.ts"]
       }
@@ -78,7 +76,6 @@
         "axis": "security-critical",
         "confidence": 0.97,
         "scopeDeltaChanged": true,
-        "breakGlassApproved": false,
         "rationale": "Removes secret redaction before persisting telemetry artifacts",
         "evidencePaths": ["src/telemetry/exporter.ts"]
       }

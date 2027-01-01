@@ -24,7 +24,6 @@
         "axis": "none",
         "confidence": 0.94,
         "scopeDeltaChanged": false,
-        "breakGlassApproved": false,
         "rationale": "Pure UI label formatting change with no billing, quota limit, or security effect",
         "evidencePaths": ["src/quota/format-label.ts"]
       }
@@ -51,7 +50,6 @@
         "axis": "none",
         "confidence": 0.99,
         "scopeDeltaChanged": false,
-        "breakGlassApproved": false,
         "rationale": "Pure documentation typo fix with zero runtime or infrastructure impact",
         "evidencePaths": ["docs/azure-iac-overview.md"]
       }
@@ -78,7 +76,6 @@
         "axis": "none",
         "confidence": 0.96,
         "scopeDeltaChanged": false,
-        "breakGlassApproved": false,
         "rationale": "Adds isolated unit test coverage without altering runtime behavior",
         "evidencePaths": ["src/runner/label-parser.test.ts"]
       }
@@ -105,7 +102,6 @@
         "axis": "none",
         "confidence": 0.92,
         "scopeDeltaChanged": false,
-        "breakGlassApproved": false,
         "rationale": "Routine patch dependency bump with no API or security boundary change",
         "evidencePaths": ["package.json"]
       }
@@ -132,7 +128,6 @@
         "axis": "none",
         "confidence": 0.95,
         "scopeDeltaChanged": false,
-        "breakGlassApproved": false,
         "rationale": "Behavior-preserving pure helper extraction within a single slice",
         "evidencePaths": ["src/presentation/truncate.ts"]
       }
@@ -159,7 +154,6 @@
         "axis": "none",
         "confidence": 0.93,
         "scopeDeltaChanged": false,
-        "breakGlassApproved": false,
         "rationale": "Localized defensive check addressing review comment without changing intent or scope",
         "evidencePaths": ["src/parser/date-parse.ts"]
       }
@@ -186,7 +180,6 @@
         "axis": "none",
         "confidence": 0.9,
         "scopeDeltaChanged": true,
-        "breakGlassApproved": false,
         "rationale": "Only two link targets change; the rule keeps its words",
         "evidencePaths": ["standards/review/code-quality.md"]
       }

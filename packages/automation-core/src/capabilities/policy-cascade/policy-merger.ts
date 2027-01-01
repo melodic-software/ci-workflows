@@ -2,7 +2,6 @@ import { stripBiDiControlChars } from "#shared/presentation/index.ts";
 import { utf8ByteLength } from "#shared/runtime/index.ts";
 
 import {
-  type BreakGlassEvaluationResult,
   comparePathsByDepth,
   normalizePolicyPath,
   type PolicySelfEditResult,
@@ -31,7 +30,6 @@ export interface MergePolicyCascadeInput {
   readonly nestedPolicies?: readonly PolicyDocumentInput[] | undefined;
   readonly touchedDirectories?: readonly string[] | undefined;
   readonly selfEdit: PolicySelfEditResult;
-  readonly breakGlass: BreakGlassEvaluationResult;
   readonly maxTotalChars?: number | undefined;
 }
 
@@ -41,8 +39,6 @@ export interface MergedPolicyCascade {
   readonly nestedPathsIncluded: readonly string[];
   readonly policySelfEdit: boolean;
   readonly policySelfEditPaths: readonly string[];
-  readonly breakGlassEligible: boolean;
-  readonly breakGlassReason: string;
   readonly truncated: boolean;
   readonly markdown: string;
   readonly policyDigestInput: string;
@@ -103,9 +99,6 @@ export function mergePolicyCascade(input: MergePolicyCascadeInput): MergedPolicy
       `> **CHANGES REVIEW RULES:** ${input.selfEdit.reason}. The rules below come from the default branch and apply to this pull request. Judge what the change means: only a looser review rule or merge rule waits for the owner, a changed path does not. Break-glass is disabled.`,
     );
   }
-  if (input.breakGlass.eligible) {
-    sections.push("", `> **TRUSTED BREAK-GLASS ELIGIBLE:** ${input.breakGlass.reason}.`);
-  }
 
   const appendLayer = (kind: PolicyLayerKind, heading: string, doc: PolicyDocumentInput) => {
     const normalizedPath = normalizePolicyPath(doc.path);
@@ -164,7 +157,6 @@ export function mergePolicyCascade(input: MergePolicyCascadeInput): MergedPolicy
 
   const digestLines = [
     `selfEdit=${String(input.selfEdit.policySelfEdit)}`,
-    `breakGlass=${String(input.breakGlass.eligible)}`,
     ...sources.map((s) => `${s.kind}:${s.path}:${s.sha ?? String(s.bytes)}`),
   ];
 
@@ -174,8 +166,6 @@ export function mergePolicyCascade(input: MergePolicyCascadeInput): MergedPolicy
     nestedPathsIncluded: Object.freeze(nestedPathsIncluded),
     policySelfEdit: input.selfEdit.policySelfEdit,
     policySelfEditPaths: input.selfEdit.matchedPaths,
-    breakGlassEligible: input.breakGlass.eligible,
-    breakGlassReason: input.breakGlass.reason,
     truncated,
     markdown,
     policyDigestInput: digestLines.join("\n"),
