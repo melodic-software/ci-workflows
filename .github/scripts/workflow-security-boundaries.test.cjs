@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { ACTIONS_DIR, REPO_ROOT, walkFiles } = require("./github-module-graph.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(REPO_ROOT, ".github", "workflows");
@@ -85,10 +86,6 @@ function listActionFiles() {
 
 function readYaml(file) {
   return parseWorkflow(fs.readFileSync(file, "utf8"));
-}
-
-function flattenSteps(steps) {
-  return (steps ?? []).flatMap((step) => step?.parallel ?? [step]);
 }
 
 function isBoundedRetentionInteger(value) {

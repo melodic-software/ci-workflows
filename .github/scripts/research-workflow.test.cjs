@@ -10,6 +10,7 @@ const { evaluate } = require("./actions-expression.cjs");
 const { git, writeFiles } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { LANES_BOT, LISTED_PERSON, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const readWorkflow = (name) =>
@@ -121,7 +122,9 @@ test("no job on the path to the research agent holds a write token", () => {
   })) {
     assert.deepEqual(job.permissions, { contents: "read" }, name);
   }
-  const checkouts = agentJob.steps.filter((step) => /^actions\/checkout@/u.test(step.uses ?? ""));
+  const checkouts = flattenSteps(agentJob.steps).filter((step) =>
+    /^actions\/checkout@/u.test(step.uses ?? ""),
+  );
   assert.ok(checkouts.length > 0);
   for (const step of checkouts) assert.equal(step.with["persist-credentials"], false, step.name);
 });

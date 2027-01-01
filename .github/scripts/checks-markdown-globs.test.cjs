@@ -8,6 +8,7 @@ const { test } = require("node:test");
 
 const { evaluate, readAssignments } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repoRoot = path.join(__dirname, "..", "..");
@@ -23,9 +24,7 @@ const repoCodeChecksWorkflow = parseWorkflow(
 const singleChecksWorkflow = parseWorkflow(readRepo(".github/workflows/_run-checks-single.yml"));
 const markdownAction = parseWorkflow(readRepo(".github/actions/markdownlint/action.yml"));
 const markdownRunner = readRepo(".github/actions/markdownlint/run.sh");
-const flatten = (steps) =>
-  steps.flatMap((step) => (step.parallel ? flatten(step.parallel) : [step]));
-const stepById = (steps, id) => flatten(steps).find((step) => step.id === id);
+const stepById = (steps, id) => flattenSteps(steps).find((step) => step.id === id);
 const markdownStep = stepById(
   repoCodeChecksWorkflow.jobs["run-repo-code-checks"]?.steps ?? [],
   "markdown",
@@ -203,7 +202,7 @@ test("execution-mode routes auto/single/split cleanly while keeping cache-write 
     );
   }
 
-  const coreSteps = flatten(coreJob.steps);
+  const coreSteps = flattenSteps(coreJob.steps);
   for (const id of REPO_CODE_CHECKS) {
     assert.equal(
       coreSteps.some((step) => step.id === id),
@@ -222,14 +221,14 @@ test("execution-mode routes auto/single/split cleanly while keeping cache-write 
     enforceCoreIndex >= 0,
     "run-checks-single must enforce core check outcomes before running repo code",
   );
-  const beforeRepoCode = flatten(singleJob.steps.slice(0, enforceCoreIndex + 1));
+  const beforeRepoCode = flattenSteps(singleJob.steps.slice(0, enforceCoreIndex + 1));
   const afterCoreEnforceSteps = singleJob.steps.slice(enforceCoreIndex + 1);
   assert.deepEqual(
     disallowedActions(afterCoreEnforceSteps),
     [],
     "steps after core enforcement in run-checks-single must obey the read-only repo-code allowlist",
   );
-  const afterCoreEnforce = flatten(afterCoreEnforceSteps);
+  const afterCoreEnforce = flattenSteps(afterCoreEnforceSteps);
   for (const id of REPO_CODE_CHECKS) {
     assert.equal(
       beforeRepoCode.some((step) => step.id === id),
@@ -356,7 +355,7 @@ function inspectStepAction(step, callers) {
 }
 
 function disallowedActions(steps, callers = ["job"]) {
-  return flatten(steps).flatMap((step) => inspectStepAction(step, callers));
+  return flattenSteps(steps).flatMap((step) => inspectStepAction(step, callers));
 }
 
 test("the repository-code job enforces read-only cache mode and restores shared tools before repository code runs", () => {
@@ -366,7 +365,7 @@ test("the repository-code job enforces read-only cache mode and restores shared 
   assert.deepEqual(disallowedActions(steps), []);
   const firstCheckIndex = steps.findIndex((step) => step.id === REPO_CODE_CHECKS[0]);
   assert.ok(firstCheckIndex >= 0, "the first repo-code check runs separately");
-  const lycheeSteps = flatten(steps).filter(
+  const lycheeSteps = flattenSteps(steps).filter(
     (step) => step.uses === "$/.github/actions/lychee-offline",
   );
   assert.equal(lycheeSteps.length, 1, "lychee runs once");
@@ -375,7 +374,7 @@ test("the repository-code job enforces read-only cache mode and restores shared 
     "false",
     "lychee-offline in run-repo-code-checks disables cache writes under cache-mode: read",
   );
-  const toolCacheSteps = flatten(steps).filter(
+  const toolCacheSteps = flattenSteps(steps).filter(
     (step) => step.uses === "$/.github/actions/setup-check-tool-cache",
   );
   assert.equal(toolCacheSteps.length, 1, "tool cache only restores once");
@@ -393,7 +392,7 @@ test("the repository-code job enforces read-only cache mode and restores shared 
     ["cache-mode", "name", "outputs", "permissions", "runs-on", "steps", "timeout-minutes"],
     "the job has only a name, runner, cache-mode, timeout, permissions, outputs and steps",
   );
-  const setupSteps = flatten(steps.slice(0, firstCheckIndex));
+  const setupSteps = flattenSteps(steps.slice(0, firstCheckIndex));
   for (const step of setupSteps) {
     assert.equal(step.env, undefined, `${step.uses} sets no environment`);
   }
@@ -592,7 +591,7 @@ test("run-checks compares with the base branch after the read-only checks, then 
 test("run-checks-single keeps exact step parity with split run-checks and run-repo-code-checks", () => {
   const indexCheckSteps = (name) =>
     new Map(
-      flatten(job(name).steps)
+      flattenSteps(job(name).steps)
         .filter((step) => step["continue-on-error"] && step.id !== "emit-telemetry")
         .map((step) => [step.id, step]),
     );
@@ -664,7 +663,7 @@ test("each job checks its target, checks out and sets up Node first, and fails w
 });
 
 test("run-checks keeps the trimmed shared tool cache save gate", () => {
-  const save = checks.jobs["run-checks"].steps.filter(
+  const save = flattenSteps(checks.jobs["run-checks"].steps).filter(
     (step) =>
       step.uses === "$/.github/actions/setup-check-tool-cache" && step.with?.mode === "save",
   );
@@ -734,7 +733,7 @@ test("each job stages only outcomes of its own steps", () => {
     ["run-checks-single", "stage-core-outcome"],
     ["run-checks-single", "stage-outcome"],
   ]) {
-    const steps = flatten(job(name).steps);
+    const steps = flattenSteps(job(name).steps);
     const staged = Object.values(computedOutcomes(name, stageId)).join(" ");
     for (const [, id] of staged.matchAll(/steps\.([a-z_]+)\./gu)) {
       assert.ok(
@@ -859,7 +858,7 @@ test("every step that may fail reaches the evaluation, so its failure counts", a
     const stage = stepById(steps, "stage-outcome");
     assert.equal(stage.with.steps, `\${{ toJSON(steps) }}`, name);
     const payload = path.join(directory, `${name}.json`);
-    const checkSteps = flatten(steps).filter(
+    const checkSteps = flattenSteps(steps).filter(
       (step) => step["continue-on-error"] && step.id !== "emit-telemetry",
     );
     for (const { id } of checkSteps) {

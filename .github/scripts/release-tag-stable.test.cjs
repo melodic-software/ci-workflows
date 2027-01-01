@@ -22,6 +22,7 @@ const {
   parseOutputs,
 } = require("./check-trusted-trigger-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(__dirname, "..", "workflows");
@@ -29,7 +30,6 @@ const REPORT_JOB = "report-canary";
 
 const readWorkflow = (name) =>
   parseWorkflow(fs.readFileSync(path.join(WORKFLOWS_DIR, name), "utf8"));
-const flattenSteps = (steps) => steps.flatMap((step) => step.parallel ?? [step]);
 
 const { on, jobs, permissions, concurrency } = readWorkflow("release-tag-stable.yml");
 const canaryJobs = Object.keys(jobs).filter((id) => ![PROMOTION_JOB, REPORT_JOB].includes(id));

@@ -7,6 +7,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const workflowsDir = path.join(__dirname, "..", "workflows");
@@ -17,7 +18,7 @@ const FAIL_CLOSED =
 
 const steps = (file) =>
   Object.values(parseWorkflow(fs.readFileSync(path.join(workflowsDir, file), "utf8")).jobs).flatMap(
-    (job) => job.steps ?? [],
+    (job) => flattenSteps(job.steps),
   );
 
 const isolationSteps = (file) => steps(file).filter((step) => step.uses === COMPOSITE);

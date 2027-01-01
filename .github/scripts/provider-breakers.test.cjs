@@ -9,6 +9,7 @@ const { test } = require("node:test");
 const { evaluate } = require("./actions-expression.cjs");
 const { switchMatrixOutputs } = require("./switch-matrix-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const CORE_CLI = path.join(__dirname, "../actions/run-automation-core/cli.ts");
@@ -28,7 +29,7 @@ const LANES = fs
 
 const configStepOf = (file) =>
   Object.values(jobsOf(file))
-    .flatMap(({ steps }) => steps ?? [])
+    .flatMap(({ steps }) => flattenSteps(steps))
     .find((step) => step.with?.command === "resolve-config");
 
 function runCore(command, env, stage = "") {
@@ -186,10 +187,13 @@ for (const [file, gates] of Object.entries(GATES)) {
     const jobs = jobsOf(file);
     const jobNames = Object.keys(jobs);
     const isConfigStep = ({ id }) => id === "config";
-    const resolverAt = jobNames.findIndex((job) => jobs[job].steps?.some(isConfigStep));
+    const resolverAt = jobNames.findIndex((job) =>
+      flattenSteps(jobs[job].steps).some(isConfigStep),
+    );
     const resolver = jobs[jobNames[resolverAt]];
-    const at = resolver.steps.findIndex(isConfigStep);
-    const conditions = resolver.steps
+    const steps = flattenSteps(resolver.steps);
+    const at = steps.findIndex(isConfigStep);
+    const conditions = steps
       .slice(at + 1)
       .filter(({ uses, with: inputs }) => {
         const acts =

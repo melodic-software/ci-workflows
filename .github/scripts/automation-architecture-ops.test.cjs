@@ -7,6 +7,7 @@ const { test } = require("node:test");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { requestedPermissions } = require("./workflow-permissions.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
@@ -42,7 +43,7 @@ test("scan-architecture.yml matches runner-policy contracts 1:1 with retention b
   });
 
   for (const [jobId, job] of Object.entries(archDoc.jobs)) {
-    for (const step of job.steps ?? []) {
+    for (const step of flattenSteps(job.steps)) {
       if (String(step.uses ?? "").startsWith("actions/upload-artifact@")) {
         assert.ok(
           step.with?.["retention-days"] === 1 ||
