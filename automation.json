@@ -44,6 +44,9 @@
       "draft": "allow"
     }
   },
+  "telemetry": {
+    "harnessProblemIssues": { "enabled": true }
+  },
   "reviewers": {
     "trustedBots": ["claude", "chatgpt-codex-connector"]
   },

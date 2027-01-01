@@ -36,6 +36,14 @@ test("lists a fingerprint of several stages once and ignores a malformed one", (
   assert.deepEqual(logged, []);
 });
 
+test("a run without a report has no problem to list", () => {
+  const outputs = {};
+  const core = { setOutput: (name, value) => Object.assign(outputs, { [name]: value }) };
+  const missing = path.join(os.tmpdir(), "harness-problem-reports-missing");
+  run({ core, env: { REPORTS_DIR: missing } });
+  assert.deepEqual(outputs, { problems: "" });
+});
+
 test("a stage with many problems leaves room for the other stages and says what it dropped", (t) => {
   const reportsOf = (stage, count) =>
     Array.from({ length: count }, (_, index) => ({
