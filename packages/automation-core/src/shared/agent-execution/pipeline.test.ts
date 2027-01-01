@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
-import { createExecutionPipeline } from "./index.ts";
+import { createExecutionPipeline, MISSING_CHECK_TOOLS_FILE } from "./index.ts";
 import { TEST_MODELS } from "./invocation-models.fixture.ts";
 import {
   dirtyAfterFirstStatus,
@@ -260,5 +260,41 @@ test("the owner's standing instructions come before the task, and a run without 
     await assert.rejects(run(path.join(tempRoot, "absent.md")), {
       code: "STANDING_INSTRUCTIONS_MISSING",
     });
+  });
+});
+
+test("the prompt names each check tool that the run could not install", async (t) => {
+  await withTempRoot("missing-tools-", async (tempRoot, outputDir) => {
+    const saved = process.env.RUNNER_TEMP;
+    t.after(() => {
+      if (saved === undefined) delete process.env.RUNNER_TEMP;
+      else process.env.RUNNER_TEMP = saved;
+    });
+    process.env.RUNNER_TEMP = tempRoot;
+    const prompt = async () => {
+      const { prepared } = await createExecutionPipeline({
+        processExecutor: successExecutor({ structured_output: { ok: true } }),
+      }).run({
+        ...EXPLORATION_REQUEST,
+        runId: "run-missing-tools",
+        capability: "exploration",
+        invocation: makeInvocation(tempRoot),
+        outputDir,
+        promptText: "Explore the code.",
+      });
+      return prepared.stdinText ?? "";
+    };
+    assert.doesNotMatch(await prompt(), /could not set up/u);
+    const problem = {
+      category: "silent-degradation",
+      tool: "ruff",
+      silentFailure: true,
+      summary: "The agent ran without ruff: changed hash",
+    };
+    fs.writeFileSync(path.join(tempRoot, MISSING_CHECK_TOOLS_FILE), `${JSON.stringify(problem)}\n`);
+    assert.match(
+      await prompt(),
+      /Explore the code\.\n\nThis run could not set up[^\n]+as not run, never as passed[^\n]+\n- The agent ran without ruff: changed hash\n/u,
+    );
   });
 });

@@ -234,6 +234,12 @@ const checkOutStandards = (env) =>
     }).trim(),
   );
 
+function checkOutOwnStandards(env, caseDir) {
+  const root = path.join(caseDir, "standards");
+  fs.mkdirSync(root, { recursive: true });
+  return checkOutStandards({ ...env, STANDARDS_DIR: root });
+}
+
 async function stageReviewRules(git, env, overrides) {
   const { optedIn } = runOptIn({
     env: { REPOSITORY: env.GITHUB_REPOSITORY },
@@ -305,19 +311,14 @@ async function checkoutPartition(git, env, { lane, repo, workingDir, sources }) 
   return fs.existsSync(manifest) ? readJson(manifest) : null;
 }
 
-function readCheckTools(baseDir) {
-  const file = path.join(baseDir, "automation.json");
-  return (fs.existsSync(file) ? readJson(file).checks?.tools : undefined) ?? [];
-}
-
-async function prepareForCommands(git, { caseDir, workingDir, checkTools, standardsDir }) {
+async function prepareForCommands(git, { caseId, caseDir, workingDir, standardsDir }) {
   const tracked = (await git(["ls-files", "-z"], { cwd: workingDir })).toString("utf8");
   const env = await orFail("fetch-failed", "preparing the checkout", () =>
     prepareCheckout({
+      caseId,
       workingDir,
       runnerTemp: path.join(caseDir, "temp"),
       trackedFiles: tracked.split("\0").filter(Boolean),
-      checkTools,
       standardsDir,
     }),
   );
@@ -339,7 +340,6 @@ async function stageInto(caseDir, caseDef, { lane, git, standardsRoot, overrides
     indexFile: path.join(stagingDir, "trial-index"),
   });
   await recordSecurityCoverage(env);
-  const checkTools = readCheckTools(env.GITHUB_WORKSPACE);
   const partitions = [];
   for (const { partitionId, coverage, sources } of planPartitions(env, lane, matrix)) {
     const workingDir = path.join(caseDir, partitionId);
@@ -352,8 +352,8 @@ async function stageInto(caseDir, caseDef, { lane, git, standardsRoot, overrides
     const prepared =
       lane === SPEC_LANE &&
       (await prepareForCommands(git, {
-        ...{ caseDir, workingDir, checkTools },
-        standardsDir: await checkOutStandards(env),
+        ...{ caseId: caseDef.id, caseDir, workingDir },
+        standardsDir: await checkOutOwnStandards(env, caseDir),
       }));
     partitions.push({ partitionId, workingDir, coverage, manifest, ...prepared });
   }

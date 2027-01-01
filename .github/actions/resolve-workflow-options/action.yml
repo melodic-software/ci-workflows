@@ -226,6 +226,9 @@ outputs:
   has-primary-credential:
     description: Resolved `has-primary-credential` option.
     value: ${{ steps.resolve.outputs.has-primary-credential }}
+  has-shell:
+    description: "`true` when the tool options give the agent a shell, else empty."
+    value: ${{ steps.resolve.outputs.has-shell }}
   head-sha:
     description: Resolved `head-sha` option.
     value: ${{ steps.resolve.outputs.head-sha }}
@@ -550,9 +553,6 @@ outputs:
   tools:
     description: Resolved `tools` option.
     value: ${{ steps.resolve.outputs.tools }}
-  tools-to-install:
-    description: Resolved `tools-to-install` option.
-    value: ${{ steps.resolve.outputs.tools-to-install }}
   traceparent:
     description: Resolved `traceparent` option.
     value: ${{ steps.resolve.outputs.traceparent }}

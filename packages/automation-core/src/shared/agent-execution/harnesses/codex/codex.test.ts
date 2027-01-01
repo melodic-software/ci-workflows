@@ -176,7 +176,7 @@ test("codexDriver names the runner and the standards checkout for the shell and 
   const readConfig = (standardsDir?: string) => {
     const prepared = codexDriver.prepareInvocation({
       invocation: makeCodexInvocation({ standardsDir }),
-      baseEnv: HOSTED_ENV,
+      baseEnv: { ...HOSTED_ENV, PLAYWRIGHT_BROWSERS_PATH: "/opt/browsers" },
       promptText: "Implement change",
     });
     try {
@@ -186,10 +186,13 @@ test("codexDriver names the runner and the standards checkout for the shell and 
     }
   };
   const before = readConfig().trimEnd();
-  assert.match(before, /\[shell_environment_policy\.set\]\nGITHUB_ACTIONS = "true"$/u);
+  assert.match(
+    before,
+    /\[shell_environment_policy\.set\]\nnpm_config_yes = "false"\nGITHUB_ACTIONS = "true"\nPLAYWRIGHT_BROWSERS_PATH = "\/opt\/browsers"$/u,
+  );
   assert.equal(
     readConfig("/runner/standards").trimEnd(),
-    `${before}\nSTANDARDS_DIR = "/runner/standards"`,
+    `${before}\nSTANDARDS_DIR = "/runner/standards"\nGH_PREFLIGHT_PROVIDERS = "/runner/standards/components/preflight-providers/manifest.json"`,
   );
 });
 

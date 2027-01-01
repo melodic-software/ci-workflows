@@ -48,8 +48,6 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.workflow-modified-skip }}
       head-sha:
         value: ${{ jobs.resolve-pr-context.outputs.head-sha }}
-      merge-base:
-        value: ${{ jobs.resolve-pr-context.outputs.merge-base }}
       base-ref:
         value: ${{ jobs.resolve-pr-context.outputs.base-ref }}
       code-partition-matrix:
@@ -156,8 +154,6 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.spec-max-turns }}
       spec-prompt:
         value: ${{ jobs.resolve-pr-context.outputs.spec-prompt }}
-      spec-check-tools:
-        value: ${{ jobs.resolve-pr-context.outputs.spec-check-tools }}
       classifier-provider:
         value: ${{ jobs.resolve-pr-context.outputs.classifier-provider }}
       stage-budgets-json:
@@ -208,7 +204,6 @@ jobs:
       semantic-classifier-json: ${{ steps.plan.outputs.semantic-classifier-json || '{}' }}
       workflow-modified-skip: ${{ steps.plan.outputs.workflow-modified-skip || 'false' }}
       head-sha: ${{ steps.validate.outputs.head-sha || steps.trigger.outputs.head-sha }}
-      merge-base: ${{ steps.git-diff.outputs.merge-base }}
       entity-kind: pr
       entity-id: ${{ steps.trigger.outputs.pr-number || inputs.pr-number }}
       base-ref: ${{ steps.fetch.outputs.base-ref }}
@@ -264,7 +259,6 @@ jobs:
       spec-effort: ${{ steps.opts.outputs.effort || steps.stage-configs.outputs.spec-effort }}
       spec-max-turns: ${{ steps.stage-configs.outputs.spec-max-turns }}
       spec-prompt: ${{ steps.stage-configs.outputs.spec-prompt }}
-      spec-check-tools: ${{ steps.stage-configs.outputs.spec-check-tools || '[]' }}
       classifier-provider: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.classifier-provider }}
       stage-budgets-json: ${{ format('{{"code":{{"timeoutMinutes":{0},"modelLevel":{1}}},"sec":{{"timeoutMinutes":{2},"modelLevel":{3}}},"spec":{{"timeoutMinutes":{4},"modelLevel":{5}}},"classifier":{{"timeoutMinutes":{6},"modelLevel":{7}}}}}', toJSON(steps.stage-configs.outputs.code-timeout-minutes), toJSON(steps.stage-configs.outputs.code-model-level), toJSON(steps.stage-configs.outputs.sec-timeout-minutes), toJSON(steps.stage-configs.outputs.sec-model-level), toJSON(steps.stage-configs.outputs.spec-timeout-minutes), toJSON(steps.stage-configs.outputs.spec-model-level), toJSON(steps.stage-configs.outputs.classifier-timeout-minutes), toJSON(steps.stage-configs.outputs.classifier-model-level)) }}
       harness-problem-issues: ${{ steps.stage-configs.outputs.code-harness-problem-issues }}

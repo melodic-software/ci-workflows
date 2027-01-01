@@ -756,9 +756,18 @@ class MajorSplitTest(unittest.TestCase):
 class HookTest(unittest.TestCase):
     def test_after_bump_receives_the_ready_tools(self) -> None:
         ready = [({"tool": "a", "target": "1.1"}, {"file": "f"}, [])]
+        policy = {
+            "afterBump": [["bash", "hook.sh"]],
+            "cooldownDays": {"own": 0, "patch": 3, "minor": 7, "major": 14},
+        }
+        now = dt.datetime(2026, 1, 15, 12, tzinfo=dt.UTC)
         with mock.patch.object(runtime, "run") as run:
-            bump.run_hooks({"afterBump": [["bash", "hook.sh"]]}, ready)
+            bump.run_hooks(policy, ready, now)
         args = run.call_args
+        self.assertEqual(
+            args.kwargs["env"]["VERSION_BUMP_DEPENDENCIES_BEFORE"],
+            "2026-01-01T12:00:00+00:00",
+        )
         self.assertEqual(args.args[0], ["bash", "hook.sh"])
         self.assertEqual(
             json.loads(args.kwargs["env"]["VERSION_BUMP_READY"]),
@@ -772,7 +781,7 @@ class HookTest(unittest.TestCase):
         with mock.patch.object(
             runtime, "run", side_effect=lambda argv, **_: executed.append(argv)
         ):
-            result = bump.run_hooks({}, ready)
+            result = bump.run_hooks({}, ready, dt.datetime.now(dt.UTC))
         self.assertIsNone(result)
         self.assertEqual(executed, [])
         self.assertEqual(json.dumps(ready), snapshot)

@@ -207,7 +207,6 @@ test("precedence enforces options-json > automation.json > default and resolves 
       "automation.json": JSON.stringify({
         schemaVersion: 1,
         checks: {
-          tools: ["shfmt"],
           ratchets: { mode: "advisory" },
           staticAnalysis: {
             mode: "advisory",
@@ -237,11 +236,6 @@ test("precedence enforces options-json > automation.json > default and resolves 
       const fromAuto = resolveRunChecksOptions({ rootDir: dir });
       assert.equal(fromAuto["config-path"], "automation.json");
       assert.equal(fromAuto.traceparent, "");
-      assert.equal(
-        fromAuto.shfmt,
-        "false",
-        "a checks.tools list names what agents install and switches no check on",
-      );
       assert.equal(fromAuto["comment-lint"], "false");
       assert.equal(fromAuto["markdown-globs"], "**/*.md docs/extra.md.tmpl");
       assert.equal(fromAuto["shell-globs"], "dot_bashrc\ndot_profile");
