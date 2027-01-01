@@ -190,7 +190,7 @@ permissions: { actions: read, checks: read, contents: read, issues: read, pull-r
 jobs:
   resolve-pr-context:
     name: Resolve
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 15
     cache-mode: none
     permissions: { actions: read, checks: read, contents: read, issues: read, pull-requests: read }

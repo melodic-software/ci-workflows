@@ -9,8 +9,8 @@ import {
 
 import { MODES_BY_STRICTNESS } from "./strictest-settings.ts";
 
-const DEFAULTS_FILE = path.join(import.meta.dirname, "check-defaults.json");
-const OWNER_FILE = "components/check-defaults/check-defaults.json in melodic-software/standards";
+const DEFAULTS_FILE = "components/check-defaults/check-defaults.json";
+const OWNER_FILE = `${DEFAULTS_FILE} in melodic-software/standards`;
 
 export const CHECK_TOGGLES = [
   "commentLint",
@@ -89,13 +89,19 @@ export function togglesWithoutDefault({ runChecks }: CheckDefaults): readonly Ch
   return CHECK_TOGGLES.filter((toggle) => !Object.hasOwn(runChecks, toggle));
 }
 
-export function readCheckDefaults(file = DEFAULTS_FILE): CheckDefaults {
+export function readCheckDefaults(standardsRoot: string): CheckDefaults {
+  if (standardsRoot.trim() === "") {
+    throw new Error(
+      "STANDARDS_DIR names no checkout of melodic-software/standards, so nothing says which checks run by default. Fix: set it to the path output of the download-standards action. Not a fix: default values in resolve.ts.",
+    );
+  }
+  const file = path.join(standardsRoot, DEFAULTS_FILE);
   let text: string;
   try {
     text = fs.readFileSync(file, "utf8");
   } catch (cause) {
     throw new Error(
-      `cannot read ${file}, which says which checks run by default. Fix: run the standards sync for melodic-software/ci-workflows, which delivers it from ${OWNER_FILE}. Not a fix: default values in resolve.ts.`,
+      `cannot read ${file}, which says which checks run by default. Fix: re-run the job if the standards download failed, else restore ${OWNER_FILE}. Not a fix: default values in resolve.ts.`,
       { cause },
     );
   }
@@ -109,7 +115,7 @@ export function readCheckDefaults(file = DEFAULTS_FILE): CheckDefaults {
   }
   if (problems.length > 0) {
     throw new Error(
-      `${file}: ${problems.join("; ")}. Fix: correct ${OWNER_FILE}, and run the standards sync for melodic-software/ci-workflows. If the unknown key is a new check, first merge its support, with its name in CHECK_TOGGLES, or in STATIC_ANALYSIS_TOOLS for a tool, of check-defaults.ts, into ci-workflows, then the sync. If you are removing a check, first merge the sync that drops its key, then the change to that list. Not a fix: editing the synced copy.`,
+      `${file}: ${problems.join("; ")}. Fix: correct ${OWNER_FILE}. If the unknown key is a new check, first merge its support, with its name in CHECK_TOGGLES, or in STATIC_ANALYSIS_TOOLS for a tool, of check-defaults.ts, into melodic-software/ci-workflows, and add the key only when its v1 tag has that support, because every caller reads this file at once. If you are removing a check, first merge the change that drops its key, then the change to that list. Not a fix: ignoring unknown keys in check-defaults.ts.`,
     );
   }
   return document as CheckDefaults;

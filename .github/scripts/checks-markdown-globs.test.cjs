@@ -761,7 +761,13 @@ test("the dependency scan runs in run-checks and the other static-analysis tools
 });
 
 async function loadResolveOptions() {
-  return (await import("../actions/resolve-run-checks-options/resolve.ts")).resolveRunChecksOptions;
+  const { resolveRunChecksOptions } = await import(
+    "../actions/resolve-run-checks-options/resolve.ts"
+  );
+  const { CHECK_DEFAULTS_FIXTURE: checkDefaults } = await import(
+    "../actions/resolve-run-checks-options/check-defaults-fixture.ts"
+  );
+  return (params) => resolveRunChecksOptions({ checkDefaults, ...params });
 }
 
 test("the markdown step forwards resolved globs and repeats the composite default", () => {
