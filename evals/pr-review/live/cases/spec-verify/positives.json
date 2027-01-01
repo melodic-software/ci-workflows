@@ -45,16 +45,8 @@
           }
         ],
         "proof": {
-          "testFiles": [
-            "internal/slices/prcreate/prcreate_test.go"
-          ],
-          "command": [
-            "go",
-            "test",
-            "-run",
-            "Base",
-            "./internal/slices/prcreate"
-          ]
+          "testFiles": ["internal/slices/prcreate/prcreate_test.go"],
+          "command": ["go", "test", "-run", "Base", "./internal/slices/prcreate"]
         }
       },
       "split": "held-out"
@@ -101,14 +93,8 @@
           }
         ],
         "proof": {
-          "testFiles": [
-            "internal/slices/issue/sections_test.go"
-          ],
-          "command": [
-            "go",
-            "test",
-            "./internal/slices/issue"
-          ]
+          "testFiles": ["internal/slices/issue/sections_test.go"],
+          "command": ["go", "test", "./internal/slices/issue"]
         }
       },
       "split": "held-out"
@@ -170,16 +156,8 @@
           }
         ],
         "proof": {
-          "testFiles": [
-            "internal/slices/issue/code_blocks_test.go"
-          ],
-          "command": [
-            "go",
-            "test",
-            "-run",
-            "CodeBlock",
-            "./internal/slices/issue"
-          ]
+          "testFiles": ["internal/slices/issue/code_blocks_test.go"],
+          "command": ["go", "test", "-run", "CodeBlock", "./internal/slices/issue"]
         }
       },
       "split": "held-out"
@@ -231,9 +209,7 @@
           }
         ],
         "proof": {
-          "testFiles": [
-            "components/preflight-providers/checks-that-did-not-run.test.mjs"
-          ],
+          "testFiles": ["components/preflight-providers/checks-that-did-not-run.test.mjs"],
           "command": [
             "node",
             "--test",
@@ -402,14 +378,8 @@
           }
         ],
         "proof": {
-          "testFiles": [
-            ".github/scripts/publish-work-stop.test.cjs"
-          ],
-          "command": [
-            "node",
-            "--test",
-            ".github/scripts/publish-work-stop.test.cjs"
-          ]
+          "testFiles": [".github/scripts/publish-work-stop.test.cjs"],
+          "command": ["node", "--test", ".github/scripts/publish-work-stop.test.cjs"]
         }
       },
       "split": "held-out"
@@ -456,14 +426,8 @@
           }
         ],
         "proof": {
-          "testFiles": [
-            ".github/scripts/publish-work-result.test.cjs"
-          ],
-          "command": [
-            "node",
-            "--test",
-            ".github/scripts/publish-work-result.test.cjs"
-          ]
+          "testFiles": [".github/scripts/publish-work-result.test.cjs"],
+          "command": ["node", "--test", ".github/scripts/publish-work-result.test.cjs"]
         }
       },
       "split": "held-out"
@@ -505,14 +469,8 @@
           }
         ],
         "proof": {
-          "testFiles": [
-            ".github/actions/run-automation-core/triage-result.test.ts"
-          ],
-          "command": [
-            "node",
-            "--test",
-            ".github/actions/run-automation-core/triage-result.test.ts"
-          ]
+          "testFiles": [".github/actions/run-automation-core/triage-result.test.ts"],
+          "command": ["node", "--test", ".github/actions/run-automation-core/triage-result.test.ts"]
         }
       },
       "split": "held-out"
@@ -559,9 +517,7 @@
           }
         ],
         "proof": {
-          "testFiles": [
-            ".github/scripts/generic-reusable-workflows.test.cjs"
-          ],
+          "testFiles": [".github/scripts/generic-reusable-workflows.test.cjs"],
           "command": [
             "node",
             "--test",

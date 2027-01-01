@@ -48,8 +48,7 @@ async function proveFault(caseDef, dir) {
   return { id: caseDef.id, original, ownTests, originalTests };
 }
 
-const isProven = ({ original, ownTests, originalTests }) =>
-  original && ownTests && !originalTests;
+const isProven = ({ original, ownTests, originalTests }) => original && ownTests && !originalTests;
 
 function describeProof(proof) {
   const word = (passed) => (passed ? "pass" : "fail");

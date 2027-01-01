@@ -11,7 +11,9 @@ const OWNER = "melodic-software";
 
 export function parseCriteria(issueBody) {
   const text = issueBody.replaceAll("\r\n", "\n");
-  const section = /^#+ .*acceptance criteria.*\n(?<list>[\s\S]*?)(?=\n#+ |$(?![\s\S]))/imu.exec(text);
+  const section = /^#+ .*acceptance criteria.*\n(?<list>[\s\S]*?)(?=\n#+ |$(?![\s\S]))/imu.exec(
+    text,
+  );
   return (section?.groups.list ?? "")
     .split(/\n(?=- \[)/u)
     .map((item) => item.trim())

@@ -115,7 +115,10 @@ function lookupsOf(t, name, input) {
   const file = path.join(dir, "transcript.jsonl");
   const line = (block) => JSON.stringify({ message: { content: [block] } });
   const result = { type: "tool_result", tool_use_id: "1" };
-  fs.writeFileSync(file, [line({ type: "tool_use", id: "1", name, input }), line(result)].join("\n"));
+  fs.writeFileSync(
+    file,
+    [line({ type: "tool_use", id: "1", name, input }), line(result)].join("\n"),
+  );
   return findLookups(file, "demo").length;
 }
 

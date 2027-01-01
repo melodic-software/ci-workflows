@@ -4,7 +4,9 @@ import path from "node:path";
 export function applyEdit(text, { path: file, find, replace }) {
   const parts = text.split(find);
   if (parts.length !== 2) {
-    throw new Error(`${file} holds the text to replace ${parts.length - 1} times, not once: ${find}`);
+    throw new Error(
+      `${file} holds the text to replace ${parts.length - 1} times, not once: ${find}`,
+    );
   }
   return parts.join(replace);
 }

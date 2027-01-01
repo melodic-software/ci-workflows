@@ -54,9 +54,6 @@ test("the planted commit differs from the original only in the edited file", asy
     ":100755 100755   M\tlimit.sh",
   );
   const format = "--format=%an %ae %at %cn %ce %ct %P %B";
-  assert.equal(
-    await git("log", "-1", format, planted),
-    await git("log", "-1", format, headSha),
-  );
+  assert.equal(await git("log", "-1", format, planted), await git("log", "-1", format, headSha));
   assert.equal(await git("status", "--porcelain"), "");
 });

@@ -44,7 +44,9 @@ async function runScript([script, ...args], options) {
     await promisify(execFile)("bash", [path.join(BUNDLED_ROOT, script), ...args], options);
   } catch (error) {
     const output = `${error.stdout}${error.stderr}`.trim().slice(-MAX_REASON_LENGTH);
-    throw new Error(`${path.basename(script)} failed: ${output || error.message}`, { cause: error });
+    throw new Error(`${path.basename(script)} failed: ${output || error.message}`, {
+      cause: error,
+    });
   }
 }
 
@@ -69,11 +71,7 @@ export async function prepareCheckout({ workingDir, runnerTemp, trackedFiles, ch
   };
   for (const step of planPreparation(trackedFiles, checkTools)) {
     const { PATH: pathNow } = envAfter(pathFile, envFile, PATH);
-    await runScript(step, {
-      cwd: workingDir,
-      timeout: TIMEOUT_MS,
-      env: { ...env, PATH: pathNow },
-    });
+    await runScript(step, { cwd: workingDir, timeout: TIMEOUT_MS, env: { ...env, PATH: pathNow } });
   }
   return { RUNNER_TEMP: runnerTemp, ...envAfter(pathFile, envFile, PATH) };
 }

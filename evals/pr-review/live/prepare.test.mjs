@@ -25,9 +25,9 @@ test("the steps run in the order of the real verification", () => {
     path.join(BUNDLED_ROOT, ".github/workflows/_execute-agent.yml"),
     "utf8",
   );
-  const steps = workflowYaml.parseWorkflow(workflow).jobs["run-agent"].steps.map((step) =>
-    JSON.stringify([step.uses, step.with]),
-  );
+  const steps = workflowYaml
+    .parseWorkflow(workflow)
+    .jobs["run-agent"].steps.map((step) => JSON.stringify([step.uses, step.with]));
   const marks = [
     "ensure-check-tools",
     "/download-shared-files",
