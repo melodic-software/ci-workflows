@@ -107,6 +107,29 @@ test("mechanical leak guard detects private repo, workflow, check name, and YAML
   );
 });
 
+test("the leak guard reads the inputs of steps in a parallel group", () => {
+  const step = (value) => ({ uses: "acme/tool@main", with: { label: value } });
+  const steps = [
+    step("PRIVATE_BEFORE_GROUP"),
+    { parallel: [step("PRIVATE_IN_GROUP")] },
+    step("PRIVATE_AFTER_GROUP"),
+  ];
+  const indicators = collectPrivateIndicators({
+    repository: REPOSITORY,
+    repositories: [],
+    callers: [
+      {
+        repository: `${OWNER}/secret-ops-vault`,
+        files: new Map([[".github/workflows/deploy.yml", { jobs: { gate: { steps } } }]]),
+        rules: [],
+      },
+    ],
+  });
+  for (const value of ["PRIVATE_BEFORE_GROUP", "PRIVATE_IN_GROUP", "PRIVATE_AFTER_GROUP"]) {
+    assert.ok(findPrivateLeaks(`value ${value} rejected`, indicators).length > 0, value);
+  }
+});
+
 test("postCommitStatus rejects private indicators in custom descriptions, context substrings, or immutable repo names", () => {
   const hubRepo = "secret-control-hub";
   const customContext = "Private Callers Contract";

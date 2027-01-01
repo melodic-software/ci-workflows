@@ -660,7 +660,7 @@ test("each job checks its target, checks out and sets up Node first, and fails w
 });
 
 test("run-checks keeps the trimmed shared tool cache save gate", () => {
-  const save = checks.jobs["run-checks"].steps.filter(
+  const save = flatten(checks.jobs["run-checks"].steps).filter(
     (step) =>
       step.uses === "$/.github/actions/setup-check-tool-cache" && step.with?.mode === "save",
   );
