@@ -340,10 +340,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       );
 
       const { discloseLimits, limitsNotice } = buildStageLimits(effectiveInput, stage);
-      const orchestrationGuidance = formatOrchestrationGuidance(
-        invocation,
-        claudeSubagentSupport.instructions,
-      );
+      const guidance = formatOrchestrationGuidance(invocation, claudeSubagentSupport.instructions);
       const deadlineMs = discloseLimits.deadlineAt
         ? Date.parse(discloseLimits.deadlineAt)
         : Number.NaN;
@@ -370,7 +367,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         harness: "claude-code" as const,
         command: "claude",
         args: Object.freeze(args),
-        stdinText: input.promptText + orchestrationGuidance + limitsNotice,
+        stdinText: input.promptText + guidance + limitsNotice,
         cwd: invocation.workingDir,
         env,
         isolatedHomeDir: layout.homeDir,
