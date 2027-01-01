@@ -63,7 +63,7 @@ test("a failure with no open issue opens one with the labels and run link", asyn
   assert.deepEqual(args.labels, ["package-sync", "ci"]);
   assert.match(
     args.body,
-    /^## Goal\n\nThe run that reports "Version bump failed" passes again\.\n\n## Context\n\nBump failed\.\n\nFailed run: https:\/\/github\.com\/o\/r\/actions\/runs\/42\n\n/u,
+    /^## Goal\n\nThe check behind "Version bump failed" has nothing to report any more\.\n\n## Context\n\nBump failed\.\n\nFailed run: https:\/\/github\.com\/o\/r\/actions\/runs\/42\n\n/u,
   );
   assert.equal(f.calls.find(([n]) => n === "list")[1].labels, "package-sync");
   assert.deepEqual(f.outputs, { issue: "7", action: "opened" });

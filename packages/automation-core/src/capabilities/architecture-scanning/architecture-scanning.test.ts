@@ -121,8 +121,8 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
       },
       {
         title: "Split oversized parser module",
-        summary: "Break 380-line parser into cohesive units.",
-        rationale: "High fan-in module keeps growing.",
+        summary: "Each part of the parser can change without reading the other parts.",
+        rationale: "## Goal\n\nHigh fan-in module keeps growing.",
         targetPaths: ["src/parser.ts"],
         evidence: ["src/parser.ts:1-380"],
         acceptanceCriteria: ["Modules remain < 200 LOC."],
@@ -164,7 +164,11 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
   assert.equal(plan.skippedCapacityCount, 1);
   assert.match(
     plan.accepted[0]?.issueBody ?? "",
-    /^## Goal\n\nBreak 380-line parser into cohesive units\.\n\n/u,
+    /^## Goal\n\nEach part of the parser can change without reading the other parts\.\n\n/u,
+  );
+  assert.match(
+    plan.accepted[0]?.issueBody ?? "",
+    /\n\n## Context\n\n\*\*Goal\*\*\n\nHigh fan-in module keeps growing\.\n\n/u,
   );
   assert.match(plan.accepted[0]?.issueBody ?? "", /<!-- automation-scan-architecture -->/);
   assert.match(plan.accepted[0]?.issueBody ?? "", /<!-- automation-arch-fp:[0-9a-f]{12} -->/);

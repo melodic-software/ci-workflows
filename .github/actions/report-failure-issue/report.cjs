@@ -65,7 +65,7 @@ function sanitizeBodyMarkdown(text) {
 
 function buildIssueBody({ goal, title, rawBody, marker }, runUrl, wording) {
   const body = renderIssueBody({
-    goal: goal || `The run that reports "${title}" passes again.`,
+    goal: goal || `The check behind "${title}" has nothing to report any more.`,
     text: sanitizeBodyMarkdown(rawBody),
     source: `${wording.run}: ${runUrl}\n\n${wording.closes}`,
   });

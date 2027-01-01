@@ -36,7 +36,8 @@ inputs:
   goal:
     description: >-
       The `Goal` section of a new issue: the result and why it matters, in one
-      to three sentences. Empty says that the run passes again. A `body` with
+      to three sentences. Empty says that the check has nothing to report any
+      more. A `body` with
       its own `Goal` section keeps that one.
     required: false
     default: ""

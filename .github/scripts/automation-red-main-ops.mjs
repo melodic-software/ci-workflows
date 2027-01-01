@@ -190,7 +190,7 @@ async function ensureDemotionIssue({
 
   const created = await github.rest.issues.create({
     ...repo,
-    title: `chore(red-main): ${workflowName} ${outcome} on ${headSha.slice(0, 12)}`,
+    title: `Fix the default branch: ${workflowName} ${outcome} on ${headSha.slice(0, 12)}`,
     body: `${DEMOTION_MARKER_PREFIX}${headSha} -->\n\n${body}`,
   });
   return created.data.number;

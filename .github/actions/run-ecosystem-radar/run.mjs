@@ -120,7 +120,9 @@ function reconcileTrackingIssue({ repository, body, quarter, env, run }) {
 
 function resolveReportMarkdown(parsed) {
   for (const field of [parsed.markdown, parsed.summaryMarkdown]) {
-    if (typeof field === "string" && field.trim() !== "") return field.trim();
+    if (typeof field === "string" && field.trim() !== "") {
+      return field.trim().replace(/^# [^\n]*\n+/u, "");
+    }
   }
   return renderFallbackMarkdown(parsed);
 }

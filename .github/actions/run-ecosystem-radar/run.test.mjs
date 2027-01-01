@@ -74,7 +74,7 @@ test("creates a new tracking issue when findings fire and none is open", () => {
     scan: prints({
       hasFindings: true,
       findings: [{ tool: "node", signal: "eol", message: "Node 24 EOL soon" }],
-      markdown: "- **node**: EOL approaching",
+      markdown: "# Quarterly Ecosystem & Tooling Radar\n\n- **node**: EOL approaching",
     }),
     list: prints([]),
     create: succeeds("https://github.com/melodic-software/ci-workflows/issues/4200\n"),
