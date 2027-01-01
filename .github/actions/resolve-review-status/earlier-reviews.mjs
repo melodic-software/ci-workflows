@@ -55,7 +55,9 @@ export async function readEarlierStatuses(params) {
   const data = await graphql(EARLIER_REVIEWS, { owner, name, number, context });
   const { commits, timelineItems } = data.repository.pullRequest;
   const replaced = timelineItems.nodes.map(({ beforeCommit }) => beforeCommit);
-  const found = [...commits.nodes.map(({ commit }) => commit), ...replaced].filter(Boolean);
+  const found = [...commits.nodes.map(({ commit }) => commit), ...replaced].flatMap(
+    (commit) => commit ?? [],
+  );
   const statuses = found
     .filter(({ oid }) => oid !== headSha)
     .flatMap(({ status }) => status?.context ?? [])
