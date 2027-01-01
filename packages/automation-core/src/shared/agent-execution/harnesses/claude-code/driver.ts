@@ -4,9 +4,9 @@ import path from "node:path";
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
 import type { HarnessFailureClassificationPolicy } from "../../failure-classifier.ts";
+import { formatOrchestrationGuidance } from "../../orchestration-guidance.ts";
 import { parseJsonLinesStream } from "../../stream-state.ts";
 import { assertAllowedEffectsMatchedForTools } from "../../tool-policy.ts";
-import { formatWorkingRule } from "../../working-rule.ts";
 import { buildStageLimits, selectStageMcpServers } from "../driver-common.ts";
 import { buildProblemReportingMcpConfig } from "../harness-problem-mcp.ts";
 import {
@@ -340,7 +340,10 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       );
 
       const { discloseLimits, limitsNotice } = buildStageLimits(effectiveInput, stage);
-      const workingRule = formatWorkingRule(invocation, claudeSubagentSupport.instructions);
+      const orchestrationGuidance = formatOrchestrationGuidance(
+        invocation,
+        claudeSubagentSupport.instructions,
+      );
       const deadlineMs = discloseLimits.deadlineAt
         ? Date.parse(discloseLimits.deadlineAt)
         : Number.NaN;
@@ -367,7 +370,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         harness: "claude-code" as const,
         command: "claude",
         args: Object.freeze(args),
-        stdinText: input.promptText + workingRule + limitsNotice,
+        stdinText: input.promptText + orchestrationGuidance + limitsNotice,
         cwd: invocation.workingDir,
         env,
         isolatedHomeDir: layout.homeDir,

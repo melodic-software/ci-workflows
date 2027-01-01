@@ -12,6 +12,7 @@ import {
   HARNESS_DRIVERS,
   type RunAgentPipelineInput,
 } from "./index.ts";
+import { formatOrchestrationGuidance } from "./orchestration-guidance.ts";
 import {
   dirtyAfterFirstStatus,
   EXPLORATION_REQUEST,
@@ -20,7 +21,6 @@ import {
 } from "./pipeline.fixture.ts";
 import { parseAgentStream } from "./stream-parser.ts";
 import type { TransportRequest } from "./transport.ts";
-import { formatWorkingRule } from "./working-rule.ts";
 
 const TIMEOUT_MS = 20 * 60_000;
 const claude = HARNESS_DRIVERS["claude-code"];
@@ -99,25 +99,31 @@ test("without the setting, and in a run without tools, nothing is loaded", () =>
       Object.keys(off.env).some((name) => HELPER_NAMES.test(name)),
       false,
     );
-    assert.equal(/subagent|way-of-working/u.test(off.prompt), false);
+    assert.equal(/subagent|\[orchestration\]/u.test(off.prompt), false);
   }
 });
 
-test("a run with helpers gets the shared rule once, with the tools of its own program", () => {
+test("a run with subagents gets the orchestration guidance once, with the tools of its harness", () => {
   const { prompt } = prepare({ tools: ["Read"], harnessSettings: {} });
   const instructions = claude.subagents?.instructions;
   assert.ok(instructions);
-  assert.equal(prompt.split(formatWorkingRule({ harnessSettings: {} }, instructions)).length, 2);
+  assert.equal(
+    prompt.split(formatOrchestrationGuidance({ harnessSettings: {} }, instructions)).length,
+    2,
+  );
   assert.match(prompt, /direct request to run a workflow in that case, with the tool `Workflow`/u);
-  assert.match(prompt, /use subagents\. Their tool is `Agent`/u);
+  assert.match(prompt, /- Subagents: .* Their tool is `Agent`/u);
 });
 
-test("the shared rule names no program, and no workflow where a program has none", () => {
-  const both = formatWorkingRule({ harnessSettings: {} }, { subagents: "S", workflows: "W" });
+test("the orchestration guidance names no harness, and no workflow where a harness has none", () => {
+  const both = formatOrchestrationGuidance(
+    { harnessSettings: {} },
+    { subagents: "S", workflows: "W" },
+  );
   assert.equal(/claude|codex|gemini|`/iu.test(both), false);
-  assert.match(both, /use subagents\. S\n.*use a workflow of many agents.* W\n/u);
-  const one = formatWorkingRule({ harnessSettings: {} }, { subagents: "S" });
-  assert.equal(one.includes("workflow"), false);
+  assert.match(both, /- Subagents: .* S\n- Workflow: .* W\n/u);
+  const one = formatOrchestrationGuidance({ harnessSettings: {} }, { subagents: "S" });
+  assert.equal(/workflow/iu.test(one), false);
   assert.equal(HARNESS_DRIVERS.codex.subagents, undefined);
   assert.equal(HARNESS_DRIVERS.gemini.subagents, undefined);
 });
