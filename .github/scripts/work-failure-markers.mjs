@@ -24,13 +24,13 @@ function parseMarker(text) {
   };
 }
 
+export const latestBuildLabelEvent = (labelEvents) =>
+  (labelEvents ?? []).findLast((event) => event?.label?.name === RUN_IMPLEMENT_LABEL);
+
 // Why: adding the build label starts a new series of attempts. An unknown time keeps a failure counted.
 export function commentsSinceBuildLabel(comments, labelEvents) {
-  const additions = (labelEvents ?? [])
-    .filter((event) => event?.label?.name === RUN_IMPLEMENT_LABEL)
-    .map((event) => Date.parse(event.createdAt ?? event.created_at))
-    .filter((time) => Number.isFinite(time));
-  const addedAt = Math.max(Number.NEGATIVE_INFINITY, ...additions);
+  const order = latestBuildLabelEvent(labelEvents);
+  const addedAt = Date.parse(order?.createdAt ?? order?.created_at);
   return (comments ?? []).filter(
     (comment) => !(Date.parse(comment?.createdAt ?? comment?.created_at) < addedAt),
   );

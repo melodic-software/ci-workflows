@@ -10,7 +10,7 @@ const { pathToFileURL } = require("node:url");
 const { evaluate, evaluateTemplate } = require("./actions-expression.cjs");
 const { NO_GIT_CONFIG, commitFiles, git } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
+const { LISTED_PERSON, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 async function loadEsm(relPath) {
@@ -138,6 +138,9 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
     },
     graphql: async () => ({
       repository: {
+        issue: {
+          timelineItems: { nodes: [{ label: { name: "run:implement" }, actor: LISTED_PERSON }] },
+        },
         issues: {
           pageInfo: { hasNextPage: false, endCursor: null },
           nodes: [readyIssue(101), readyIssue(102), readyIssue(103, [{ name: "priority: high" }])],

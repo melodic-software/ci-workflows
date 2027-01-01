@@ -9,8 +9,7 @@ import {
 import { DEFAULT_AUTOMATION_CONFIG } from "#automation-core/config";
 import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
-import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
-import { readIssueHold } from "./automation-issue-hold.mjs";
+import { readIssueHold, readOrderHold, requireTrustedList } from "./automation-issue-hold.mjs";
 import { isTrustedAuthor } from "./automation-work-comments.mjs";
 import {
   collectIssueDependencies,
@@ -508,16 +507,9 @@ export async function fetchReadyOpenIssueNodes(github, repo) {
   return issues;
 }
 
-async function readHoldCode({
-  github,
-  repo,
-  core,
-  item,
-  trustedList,
-  statusField = DEFAULT_WORK_STATUS_FIELD,
-}) {
-  const { reason, current } = await withBoundedRetry(() =>
-    readIssueHold({
+async function readHoldCode(readHold, { github, repo, core, item, trustedList }) {
+  const { code, reason } = await withBoundedRetry(() =>
+    readHold({
       github,
       repo,
       number: item.number,
@@ -525,15 +517,16 @@ async function readHoldCode({
       association: item.authorAssociation ?? item.author_association,
       body: item.body,
       trustedList,
-      statusField,
     }),
-  ).catch((error) => ({ reason: `its changes could not be read (${error.message})` }));
-  if (!reason) return "";
-  core?.warning?.(`Work item #${item.number} is held for a person: ${reason}.`);
-  return current ? "held-for-person" : "changes-unread";
+  ).catch((error) => ({
+    code: "changes-unread",
+    reason: `its changes could not be read (${error.message})`,
+  }));
+  if (code) core?.warning?.(`Work item #${item.number} is held for a person: ${reason}.`);
+  return code;
 }
 
-export const isIssueHeld = async (options) => (await readHoldCode(options)) !== "";
+export const isIssueHeld = async (options) => (await readHoldCode(readIssueHold, options)) !== "";
 
 export async function loadExplicitIssue({ github, repo, number }) {
   const { data } = await withBoundedRetry(() =>
@@ -591,13 +584,12 @@ async function pickIfEligible({ item, issue, name, openIds, ...intake }) {
     core?.info?.(`Skipping ${name} #${item.number}: ${eligibility.reason}.`);
     return skipOrder(intake, item.number, eligibility.reasonCode);
   }
-  const holdCode = await readHoldCode({
+  const holdCode = await readHoldCode(readOrderHold, {
     github,
     repo,
     core,
     item: { ...issue, number: item.number },
     trustedList,
-    statusField: policyConfig.statusField,
   });
   if (holdCode) return skipOrder(intake, item.number, holdCode);
   const { latestFailure } = item;
@@ -719,7 +711,7 @@ export async function fetchCandidateQueue({
   const explicitIssue = readExplicitIssue(env);
   const policyConfig = loadQueuePolicyConfig(env, core);
   const { repo } = context;
-  const trustedList = readTrustedList(env, (message) => core.warning(message));
+  const trustedList = requireTrustedList(env);
   const openPullRequests = await listAllOpenPullRequests(github, repo, trustedList);
   const activeWork = await listActiveWork({ github, context, core });
   const repository = `${repo.owner}/${repo.repo}`;
