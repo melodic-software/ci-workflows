@@ -291,7 +291,7 @@ jobs:
           token: ${{ steps.mint.outputs.token }}
 
   run-ad-hoc-agent:
-    name: Run Ad-Hoc Agent
+    name: Agent
     needs: [resolve-ad-hoc, stage-context-repos]
     if: >-
       ${{ always() && !cancelled()
@@ -318,7 +318,7 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
   push-ad-hoc-draft:
-    name: Push Ad-Hoc Branch
+    name: Push Branch
     needs: [resolve-ad-hoc, run-ad-hoc-agent]
     if: >-
       ${{ !cancelled()

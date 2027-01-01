@@ -28,7 +28,7 @@ permissions: {}
 
 jobs:
   report-review-status:
-    name: Report Review Status
+    name: Report
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'

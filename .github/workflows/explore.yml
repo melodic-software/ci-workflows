@@ -170,7 +170,7 @@ jobs:
           token: ${{ steps.mint.outputs.token }}
 
   explore-issue:
-    name: Explore Issue
+    name: Investigate
     needs: resolve-config
     if: ${{ needs.resolve-config.outputs.run-explore == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && needs.resolve-config.outputs.skip-status != 'skipped-kill-switch' }}
     permissions:
