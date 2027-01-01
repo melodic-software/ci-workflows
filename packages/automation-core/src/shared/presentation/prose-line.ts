@@ -44,7 +44,6 @@ function splitClosingWords(clean: string, keepsCode: boolean): string {
     .join("");
 }
 
-// Invariant: the result is not sanitized again, which would put its closing words back together.
 export function sanitizeProseLine(
   line: string,
   { keepsCode = false }: { readonly keepsCode?: boolean } = {},

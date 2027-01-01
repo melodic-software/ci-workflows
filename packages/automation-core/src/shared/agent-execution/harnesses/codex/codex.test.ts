@@ -188,7 +188,7 @@ test("codexDriver names the runner and the standards checkout for the shell and 
   const before = readConfig().trimEnd();
   assert.match(
     before,
-    /\[shell_environment_policy\.set\]\nnpm_config_yes = "false"\nGITHUB_ACTIONS = "true"\nPLAYWRIGHT_BROWSERS_PATH = "\/opt\/browsers"$/u,
+    /\[shell_environment_policy\.set\]\nCI = "true"\nnpm_config_yes = "false"\nGITHUB_ACTIONS = "true"\nPLAYWRIGHT_BROWSERS_PATH = "\/opt\/browsers"$/u,
   );
   assert.equal(
     readConfig("/runner/standards").trimEnd(),
@@ -205,8 +205,11 @@ test("codexDriver derives sandbox from allowedEffects, writes hardened config.to
     promptText: "Review only",
   });
   try {
-    // Why: Codex ignores the permission profile when the older sandbox flag is present.
-    assert.equal(readOnlyPrepared.args?.includes("--sandbox"), false);
+    assert.equal(
+      readOnlyPrepared.args?.includes("--sandbox"),
+      false,
+      "Codex ignores the permission profile when the older sandbox flag is present",
+    );
     const configToml = readCodexConfig(readOnlyPrepared);
     assert.match(configToml, /^default_permissions = "automation"$/mu);
     assert.match(configToml, /^extends = ":read-only"$/mu);

@@ -12,8 +12,9 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { maxSubagentsFor } from "#actions/run-automation-core/commands/harness-settings.ts";
 import { evaluateAdHocResult, isAdHocPrMode } from "#automation-core/capabilities/ad-hoc";
-import { sanitizePlainTitle } from "#automation-core/presentation";
+import { escapeTags, sanitizePlainTitle, sanitizeProseLine } from "#automation-core/presentation";
 import { writeGithubOutputs } from "#automation-core/runtime";
 import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
 
@@ -80,7 +81,7 @@ function parseExcludePathsJson(raw) {
 }
 
 function resolvePushStatus(env, mode) {
-  if (!isAdHocPrMode(mode) || env.FINAL_REPORT !== "true") return "not-applicable";
+  if (!isAdHocPrMode(mode) || !env.PUSHED) return "not-applicable";
   if (env.PUSHED === "true") {
     const operation = (env.AD_HOC_OPERATION ?? "evaluate").trim();
     const mintSkipped = (env.MINT_SKIP_STATUS ?? "").trim() !== "";
@@ -100,9 +101,6 @@ function writeReportArtifacts({ reportDir, evaluation, patchFile, env }) {
   writeFileSync(path.join(reportDir, REPORT_FILE), evaluation.reportMarkdown);
   if (patchFile !== "" && env.PUSHED === "true") {
     copyFileSync(patchFile, path.join(reportDir, "changes.patch"));
-  }
-  if (env.FINAL_REPORT === "true" && env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(env.GITHUB_STEP_SUMMARY, `${evaluation.reportMarkdown}\n`);
   }
 }
 
@@ -145,7 +143,10 @@ export function recordPublishFailure({ reportDir, evaluation, env, error }) {
     ...partialFields,
   };
   writeFileSync(path.join(reportDir, RESULT_FILE), `${JSON.stringify(failedResult, null, 2)}\n`);
-  appendFileSync(path.join(reportDir, REPORT_FILE), `\n> **Publish Error:** ${failedReason}\n`);
+  appendFileSync(
+    path.join(reportDir, REPORT_FILE),
+    `\n> **Publish Error:** ${escapeTags(sanitizeProseLine(failedReason))}\n`,
+  );
   if (env.GITHUB_OUTPUT) {
     writeGithubOutputs(
       {
@@ -183,14 +184,17 @@ export function evaluateReport({ env, capability, mode, hold }) {
     agentOutcome: (env.AGENT_OUTCOME ?? "failure").trim(),
     failureClass: (env.AGENT_FAILURE_CLASS ?? "").trim(),
     maxTurns: (env.AGENT_MAX_TURNS ?? "").trim(),
+    maxSubagents: maxSubagentsFor("claude-code", env.AGENT_HARNESS_SETTINGS),
     pushStatus: resolvePushStatus(env, mode),
-    rejectedReason: env.PUSH_REJECTED_REASON,
+    ...(patchFile && env.PUSH_RESULT !== "failure"
+      ? { omission: env.PUSH_REJECTED_REASON }
+      : { rejectedReason: env.PUSH_REJECTED_REASON }),
   });
 
   const branch = env.PUSHED === "true" ? (env.TARGET_BRANCH ?? "") : "";
-  const evaluation = { ...result, resultJson: { ...result.resultJson, branch } };
+  const title = result.shouldPublishPr ? validatedPrTitle(rawOutput?.pr_title, env) : "";
+  const evaluation = { ...result, resultJson: { ...result.resultJson, branch, title } };
   writeReportArtifacts({ reportDir, evaluation, patchFile, env });
-  const title = evaluation.shouldPublishPr ? validatedPrTitle(rawOutput?.pr_title, env) : "";
   const baseOutputs = buildBaseOutputs(evaluation, reportDir, title);
   if (env.GITHUB_OUTPUT) {
     writeGithubOutputs(baseOutputs, env.GITHUB_OUTPUT);

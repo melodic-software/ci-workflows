@@ -526,7 +526,7 @@ const startsLane = ({ jobs }, contexts) => {
   );
   if (!second) return false;
   const [, secondJob] = second;
-  const gateStep = stepsOf(secondJob).find((s) => s.with?.script === "unblock:validate-gate");
+  const gateStep = stepsOf(secondJob).find((s) => s.with?.operation === "unblock:validate-gate");
   if (!gateStep) return true;
   const { evaluateUnblockGate } = require("./automation-unblock-resolve-pr.mjs");
   return evaluateUnblockGate({

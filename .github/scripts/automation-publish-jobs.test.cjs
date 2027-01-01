@@ -255,7 +255,7 @@ for (const split of SPLITS) {
     for (const step of tokenSteps) {
       assert.equal(step.with["github-token"], expectedScriptToken, step.name);
     }
-    const scripts = tokenSteps.filter((step) => step.with.script).map((step) => step.with.script);
+    const scripts = tokenSteps.map((step) => step.with.operation).filter(Boolean);
     assert.deepEqual(scripts, split.publishScripts);
     assert.deepEqual(publishCaller.permissions, { contents: "read", "id-token": "write" });
     assert.deepEqual(push.permissions, publishCaller.permissions);
@@ -364,9 +364,9 @@ test("unblock resolves threads with the shared unblock job token and drops concu
   const { jobs } = wf;
   assert.equal(jobs["close-threads"], undefined);
   const step = jobs["push-unblock"].steps.find(({ id }) => id === "resolve-threads");
-  assert.equal(step.with.script, "unblock:resolve-threads");
+  assert.equal(step.with.operation, "unblock:resolve-threads");
   assert.equal(step.with["github-token"], MINT_TOKEN);
-  const action = loadAction("run-automation-script");
+  const action = loadAction("run-github-operation");
   for (const name of ["failed-thread-count", "resolved-thread-count", "resolved-threads-json"]) {
     assert.equal(action.outputs[name].value, `\${{ steps.js.outputs.${name} }}`);
   }
@@ -551,13 +551,13 @@ test("a rejected tidying patch counts toward the area's failure streak", async (
 test("publish-investigation publishes GitHub Issue Artifacts with zero branch pushes or pruning", () => {
   const { steps } = loadAction("publish-investigation").runs;
   const usesList = steps.map((step) => step.uses || "");
-  const scriptList = steps.map((step) => step.with?.script || "");
+  const operations = steps.map((step) => step.with?.operation || "");
   assert.ok(
     !usesList.some((uses) => uses.includes("publish-verified-commit")),
     "publish-investigation must not push investigation branches",
   );
   assert.ok(
-    !scriptList.includes("investigation:prune-branch"),
+    !operations.includes("investigation:prune-branch"),
     "publish-investigation must not prune retired investigation branches",
   );
 
@@ -808,9 +808,9 @@ function listStepScopes() {
   return [...jobs, ...actions];
 }
 
-function listAutomationScriptReads({ label, scope, steps }) {
+function listOutputReads(action, { label, scope, steps }) {
   const ids = flattenSteps(steps)
-    .filter(({ id, uses }) => id && /run-automation-script(@|$)/.test(uses))
+    .filter(({ id, uses }) => id && uses === `$/.github/actions/${action}`)
     .map(({ id }) => id);
   const reads = JSON.stringify(scope).matchAll(/steps\.([\w-]+)\.outputs\.([\w-]+)/g);
   return [...reads]
@@ -818,12 +818,14 @@ function listAutomationScriptReads({ label, scope, steps }) {
     .map(([text, , output]) => ({ label: `${label}: ${text}`, output }));
 }
 
-test("every output read from run-automation-script is one it declares", () => {
-  const declared = loadAction("run-automation-script").outputs;
-  const reads = listStepScopes().flatMap(listAutomationScriptReads);
-  assert.ok(reads.length > 0);
-  assert.deepEqual(
-    reads.filter(({ output }) => !Object.hasOwn(declared, output)).map(({ label }) => label),
-    [],
-  );
-});
+for (const action of ["run-automation-script", "run-github-operation"]) {
+  test(`every output read from ${action} is one it declares`, () => {
+    const declared = loadAction(action).outputs;
+    const reads = listStepScopes().flatMap((scope) => listOutputReads(action, scope));
+    assert.ok(reads.length > 0);
+    assert.deepEqual(
+      reads.filter(({ output }) => !Object.hasOwn(declared, output)).map(({ label }) => label),
+      [],
+    );
+  });
+}

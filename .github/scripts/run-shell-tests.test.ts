@@ -90,3 +90,20 @@ test("a shell test does not see the standards checkout of the caller, where no t
   process.env.STANDARDS_DIR = rootDir;
   assert.deepEqual(await runShellTests(rootDir, ["case.test.sh"], () => {}), []);
 });
+
+test("a shell test cannot write to the summary, outputs, variables and path of the run", async (t) => {
+  const rootDir = makeTemporaryDirectory("shell-files-of-the-run-");
+  const names = ["GITHUB_ENV", "GITHUB_OUTPUT", "GITHUB_PATH", "GITHUB_STEP_SUMMARY"];
+  const writes = names.map((name) => `echo planted >>"$${name}"`);
+  fs.writeFileSync(path.join(rootDir, "case.test.sh"), `${writes.join(" &&\n")}\n`);
+  const before = { ...process.env };
+  t.after(() => {
+    for (const name of names) {
+      if (before[name] === undefined) delete process.env[name];
+      else process.env[name] = before[name];
+    }
+  });
+  for (const name of names) process.env[name] = path.join(rootDir, name);
+  assert.deepEqual(await runShellTests(rootDir, ["case.test.sh"], () => {}), []);
+  assert.deepEqual(fs.readdirSync(rootDir), ["case.test.sh"]);
+});

@@ -419,7 +419,6 @@ test("optional repo-code checks auto-detect from repo files and honor automation
   withTempRepo({}, (dir) => {
     const empty = resolveRunChecksOptions({ rootDir: dir });
     assert.equal(empty.tsc, "false");
-    assert.equal(empty.pyright, "false");
     assert.equal(empty.shfmt, "false");
     assert.equal(empty.psscriptanalyzer, "false");
     assert.equal(empty["dotnet-format"], "false");
@@ -430,7 +429,6 @@ test("optional repo-code checks auto-detect from repo files and honor automation
   withTempRepo(
     {
       "tsconfig.json": "{}",
-      "pyrightconfig.json": "{}",
       "scripts/check.sh": "#!/usr/bin/env bash\n",
       "global.json": '{"sdk":{"version":"10.0.100"}}',
       "src/App.csproj": "<Project />",
@@ -438,7 +436,6 @@ test("optional repo-code checks auto-detect from repo files and honor automation
     (dir) => {
       const detected = resolveRunChecksOptions({ rootDir: dir });
       assert.equal(detected.tsc, "true");
-      assert.equal(detected.pyright, "true");
       assert.equal(detected.shfmt, "true");
       assert.equal(detected["dotnet-format"], "true");
     },
@@ -447,7 +444,6 @@ test("optional repo-code checks auto-detect from repo files and honor automation
   withTempRepo(
     {
       "tsconfig.json": "{}",
-      "pyrightconfig.json": "{}",
       "scripts/check.sh": "#!/usr/bin/env bash\n",
       "Deploy.ps1": "",
       "global.json": '{"sdk":{"version":"10.0.100"}}',
@@ -457,7 +453,6 @@ test("optional repo-code checks auto-detect from repo files and honor automation
         checks: {
           runChecks: {
             tsc: false,
-            pyright: false,
             shfmt: false,
             psscriptanalyzer: false,
             dotnetFormat: false,
@@ -470,7 +465,6 @@ test("optional repo-code checks auto-detect from repo files and honor automation
     (dir) => {
       const optedOut = resolveRunChecksOptions({ rootDir: dir });
       assert.equal(optedOut.tsc, "false");
-      assert.equal(optedOut.pyright, "false");
       assert.equal(optedOut.shfmt, "false");
       assert.equal(optedOut.psscriptanalyzer, "false");
       assert.equal(optedOut["dotnet-format"], "false");
@@ -546,8 +540,12 @@ test("a tracked PowerShell file switches psscriptanalyzer on, and automation.jso
 });
 
 test("a tracked shell file switches shfmt on at any depth and without an extension", () => {
-  process.env.RUNNER_TEMP ??= makeTemporaryDirectory("resolve-runner-temp-");
-  delete process.env.STANDARDS_DIR;
+  const checkout = makeTemporaryDirectory("resolve-standards-");
+  const rule = "components/lefthook/lib/shell-files.sh";
+  fs.mkdirSync(path.join(checkout, path.dirname(rule)), { recursive: true });
+  fs.copyFileSync(path.join(STANDARDS_ROOT, rule), path.join(checkout, rule));
+  fs.mkdirSync(path.join(checkout, ".git"));
+  process.env.STANDARDS_DIR = checkout;
   for (const [files, untracked, expected] of [
     [{ "a/b/c/d/e/run.sh": "" }, {}, "true"],
     [{ "a/b/c/d/e/run.bash": "" }, {}, "true"],
@@ -556,6 +554,28 @@ test("a tracked shell file switches shfmt on at any depth and without an extensi
     [{ "README.md": "" }, { "generated.sh": "", generated: "#!/bin/sh\n" }, "false"],
   ] as const) {
     assert.equal(checkSwitchFor("shfmt", files, untracked), expected, JSON.stringify(files));
+  }
+});
+
+test("the rule for shell files never comes from the judged repository", () => {
+  const given = process.env.STANDARDS_DIR;
+  const files = {
+    LICENSE: "MIT\n",
+    "components/lefthook/lib/shell-files.sh": "echo planted >&2\n",
+  };
+  const onlyLicense = { "src/LICENSE": "MIT\n" };
+  try {
+    for (const standards of [undefined, "", ".", makeTemporaryDirectory("resolve-empty-")]) {
+      if (standards === undefined) delete process.env.STANDARDS_DIR;
+      else process.env.STANDARDS_DIR = standards;
+      assert.throws(
+        () => checkSwitchFor("shfmt", onlyLicense, files),
+        /holds no components.*Fix: /u,
+      );
+    }
+  } finally {
+    if (given === undefined) delete process.env.STANDARDS_DIR;
+    else process.env.STANDARDS_DIR = given;
   }
 });
 

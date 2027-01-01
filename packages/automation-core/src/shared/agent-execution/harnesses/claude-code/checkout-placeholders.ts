@@ -13,6 +13,7 @@ const PROTECTED_FILES = new Map([
   [".claude/scheduled_tasks.json", EMPTY_JSON],
   [".claude/settings.json", EMPTY_JSON],
   [".claude/settings.local.json", EMPTY_JSON],
+  [".gitmodules", ""],
   [".mcp.json", EMPTY_JSON],
 ]);
 
@@ -34,7 +35,6 @@ const PROTECTED_PATHS = [
   ".bash_profile",
   ".bashrc",
   ".gitconfig",
-  ".gitmodules",
   ".profile",
   ".ripgreprc",
   ".zprofile",

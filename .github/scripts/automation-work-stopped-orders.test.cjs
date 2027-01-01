@@ -44,7 +44,7 @@ const queue = (issue, options, env = BY_LABEL_EVENT) =>
 
 function endsRed({ outputs }) {
   const [step] = Object.values(jobs["select-work-slot"].steps).filter(
-    ({ with: inputs }) => inputs?.script === "work:fetch-queue",
+    ({ with: inputs }) => inputs?.operation === "work:fetch-queue",
   );
   const selected = evaluate(jobs["select-work-slot"].outputs["stopped-orders"], {
     steps: { [step.id]: { outputs } },

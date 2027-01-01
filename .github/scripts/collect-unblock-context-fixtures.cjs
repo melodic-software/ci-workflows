@@ -26,11 +26,12 @@ function pullRequestNode(overrides) {
   };
 }
 
-async function runCollect({ pullRequest, rest, env }) {
+async function runCollect({ pullRequest, rest, env, graphql, core }) {
   const payloadFile = path.join(makeTemporaryDirectory("collect-unblock-"), "eval.json");
   await collectUnblockContext({
     github: {
-      graphql: async () => ({ repository: { pullRequest: pullRequestNode(pullRequest) } }),
+      graphql:
+        graphql ?? (async () => ({ repository: { pullRequest: pullRequestNode(pullRequest) } })),
       paginate: async () => [],
       rest: {
         issues: { listComments: async () => ({ data: [] }) },
@@ -40,7 +41,7 @@ async function runCollect({ pullRequest, rest, env }) {
       },
     },
     context: { repo: { owner: "acme", repo: "demo" } },
-    core: { info: () => {}, setOutput: () => {} },
+    core: { info: () => {}, setOutput: () => {}, ...core },
     env: { EVAL_PAYLOAD_FILE: payloadFile, STANDARDS_DIR, ...env },
   });
   return JSON.parse(fs.readFileSync(payloadFile, "utf8"));

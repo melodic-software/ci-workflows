@@ -134,7 +134,7 @@ test("the patch of an agent leaves the index as it was and holds its changes", (
 
   const exportStep = executeAgentSteps().find((s) => s.id === "export-patch");
   assert.equal(exportStep.uses, "$/.github/actions/run-automation-script");
-  assert.deepEqual(exportStep.with, { runner: "bash", script: "agent-stage-export-patch.sh" });
+  assert.deepEqual(exportStep.with, { script: "agent-stage-export-patch.sh" });
   const patch = exportPatch(root, repo, baseSha);
   assert.match(patch, /^diff --git a\/added\.txt b\/added\.txt$/mu);
   assert.match(patch, /^diff --git a\/tracked\.txt b\/tracked\.txt$/mu);
@@ -403,7 +403,6 @@ test("_execute-agent.yml gates install-agent-packages on install-packages input 
   const excludeStep = steps[stageAt + 1];
   assert.equal(excludeStep?.name, "Exclude staged context folder from git status");
   assert.equal(excludeStep?.uses, "$/.github/actions/run-automation-script");
-  assert.equal(excludeStep?.with?.runner, "bash");
   assert.equal(excludeStep?.with?.script, "agent-stage-exclude-context.sh");
 
   const excludeScript = path.join(

@@ -101,7 +101,7 @@ outputs:
     description: Resolved repository-relative prompt path for the stage.
     value: ${{ steps.run.outputs.prompt }}
   incremental-config:
-    description: Resolved JSON `StageIncrementalConfig` for the stage.
+    description: Resolved JSON `ResolvedIncrementalConfig` for the stage.
     value: ${{ steps.run.outputs.incremental-config }}
   stage-config:
     description: Resolved JSON stage execution config (provider, harness, model, effort, maxTurns, prompt, incremental).
@@ -136,6 +136,9 @@ outputs:
   ad-hoc-allow-verify-shell:
     description: "`true` unless capabilities.ad-hoc-agent.allowVerifyShell is explicitly false."
     value: ${{ steps.run.outputs.ad-hoc-allow-verify-shell }}
+  harness-problem-issues:
+    description: Resolved `telemetry.harnessProblemIssues` settings as JSON, or empty while they are off.
+    value: ${{ steps.run.outputs.harness-problem-issues }}
   simplify-trigger:
     description: Configured simplification cadence trigger.
     value: ${{ steps.run.outputs.simplify-trigger }}
@@ -190,15 +193,6 @@ outputs:
   work-admission-scope-memory-paths:
     description: JSON array of configured scope memory paths.
     value: ${{ steps.run.outputs.work-admission-scope-memory-paths }}
-  work-admission-state:
-    description: Work-admission queue band (`below-low`, `in-band`, or `above-high`).
-    value: ${{ steps.run.outputs.work-admission-state }}
-  work-admission-should-replenish:
-    description: "`true` when ready queue is below low-water mark."
-    value: ${{ steps.run.outputs.work-admission-should-replenish }}
-  work-admission-target-batch:
-    description: Target replenishment batch count.
-    value: ${{ steps.run.outputs.work-admission-target-batch }}
   deployment-frequency:
     description: Merged deployments per day across the lookback window.
     value: ${{ steps.run.outputs.deployment-frequency }}
@@ -226,9 +220,9 @@ outputs:
   setup-install-playwright:
     description: "`false` when the stage is off or trusted default-branch `automation.json` switches `setup.installPlaywright` off, else `true`."
     value: ${{ steps.run.outputs.setup-install-playwright }}
-  active-author-cooldown-minutes:
-    description: Configured `activeAuthorCooldownMinutes` for the resolved stage, or empty when using the default.
-    value: ${{ steps.run.outputs.active-author-cooldown-minutes }}
+  review-policy:
+    description: JSON object of every review policy value, each from `reviewPolicy` in trusted automation.json or else the default.
+    value: ${{ steps.run.outputs.review-policy }}
   traceparent:
     description: Derived or propagated W3C `traceparent`.
     value: ${{ steps.run.outputs.traceparent }}
@@ -388,21 +382,9 @@ outputs:
   selected-issue:
     description: First allocated issue number, or empty.
     value: ${{ steps.run.outputs.selected-issue }}
-  admitted-issue:
-    description: First admitted work item identifier from `admit-work-items`, or empty.
-    value: ${{ steps.run.outputs.admitted-issue }}
   slot-id:
     description: Allocated dynamic WIP slot identifier, or empty.
     value: ${{ steps.run.outputs.slot-id }}
-  reason-code:
-    description: Machine-readable primary admission reason code from `admit-work-items`.
-    value: ${{ steps.run.outputs.reason-code }}
-  admitted-count:
-    description: Number of work items admitted in the current admission run.
-    value: ${{ steps.run.outputs.admitted-count }}
-  admitted-ids:
-    description: JSON array of admitted work item identifiers.
-    value: ${{ steps.run.outputs.admitted-ids }}
   auto-resolve-ids:
     description: JSON array of bot thread IDs cleared for auto-resolution.
     value: ${{ steps.run.outputs.auto-resolve-ids }}
@@ -565,6 +547,9 @@ outputs:
   harness-problem-reports:
     description: JSON array of the redacted harness problems whose affected subject has a fingerprint, or empty.
     value: ${{ steps.run.outputs.harness-problem-reports }}
+  environment-problems:
+    description: JSON array of the redacted harness problems in full (max 10) for a person who reads the run page, or empty.
+    value: ${{ steps.run.outputs.environment-problems }}
   telemetry-available:
     description: "`true` when optional `telemetry-summary.v1.json` was loaded."
     value: ${{ steps.run.outputs.telemetry-available }}

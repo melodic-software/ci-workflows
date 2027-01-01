@@ -12,7 +12,7 @@ on:
         type: string
         default: automations
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides (`pipeline-outcome`, `model`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `failed-run-id`, `failed-head-sha`, `trigger-event`, `merge-group-base-sha`, `stale-base-sync`, `conflict-action`, `active-author-cooldown-minutes`, `budget-tier`, `max-rounds`).
+        description: Optional JSON object of kebab-case workflow option overrides (`pipeline-outcome`, `model`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `failed-run-id`, `failed-head-sha`, `trigger-event`, `merge-group-base-sha`, `stale-base-sync`, `conflict-action`, `active-author-cooldown-minutes`, `budget-tier`, `max-rounds`). `max-rounds` is deprecated and goes away on 2027-04-01; set `reviewPolicy.maxRepairRounds` in `automation.json` instead.
         type: string
         default: "{}"
       verify-proceed:
@@ -53,7 +53,7 @@ concurrency:
 
 jobs:
   resolve-pr:
-    name: Resolve PR Number
+    name: PR Number
     if: ${{ vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' && github.event_name == 'workflow_run' && inputs.pr-number == '' && (github.event.workflow_run.path == '.github/workflows/on-pull-request-review.yml' || github.event.workflow_run.event == 'merge_group') && vars.WORKFLOWS_DISABLED != 'true' }}
     permissions:
       actions: read
@@ -90,6 +90,7 @@ jobs:
       stale-base-message: ${{ steps.deterministic-fix.outputs.deterministic-fix-message || steps.stale-base-sync.outputs.stale-base-message }}
       round: ${{ steps.evaluate.outputs.unblock-round }}
       max-rounds: ${{ steps.evaluate.outputs.unblock-max-rounds }}
+      review-policy: ${{ steps.config.outputs.review-policy }}
       reason: ${{ steps.evaluate.outputs.unblock-reason }}
       target-mode: ${{ steps.evaluate.outputs.unblock-target-mode }}
       marker: ${{ steps.evaluate.outputs.unblock-marker }}
@@ -135,14 +136,14 @@ jobs:
           top-level-only-keys: '["pr-number"]'
       - name: Validate unblock trigger, PR number, and budget tier
         id: gate
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           PR_NUMBER: ${{ inputs.pr-number || needs.resolve-pr.outputs.pr-number }}
           EVENT_NAME: ${{ github.event_name }}
           VERIFY_PROCEED: ${{ inputs.verify-proceed }}
           REPO_VISIBILITY: ${{ github.event.repository.visibility }}
           BUDGET_TIER: ${{ needs.resolve-pr.outputs.budget-tier || steps.opts.outputs.budget-tier }}
-        with: { script: unblock:validate-gate }
+        with: { operation: unblock:validate-gate }
       - name: Check out repository
         if: ${{ steps.gate.outputs.enabled == 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -194,7 +195,7 @@ jobs:
         with:
           pr-number: ${{ steps.gate.outputs.pr-number }}
           eval-payload-file: ${{ runner.temp }}/unblock-eval-payload.json
-          options-json: ${{ format('{{"max-rounds":{10},"unblock-enabled":{0},"pipeline-outcome":{1},"reviewers-trusted-bots":{2},"failed-run-id":{3},"failed-head-sha":{4},"trigger-event":{5},"merge-group-base-sha":{6},"stale-base-sync":{7},"conflict-action":{8},"active-author-cooldown-minutes":{9}}}', toJSON(steps.config.outputs.stage-enabled), toJSON(steps.opts.outputs.pipeline-outcome), toJSON(steps.config.outputs.reviewers-trusted-bots), toJSON(steps.opts.outputs.failed-run-id), toJSON(needs.resolve-pr.outputs.head-sha || steps.opts.outputs.failed-head-sha), toJSON(steps.opts.outputs.trigger-event), toJSON(needs.resolve-pr.outputs.merge-group-base-sha || steps.opts.outputs.merge-group-base-sha), toJSON(steps.opts.outputs.stale-base-sync), toJSON(steps.opts.outputs.conflict-action), toJSON(steps.opts.outputs.active-author-cooldown-minutes != '' && steps.opts.outputs.active-author-cooldown-minutes || steps.config.outputs.active-author-cooldown-minutes), toJSON(steps.opts.outputs.max-rounds)) }}
+          options-json: ${{ format('{{"max-rounds":{10},"unblock-enabled":{0},"pipeline-outcome":{1},"reviewers-trusted-bots":{2},"failed-run-id":{3},"failed-head-sha":{4},"trigger-event":{5},"merge-group-base-sha":{6},"stale-base-sync":{7},"conflict-action":{8},"active-author-cooldown-minutes":{9}}}', toJSON(steps.config.outputs.stage-enabled), toJSON(steps.opts.outputs.pipeline-outcome), toJSON(steps.config.outputs.reviewers-trusted-bots), toJSON(steps.opts.outputs.failed-run-id), toJSON(needs.resolve-pr.outputs.head-sha || steps.opts.outputs.failed-head-sha), toJSON(steps.opts.outputs.trigger-event), toJSON(needs.resolve-pr.outputs.merge-group-base-sha || steps.opts.outputs.merge-group-base-sha), toJSON(steps.opts.outputs.stale-base-sync), toJSON(steps.opts.outputs.conflict-action), toJSON(steps.opts.outputs.active-author-cooldown-minutes), toJSON(steps.opts.outputs.max-rounds)) }}
           standards-dir: ${{ steps.standards.outputs.path }}
           github-token: ${{ github.token }}
       - name: Evaluate unblock eligibility
@@ -203,34 +204,35 @@ jobs:
         uses: $/.github/actions/run-automation-core
         with:
           command: evaluate-unblock
+          config-path: ${{ steps.opts.outputs.config-path }}
           payload-file: ${{ runner.temp }}/unblock-eval-payload.json
       - name: Sync stale PR branch with base
         id: stale-base-sync
         if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' && steps.evaluate.outputs.stale-base-should-merge == 'true' && steps.mint.outputs.skip-status == '' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           STALE_BASE_PLAN_JSON: ${{ steps.evaluate.outputs.stale-base-plan-json }}
           PR_NUMBER: ${{ steps.gate.outputs.pr-number }}
           EVAL_PAYLOAD_FILE: ${{ runner.temp }}/unblock-eval-payload.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: unblock:sync-stale-base
+          operation: unblock:sync-stale-base
       - name: Apply deterministic Dependabot remediation
         id: deterministic-fix
         if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-synced' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-no-work' && steps.mint.outputs.skip-status == '' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           EVAL_PAYLOAD_FILE: ${{ runner.temp }}/unblock-eval-payload.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: unblock:deterministic-fix
+          operation: unblock:deterministic-fix
       - name: Finalize unblock resolution
         id: finalize
         if: ${{ !cancelled() && (success() || steps.stale-base-sync.outcome == 'failure') && steps.gate.outputs.enabled == 'true' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           RESOLUTION_JSON: ${{ format('{{"unblockEligible":{0},"unblockStatus":{1},"unblockShouldEscalate":{2},"unblockDeterministicOnly":{3},"mintSkipStatus":{4},"staleBaseOutcome":{5},"staleBaseVerdict":{6},"deterministicFixVerdict":{7}}}', toJSON(steps.evaluate.outputs.unblock-eligible), toJSON(steps.evaluate.outputs.unblock-status), toJSON(steps.evaluate.outputs.unblock-should-escalate), toJSON(steps.evaluate.outputs.unblock-deterministic-only), toJSON(steps.mint.outputs.skip-status), toJSON(steps.stale-base-sync.outcome), toJSON(steps.stale-base-sync.outputs.stale-base-verdict), toJSON(steps.deterministic-fix.outputs.deterministic-fix-verdict)) }}
-        with: { script: unblock:finalize-resolution }
+        with: { operation: unblock:finalize-resolution }
       - name: Stage unblock remediation context
         id: stage-context
         if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' && steps.finalize.outputs.eligible == 'true' }}
@@ -245,7 +247,6 @@ jobs:
           CONTEXT_DIR: ${{ runner.temp }}/unblock-context
           STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
-          runner: bash
           script: stage-workflow-payload:unblock-stage-context
       - name: Upload unblock context artifact
         if: ${{ steps.stage-context.outputs.artifact-name != '' }}
@@ -366,12 +367,12 @@ jobs:
       - name: Check merge queue and snapshot auto-merge
         id: merge-queue-guard
         if: ${{ needs.unblock-pr.outputs.has-structured-patch == 'true' && needs.resolve-unblock.outputs.head-ref != '' && steps.mint.outputs.skip-status == '' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           PR_NUMBER: ${{ needs.resolve-unblock.outputs.pr-number }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: unblock:snapshot-auto-merge
+          operation: unblock:snapshot-auto-merge
       - name: Apply exported patch and create verified commit
         id: push
         if: ${{ needs.unblock-pr.outputs.has-structured-patch == 'true' && needs.resolve-unblock.outputs.head-ref != '' && steps.mint.outputs.skip-status == '' && steps.merge-queue-guard.outputs.in-merge-queue != 'true' }}
@@ -384,7 +385,7 @@ jobs:
       - name: Re-arm pull request auto-merge
         id: rearm-auto-merge
         if: ${{ steps.push.outputs.pushed == 'true' && steps.merge-queue-guard.outputs.auto-merge-enabled == 'true' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           PR_NUMBER: ${{ needs.resolve-unblock.outputs.pr-number }}
           PR_NODE_ID: ${{ steps.merge-queue-guard.outputs.pr-node-id }}
@@ -393,7 +394,7 @@ jobs:
           NEW_HEAD_SHA: ${{ steps.push.outputs.head-sha }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: unblock:rearm-automerge
+          operation: unblock:rearm-automerge
       - name: Download standards
         id: standards
         if: ${{ steps.mint.outputs.skip-status == '' && steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]' && (needs.unblock-pr.outputs.patch-artifact == '' || steps.push.outputs.pushed == 'true') }}
@@ -401,7 +402,7 @@ jobs:
       - name: Resolve allowlisted review threads
         id: resolve-threads
         if: ${{ steps.mint.outputs.skip-status == '' && steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]' && (needs.unblock-pr.outputs.patch-artifact == '' || steps.push.outputs.pushed == 'true') }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           VALIDATED_THREADS_JSON: ${{ steps.validate-threads.outputs.validated-threads-json }}
           REJECTED_THREAD_COUNT: ${{ steps.validate-threads.outputs.rejected-thread-count }}
@@ -411,7 +412,7 @@ jobs:
           STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: unblock:resolve-threads
+          operation: unblock:resolve-threads
       - name: Revoke unblock lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
@@ -458,6 +459,14 @@ jobs:
           pr-number: ${{ needs.resolve-unblock.outputs.pr-number }}
           traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
           options-json: ${{ format('{{"ctx":{0},"artifact-name":{1},"patch-name":{2},"failure-class":{3},"agent-outcome":{4},"mint-outcome":{5},"pushed":{6},"push-rejected-reason":{7},"closing-failed":{8},"new-head-sha":{9},"old-head-sha":{10},"resolved-thread-count":{11},"resolved-threads-json":{12},"skipped-in-merge-queue":{13},"harness-problems":{14},"harness-problems-json":{15}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.unblock-pr.outputs.structured-output-artifact), toJSON(needs.unblock-pr.outputs.patch-artifact), toJSON(needs.unblock-pr.outputs.failure-class), toJSON(needs.unblock-pr.outputs.outcome), toJSON(needs.push-unblock.outputs.mint-outcome), toJSON(needs.push-unblock.outputs.pushed), toJSON(needs.push-unblock.outputs.rejected-reason), toJSON(needs.push-unblock.outputs.closing-failed == 'true' || (needs.unblock-pr.outputs.patch-artifact == '' && (needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled'))), toJSON(needs.push-unblock.outputs.head-sha), toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(needs.push-unblock.outputs.resolved-thread-count), toJSON(needs.push-unblock.outputs.resolved-threads-json), toJSON(needs.push-unblock.outputs.skipped-in-merge-queue || 'false'), toJSON(needs.unblock-pr.outputs.harness-problems), toJSON(needs.unblock-pr.outputs.harness-problems-json)) }}
+      - name: Report environment problems and an unpushed change
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/report-agent-leftovers
+        with:
+          environment-problems: ${{ needs.unblock-pr.outputs.environment-problems }}
+          patch-artifact: ${{ needs.unblock-pr.outputs.patch-artifact }}
+          pushed: ${{ steps.publish.outputs.pushed || needs.push-unblock.outputs.pushed }}
       - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true

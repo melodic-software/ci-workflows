@@ -20,6 +20,7 @@ export interface EvaluateAdHocResultInput extends AgentStop {
   readonly excludePaths?: readonly string[] | undefined;
   readonly pushStatus?: AdHocPushStatus | undefined;
   readonly rejectedReason?: string | undefined;
+  readonly omission?: string | undefined;
 }
 
 export const AD_HOC_RESULT_SCHEMA_VERSION = 2;
@@ -53,7 +54,7 @@ interface AdHocPublication {
   readonly gaps: AdHocGaps;
 }
 
-const READ_LOGS = "Read the log of the job that failed, then start the run again.";
+export const READ_LOGS = "Read the log of the job that failed, then start the run again.";
 const APPLY_BY_HAND =
   "Apply the patch of the run, check the change, and open the pull request yourself, or start the run again.";
 
@@ -69,10 +70,11 @@ function unpublished(outcome: AdHocOutcome): AdHocPublication {
   return blocked(outcome, "", "");
 }
 
-function published(gaps: AdHocGaps): AdHocPublication {
-  const unproven = gaps.unproven.length > 0 ? "changes-unverified" : "changes-proposed";
+function published(gaps: AdHocGaps, wasStopped: boolean): AdHocPublication {
+  const hasGaps = gaps.unfinished.length > 0 || gaps.unproven.length > 0;
+  const finished = hasGaps ? "changes-unverified" : "changes-proposed";
   return {
-    outcome: gaps.unfinished.length > 0 ? "changes-unfinished" : unproven,
+    outcome: wasStopped ? "changes-unfinished" : finished,
     shouldPublishPr: true,
     publishBlockedReason: "",
     publishNextStep: "",
@@ -156,7 +158,11 @@ function findPushStop(pushStatus: AdHocPushStatus | undefined): AdHocPublication
 function findReadinessStop(
   output: AdHocStructuredOutput,
   benchmarkGate: BenchmarkGateEvaluation,
+  omission: string | undefined,
 ): AdHocPublication | undefined {
+  if (omission) {
+    return blocked("failed", `a part of the change is missing: ${omission}`, APPLY_BY_HAND);
+  }
   if (output.status !== "changes-proposed") {
     return blocked(
       "failed",
@@ -205,11 +211,13 @@ export function resolveOutcomeAndPublish(
   }
   if (output && !input.hasNonEmptyPatch) return resolveWithoutPatch(output);
   const notReady =
-    output && input.mode === "pr" ? findReadinessStop(output, benchmarkGate) : undefined;
+    output && input.mode === "pr"
+      ? findReadinessStop(output, benchmarkGate, input.omission)
+      : undefined;
   return (
     notReady ??
     findPolicyStop(input) ??
     findPushStop(input.pushStatus) ??
-    published(findGaps(input, output, benchmarkGate))
+    published(findGaps(input, output, benchmarkGate, input.omission), stop !== undefined)
   );
 }

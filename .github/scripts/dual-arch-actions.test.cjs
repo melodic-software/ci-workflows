@@ -143,7 +143,7 @@ test("shell installers, setup-uv, and osv-scanner support Linux ARM64 with disti
 
   for (const rel of [
     "check-shfmt/run.sh",
-    "install-gh-extension/install.sh",
+    "publish-github-artifact/install-gh-extension.sh",
     "repin-actions-lock/relock.sh",
     "install-golangci-lint/install-linux.sh",
     "check-static-analysis/install-golangci.sh",
@@ -151,7 +151,6 @@ test("shell installers, setup-uv, and osv-scanner support Linux ARM64 with disti
     "check-static-analysis/install-osv.sh",
     "check-static-analysis/install-sqruff.sh",
     "check-static-analysis/probe-tools.sh",
-    "osv-scanner/install.sh",
     "pr-require-checks/check-contract/install-gh-preflight.sh",
     "bump-versions/install-tools.sh",
   ]) {

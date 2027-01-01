@@ -20,7 +20,7 @@ import {
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,
   harnessTempBase,
-  MISSING_COMMAND_VARIABLES,
+  SHELL_VARIABLES,
 } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
 import {
@@ -353,7 +353,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
           ],
           shellVariables: {
             ...deadlineVariable,
-            ...MISSING_COMMAND_VARIABLES,
+            ...SHELL_VARIABLES,
             ...Object.fromEntries(
               Object.entries(env).filter(([name]) => RUNNER_VARIABLES_OF_THE_SHELL.has(name)),
             ),

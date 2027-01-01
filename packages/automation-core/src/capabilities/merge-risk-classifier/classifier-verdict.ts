@@ -1,3 +1,4 @@
+import { DEFAULT_REVIEW_POLICY } from "#shared/configuration/index.ts";
 import {
   isPlainObject,
   type LimitRefusal,
@@ -121,11 +122,13 @@ export function resolveModeForChange(
   return policySelfEdit ? "enforcing" : mode;
 }
 
-const usualThreshold = 0.7;
+const RULE_CHANGE_CONFIDENCE_FLOOR = 0.7;
 
-function resolveThreshold(configured = usualThreshold, policySelfEdit: boolean): number {
-  const lowestAllowed = policySelfEdit ? usualThreshold : 0;
-  return Math.max(configured, lowestAllowed);
+function resolveThreshold(
+  configured = DEFAULT_REVIEW_POLICY.riskConfidence,
+  policySelfEdit: boolean,
+): number {
+  return policySelfEdit ? Math.max(configured, RULE_CHANGE_CONFIDENCE_FLOOR) : configured;
 }
 
 function holdStatusForMode(mode: SemanticClassifierMode): "hold" | "advisory-hold" {
@@ -210,7 +213,7 @@ export function evaluateSemanticClassifierGate(
       scopeDeltaChanged: false,
       policySelfEdit,
       breakGlassApplied: false,
-      reason: "semantic classifier waits: a usage or credit limit stopped it",
+      reason: "semantic classifier waits: its AI provider is down",
     });
   }
 

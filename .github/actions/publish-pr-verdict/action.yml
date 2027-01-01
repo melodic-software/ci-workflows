@@ -47,6 +47,9 @@ outputs:
   approval-environment:
     description: Environment in which the held pull request waits for approval, or empty when no approval is asked.
     value: ${{ steps.publish.outputs.approval-environment }}
+  needs-approval:
+    description: "For the outcome `waiting`: `false` when the change may merge without a review, `true` when it is security-sensitive."
+    value: ${{ steps.publish.outputs.needs-approval }}
   review-status-required:
     description: "`true` when the base branch has a merge queue and requires the review status."
     value: ${{ steps.review-status.outputs.required }}
@@ -89,14 +92,14 @@ runs:
       id: owner-release
       if: ${{ !cancelled() && inputs.mint-skip-status == '' && steps.opts.outputs.ctx-result == 'success' }}
       continue-on-error: true
-      uses: $/.github/actions/run-automation-script
+      uses: $/.github/actions/run-github-operation
       env:
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ steps.opts.outputs.head-sha }}
         OWNER_RELEASE_OUT: ${{ runner.temp }}/owner-release-evidence.json
       with:
         github-token: ${{ inputs.github-token }}
-        script: pr-review:collect-owner-release
+        operation: pr-review:collect-owner-release
 
     - name: Check that the review status is required
       id: review-status
@@ -109,21 +112,21 @@ runs:
         if bash "$GITHUB_ACTION_PATH/../pr-require-checks/check-contract/requires-review-status.sh" "$GITHUB_REPOSITORY" "$BASE_REF"; then
           echo "required=true" >>"$GITHUB_OUTPUT"
         else
-          echo "::warning::No merge queue with the required review status was found for this branch, so a hold uses the label 'needs-human', and a review that waits for quota fails this job."
+          echo "::warning::No merge queue with the required review status was found for this branch, so a hold uses the label 'needs-human', and this job fails while the security review of a security-sensitive change is down."
         fi
 
     - name: Find approval environment
       id: approval
       if: ${{ !cancelled() && steps.opts.outputs.approval-environment != '' && steps.review-status.outputs.required == 'true' }}
       continue-on-error: true
-      uses: $/.github/actions/run-automation-script
+      uses: $/.github/actions/run-github-operation
       env:
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ steps.opts.outputs.head-sha }}
         APPROVAL_ENVIRONMENT: ${{ steps.opts.outputs.approval-environment }}
       with:
         github-token: ${{ github.token }}
-        script: pr-review:find-approval-environment
+        operation: pr-review:find-approval-environment
 
     - name: Stage reduction input and poll Codex fallback
       id: prepare-reduce
@@ -180,7 +183,6 @@ runs:
         APPROVAL_ENVIRONMENT: ${{ steps.approval.outputs.approval-environment }}
         REDUCE_PAYLOAD: ${{ runner.temp }}/reduce-verdicts-payload.json
       with:
-        runner: bash
         script: stage-workflow-payload:pr-reduce-payload
 
     - name: Await Codex fallback review when triggered
@@ -209,7 +211,7 @@ runs:
     - name: Publish PR verdict comment and auto-resolve bot threads
       id: publish
       if: ${{ !cancelled() && inputs.mint-skip-status == '' }}
-      uses: $/.github/actions/run-automation-script
+      uses: $/.github/actions/run-github-operation
       env:
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ steps.opts.outputs.head-sha }}
@@ -234,7 +236,7 @@ runs:
         VERDICT_ENV_OUTPUT: "true"
       with:
         github-token: ${{ inputs.github-token }}
-        script: pr-review:publish-verdict
+        operation: pr-review:publish-verdict
 
     - name: Upload review state artifact
       if: ${{ !cancelled() && inputs.mint-skip-status == '' && steps.publish.outputs.pipeline-outcome == 'pass' }}

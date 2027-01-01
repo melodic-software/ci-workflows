@@ -182,8 +182,6 @@ test("fetchPrMetadataAndThreads writes metadata and thread inputs under RUNNER_T
   assert.equal(outputs["is-same-repo"], "true");
   assert.equal(fs.existsSync(path.join(runnerTemp, "pr-meta.json")), true);
   assert.equal(fs.existsSync(path.join(runnerTemp, "pr-threads-input.json")), true);
-  assert.equal(
-    JSON.parse(fs.readFileSync(path.join(runnerTemp, "pr-meta.json"), "utf8")).pullNumber,
-    42,
-  );
+  const meta = JSON.parse(fs.readFileSync(path.join(runnerTemp, "pr-meta.json"), "utf8"));
+  assert.deepEqual([meta.pullNumber, meta.headRef], [42, "feat/demo"]);
 });

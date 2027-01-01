@@ -312,6 +312,12 @@ jobs:
           config-path: ${{ steps.opts.outputs.config-path }}
           write-summary: "false"
           options-json: '{"payload-json":"[{\"id\":\"code\",\"command\":\"resolve-config\",\"stage\":\"code-review\"},{\"id\":\"sec\",\"command\":\"resolve-config\",\"stage\":\"security-review\"},{\"id\":\"spec\",\"command\":\"resolve-config\",\"stage\":\"spec-verify\"},{\"id\":\"merge\",\"command\":\"resolve-config\",\"stage\":\"pull-request-merging\"},{\"id\":\"classifier\",\"command\":\"resolve-config\",\"stage\":\"merge-risk-classifier\"}]"}'
+      - name: Show review limits that differ from the default
+        if: ${{ steps.trigger.outputs.proceed != 'false' }}
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: report-review-policy
+          config-path: ${{ steps.opts.outputs.config-path }}
       - name: Check configured switches and credentials
         id: cred
         if: ${{ steps.trigger.outputs.proceed != 'false' }}
@@ -332,7 +338,6 @@ jobs:
           SEC_PROV: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.sec-provider }}
           SPEC_PROV: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.spec-provider }}
         with:
-          runner: bash
           script: automation-pr-switch-matrix.sh
       - name: Download standards
         id: standards
@@ -342,7 +347,7 @@ jobs:
       - name: Fetch PR metadata, review threads, and open PR files
         id: fetch
         if: ${{ steps.trigger.outputs.proceed != 'false' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           PR_NUMBER: ${{ steps.trigger.outputs.pr-number || inputs.pr-number }}
           HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
@@ -350,7 +355,7 @@ jobs:
           OVERLAP_OPEN_PRS_FILE: ${{ runner.temp }}/pr-open-files.json
           STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
-          script: pr-review:fetch-metadata
+          operation: pr-review:fetch-metadata
       - name: Compute local git diff raw and numstat metadata
         id: git-diff
         if: ${{ steps.trigger.outputs.proceed != 'false' }}
@@ -361,7 +366,6 @@ jobs:
           HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
           CHECKED_OUT_SHA: ${{ steps.validate.outputs.base-sha }}
         with:
-          runner: bash
           script: automation-pr-diff-stage.sh
       - name: Triage bot review threads inline
         id: triage-inline
@@ -409,7 +413,6 @@ jobs:
           OVERLAP_OPEN_PRS_FILE: ${{ runner.temp }}/pr-open-files.json
           OVERLAP_PAYLOAD: ${{ runner.temp }}/pr-overlap-payload.json
         with:
-          runner: bash
           script: stage-workflow-payload:pr-partition-payload
       - name: Partition PR diff
         id: partition
@@ -476,7 +479,6 @@ jobs:
           ALL_AI_DISABLED: ${{ steps.cred.outputs.all-ai-disabled }}
           CLASSIFIER_STAGE_CONFIG: ${{ steps.stage-configs.outputs.classifier-stage-config || '{}' }}
         with:
-          runner: bash
           script: stage-workflow-payload:pr-plan-stages
       - name: Plan review stage execution DAG
         id: dag

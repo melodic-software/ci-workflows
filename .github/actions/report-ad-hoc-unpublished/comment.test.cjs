@@ -45,7 +45,6 @@ async function storeResult({
       STRUCTURED_OUTPUT_PATH: path.join(root, "structured.json"),
       PATCH_PATH: path.join(root, "changes.patch"),
       REPORT_DIR: path.join(root, "report"),
-      FINAL_REPORT: "true",
       PUSHED: "true",
       AD_HOC_OPERATION: "publish",
       TARGET_BRANCH: "automation/x",

@@ -47,13 +47,6 @@ const PR_REUSABLE_WORKFLOWS = [
     outputs: ["draft"],
     emptyLock: true,
   },
-  {
-    file: "pr-require-checks-review-verdict.yml",
-    jobId: "require-review-verdict",
-    uses: "$/.github/actions/pr-require-checks/require-review-verdict",
-    outputs: ["verdict", "provenance", "run-url"],
-    emptyLock: true,
-  },
 ];
 
 test("PR reusable workflows enforce <= 7 inputs, $/ action refs, zero comments, and empty actions.lock entries", () => {

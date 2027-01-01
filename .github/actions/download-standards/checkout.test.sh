@@ -44,7 +44,7 @@ new_job 1
 STANDARDS_REF=main run resolve.sh
 [[ $rc -eq 0 ]] || fail "resolve main: exit $rc ($err)"
 [[ $out == "$first" ]] || fail "resolve main: got '$out', want $first"
-grep -qF "\`$first\`" "$GITHUB_STEP_SUMMARY" || fail "resolve main: the summary does not record $first"
+[[ $err == *"standards main is $first"* ]] || fail "resolve main: the log does not record $first ($err)"
 
 STANDARDS_REF=main run checkout.sh
 [[ $rc -eq 0 ]] || fail "checkout main: exit $rc ($err)"
@@ -52,7 +52,8 @@ STANDARDS_REF=main run checkout.sh
 [[ "$(git -C "$out" rev-parse HEAD)" == "$first" ]] || fail "checkout main: HEAD is not $first"
 [[ -z "$(git -C "$out" remote)" ]] || fail "checkout main: a remote is configured"
 [[ "$(<"$out/.gitleaks.toml")" == first ]] || fail "checkout main: wrong content"
-[[ "$(grep -c . "$GITHUB_STEP_SUMMARY")" -eq 1 ]] || fail "checkout main: the commit was recorded twice"
+[[ $err != *"standards main is"* ]] || fail "checkout main: the commit was recorded twice"
+[[ ! -s $GITHUB_STEP_SUMMARY ]] || fail "checkout main: wrote a job summary"
 
 second="$(commit .gitleaks.toml second)"
 STANDARDS_REF=main run checkout.sh
@@ -62,7 +63,7 @@ new_job 2
 STANDARDS_REF="$first" run checkout.sh
 [[ $rc -eq 0 ]] || fail "passed SHA: exit $rc ($err)"
 [[ "$(<"$out/.gitleaks.toml")" == first ]] || fail "passed SHA: did not read $first"
-grep -qF "\`$first\`" "$GITHUB_STEP_SUMMARY" || fail "passed SHA: the summary does not record $first"
+[[ $err == *"is $first"* ]] || fail "passed SHA: the log does not record $first ($err)"
 
 new_job 3
 STANDARDS_REF=main run checkout.sh

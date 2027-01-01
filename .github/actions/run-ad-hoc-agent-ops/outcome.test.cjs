@@ -56,7 +56,12 @@ test("a refused run ends red and gives its reason in the summary and in a result
   const { isGreen, annotation, summary, outputs } = reportOutcome({ preparation: refused(LIMIT) });
   assert.equal(isGreen, false);
   assert.equal(annotation, `::error title=Ad-hoc run%3A refused::${LIMIT}`);
-  assert.match(summary, /^## Ad-hoc run: refused\n\nopen-pr-limit-reached \(1\/1\)/u);
+  assert.ok(
+    summary.startsWith(
+      `The agent did not start, because the run was refused.\n\n### Open points\n\n- ${LIMIT}\n`,
+    ),
+    summary,
+  );
   assert.equal(outputs.outcome, "refused");
   assert.equal(outputs["refusal-reason"], LIMIT);
   const stored = path.join(outputs["report-dir"], "result.json");
@@ -104,12 +109,12 @@ test("the color and the annotation of a run show its outcome", () => {
     [
       { outcome: "changes-unverified", ...draft },
       true,
-      /^::warning title=Ad-hoc run%3A changes-unverified::Draft pull request #7 is open, but not every check passed/u,
+      /^::warning title=Ad-hoc run%3A changes-unverified::Draft pull request #7 is open, but something is left to check or to do/u,
     ],
     [
       { outcome: "changes-unfinished", ...draft },
       false,
-      /^::error .*Draft pull request #7 is open, but the task is not finished/u,
+      /^::error .*Draft pull request #7 is open, but the agent stopped before it was done/u,
     ],
     [
       { outcome: "failed", "publish-blocked-reason": "the patch was rejected" },
@@ -127,7 +132,6 @@ test("the color and the annotation of a run show its outcome", () => {
     const outcome = published.outcome ?? "failed";
     assert.equal(run.isGreen, isGreen, outcome);
     assert.match(run.annotation, annotation);
-    assert.match(run.summary, new RegExp(`^## Ad-hoc run: ${outcome}\\n`, "u"));
     assert.equal(run.outputs["report-dir"] ?? "", "");
   }
 });

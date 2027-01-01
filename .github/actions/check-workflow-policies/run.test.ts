@@ -7,6 +7,8 @@ import process from "node:process";
 import test from "node:test";
 
 import actionsExpression from "../../scripts/actions-expression.cjs";
+import { installStandardsComponent } from "../../scripts/install-standards-component.ts";
+import temporaryDirectories from "../../scripts/temporary-directories.cjs";
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
 
 const { evaluate } = actionsExpression;
@@ -71,6 +73,19 @@ function checkPolicies({ workflow, standardsRoot, env = {} }: RunOptions) {
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+}
+
+async function copyWithPackages(components: readonly string[]): Promise<string> {
+  const standardsRoot = temporaryDirectories.makeTemporaryDirectory("standards-copy-");
+  fs.cpSync(path.join(REAL_STANDARDS_ROOT, "components"), path.join(standardsRoot, "components"), {
+    recursive: true,
+    verbatimSymlinks: true,
+  });
+  for (const component of components) {
+    const entry = `${component}.mjs`;
+    assert.deepEqual(await installStandardsComponent({ standardsRoot, component, entry }), {});
+  }
+  return standardsRoot;
 }
 
 function withStubStandards(
@@ -311,9 +326,10 @@ test("an unknown mode fails and says which value to set", () => {
 
 test("the real policies pass a good workflow and fail an undeclared input and a wrong group", {
   skip: REAL_STANDARDS_ROOT === "" && "REAL_STANDARDS_ROOT is not set",
-}, () => {
+}, async () => {
+  const standardsRoot = await copyWithPackages(["runner-policy", "concurrency-policy"]);
   const check = (workflow: string, mode: string) =>
-    checkPolicies({ workflow, standardsRoot: REAL_STANDARDS_ROOT, env: { MODE: mode } });
+    checkPolicies({ workflow, standardsRoot, env: { MODE: mode } });
   const good = check(FOLLOWS_EVERY_POLICY, "enforcing");
   assert.equal(good.status, 0, good.log);
   for (const [workflow, expected] of [

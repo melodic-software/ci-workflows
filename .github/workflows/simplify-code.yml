@@ -148,7 +148,7 @@ jobs:
       - name: Collect simplification targets and window context
         id: prepare
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
           HAS_READ_TOKEN: ${{ steps.mint.outputs.token != '' }}
@@ -163,7 +163,7 @@ jobs:
           PLAN_PAYLOAD_FILE: ${{ runner.temp }}/simplify-plan-input.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: simplify:prepare-context
+          operation: simplify:prepare-context
 
       - name: Plan code simplification execution
         id: plan
@@ -343,7 +343,7 @@ jobs:
       - name: Publish simplification PR or sticky comment
         id: publish
         if: ${{ (needs.push-simplification.result == 'success' || needs.push-simplification.result == 'skipped') && needs.push-simplification.outputs.skip-status != 'skipped-kill-switch' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           PR_NUMBER: ${{ needs.select-simplify-targets.outputs.pr-number }}
           PUSHED: ${{ needs.push-simplification.outputs.pushed || 'false' }}
@@ -358,7 +358,7 @@ jobs:
           CHECKPOINT_FILE: ${{ runner.temp }}/simplify-checkpoint.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: simplify:publish-result
+          operation: simplify:publish-result
 
       - name: Upload simplification checkpoint artifact
         if: ${{ !cancelled() && steps.publish.outputs.checkpoint-path != '' }}
@@ -380,6 +380,15 @@ jobs:
           entity-kind: ${{ (steps.publish.outputs.pr-number || needs.select-simplify-targets.outputs.pr-number) != '' && 'pr' || 'repo' }}
           entity-id: ${{ steps.publish.outputs.pr-number || needs.select-simplify-targets.outputs.pr-number || github.run_id }}
           options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"simplify-code","task-name":"code-simplification","stage":"code-simplification","capability":"code-simplification","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"retention-days":"7","push-result":{3}}}', toJSON(needs.select-simplify-targets.outputs.traceparent), toJSON(format('automation-otel-simplify-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('simplify-{0}-{1}', github.run_id, github.run_attempt)), toJSON(needs.push-simplification.result)) }}
+
+      - name: Report environment problems and an unpushed change
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/report-agent-leftovers
+        with:
+          environment-problems: ${{ needs.simplify-code.outputs.environment-problems }}
+          patch-artifact: ${{ needs.simplify-code.outputs.patch-artifact }}
+          pushed: ${{ needs.push-simplification.outputs.pushed }}
 
       - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

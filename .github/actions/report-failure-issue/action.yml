@@ -5,10 +5,10 @@ description: >-
   already-open unmarked legacy issue titled `key`: on a failed run the action
   opens that issue (with `labels`), or comments on it when it is already open; on a
   passing run it comments the run link on the open issue and closes it as
-  completed. A passing run with no open issue does nothing. The caller's job
-  needs `issues: write`. Give a marker only to runs that judge the whole thing
-  it names: a partial run that passes would close an issue about a part it never
-  ran.
+  completed. A passing run with no open issue does nothing. Only issues that a
+  bot wrote are matched. The caller's job needs `issues: write`. Give a marker
+  only to runs that judge the whole thing it names: a partial run that passes
+  would close an issue about a part it never ran.
 
 inputs:
   key:
@@ -54,7 +54,9 @@ inputs:
     required: false
     default: ""
   github-token:
-    description: "Token with `issues: write` on the repository."
+    description: >-
+      Token with `issues: write` on the repository, from the run or from an App:
+      an issue that is opened with a person's token is not found again.
     required: false
     default: ${{ github.token }}
 

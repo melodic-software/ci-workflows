@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import path from "node:path";
 
 import {
   BASE_BRANCH_REVIEW_EVENTS,
@@ -22,6 +23,7 @@ import {
   hasCleanBaseHistory,
   hasReviewWorkflowOfBase,
 } from "./review-base-trust.mjs";
+import { readJsonObject } from "./stage-policy-input.mjs";
 
 const MAX_CANDIDATE_RUNS = 5;
 const MAX_READ_AHEAD_RUNS = 3;
@@ -206,7 +208,8 @@ async function loadVerifiedPriorState(params, baseCheck) {
   for (const run of candidates) {
     const baseRun = run.event === BASE_BRANCH_REVIEW_EVENTS.WORKFLOW_RUN;
     const baseSha = baseRun && baseCheck.tip ? baseCheck.tip : params.baseSha;
-    const candidate = await readCandidateRun(run, { ...params, baseSha }, readEvidence);
+    const trust = { baseSha, baseTag: baseCheck.baseTag };
+    const candidate = await readCandidateRun(run, { ...params, ...trust }, readEvidence);
     if (candidate?.state) return candidate.state;
     if (candidate?.policyChanged) return null;
   }
@@ -246,6 +249,12 @@ async function tryLoadPriorState(params) {
   return { state, releasable };
 }
 
+function readStagedHeadRef(env) {
+  if (!env.RUNNER_TEMP) return "";
+  const meta = readJsonObject(path.join(env.RUNNER_TEMP, "pr-meta.json"));
+  return typeof meta?.headRef === "string" ? meta.headRef : "";
+}
+
 export async function loadStateOfAncestorReview(params) {
   const { github, context, core, env, inputs, cwd, gitEnv } = params;
   const { state, releasable } = await tryLoadPriorState({
@@ -253,6 +262,7 @@ export async function loadStateOfAncestorReview(params) {
     github,
     repo: context.repo,
     headRef: String(env.GITHUB_HEAD_REF || "").trim(),
+    stagedHeadRef: readStagedHeadRef(env),
     currentRunId: Number(env.GITHUB_RUN_ID || "0"),
     workflowsRepository: resolveWorkflowsRepository(env),
     cwd,

@@ -287,6 +287,7 @@ function buildPrMetaRecord({
     pullNumber,
     baseSha: pr.base?.sha || "",
     baseRef: pr.base?.ref || "",
+    headRef: pr.head?.ref || "",
     title: pr.title || "",
     body: pr.body || "",
     commitsCount: pr.commits || 1,

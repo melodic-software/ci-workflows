@@ -206,9 +206,10 @@ set_pull 'feat: add check-contract' "$conforming_body" someone ''
 run_case 0 GITHUB_STEP_SUMMARY="$summary_file"
 expect_log 'api-calls github-token=1 graphql=1'
 expect_no_log '::notice title=api-calls::'
-for expected_summary in '### Pull Request Contract (PR #7)' "| Conventional Title | \`pass\` |" "| Issue Linkage (advisory) | \`pass\` |" 'API calls: github-token=1 graphql=1'; do
+for expected_summary in '### Pull Request Contract (PR #7)' "| Conventional Title | \`pass\` |" "| Issue Linkage (advisory) | \`pass\` |"; do
   grep -qxF -- "$expected_summary" "$summary_file" || fail_case "missing summary line '${expected_summary}':" "$summary_file"
 done
+! grep -qi 'api.calls' "$summary_file" || fail_case 'the summary repeats the api-calls log line' "$summary_file"
 [[ "$(tail -n1 "$log_file")" == 'api-calls github-token=1 graphql=1' ]] || fail_case 'expected the plain api-calls line as the last log line' "$log_file"
 echo 'case: a run that fails on three 500s still reports all three reads'
 printf '3\n' >"$fixtures/${pull_key}.fail-times"

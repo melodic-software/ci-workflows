@@ -8,7 +8,8 @@ const { run } = require("../actions/report-failure-issue/report.cjs");
 const context = { repo: { owner: "o", repo: "r" }, serverUrl: "https://github.com", runId: 42 };
 const RUN = "https://github.com/o/r/actions/runs/42";
 
-function fake(issues) {
+function fake(listed) {
+  const issues = listed.map((issue) => ({ user: { type: "Bot" }, ...issue }));
   const calls = [];
   const record = (name) => async (args) => {
     calls.push([name, args]);
@@ -161,6 +162,35 @@ test("legacy fallback matches an unmarked issue titled key and ignores different
   const f2 = await report([otherStream], legacy);
   assert.equal(f2.result.action, "opened");
   assert.equal(f2.result.issue, 7);
+});
+
+test("only an issue that a bot wrote is tracked, whether its title or its marker matches", async () => {
+  const marked = `Report\n\n<!-- report-failure-issue: ${KEY} -->`;
+  for (const match of [
+    { title: KEY, body: "Report" },
+    { title: "Renamed", body: marked },
+  ]) {
+    const byPerson = { number: 4, user: { type: "User" }, ...match };
+    const byBot = { number: 5, user: { type: "Bot" }, ...match };
+    for (const [issues, over, expected, written] of [
+      [[byPerson], {}, { action: "opened", issue: 7 }, ["create"]],
+      [[byPerson], { FAILED: "false" }, { action: "none", issue: undefined }, []],
+      [[byPerson, byBot], {}, { action: "commented", issue: 5 }, ["comment"]],
+      [
+        [byPerson, byBot],
+        { FAILED: "false" },
+        { action: "closed", issue: 5 },
+        ["comment", "update"],
+      ],
+    ]) {
+      const { result, calls } = await report(issues, over);
+      assert.deepEqual(result, expected);
+      assert.deepEqual(
+        calls.map(([name]) => name).filter((name) => name !== "list"),
+        written,
+      );
+    }
+  }
 });
 
 test("sanitizes col-0 bare issue refs and preserves caller-supplied ## headings", async () => {

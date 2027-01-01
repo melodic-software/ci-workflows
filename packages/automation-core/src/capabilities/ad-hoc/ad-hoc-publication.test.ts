@@ -92,8 +92,14 @@ const DRAFTS: readonly [string, Partial<EvaluateAdHocResultInput>, string, strin
   [
     "work that is left",
     { rawOutput: { ...REPORT, remaining_work: ["The test of the empty key."] } },
-    "changes-unfinished",
+    "changes-unverified",
     "Checks: passed\n\n## Not finished\n\n- Left to do: The test of the empty key.",
+  ],
+  [
+    "a file that the scan did not read",
+    { omission: "image_1.bin (1048578 bytes) is over 1048576 bytes and not text." },
+    "changes-unverified",
+    "Checks: passed\n\n## Not finished\n\n- Not published: image_1.bin (1048578 bytes) is over 1048576 bytes and not text.",
   ],
   [
     "the limit of turns and a report",
@@ -112,6 +118,12 @@ const DRAFTS: readonly [string, Partial<EvaluateAdHocResultInput>, string, strin
     { agentOutcome: "failure", failureClass: "timeout", rawOutput: null },
     "changes-unfinished",
     "## Not finished\n\n- The agent stopped at its time limit.",
+  ],
+  [
+    "the limit of subagents",
+    { agentOutcome: "failure", failureClass: "subagent-limit", maxSubagents: 30, rawOutput: null },
+    "changes-unfinished",
+    "## Not finished\n\n- The agent was stopped by its limit of 30 subagents, the setting `execution.harnessSettings.claude-code.maxSubagents` of `automation.json`.",
   ],
   [
     "an agent that broke off",
@@ -194,6 +206,11 @@ test("the next step of a refused change fits a finding, a scan that did not run 
       assert.equal(result.publishNextStep, "Follow the reason above, then start the run again.");
     }
   }
+});
+
+test("mode pr names the file that is missing from a change that it does not publish", () => {
+  const result = evaluate("pr", { omission: "image.bin (1048578 bytes) is over 1048576 bytes" });
+  assert.match(result.publishBlockedReason, /missing: image\.bin \(1048578 bytes\)/u);
 });
 
 test("a change whose branch was not pushed gets no pull request", () => {

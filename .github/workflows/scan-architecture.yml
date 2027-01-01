@@ -129,7 +129,6 @@ jobs:
           SCAN_PARTITION: ${{ steps.opts.outputs.partition }}
           PAYLOAD_FILE: ${{ runner.temp }}/arch-context-payload.json
         with:
-          runner: bash
           script: stage-workflow-payload:arch-context-payload
 
       - name: Prepare architecture scan context
@@ -218,12 +217,12 @@ jobs:
 
       - name: Fetch existing architecture issues for deduplication
         id: fetch-issues
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           EXISTING_ISSUES_FILE: ${{ runner.temp }}/existing-arch-issues.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: architecture:fetch-open-issues
+          operation: architecture:fetch-open-issues
 
       - name: Stage disclosure filter payload
         id: filter-payload
@@ -238,7 +237,6 @@ jobs:
           RESOLVED_HARNESS: ${{ needs.resolve-scan-context.outputs.harness }}
           PAYLOAD_FILE: ${{ runner.temp }}/arch-filter-payload.json
         with:
-          runner: bash
           script: stage-workflow-payload:arch-filter-payload
 
       - name: Strip security disclosures and plan tier-2 proposals
@@ -273,13 +271,13 @@ jobs:
       - name: Publish deduplicated tier-2 architecture proposals
         id: publish
         if: ${{ steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           PROPOSALS_FILE: ${{ steps.filter-payload.outputs.proposals-file }}
           SUMMARY_FILE: ${{ steps.filter-payload.outputs.summary-file }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: architecture:publish-proposals
+          operation: architecture:publish-proposals
 
       - name: Publish stage telemetry
         id: emit-telemetry
@@ -288,6 +286,13 @@ jobs:
         uses: $/.github/actions/publish-stage-telemetry
         with:
           options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"scan-architecture","task-name":"publish-proposals","stage":"architecture-scanning","capability":"architecture-scanning","work-type":"architecture","task-result":{0},"failure-class":{1},"entity-kind":"repo","entity-id":{2},"provider":{3},"harness":{4},"models":{5},"harness-problems":{6},"harness-problems-json":{7},"parent-traceparent":{8},"artifact-name":{9},"file-stem":"scan-architecture","retention-days":"30"}}', toJSON(needs.run-scan.result), toJSON(needs.run-scan.outputs.failure-class), toJSON(github.repository), toJSON(needs.run-scan.outputs.provider || needs.resolve-scan-context.outputs.provider), toJSON(needs.resolve-scan-context.outputs.harness), toJSON(needs.resolve-scan-context.outputs.model), toJSON((steps.filter.outputs.harness-problems != '0' && steps.filter.outputs.harness-problems) || needs.run-scan.outputs.harness-problems || steps.filter.outputs.harness-problems), toJSON(steps.filter.outputs.harness-problems-json), toJSON(needs.run-scan.outputs.traceparent || needs.resolve-scan-context.outputs.traceparent), toJSON(format('automation-otel-scan-architecture-{0}-{1}', github.run_id, github.run_attempt))) }}
+
+      - name: Report environment problems
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/report-agent-leftovers
+        with:
+          environment-problems: ${{ needs.run-scan.outputs.environment-problems }}
 
       - name: Revoke architecture lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

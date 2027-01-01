@@ -4,7 +4,7 @@ const fs = require("node:fs");
 
 const {
   labelsOf,
-  listOpen,
+  listOpenByBots,
   markerFor,
   run: reportFailure,
 } = require("../report-failure-issue/report.cjs");
@@ -48,7 +48,8 @@ async function namesAll(github, repo, issue, releases) {
     issue_number: issue.number,
     per_page: 100,
   });
-  return allIn([issue.body, ...comments.map(({ body }) => body)]);
+  const byBots = comments.filter(({ user }) => user?.type === "Bot");
+  return allIn([issue.body, ...byBots.map(({ body }) => body)]);
 }
 
 function resolveOutputMode(raw) {
@@ -147,7 +148,7 @@ async function run({ github, context, core, env = process.env }) {
   const outside = Map.groupBy(rows, (row) => row.group);
   const unfinished = new Set(unfinishedGroups);
   const repo = context.repo;
-  const issues = await listOpen(github, repo, labelsOf(env.LABELS ?? ""));
+  const issues = await listOpenByBots(github, repo, labelsOf(env.LABELS ?? ""));
   const report = (group, failed, body = "") =>
     reportFailure({
       github,

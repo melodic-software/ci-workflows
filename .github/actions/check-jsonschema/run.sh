@@ -61,4 +61,7 @@ if [[ ${#targets[@]} -eq 0 ]]; then
   exit 1
 fi
 
-uvx --no-build --with-requirements "$_action_dir/requirements.txt" check-jsonschema "${args[@]}" "${targets[@]}"
+venv="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/check-jsonschema.XXXXXX")"
+trap 'rm -rf -- "$venv"' EXIT
+bash "$_action_dir/create-venv.sh" "$venv"
+"$venv/bin/check-jsonschema" "${args[@]}" "${targets[@]}"

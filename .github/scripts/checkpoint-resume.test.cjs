@@ -220,11 +220,11 @@ test("publishWork upserts sticky automation-checkpoint:v1 comment with local rep
     assert.match(updated[0].body, /<!-- automation-checkpoint:v1 -->/u);
     assert.match(
       updated[0].body,
-      /gh run download 7777 -n automation-patch-work-implementation-p01-primary-1\.patch/u,
+      /gh run download 7777 -R acme\/demo -n automation-patch-work-implementation-p01-primary-1\.patch/u,
     );
     assert.match(
       updated[0].body,
-      /git apply --stat automation-patch-work-implementation-p01-primary-1\.patch && git apply automation-patch-work-implementation-p01-primary-1\.patch/u,
+      /git apply --stat automation-patch-work-implementation-p01-primary-1\.patch && git apply --3way automation-patch-work-implementation-p01-primary-1\.patch/u,
     );
   }
 
@@ -459,27 +459,115 @@ test("dispatch-bash.sh allows agent-stage-apply-prior-patch.sh, applies patch, a
   assert.match(resumeDoc, /unverified WIP patch/u);
   assert.match(resumeDoc, /limit-stop/u);
   assert.match(resumeDoc, /app\.txt/u);
+});
 
-  git("reset", "--hard", "HEAD");
-  git("clean", "-fd");
+const STAGED_RESUME_CONTEXT = "# Prior WIP Checkpoint Resume Context\n";
 
-  fs.writeFileSync(path.join(repoDir, "app.txt"), "diverged base line\n");
+function applyPriorPatch({ reason, prepare = () => {} }) {
+  const repoDir = makeTemporaryDirectory("prior-attempt-repo-");
+  const patchDir = makeTemporaryDirectory("prior-attempt-patch-");
+  const patchFile = path.join(patchDir, "prior.patch");
+  const appFile = path.join(repoDir, "app.txt");
+  const contextDir = path.join(repoDir, ".automation-context");
+  const env = {
+    ...process.env,
+    GIT_AUTHOR_NAME: "Test",
+    GIT_AUTHOR_EMAIL: "test@example.com",
+    GIT_COMMITTER_NAME: "Test",
+    GIT_COMMITTER_EMAIL: "test@example.com",
+  };
+  const git = (...args) => execFileSync("git", args, { cwd: repoDir, encoding: "utf8", env });
+
+  git("init", "-q", "-b", "main");
+  fs.writeFileSync(appFile, "initial\n");
   git("add", "app.txt");
-  git("commit", "-q", "-m", "diverge");
-  execFileSync(
+  git("commit", "-q", "-m", "init");
+  fs.writeFileSync(appFile, "prior work\n");
+  fs.writeFileSync(patchFile, git("diff", "HEAD"));
+  git("checkout", "--", "app.txt");
+  fs.mkdirSync(contextDir);
+  fs.writeFileSync(path.join(contextDir, "RESUME_CONTEXT.md"), STAGED_RESUME_CONTEXT);
+  prepare({ appFile, git, patchFile, repoDir });
+
+  const log = execFileSync(
     "bash",
     [path.join(REPO_ROOT, ".github/actions/run-automation-script/dispatch-bash.sh")],
     {
       cwd: repoDir,
+      encoding: "utf8",
       env: {
-        ...process.env,
+        ...env,
         AUTOMATION_SCRIPT: "agent-stage-apply-prior-patch.sh",
         PATCH_DIR: patchDir,
-        PATCH_NAME: patchName,
-        FALLBACK_REASON: "limit-stop",
+        PATCH_NAME: "prior.patch",
+        FALLBACK_REASON: reason,
       },
     },
   );
-  assert.equal(fs.readFileSync(path.join(repoDir, "app.txt"), "utf8"), "diverged base line\n");
-  assert.equal(git("status", "--porcelain"), "");
+  return {
+    app: fs.readFileSync(appFile, "utf8"),
+    log,
+    resumeContext: fs.readFileSync(path.join(contextDir, "RESUME_CONTEXT.md"), "utf8"),
+    changes: git("status", "--porcelain", "--", ".", ":!.automation-context"),
+  };
+}
+
+test("the second attempt reads the reason next to the applied patch and keeps the staged resume context", () => {
+  const { app, log, resumeContext } = applyPriorPatch({ reason: "timeout" });
+
+  assert.equal(app, "prior work\n");
+  assert.doesNotMatch(log, /::warning::/u);
+  assert.ok(resumeContext.startsWith(STAGED_RESUME_CONTEXT));
+  assert.match(resumeContext, /reason: `timeout`/u);
+  assert.match(resumeContext, /has been applied/u);
+  assert.doesNotMatch(resumeContext, /not applied/u);
 });
+
+test("the second attempt is told that the reason is unknown when there is none", () => {
+  const { resumeContext } = applyPriorPatch({ reason: "" });
+
+  assert.match(resumeContext, /reason: `unknown`/u);
+  assert.doesNotMatch(resumeContext, /handoff/u);
+});
+
+for (const [name, cause, prepare, app = "initial\n"] of [
+  ["is missing", /not available/u, ({ patchFile }) => fs.rmSync(patchFile)],
+  [
+    "conflicts with the base",
+    /does not fit the checked-out commit/u,
+    ({ appFile, git }) => {
+      fs.writeFileSync(appFile, "diverged\n");
+      git("commit", "-q", "-a", "-m", "diverge");
+    },
+    "diverged\n",
+  ],
+  [
+    "changes a path that is not allowed",
+    /disallowed path or mode/u,
+    ({ git, patchFile, repoDir }) => {
+      const link = path.join(repoDir, "text-of-the-agent");
+      fs.symlinkSync("/etc/passwd", link);
+      git("add", "text-of-the-agent");
+      fs.writeFileSync(patchFile, git("diff", "--cached", "HEAD"));
+      git("reset", "-q", "--hard", "HEAD");
+    },
+  ],
+  [
+    "is reset because the workspace differs from the base",
+    /does not fit the workspace/u,
+    ({ appFile }) => fs.writeFileSync(appFile, "output of setup\n"),
+  ],
+]) {
+  test(`the second attempt is told the reason and that it starts without the patch when the patch ${name}`, () => {
+    const run = applyPriorPatch({ reason: "timeout", prepare });
+
+    assert.equal(run.app, app);
+    assert.equal(run.changes, "");
+    assert.match(run.log, /::warning::/u);
+    assert.ok(run.resumeContext.startsWith(STAGED_RESUME_CONTEXT));
+    assert.match(run.resumeContext, /reason: `timeout`/u);
+    assert.match(run.resumeContext, /was not applied/u);
+    assert.match(run.resumeContext, cause);
+    assert.doesNotMatch(run.resumeContext, /has been applied|text-of-the-agent/u);
+  });
+}

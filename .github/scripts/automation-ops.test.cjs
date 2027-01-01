@@ -601,6 +601,15 @@ test("partitioned-leg-ops honors stageFlags provider and single-partition fallba
 
   const turnCap = planAfter({ stage: "work-implementation", priorFailureClass: "max-turns" });
   assert.equal(turnCap.run, false);
+  for (const [priorFailureClass, priorHandoff, run] of [
+    ["subagent-limit", "false", false],
+    ["timeout", "false", true],
+    ["other", "false", true],
+    ["rate-limit", "true", true],
+  ]) {
+    const plan = planAfter({ priorFailureClass, priorHandoff });
+    assert.equal(plan.run, run, priorFailureClass);
+  }
 
   const anthropicHandoff = planAfter({
     stageFlags: "primary=true;metered=false;partitions=1;provider=anthropic",

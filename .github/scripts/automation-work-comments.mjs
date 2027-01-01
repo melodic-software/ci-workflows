@@ -72,13 +72,6 @@ export function isLanesApp(author, trustedList) {
   return actor.login === LANES_APP && trustKindOf(actor, undefined, trustedList) === "org-bot";
 }
 
-export function isTrustedPromotionAuthor(author, association, trustedList) {
-  const actor = readActor(author);
-  const kind = trustKindOf(actor, association, trustedList);
-  if (kind === "org-member") return true;
-  return kind === "org-bot" && actor.login !== WORKFLOW_BOT;
-}
-
 const asShown = (corePkg, body, bodyText) => corePkg.replaceUnshownText(body || "", bodyText || "");
 
 const COMMENT_NOTE = "[HTML comment removed]";
@@ -213,22 +206,35 @@ export function selectPullContextComments(rawComments, corePkg, trustedList) {
   return boundContextComments(eligible, corePkg);
 }
 
+const openingIdsOf = (comments) => new Set(comments.map((comment) => comment.in_reply_to_id));
+
+export function removeOpeningsWithoutReplies(shown, eligible) {
+  const answered = openingIdsOf(eligible);
+  const stillAnswered = openingIdsOf(shown);
+  return shown.filter(({ id }) => !answered.has(id) || stillAnswered.has(id));
+}
+
 function boundContextComments(eligible, corePkg) {
-  const selected = corePkg.selectWorkItemComments(
-    eligible
-      .map((comment, index) => ({
-        id: String(index),
-        authorLogin: comment.author,
-        authorTrusted: true,
-        createdAt: comment.created_at,
-        body: comment.body,
-      }))
-      .reverse(),
+  const newestFirstAfterOpening = new Set(
+    eligible.toReversed().flatMap((comment) => {
+      const opening = eligible.find(({ id }) => id === comment.in_reply_to_id);
+      return opening ? [opening, comment] : [comment];
+    }),
   );
-  return {
-    comments: selected
-      .map(({ id, sanitizedBody }) => ({ ...eligible[Number(id)], body: sanitizedBody }))
-      .reverse(),
-    omittedCount: eligible.length - selected.length,
-  };
+  const selected = corePkg.selectWorkItemComments(
+    [...newestFirstAfterOpening].map((comment) => ({
+      id: String(eligible.indexOf(comment)),
+      authorLogin: comment.author,
+      authorTrusted: true,
+      createdAt: comment.created_at,
+      body: comment.body,
+    })),
+  );
+  const comments = removeOpeningsWithoutReplies(
+    selected
+      .toSorted((a, b) => Number(a.id) - Number(b.id))
+      .map(({ id, sanitizedBody }) => ({ ...eligible[Number(id)], body: sanitizedBody })),
+    eligible,
+  );
+  return { comments, omittedCount: eligible.length - comments.length };
 }

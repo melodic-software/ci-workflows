@@ -25,7 +25,7 @@ export const COMMAND_MODULE_SPECS = buildModuleIndex([
   [
     "./commands/config.ts",
     "CONFIG_COMMANDS",
-    ["resolve-config", "resolve-prompt", "plan-stage-dag"],
+    ["resolve-config", "resolve-prompt", "plan-stage-dag", "report-review-policy"],
   ],
   ["./commands/pr-diff.ts", "PR_DIFF_COMMANDS", ["select-diff-paths", "partition-pr-diff"]],
   [
@@ -43,7 +43,6 @@ export const COMMAND_MODULE_SPECS = buildModuleIndex([
     "UNBLOCK_COMMANDS",
     ["evaluate-unblock", "render-unblock-comment", "validate-resolved-threads"],
   ],
-  ["./commands/work-admission.ts", "ADMISSION_COMMANDS", ["admit-work-items"]],
   ["./commands/simplify-code.ts", "SIMPLIFY_COMMANDS", ["simplify-code"]],
   ["./commands/tidy-code.ts", "TIDY_COMMANDS", ["tidy-code"]],
   [

@@ -30,11 +30,11 @@ runs:
 
     - name: Stage the issues and pull requests
       id: stage
-      uses: $/.github/actions/run-automation-script
+      uses: $/.github/actions/run-github-operation
       env:
         CLOSES_ISSUE: ${{ inputs.closes-issue }}
         CONTEXT_DIR: ${{ inputs.context-dir }}
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       with:
         github-token: ${{ inputs.github-token }}
-        script: ad-hoc:stage-named-issues
+        operation: ad-hoc:stage-named-issues

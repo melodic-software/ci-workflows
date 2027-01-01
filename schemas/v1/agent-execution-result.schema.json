@@ -279,6 +279,7 @@
         "rate-limit",
         "overloaded",
         "max-turns",
+        "subagent-limit",
         "timeout",
         "install-failed",
         "no-execution",

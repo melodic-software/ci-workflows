@@ -14,10 +14,6 @@ const lockOf = ({ file, source }) =>
 const SCRIPT = ".github/scripts/renew-python-locks.sh";
 const POLICY = workflowYaml.parseWorkflow(read(".github/version-bump/policy.yaml"));
 
-const TOOLS_WITHOUT_LOCK = {
-  gdtoolkit:
-    "With a lock, the installer in standards links only gdlint, but a shared hook needs gdformat too.",
-};
 const PYTHON_TOOLS = Object.values(POLICY.tools).filter(
   ({ file, source }) =>
     source?.type === "pypi" && /actions\/(?:ruff|check-static-analysis\/tools)\//u.test(file),
@@ -35,10 +31,6 @@ test("each Python tool has a lock with the pinned version and a hash for each pa
   assert.ok(PYTHON_TOOLS.length > 5);
   for (const tool of PYTHON_TOOLS) {
     const { package: name } = tool.source;
-    if (TOOLS_WITHOUT_LOCK[name]) {
-      assert.equal(fs.existsSync(path.join(REPO_ROOT, lockOf(tool))), false, name);
-      continue;
-    }
     const packages = read(lockOf(tool)).replaceAll("\\\n", " ").trim().split("\n");
     assert.ok(
       packages.some((line) => line.startsWith(`${name}==${pinnedVersion(tool)} `)),
@@ -57,14 +49,15 @@ test("a raised Python version renews the lock of that tool and no other", () => 
     '#!/bin/sh\nprintf "%s\\n" "$*" >>arguments\nwhile [ "$1" != --output-file ]; do shift; done\ncat >"$2"\n';
   fs.mkdirSync(path.join(root, "bin"));
   fs.writeFileSync(path.join(root, "bin/uv"), uv, { mode: 0o755 });
-  const [raised, untouched] = PYTHON_TOOLS.filter(
-    ({ source }) => !TOOLS_WITHOUT_LOCK[source.package],
-  );
+  const [raised, untouched] = PYTHON_TOOLS;
   for (const tool of [raised, untouched]) {
     fs.mkdirSync(path.join(root, path.dirname(lockOf(tool))), { recursive: true });
     fs.writeFileSync(path.join(root, lockOf(tool)), "old\n");
   }
-  const withoutLock = PYTHON_TOOLS.find(({ source }) => TOOLS_WITHOUT_LOCK[source.package]);
+  const withoutLock = {
+    file: ".github/actions/unlocked/action.yml",
+    source: { type: "pypi", package: "unlocked" },
+  };
   const notPython = POLICY.tools["biome-static-analysis"];
   const ready = [raised, withoutLock, notPython].map((tool) => ({ version: "99.0.0", tool }));
   const renew = () =>

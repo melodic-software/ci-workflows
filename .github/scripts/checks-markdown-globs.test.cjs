@@ -132,7 +132,6 @@ const REPO_CODE_PARALLEL_CHECKS = [
   "lychee_offline",
   "markdown",
   "tsc",
-  "pyright",
   "shfmt",
   "psscriptanalyzer",
 ];
@@ -319,7 +318,7 @@ const ALLOWED_ACTIONS = {
   "actions/github-script": (_step, callers) =>
     [
       "job > $/.github/actions/detect-changes",
-      "job > $/.github/actions/run-automation-script",
+      "job > $/.github/actions/run-github-operation",
     ].includes(callers.join(" > ")),
   "actions/upload-artifact": () => true,
   "actions/cache/restore": () => true,
@@ -467,7 +466,7 @@ test("the repository-code job enforces read-only cache mode and restores shared 
   assert.equal(
     ALLOWED_ACTIONS["actions/github-script"]({}, ["job", "$/.github/actions/markdownlint"]),
     false,
-    "github-script runs only inside detect-changes and run-automation-script",
+    "github-script runs only inside detect-changes and run-github-operation",
   );
   assert.equal(
     ALLOWED_ACTIONS["actions/github-script"]({}, [

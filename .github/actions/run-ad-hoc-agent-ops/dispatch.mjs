@@ -2,6 +2,8 @@
 
 import process from "node:process";
 
+import workflowCommands from "#scripts/workflow-commands";
+
 import { runReportOutcome } from "./outcome.mjs";
 import { runPrepare } from "./prepare.mjs";
 import { runPublish } from "./publish.mjs";
@@ -31,6 +33,8 @@ async function main() {
 }
 
 main().catch((error) => {
-  process.stderr.write(`::error::${error instanceof Error ? error.message : String(error)}\n`);
+  process.stderr.write(
+    `::error::${workflowCommands.escapeData(error instanceof Error ? error.message : String(error))}\n`,
+  );
   process.exitCode = 1;
 });

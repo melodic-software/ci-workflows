@@ -33,7 +33,6 @@ async function publish({ mode = "draft-pr", report = REPORT, env = {} } = {}) {
       MODE: mode,
       AGENT_OUTCOME: "success",
       PUSHED: "true",
-      FINAL_REPORT: "true",
       TARGET_BRANCH: "automation/ad-hoc-custom-42",
       GITHUB_REPOSITORY: "acme/demo",
       GITHUB_RUN_ID: "42",
@@ -52,6 +51,7 @@ async function publish({ mode = "draft-pr", report = REPORT, env = {} } = {}) {
     requests,
     outputs: readAssignments(fs.readFileSync(file("output"), "utf8")),
     result: JSON.parse(fs.readFileSync(file("report/result.json"), "utf8")),
+    markdown: fs.readFileSync(file("report/report.md"), "utf8"),
   };
 }
 
@@ -71,6 +71,27 @@ test("a change that the scan withheld ends as failed and says so, whatever the a
     assert.equal(outputs.outcome, "failed");
     assert.equal(result.publishBlockedReason, "Nothing was pushed: notes.txt:1: GitHub PAT");
   }
+});
+
+test("a change without the file that the scan did not read becomes a draft, and its text and its stored report name the file", async () => {
+  const reason = "left out: image.bin (1048578 bytes) is over 1048576 bytes and not text.";
+  const { requests, result, markdown } = await publish({
+    env: { PUSH_RESULT: "success", PUSH_REJECTED_REASON: reason },
+  });
+  assert.equal(requests[0].draft, true);
+  for (const text of [requests[0].body, markdown]) {
+    assert.ok(text.includes(`## Not finished\n\n- Not published: ${reason}`), text);
+  }
+  assert.deepEqual(result.gaps.unfinished, [`Not published: ${reason}`]);
+  const refused = await publish({
+    env: {
+      PUSHED: "false",
+      PUSH_RESULT: "failure",
+      PUSH_REJECTED_REASON: "notes.txt:1: GitHub PAT",
+    },
+  });
+  assert.deepEqual(refused.requests, []);
+  assert.equal(refused.result.publishBlockedReason, "Nothing was pushed: notes.txt:1: GitHub PAT");
 });
 
 test("a change with a failed check becomes a draft, and result.json tells it from a proven one", async () => {
@@ -111,6 +132,27 @@ test("a change of an agent that stopped at its time limit becomes a draft that s
   });
   assert.equal(requests[0].draft, true);
   assert.match(requests[0].body, /^## Not finished\n\n- The agent stopped at its time limit\./u);
+  assert.equal(outputs["task-result"], "failure");
+  assert.equal(result.outcome, "changes-unfinished");
+});
+
+test("a change of an agent that its limit of subagents stopped becomes a draft, and its text and its stored report name the setting", async () => {
+  const summary = path.join(makeTemporaryDirectory("ad-hoc-summary-"), "summary.md");
+  const { requests, outputs, result, markdown } = await publish({
+    report: null,
+    env: {
+      AGENT_OUTCOME: "failure",
+      AGENT_FAILURE_CLASS: "subagent-limit",
+      AGENT_HARNESS_SETTINGS: '{"claude-code":{"maxSubagents":30}}',
+      GITHUB_STEP_SUMMARY: summary,
+    },
+  });
+  const reason =
+    "## Not finished\n\n- The agent was stopped by its limit of 30 subagents, the setting `execution.harnessSettings.claude-code.maxSubagents` of `automation.json`.";
+  assert.equal(requests[0].draft, true);
+  assert.ok(requests[0].body.startsWith(reason), requests[0].body);
+  assert.ok(markdown.includes(reason));
+  assert.equal(fs.existsSync(summary), false);
   assert.equal(outputs["task-result"], "failure");
   assert.equal(result.outcome, "changes-unfinished");
 });

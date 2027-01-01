@@ -111,6 +111,7 @@ async function runArming({
           id: nodeId,
           headRefOid,
           autoMergeRequest: pullRequest.autoMergeRequest ?? null,
+          comments: { nodes: pullRequest.comments ?? [] },
           timelineItems: {
             totalCount: 4,
             nodes: pullRequest.wasEverArmed ? [{ __typename: "AutoSquashEnabledEvent" }] : [],
@@ -153,6 +154,24 @@ async function runArming({
   });
   return { graphqlCalls, sleepCalls, warnings, infos, failures, outputs };
 }
+
+test("leaves a commit alone whose review is down, and arms any other", async () => {
+  const sha = "1".repeat(40);
+  const verdict = (outcome, { commit = sha, type = "Bot" } = {}) => ({
+    author: { __typename: type, login: "melodic-automation-lanes" },
+    body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${commit} outcome=${outcome} -->`,
+  });
+  for (const [comments, arms] of [
+    [[verdict("waiting")], 0],
+    [[verdict("waiting"), verdict("pass")], 1],
+    [[verdict("waiting", { commit: "2".repeat(40) })], 1],
+    [[verdict("waiting", { type: "User" })], 1],
+  ]) {
+    const { graphqlCalls, outputs } = await runArming({ pullRequest: { comments } });
+    assert.equal(mutationCalls(graphqlCalls).length, arms);
+    assert.equal(outputs.armed, String(arms === 1));
+  }
+});
 
 test("arms auto-merge with the target PR's node id and squash merge method", async () => {
   const { graphqlCalls, infos, warnings, outputs } = await runArming();
