@@ -4,18 +4,17 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
+const { LISTED_PERSON, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
 const OUTSIDER = { __typename: "User", login: "someone" };
 const MEMBER = { __typename: "User", login: "member" };
 const WORK_STATUS = { name: "Work status" };
 const at = (hour) => `2026-12-10T0${hour}:00:00Z`;
-const marked = (hour, __typename) => ({
-  __typename: "IssueFieldChangedEvent",
+const orderedBy = (actor, hour) => ({
+  __typename: "LabeledEvent",
   createdAt: at(hour),
-  actor: { __typename },
-  newValue: "agent-ready",
-  issueField: WORK_STATUS,
+  label: { name: "run:implement" },
+  actor,
 });
 const LANES_REST_BOT = { type: "Bot", login: "melodic-automation-lanes[bot]" };
 const chatter = (count, author = OUTSIDER) =>
@@ -29,10 +28,10 @@ const readyIssue = (overrides = {}) => ({
   author: OUTSIDER,
   authorAssociation: "NONE",
   lastEditedAt: null,
-  events: [marked(3, "User")],
+  events: [orderedBy(LISTED_PERSON, 3)],
   comments: [],
   labels: [{ name: "run:implement" }],
-  fieldValues: [{ name: "agent-ready", field: WORK_STATUS }],
+  fieldValues: [],
   ...overrides,
 });
 
@@ -50,6 +49,7 @@ function githubWith(
     ...shown,
     labels: { nodes: shown.labels },
     issueFieldValues: { nodes: shown.fieldValues },
+    labelEvents: { nodes: shown.events },
     timelineItems: { pageInfo: { hasPreviousPage: false }, nodes: shown.events },
     comments: {
       totalCount: shown.comments.length,
@@ -61,7 +61,7 @@ function githubWith(
     paginate: async (endpoint, { issue_number }) => {
       const shown = shownAs(issue_number);
       if (endpoint === listEvents) {
-        return (shown.labelEvents?.nodes ?? []).map(({ createdAt, label }) => ({
+        return shown.events.map(({ createdAt, label }) => ({
           event: "labeled",
           label,
           created_at: createdAt,
@@ -186,7 +186,7 @@ module.exports = {
   MEMBER,
   WORK_STATUS,
   at,
-  marked,
+  orderedBy,
   chatter,
   readyIssue,
   githubWith,

@@ -3,7 +3,15 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 
-const { MEMBER, at, chatter, readyIssue, runStep } = require("./automation-work-fixtures.cjs");
+const {
+  MEMBER,
+  at,
+  chatter,
+  orderedBy,
+  readyIssue,
+  runStep,
+} = require("./automation-work-fixtures.cjs");
+const { LISTED_PERSON } = require("./trusted-list-fixture.cjs");
 
 const BOT = { __typename: "Bot", login: "github-actions" };
 const REST_BOT = { type: "Bot", login: "github-actions[bot]" };
@@ -63,10 +71,8 @@ async function queueAfterFailures(labelHour, { noise = 0 } = {}) {
   const issue = readyIssue({
     author: MEMBER,
     authorAssociation: "MEMBER",
-    fieldValues: [],
-    events: [],
+    events: [orderedBy(LISTED_PERSON, labelHour)],
     comments: [comment(first, 1), comment(last, 2), ...chatter(noise)],
-    labelEvents: { nodes: [{ createdAt: at(labelHour), label: { name: LABEL } }] },
   });
   const env = { EXPLICIT_ISSUE: "7", IS_MANUAL_DISPATCH: "false" };
   const runs = [];
@@ -126,5 +132,31 @@ for (const status of ["needs-human", "blocked"]) {
     });
     const failed = await publish({ comments: [recorded(stopped.posted[0], 2)], hour: 3 });
     assert.match(failed.posted[0], /this issue waits for a person/u);
+  });
+}
+
+for (const [stop, outcome] of [
+  ["a needs-human stop", { result: { status: "needs-human" } }],
+  [
+    "its last failed attempt",
+    { comments: [recorded("<!-- automation-work-failure class=infrastructure attempt=1 -->", 1)] },
+  ],
+]) {
+  test(`an unknown author's issue whose label could not be removed after ${stop} is not built again`, async () => {
+    const { posted } = await publish({
+      ...outcome,
+      removeLabel: async () => {
+        throw Object.assign(new Error("refused"), { status: 502 });
+      },
+    });
+    const queued = async (comments, orderHour) => {
+      const issue = readyIssue({ comments, events: [orderedBy(LISTED_PERSON, orderHour)] });
+      const run = await runStep("automation-work-queue.mjs", "fetchCandidateQueue", issue);
+      return run.candidates.map(({ number }) => number);
+    };
+    const stopped = posted.map((body) => ({ body, author: BOT, createdAt: at(2) }));
+    assert.deepEqual(await queued([], 1), [7]);
+    assert.deepEqual(await queued(stopped, 1), []);
+    assert.deepEqual(await queued(stopped, 3), [7]);
   });
 }
