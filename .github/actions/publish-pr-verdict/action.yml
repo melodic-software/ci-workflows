@@ -98,7 +98,6 @@ runs:
         github-token: ${{ inputs.github-token }}
         script: pr-review:collect-owner-release
 
-    # Why: only a full review writes the status, and without the required status a pending one blocks no merge.
     - name: Check that the review status is required
       id: review-status
       if: ${{ !cancelled() && steps.opts.outputs.stage == 'all' && steps.opts.outputs.ctx-result == 'success' }}
@@ -123,7 +122,6 @@ runs:
         HEAD_SHA: ${{ steps.opts.outputs.head-sha }}
         APPROVAL_ENVIRONMENT: ${{ steps.opts.outputs.approval-environment }}
       with:
-        # Why: the lane token cannot read environments; the job's own token can.
         github-token: ${{ github.token }}
         script: pr-review:find-approval-environment
 
