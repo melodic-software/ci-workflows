@@ -105,7 +105,7 @@ The tests of the pull request were changed with the code, so they still pass. On
 - The agent has web and shell access, as in production, so it could look up the original on GitHub. Such a run is found in the transcript and not counted. A lookup in another form would be missed.
 - The commit ID of a fault is not on GitHub. An agent that looks there can notice it.
 - 5 of the 20 pull requests give both a fault and a correct change.
-- The eval does not set up the .NET SDK and Python version that `ci-workflows` and `standards` name. No criterion of these cases needs them.
+- The eval does not set up the .NET SDK that `ci-workflows` and `standards` name. No criterion of these cases needs it.
 - One agent wrote the cases, and no second one labeled them. "Correct" rests on the merged tests and a reading of the criteria.
 
 ## Experiments

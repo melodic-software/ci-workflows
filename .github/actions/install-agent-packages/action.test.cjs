@@ -80,10 +80,10 @@ test("each package manager runs only for its own root or nested lockfile, also a
   assert.match(String(setupGo.with["go-version"]), /^\d+\.\d+\.\d+$/u);
 });
 
-test("a Python project without a uv lock gets the Python that it declares", () => {
+test("no second Python hides the one with the packages of the shared checks", () => {
   const { steps } = readYaml("action.yml").runs;
-  const setup = steps.find(({ uses }) => uses?.startsWith("actions/setup-python@"));
-  assert.deepEqual(setup?.with, { "python-version-file": "pyproject.toml" });
-  assert.match(setup.if, /hashFiles\('pyproject\.toml'\) != ''/u);
-  assert.match(setup.if, /hashFiles\('\*\*\/uv\.lock'\) == ''/u);
+  assert.deepEqual(
+    steps.filter(({ uses }) => uses?.includes("setup-python")),
+    [],
+  );
 });

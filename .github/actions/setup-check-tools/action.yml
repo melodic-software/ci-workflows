@@ -10,8 +10,8 @@ inputs:
     description: >-
       `system-packages` installs the packages that need sudo, so use it before
       sudo is removed. `tools` installs the tools and fetches the history that the
-      checks compare with. `git-hooks` puts the tools first on PATH again, names an
-      author for commits, runs `lefthook install` in a bwrap sandbox and keeps only the hooks of a commit, because
+      checks compare with. `git-hooks` names an author for commits, runs `lefthook
+      install` in a bwrap sandbox and keeps only the hooks of a commit, because
       git would run any other hook of the checkout outside the sandbox of the
       agent; use it as the last step before the agent.
     required: false

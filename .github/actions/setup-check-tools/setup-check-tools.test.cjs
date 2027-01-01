@@ -87,7 +87,7 @@ function installHooks({
   const checkout = path.join(runner.root, "checkout");
   if (!hasBwrap) fs.rmSync(path.join(runner.root, "bin/bwrap"), { force: true });
   fs.mkdirSync(checkout);
-  fs.mkdirSync(path.join(runner.tools, "python/bin"), { recursive: true });
+  fs.mkdirSync(runner.tools);
   if (isRepository) {
     git(checkout, "init", "--quiet");
     commitFiles(checkout, { "lefthook.yml": settings });
@@ -101,7 +101,6 @@ function installHooks({
     env: { HOME: runner.root },
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(read(runner.root, "github-path"), `${runner.tools}/python/bin\n`);
   const hooks = path.join(checkout, ".git/hooks");
   return {
     ...runner,
