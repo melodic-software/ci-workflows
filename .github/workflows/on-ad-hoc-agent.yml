@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       task_title:
-        description: Title of the run in the list of runs. A short sentence that starts with a verb, at most 60 characters. Public repositories show it to everybody.
+        description: Title of the task in the imperative mood, at most 60 characters. It starts the run name, which is public in public repositories.
         required: false
         type: string
         default: ""
