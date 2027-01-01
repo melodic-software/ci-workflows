@@ -8,22 +8,23 @@ import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 
 const TIMEOUT_MS = 900_000;
 const MAX_REASON_LENGTH = 600;
-const CHECK_TOOLS = ".github/actions/run-automation-core/install-check-tools.sh";
+const CHECK_TOOLS = ".github/actions/setup-check-tools/install.sh";
 const SHARED_FILES = ".github/actions/download-shared-files/run.sh";
 const EXCLUDE_CONTEXT = ".github/scripts/agent-stage-exclude-context.sh";
 const DESCRIBE_SHARED_FILES = ".github/scripts/agent-stage-describe-shared-files.sh";
 const NPM_PACKAGES = ".github/actions/install-agent-packages/npm.sh";
 const GO_MODULES = ".github/actions/install-agent-packages/go.sh";
 
-export function planPreparation(trackedFiles, checkTools) {
+export function planPreparation(trackedFiles) {
   const names = new Set(trackedFiles.map((file) => path.basename(file)));
   return [
-    ...(checkTools.length > 0 ? [[CHECK_TOOLS]] : []),
     ...(names.has("shared-files.json") ? [[SHARED_FILES, "fetch"]] : []),
     [EXCLUDE_CONTEXT],
     ...(names.has("shared-files.json") ? [[DESCRIBE_SHARED_FILES]] : []),
+    [CHECK_TOOLS, "tools"],
     ...(names.has("package-lock.json") ? [[NPM_PACKAGES]] : []),
     ...(names.has("go.sum") ? [[GO_MODULES]] : []),
+    [CHECK_TOOLS, "git-hooks"],
   ];
 }
 
@@ -50,32 +51,25 @@ async function runScript([script, ...args], options) {
   }
 }
 
-export async function prepareCheckout({
-  workingDir,
-  runnerTemp,
-  trackedFiles,
-  checkTools,
-  standardsDir,
-}) {
+export async function prepareCheckout({ workingDir, runnerTemp, trackedFiles, standardsDir }) {
   fs.mkdirSync(runnerTemp, { recursive: true });
   const [pathFile, envFile, outputFile] = ["path", "env", "output"].map((name) => {
     const file = path.join(runnerTemp, `github-${name}`);
     fs.writeFileSync(file, "");
     return file;
   });
-  const { PATH, HOME, LANG, TMPDIR } = process.env;
+  const { PATH, HOME, LANG, TMPDIR, UV_PYTHON } = process.env;
   const env = {
-    ...{ HOME, LANG, TMPDIR },
+    ...{ HOME, LANG, TMPDIR, UV_PYTHON },
     RUNNER_TEMP: runnerTemp,
     GITHUB_WORKSPACE: workingDir,
     GITHUB_PATH: pathFile,
     GITHUB_ENV: envFile,
     GITHUB_OUTPUT: outputFile,
-    AUTOMATION_CHECK_TOOLS: JSON.stringify(checkTools),
     STANDARDS_CHECKOUT: standardsDir,
     SHARED_FILES_OUTCOME: "success",
   };
-  for (const step of planPreparation(trackedFiles, checkTools)) {
+  for (const step of planPreparation(trackedFiles)) {
     const { PATH: pathNow } = envAfter(pathFile, envFile, PATH);
     await runScript(step, { cwd: workingDir, timeout: TIMEOUT_MS, env: { ...env, PATH: pathNow } });
   }

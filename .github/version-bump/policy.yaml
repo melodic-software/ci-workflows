@@ -531,6 +531,15 @@ tools:
     version: { regex: '^ {8}python-version: "([0-9]+\.[0-9]+\.[0-9]+)"$' }
     source: { type: python-org }
 
+  python-maintenance-run-review-evals:
+    class: third-party
+    trustTier: platform
+    group: python
+    line: minor
+    file: .github/workflows/maintenance-run-review-evals.yml
+    version: { regex: '^ {10}python-version: "([0-9]+\.[0-9]+\.[0-9]+)"$' }
+    source: { type: python-org }
+
   go-install-agent-packages:
     class: third-party
     trustTier: platform
