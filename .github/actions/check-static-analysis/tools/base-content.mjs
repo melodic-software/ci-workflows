@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { repoPrefix } from "./git-files.mjs";
-import { deferTerminationSignals } from "./termination-signals.mjs";
+import { withWorkingCopy } from "./working-copy.mjs";
 
 const MAX_BASE_FILE_BYTES = 8 * 1024 * 1024;
 const BASE_COPY_PREFIX = "sa-base-";
@@ -57,53 +57,50 @@ export function withBaseTree(rootDir, baseRef, scan) {
   }
 }
 
-function isRegularFileInside(realRoot, abs) {
-  if (!fs.lstatSync(abs, { throwIfNoEntry: false })?.isFile()) return false;
-  const realParent = fs.realpathSync(path.dirname(abs));
-  return realParent === realRoot || realParent.startsWith(`${realRoot}${path.sep}`);
+function isInside(realRoot, folder) {
+  const real = fs.realpathSync(folder);
+  return real === realRoot || real.startsWith(`${realRoot}${path.sep}`);
 }
 
-function restoreContent({ abs, head }) {
-  try {
-    fs.writeFileSync(abs, head);
-    return fs.readFileSync(abs).equals(head);
-  } catch {
-    return false;
-  }
+function replaceContent(copyDir, { file, content }) {
+  const abs = path.join(copyDir, file);
+  const folder = path.dirname(abs);
+  fs.mkdirSync(folder, { recursive: true });
+  if (!isInside(fs.realpathSync(copyDir), folder)) return [];
+  fs.rmSync(abs, { force: true });
+  fs.writeFileSync(abs, content);
+  return [file];
 }
 
-export function withBaseContentInPlace(rootDir, resolvedBaseRef, files, renames, scan) {
+export function withBaseContent(
+  { rootDir, diffBaseRef, files, renames, readsWholeFolder = false },
+  scan,
+) {
   const basePaths = new Map([...renames].map(([basePath, currentPath]) => [currentPath, basePath]));
   const prefix = repoPrefix(rootDir) ?? "";
   const pathOnBase = (file) => basePaths.get(`${prefix}${file}`) ?? `${prefix}${file}`;
   const realRoot = fs.realpathSync(rootDir);
-  const swapped = [];
-  const staged = [];
-  deferTerminationSignals();
-  let outcome;
-  try {
-    for (const rel of files) {
-      const abs = path.join(rootDir, rel);
-      if (!isRegularFileInside(realRoot, abs)) continue;
-      const res = spawnSync("git", ["show", `${resolvedBaseRef}:${pathOnBase(rel)}`], {
-        cwd: rootDir,
-        encoding: "buffer",
-        maxBuffer: MAX_BASE_FILE_BYTES,
-      });
-      if (res.status !== 0 || !res.stdout) continue;
-      const head = fs.readFileSync(abs);
-      swapped.push({ abs, head });
-      fs.writeFileSync(abs, res.stdout);
-      staged.push(rel);
-    }
-    outcome = { ok: true, value: scan(staged, pathOnBase) };
-  } catch (error) {
-    outcome = { ok: false, error };
-  }
-  const unrestored = swapped.filter((file) => !restoreContent(file)).map(({ abs }) => abs);
-  if (unrestored.length > 0) {
-    throw new Error(`failed to restore head content after the base scan: ${unrestored.join(", ")}`);
-  }
-  if (!outcome.ok) throw outcome.error;
-  return outcome.value;
+  const contents = files.flatMap((file) => {
+    const abs = path.join(rootDir, file);
+    const isRegularFile = fs.lstatSync(abs, { throwIfNoEntry: false })?.isFile();
+    if (!isRegularFile || !isInside(realRoot, path.dirname(abs))) return [];
+    const { status, stdout } = spawnSync("git", ["show", `${diffBaseRef}:${pathOnBase(file)}`], {
+      cwd: rootDir,
+      encoding: "buffer",
+      maxBuffer: MAX_BASE_FILE_BYTES,
+    });
+    return status === 0 && stdout ? [{ file, content: stdout }] : [];
+  });
+  if (contents.length === 0) return [];
+  return withWorkingCopy(
+    rootDir,
+    contents.map(({ file }) => file),
+    (copyDir) => {
+      const staged = contents.flatMap((entry) => replaceContent(copyDir, entry));
+      return staged.length === 0
+        ? []
+        : scan(copyDir, staged, { ref: diffBaseRef, pathOf: pathOnBase });
+    },
+    { isWhole: readsWholeFolder },
+  );
 }

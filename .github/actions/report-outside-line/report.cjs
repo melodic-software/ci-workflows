@@ -158,6 +158,7 @@ async function run({ github, context, core, env = process.env }) {
         ISSUE_KEY: `Review the release of ${group} outside its allowed line`,
         ISSUE_MARKER: `${MARKER_ID}${group}`,
         FAILED: String(failed),
+        ISSUE_GOAL: `Each release of ${group} outside its allowed line is reviewed, so that the pin does not fall behind unnoticed.`,
         BODY: body,
         LABELS: env.LABELS,
       },

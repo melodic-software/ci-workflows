@@ -263,7 +263,6 @@ const WRITES_A_BODY = new RegExp(
   "gm",
 );
 
-const ISSUE_TEXT = "writes issue text, not a pull request body";
 const RUN_ABOVE = "a generator in GENERATORS";
 const CARRIES = "sends or passes on a body that a generator above wrote";
 
@@ -271,12 +270,8 @@ const KNOWN_SITES = {
   ".github/actions/build-sync-pr-body/build-body.sh": [2, RUN_ABOVE],
   ".github/actions/bump-versions/github_pr.py": [3, RUN_ABOVE],
   ".github/actions/bump-versions/publish.py": [2, CARRIES],
-  ".github/actions/detect-dead-suppressions/report.mjs": [1, ISSUE_TEXT],
-  ".github/actions/file-dead-links/update-rollup.sh": [1, ISSUE_TEXT],
   ".github/actions/publish-sync-pr/publish-pr.cjs": [3, CARRIES],
   ".github/actions/publish-work-result/ready-work.mjs": [1, CARRIES],
-  ".github/actions/report-failure-issue/report.cjs": [1, ISSUE_TEXT],
-  ".github/actions/report-harness-problem/report.cjs": [1, ISSUE_TEXT],
   ".github/actions/run-ad-hoc-agent-ops/prepare.mjs": [1, "only reads pull requests"],
   ".github/actions/run-ad-hoc-agent-ops/publish.mjs": [2, CARRIES],
   ".github/actions/run-automation-core/commands/policy-classifier.ts": [1, CARRIES],
@@ -300,7 +295,6 @@ const KNOWN_SITES = {
     RUN_ABOVE,
   ],
   "packages/automation-core/src/shared/code-hosting/github-comments.ts": [2, CARRIES],
-  "packages/automation-core/src/shared/presentation/issue-body.ts": [1, ISSUE_TEXT],
   "packages/automation-core/src/shared/presentation/pr-briefing.ts": [
     1,
     "the renderer that the generators share",

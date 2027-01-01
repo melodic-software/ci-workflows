@@ -7,6 +7,16 @@ const REPO = { owner: "melodic-software", repo: "standards" };
 const REPO_FULL_NAME = "melodic-software/standards";
 const REPO_ID = "1276312837";
 const REVIEW_WORKFLOW_PATH = ".github/workflows/on-pull-request-review.yml";
+const REVIEW_RUN_ID = "53109138405";
+const LANES_APP = { login: "melodic-automation-lanes[bot]", type: "Bot" };
+const reviewStatus = (overrides = {}) => ({
+  context: "Pull Request Review",
+  state: "failure",
+  description: "Review outcome: rejected",
+  creator: LANES_APP,
+  target_url: `https://github.com/${REPO_FULL_NAME}/actions/runs/${REVIEW_RUN_ID}`,
+  ...overrides,
+});
 
 async function loadOps() {
   return await import("./automation-unblock-resolve-pr.mjs");
@@ -28,6 +38,7 @@ function makeCore() {
 function sameRepoEnv(overrides = {}) {
   return {
     INPUT_PR_NUMBER: "",
+    WORKFLOW_RUN_ID: REVIEW_RUN_ID,
     WORKFLOW_RUN_CONCLUSION: "failure",
     WORKFLOW_RUN_HEAD_REPO_ID: REPO_ID,
     WORKFLOW_RUN_HEAD_REPO_FULL_NAME: REPO_FULL_NAME,
@@ -247,7 +258,9 @@ test("resolveUnblockPrNumber resolves PR number from display_title when pull_req
   const { resolveUnblockPrNumber } = await loadOps();
   const core1 = makeCore();
   const github = {
+    paginate: async () => [reviewStatus()],
     rest: {
+      repos: {},
       pulls: {
         get: async ({ pull_number }) => ({
           data: {
@@ -549,4 +562,217 @@ test("a queue run whose base commit cannot be read still starts the unblock", as
   assert.equal(core.outputs["head-sha"], SHA_QUEUE);
   assert.equal(core.outputs["merge-group-base-sha"], "");
   assert.equal(core.infos.length, 1);
+});
+
+const REVIEWED_PR = 2735;
+const OTHER_PR = 1811;
+const REVIEWED_BRANCH = "feat/reviewed";
+const SHA_OTHER = "5e0bdb27b03179b5a694e950398d834336316e0b";
+const openPull = (number, ref, sha, overrides = {}) => ({
+  number,
+  state: "open",
+  draft: false,
+  labels: [],
+  base: { ref: "main" },
+  head: { ref, sha, repo: { full_name: REPO_FULL_NAME } },
+  ...overrides,
+});
+
+const REVIEW_RUNS = {
+  workflow_dispatch: {
+    WORKFLOW_RUN_HEAD_BRANCH: "main",
+    WORKFLOW_RUN_DISPLAY_TITLE: `PR review ${REVIEWED_PR}`,
+    FAILED_HEAD_SHA: SHA_MAIN,
+  },
+  pull_request: {
+    WORKFLOW_RUN_HEAD_BRANCH: REVIEWED_BRANCH,
+    WORKFLOW_RUN_DISPLAY_TITLE: `PR review ${SHA_PR}`,
+    FAILED_HEAD_SHA: SHA_PR,
+  },
+};
+
+async function resolveReviewRun(event, { pull = {}, others = [], statuses, env = {} } = {}) {
+  const { resolveUnblockPrNumber } = await loadOps();
+  const core = { ...makeCore(), warnings: [] };
+  core.warning = (message) => core.warnings.push(message);
+  const pulls = [
+    openPull(OTHER_PR, "feat/other", SHA_OTHER),
+    ...others,
+    openPull(REVIEWED_PR, REVIEWED_BRANCH, SHA_PR, pull),
+  ];
+  const statusesOf = statuses ?? { [SHA_PR]: [reviewStatus()] };
+  const list = async ({ head }) =>
+    pulls.filter((pr) => pr.state === "open" && (!head || head === `${REPO.owner}:${pr.head.ref}`));
+  const listCommitStatusesForRef = async ({ ref }) => {
+    if (statusesOf instanceof Error) throw statusesOf;
+    return statusesOf[ref] ?? [];
+  };
+  await resolveUnblockPrNumber({
+    github: {
+      paginate: async (method, params) => method(params),
+      rest: {
+        pulls: {
+          list,
+          get: async ({ pull_number }) => ({
+            data: pulls.find(({ number }) => number === pull_number),
+          }),
+        },
+        repos: { listCommitStatusesForRef },
+      },
+    },
+    context: { repo: REPO, payload: {} },
+    core,
+    env: sameRepoEnv({ WORKFLOW_RUN_EVENT: event, ...REVIEW_RUNS[event], ...env }),
+  });
+  return core;
+}
+
+async function assertReviewRunStarts(event) {
+  const { outputs } = await resolveReviewRun(event);
+  assert.equal(outputs["pr-number"], String(REVIEWED_PR), "the same run without the change");
+  assert.equal(outputs["head-sha"], SHA_PR);
+}
+
+const NOT_REVIEWED = [
+  `Unblock skipped pull request #${REVIEWED_PR} (head-not-reviewed-by-this-run).`,
+];
+const HELD = [`Unblock skipped pull request #${REVIEWED_PR} (hold-label-present).`];
+
+for (const event of Object.keys(REVIEW_RUNS)) {
+  test(`a failed review that ${event} started names its pull request and the reviewed commit`, async () => {
+    await assertReviewRunStarts(event);
+  });
+
+  test(`a review that ${event} started counts while its rejection is not recorded yet`, async () => {
+    const waiting = reviewStatus({ state: "pending", description: "Waits for approval" });
+    const { outputs } = await resolveReviewRun(event, { statuses: { [SHA_PR]: [waiting] } });
+    assert.equal(outputs["head-sha"], SHA_PR);
+  });
+
+  for (const [name, change, notices = []] of [
+    ["a draft", { pull: { draft: true } }],
+    ["a closed pull request", { pull: { state: "closed" } }],
+    ["the label needs-human", { pull: { labels: [{ name: "needs-human" }] } }, HELD],
+    [
+      "a pull request from a fork",
+      {
+        pull: {
+          head: { ref: REVIEWED_BRANCH, sha: SHA_PR, repo: { full_name: "attacker/standards" } },
+        },
+      },
+    ],
+    ["a pull request into another branch", { pull: { base: { ref: "release/1" } } }],
+    [
+      "a run of a fork",
+      {
+        env: {
+          WORKFLOW_RUN_HEAD_REPO_ID: "9999999",
+          WORKFLOW_RUN_HEAD_REPO_FULL_NAME: "attacker/standards",
+        },
+      },
+    ],
+    ["a run that passed", { env: { WORKFLOW_RUN_CONCLUSION: "success" } }],
+    ["a run without an id", { env: { WORKFLOW_RUN_ID: "" } }, NOT_REVIEWED],
+    ["a commit without a review status", { statuses: {} }, NOT_REVIEWED],
+    [
+      "a commit that a newer run reviewed",
+      {
+        statuses: {
+          [SHA_PR]: [
+            reviewStatus({ target_url: `https://github.com/${REPO_FULL_NAME}/actions/runs/9` }),
+            reviewStatus(),
+          ],
+        },
+      },
+      NOT_REVIEWED,
+    ],
+    [
+      "a status that links a run of another repository",
+      {
+        statuses: {
+          [SHA_PR]: [
+            reviewStatus({
+              target_url: `https://github.com/attacker/standards/actions/runs/${REVIEW_RUN_ID}`,
+            }),
+          ],
+        },
+      },
+      NOT_REVIEWED,
+    ],
+    ...[
+      ["a person", { login: "author", type: "User" }],
+      ["the token of a workflow", { login: "github-actions[bot]", type: "Bot" }],
+      ["a person named like the lanes App", { ...LANES_APP, type: "User" }],
+      ["a deleted account", null],
+    ].map(([writer, creator]) => [
+      `a status that ${writer} wrote`,
+      { statuses: { [SHA_PR]: [reviewStatus({ creator })] } },
+      NOT_REVIEWED,
+    ]),
+    [
+      "a status of another check",
+      { statuses: { [SHA_PR]: [reviewStatus({ context: "Other" })] } },
+      NOT_REVIEWED,
+    ],
+  ]) {
+    test(`a review that ${event} started starts nothing for ${name}`, async () => {
+      await assertReviewRunStarts(event);
+      const { outputs, notices: said } = await resolveReviewRun(event, change);
+      assert.deepEqual(outputs, { "pr-number": "", "head-sha": "", "merge-group-base-sha": "" });
+      assert.deepEqual(said, notices);
+    });
+  }
+
+  test(`a review that ${event} started starts nothing and names the permission when the status cannot be read`, async () => {
+    const statuses = Object.assign(new Error("Resource not accessible"), { status: 403 });
+    const { outputs, notices, warnings } = await resolveReviewRun(event, { statuses });
+    assert.equal(outputs["pr-number"], "");
+    assert.match(notices[0], /review-status-unreadable/u);
+    assert.match(warnings[0], /grant 'statuses: read'/u);
+  });
+}
+
+test("a review started by hand does not count for a commit that was pushed after it", async () => {
+  await assertReviewRunStarts("workflow_dispatch");
+  const { outputs, notices } = await resolveReviewRun("workflow_dispatch", {
+    pull: { head: { ref: REVIEWED_BRANCH, sha: SHA_QUEUE, repo: { full_name: REPO_FULL_NAME } } },
+  });
+  assert.equal(outputs["pr-number"], "");
+  assert.deepEqual(notices, NOT_REVIEWED);
+});
+
+test("a review started by hand on the branch of an author names no pull request", async () => {
+  for (const title of [`PR review ${REVIEWED_PR}`, `PR review ${SHA_PR}`, "anything"]) {
+    const { outputs } = await resolveReviewRun("workflow_dispatch", {
+      env: {
+        WORKFLOW_RUN_HEAD_BRANCH: REVIEWED_BRANCH,
+        WORKFLOW_RUN_DISPLAY_TITLE: title,
+        FAILED_HEAD_SHA: SHA_PR,
+      },
+    });
+    assert.equal(outputs["pr-number"], "", title);
+  }
+});
+
+test("an author who renames the review run on a branch cannot redirect the round to another pull request", async () => {
+  const everywhere = { [SHA_PR]: [reviewStatus()], [SHA_OTHER]: [reviewStatus()] };
+  for (const [title, expected] of [
+    [`PR review ${OTHER_PR}`, ""],
+    [`PR review ${SHA_OTHER}`, String(REVIEWED_PR)],
+  ]) {
+    const { outputs } = await resolveReviewRun("pull_request", {
+      statuses: everywhere,
+      env: { WORKFLOW_RUN_DISPLAY_TITLE: title },
+    });
+    assert.equal(outputs["pr-number"], expected, title);
+  }
+});
+
+test("an author cannot redirect the round to another pull request with the same commit", async () => {
+  await assertReviewRunStarts("pull_request");
+  const { outputs } = await resolveReviewRun("pull_request", {
+    pull: { state: "closed" },
+    others: [openPull(OTHER_PR + 1, "feat/same-commit", SHA_PR)],
+  });
+  assert.equal(outputs["pr-number"], "");
 });

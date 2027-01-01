@@ -1,9 +1,8 @@
 export {
-  type IssueFormKind,
+  type IssueBodyInput,
   parseIssueBodySections,
-  renderStructuredIssueBody,
+  renderIssueBody,
   replaceUnshownText,
-  type StructuredIssueFormInput,
   sanitizeBoundedWorkItemComment,
 } from "./issue-body.ts";
 export {

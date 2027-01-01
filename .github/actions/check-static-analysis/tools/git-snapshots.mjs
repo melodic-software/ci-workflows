@@ -12,7 +12,6 @@ export {
   repoPrefix,
 } from "./git-files.mjs";
 export * from "./git-refs.mjs";
-export * from "./termination-signals.mjs";
 
 function assertNotBareRepository(rootDir) {
   const finds = (...config) =>

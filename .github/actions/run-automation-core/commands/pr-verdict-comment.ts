@@ -51,7 +51,6 @@ function buildDetailLines(
   ctx: NormalizedCommentContext,
 ): readonly string[] {
   return [
-    ...buildPolicyReasonLines(reduced),
     ...ctx.highRiskFiles.map((filePath) => `- High-risk file: ${inlineText(filePath)}`),
     ...ctx.overlaps.map(formatOverlapLine),
     ...buildFindingLines(reduced),
@@ -99,7 +98,6 @@ function buildStickyDetailLines(
   const listedFindings = [...blockingFindings, ...warnings];
   const pointerParts = buildArtifactPointerParts(reduced, ctx, listedFindings.length);
   return [
-    ...buildPolicyReasonLines(reduced),
     ...listedFindings.map(formatFindingLine),
     ...ctx.unseenFileLines.slice(0, MAX_UNSEEN_FILE_LINES),
     ...(pointerParts.length > 0
@@ -208,6 +206,7 @@ function renderStickyCommentBody(options: {
     ...codexAdvisorySummary(reduced.codexAdvisory),
   ].join(" | ");
   const detailLines = [
+    ...buildPolicyReasonLines(reduced),
     ...buildHoldReleaseLines(reduced, headSha, hold),
     ...(hasArtifactOutput ? buildStickyDetailLines(reduced, ctx) : buildDetailLines(reduced, ctx)),
   ];

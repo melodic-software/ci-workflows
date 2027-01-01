@@ -365,3 +365,26 @@ for (const mode of ["auto", "enforcing"]) {
     );
   });
 }
+
+test("the real osv-scanner blocks a planted vulnerable version and not the version that fixes it", () => {
+  const lockWith = (version) =>
+    JSON.stringify({
+      name: "demo",
+      lockfileVersion: 3,
+      packages: { "node_modules/lodash": { version } },
+    });
+  const { dir, gitEnv } = initFixtureRepo({ "README.md": "# demo\n" });
+  const blockedCodes = (version) => {
+    fs.writeFileSync(path.join(dir, "package-lock.json"), lockWith(version));
+    execFileSync("git", ["add", "package-lock.json"], { cwd: dir, env: gitEnv });
+    return runStaticAnalysisCheck({
+      tool: "osv-scanner",
+      rootDir: dir,
+      mode: "enforcing",
+      env: gitEnv,
+    }).blockingFindings.map(({ code }) => code);
+  };
+  const COMMAND_INJECTION = "GHSA-35jh-r3h4-6jhm";
+  assert.ok(blockedCodes("4.17.20").includes(COMMAND_INJECTION));
+  assert.ok(!blockedCodes("4.17.21").includes(COMMAND_INJECTION));
+});
