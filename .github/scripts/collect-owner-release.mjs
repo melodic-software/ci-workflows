@@ -10,30 +10,18 @@ import {
 } from "#automation-core/code-hosting";
 import { sha256Hex } from "#automation-core/runtime";
 
-import { parseVerdictComment } from "../actions/_review-verdict/verdict-schema.mjs";
+import { octokitGet, readCommitReview } from "../actions/_review-verdict/review-result.mjs";
 import { TRUSTED_VERDICT_MARKERS } from "./automation-pr-review-holds.mjs";
 
 const HOLD_RECORD =
   /\n\n<!-- automation-review-hold -->\n<!-- automation-review-hold:v1 sha=[0-9a-f]{40} label_event=\d+ -->$/u;
 
-function findVerdictForSha(comments, headSha) {
+function readHeld(comments, { outcome, runId } = {}) {
   const comment = findLatestTrustedStickyComment({ comments, markers: TRUSTED_VERDICT_MARKERS });
-  const body = String(comment?.body ?? "").replaceAll("\r\n", "\n");
-  const { meta } = parseVerdictComment(body) ?? {};
-  if (!headSha || meta?.sha !== headSha.toLowerCase()) return {};
-  return { comment, body, meta };
+  if (outcome !== "hold" || runId === undefined || !comment) return undefined;
+  const body = String(comment.body ?? "").replaceAll("\r\n", "\n");
+  return { runId, commentDigest: sha256Hex(body.replace(HOLD_RECORD, "")) };
 }
-
-function readHold({ comment, body, meta }) {
-  if (meta?.outcome !== "hold") return null;
-  const iso = comment.updated_at || comment.created_at;
-  if (!Number.isFinite(Date.parse(iso))) return null;
-  return { iso, review: meta.review, commentDigest: sha256Hex(body.replace(HOLD_RECORD, "")) };
-}
-
-const isReleaseOfferedOrAccepted = (meta) =>
-  (meta?.outcome === "hold" && meta.release === "offered") ||
-  (["pass", "fail"].includes(meta?.outcome) && meta.release === "accepted");
 
 async function listPullRequestReviews(github, repo, pullNumber) {
   if (typeof github.paginate === "function") {
@@ -112,10 +100,17 @@ export async function readOwnerReleaseEvidence({ github, context, env }) {
   const headSha = String(env.HEAD_SHA || "").trim();
   if (!Number.isInteger(pullNumber) || pullNumber <= 0) return null;
   const repo = context.repo;
-  const [rawReviews, rawComments, rawEvents] = await Promise.all([
+  const [rawReviews, rawComments, rawEvents, { result }] = await Promise.all([
     listPullRequestReviews(github, repo, pullNumber),
     listIssueComments({ github, repo, issueNumber: pullNumber }),
     listIssueEvents(github, repo, pullNumber),
+    headSha
+      ? readCommitReview({
+          get: octokitGet(github),
+          repository: `${repo.owner}/${repo.repo}`,
+          sha: headSha,
+        })
+      : {},
   ]);
 
   const reviews = rawReviews.map((review) => ({
@@ -126,15 +121,12 @@ export async function readOwnerReleaseEvidence({ github, context, env }) {
     submittedAt: typeof review?.submitted_at === "string" ? review.submitted_at : undefined,
   }));
 
-  const verdict = findVerdictForSha(rawComments, headSha);
-  const hold = readHold(verdict);
+  const held = readHeld(rawComments, result);
   const holdCreatedAt = pickLatestIsoTimestamp(
     findLatestNeedsHumanEvent(rawEvents, ["labeled"])?.created_at,
-    hold?.iso,
+    result?.outcome === "hold" ? result.writtenAt : undefined,
   );
-  const labelRemoval = isReleaseOfferedOrAccepted(verdict.meta)
-    ? readLabelRemoval(rawEvents, headSha)
-    : undefined;
+  const labelRemoval = result?.releaseOffered ? readLabelRemoval(rawEvents, headSha) : undefined;
   const codexComments = rawComments
     .filter((comment) => isTrustedCodexCommentAuthor(comment?.user, CODEX_BOT_USER_ID))
     .map(({ user, body, created_at, updated_at }) => ({ user, body, created_at, updated_at }));
@@ -147,7 +139,7 @@ export async function readOwnerReleaseEvidence({ github, context, env }) {
       },
     }),
     ...(holdCreatedAt === undefined ? {} : { holdCreatedAt }),
-    ...(hold?.review ? { held: hold } : {}),
+    ...(held ? { held } : {}),
     ...(labelRemoval ? { labelRemoval } : {}),
   };
 }

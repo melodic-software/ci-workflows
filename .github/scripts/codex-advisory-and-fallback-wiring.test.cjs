@@ -3,6 +3,8 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+
+const { withReviewStatuses } = require("../actions/_review-verdict/review-status-fixture.mjs");
 const { test } = require("node:test");
 
 const { evaluate, evaluateTemplate } = require("./actions-expression.cjs");
@@ -55,6 +57,7 @@ test("a clean primary review publishes the trusted Codex advisory without waitin
   const comments = [];
   const events = [];
   const github = {
+    request: withReviewStatuses(() => []),
     rest: {
       pulls: { listReviews: async () => ({ data: [] }) },
       issues: {

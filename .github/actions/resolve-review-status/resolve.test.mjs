@@ -5,7 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
 
-import { DEPENDABOT_USER_ID, WEB_FLOW_USER_ID } from "#automation-core/code-hosting";
+import {
+  DEPENDABOT_USER_ID,
+  readReviewResult,
+  WEB_FLOW_USER_ID,
+} from "#automation-core/code-hosting";
 
 import { describeLocalReview, describeReport, resolveReport } from "./resolve.mjs";
 
@@ -119,7 +123,7 @@ const report = async ({
   approvals = [],
   environment = REVIEWED,
   mergeGroup = null,
-  comments = [],
+  reviewFile = {},
   hasPassedReview = () => false,
   noReview = "",
   needsApproval = false,
@@ -130,7 +134,6 @@ const report = async ({
     [/\/pulls\/\d+\/commits/u, commits],
     [/\/pulls\/\d+\/files/u, files],
     [/\/pulls\/\d+$/u, pr],
-    [/\/comments/u, comments],
     [/\/actions\/runs\/77\/approvals$/u, approvals],
     [/\/environments\/merge-approval$/u, environment],
   ];
@@ -168,6 +171,7 @@ const report = async ({
     trustedPeople: new Set([HUMAN.id]),
     standardsDir,
     hasPassedReview,
+    readReviewFile: () => reviewFile,
   });
 };
 
@@ -187,53 +191,90 @@ describe("the status on the head commit", () => {
     });
   }
 
-  const RESET = "2026-12-11T08:00:00.000Z";
-  const verdictComment = (meta, { user = LANES, sha = HEAD } = {}) => ({
-    user,
-    body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${sha} ${meta} -->`,
+  const inFull = { verdict: "pass", provenance: "", findings_count: 0, partitions: [] };
+  const withFinding = (severity) => ({
+    ...inFull,
+    findings_count: 1,
+    partitions: [{ findings: [{ severity }] }],
   });
+  const IN_FULL = "Review outcome: pass (code and security reviewed)";
+  const WITHOUT_AI = "Review outcome: pass (without an AI review)";
+  const IN_PART = "Review outcome: pass";
+  for (const [name, code_review, security_review, description] of [
+    ["both reviews", inFull, inFull, IN_FULL],
+    ["a warning", withFinding("warning"), inFull, IN_FULL],
+    ["an error", withFinding("error"), inFull, IN_PART],
+    ["a critical finding", inFull, withFinding("Critical"), IN_PART],
+    ["an unknown number of findings", { ...inFull, findings_count: null }, inFull, IN_PART],
+    ["a skipped security review", inFull, { ...inFull, verdict: "skip" }, IN_PART],
+    [
+      "a switched-off reviewer",
+      inFull,
+      { ...inFull, provenance: "automation-off-deterministic" },
+      WITHOUT_AI,
+    ],
+    [
+      "a degraded reviewer",
+      { ...inFull, provenance: "degraded-deterministic" },
+      inFull,
+      WITHOUT_AI,
+    ],
+  ]) {
+    test(`says what a pass with ${name} covers`, async () => {
+      const reviewFile = { code_review, security_review };
+      const decided = await report({ reviewOutcome: "pass", reviewFile });
+      assert.equal(decided.description, description);
+    });
+  }
+
+  test("says that removing the label releases a hold, when the review offered it", async () => {
+    const offered = { reviewOutcome: "hold", reviewFile: { release_offered: true } };
+    const { state, description } = await report(offered);
+    assert.equal(state, "pending");
+    assert.equal(
+      description,
+      "Waits for a person: see the review, then remove needs-human to release it",
+    );
+    const statuses = [status(LANES, "pending", CONTEXT, description)];
+    assert.equal(await report({ ...down, statuses }), null, "a later outage keeps the hold");
+  });
+
+  const RESET = "2026-12-11T08:00:00.000Z";
   const UNTIL = "AI review is down until 2026-12-11T08:00:00Z";
   const UNKNOWN = "AI review is down";
-  const ordinary = (resetsAt) => `outcome=waiting resets_at=${resetsAt}`;
+  const waitingUntil = (resetsAt) => ({ waiting: { resetsAt } });
   const unreviewed = (reason) => ({
     prNumber: NUMBER,
     sha: HEAD,
     state: "success",
     description: `NOT reviewed: ${reason}. Review locally before merging.`,
   });
-  for (const [name, comments, reason] of [
-    ["names the time of the verdict comment", [verdictComment(ordinary(RESET))], UNTIL],
-    [
-      "names the time of the newest verdict comment",
-      [verdictComment(ordinary("2026-12-09T08:00:00.000Z")), verdictComment(ordinary(RESET))],
-      UNTIL,
-    ],
-    ["has no time when the comment names none", [verdictComment("outcome=waiting")], UNKNOWN],
-    ["ignores text that is no time", [verdictComment(ordinary("soon"))], UNKNOWN],
+  for (const [name, reviewFile, reason] of [
+    ["names the time of the review file", waitingUntil(RESET), UNTIL],
+    ["has no time when the review file names none", waitingUntil(null), UNKNOWN],
+    ["has no time without a review file", {}, UNKNOWN],
+    ["ignores text that is no time", waitingUntil("soon"), UNKNOWN],
   ]) {
     test(`is a success that claims no review while the AI review is down and ${name}`, async () => {
-      const decided = await report({ reviewOutcome: "waiting", comments });
+      const decided = await report({ reviewOutcome: "waiting", reviewFile });
       assert.deepEqual(decided, unreviewed(reason));
       assert.ok(decided.description.length <= 140);
     });
   }
 
-  const down = { reviewOutcome: "waiting", comments: [verdictComment(ordinary(RESET))] };
-  const sensitive = [verdictComment(`outcome=waiting resets_at=${RESET}`)];
+  const down = { reviewOutcome: "waiting", reviewFile: waitingUntil(RESET) };
 
-  for (const [name, comments, reason] of [
-    ["a security-sensitive change", sensitive, UNTIL],
-    ["a change without a verdict comment", [], UNKNOWN],
+  for (const [name, reviewFile, reason] of [
+    ["a security-sensitive change", waitingUntil(RESET), UNTIL],
+    ["a change without a review file", {}, UNKNOWN],
     [
-      "a verdict comment that claims no approval is needed",
-      [verdictComment("outcome=waiting needs_approval=false")],
+      "a review file that claims no approval is needed",
+      { waiting: { needsApproval: false } },
       UNKNOWN,
     ],
-    ["a comment of someone else", [verdictComment(ordinary(RESET), { user: HUMAN })], UNKNOWN],
-    ["a comment on another commit", [verdictComment(ordinary(RESET), { sha: GROUP })], UNKNOWN],
   ]) {
     test(`waits for approval while the AI review is down with ${name}`, async () => {
-      const scenario = { reviewOutcome: "waiting", comments, needsApproval: true };
+      const scenario = { reviewOutcome: "waiting", reviewFile, needsApproval: true };
       const pending = { prNumber: NUMBER, sha: HEAD, state: "pending" };
       const rest = `security-sensitive change, NOT reviewed, ${reason}`;
       const asked = await report({ ...scenario, approvalEnvironment: "merge-approval" });
@@ -251,7 +292,7 @@ describe("the status on the head commit", () => {
   test("asks for approval again when the review of a sensitive change is down again", async () => {
     const description = `Waits for approval: security-sensitive change, NOT reviewed, ${UNKNOWN}`;
     const statuses = [status(LANES, "pending", CONTEXT, description)];
-    const scenario = { ...down, comments: sensitive, needsApproval: true, statuses };
+    const scenario = { ...down, needsApproval: true, statuses };
     const { approvalEnvironment } = await report({
       ...scenario,
       approvalEnvironment: "merge-approval",
@@ -376,10 +417,21 @@ describe("the status on the head commit", () => {
   });
 
   test("waits for a person while needs-human is set and the AI review is down", async () => {
-    assert.deepEqual(await report(labeled(down)), LABEL_HOLD);
+    const held = {
+      ...LABEL_HOLD,
+      description: `${LABEL_HOLD.description}. NOT reviewed, ${UNTIL}`,
+    };
+    assert.deepEqual(await report(labeled(down)), held);
+    assert.deepEqual(await report(labeled({ ...down, needsApproval: true })), held);
+    const statuses = [status(LANES, "pending", CONTEXT, held.description)];
+    const { resetsAt, outcome } = readReviewResult(
+      statuses.map((one) => ({ ...one, created_at: RESET })),
+    );
+    assert.deepEqual([outcome, resetsAt], ["waiting", "2026-12-11T08:00:00Z"]);
     assert.deepEqual(
-      await report(labeled({ ...down, comments: sensitive, needsApproval: true })),
-      LABEL_HOLD,
+      await report({ noReview: "paused", statuses }),
+      unreviewed("workflows are paused"),
+      "the label no longer holds it",
     );
     assert.deepEqual(await report(labeled({ noReview: "paused" })), LABEL_HOLD);
   });

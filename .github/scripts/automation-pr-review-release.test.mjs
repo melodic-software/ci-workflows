@@ -10,9 +10,14 @@ import {
   RESOLVE_CONTEXT_CHECK_NAME,
   REVIEW_CALLER_PATH,
 } from "#automation-core";
+import { REVIEW_STATUS_TEXT } from "#automation-core/code-hosting";
 import { sha256Hex } from "#automation-core/runtime";
 
 import { passFileRefusal, SHARED_REVIEW } from "../actions/_review-verdict/pass-file.mjs";
+import {
+  reviewStatus,
+  withReviewStatuses,
+} from "../actions/_review-verdict/review-status-fixture.mjs";
 import { executeCommandAsync } from "../actions/run-automation-core/cli.ts";
 import { withEnv } from "../actions/run-automation-core/test-helpers.ts";
 import { withReviewHoldRecord } from "./automation-pr-review-holds.mjs";
@@ -52,6 +57,12 @@ const labelEvent = (event, created_at, more = {}) => ({
   created_at,
   ...more,
 });
+const statusAt = (text) => reviewStatus(text, { runId, writtenAt: heldAt });
+const offeredHold = statusAt(REVIEW_STATUS_TEXT.heldUntilLabelRemoval);
+const holdStatusOf = (body) => {
+  if (!body) return [];
+  return [body.includes(offer) ? offeredHold : statusAt(REVIEW_STATUS_TEXT.held)];
+};
 const added = labelEvent("labeled", heldAt, { actor: bot });
 const removed = labelEvent("unlabeled", releasedAt);
 const files = ["app.ts"];
@@ -111,6 +122,7 @@ function githubFor(comments, state, options) {
   };
   const name = buildReviewNonPassStateArtifactName(prNumber, runId, attempt);
   return {
+    request: withReviewStatuses((sha) => (sha === headSha ? options.statuses : [])),
     graphql: async () => ({ repository: { pullRequest: pull, pullRequests: { nodes: [pull] } } }),
     rest: {
       issues: {
@@ -215,10 +227,10 @@ function fixture(t, options = {}) {
     const { outputs } = await withEnv(trust, () => executeCommandAsync(input));
     return { ...JSON.parse(outputs["result-json"]), body: read(commentOutFile) };
   };
-  const resolve = async (body, state, currentSummary = summary) => {
+  const resolve = async (body, state, currentSummary = summary, statuses = holdStatusOf(body)) => {
     save(summaryFile, currentSummary);
     const sticky = { user: bot, body, updated_at: heldAt };
-    const github = githubFor([sticky], state, options);
+    const github = githubFor([sticky], state, { ...options, statuses });
     await collectOwnerReleaseEvidence({ github, context, env });
     const logged = [];
     const core = { setOutput() {}, info: (line) => logged.push(line) };
@@ -320,7 +332,6 @@ test("old, missing and mismatched proof start a normal review that can clear a r
   write("security", pass, { severity: "warning" });
   const partly = { ...summary, unseen_files: [unseen] };
   for (const [body, prior, current, refusal] of [
-    [held.body.replace(/ review=\S+/u, ""), undefined, summary, ""],
     [held.body, undefined, summary, ""],
     [held.body, state, partly, "not reused: not every changed file"],
     [
@@ -375,6 +386,7 @@ test("a shortened finding binds the comment and points to the whole review", asy
   assert.match(body, /\(cut\)/u);
   const state = json(reviewStateOutFile);
   assert.equal(state.comment_digest, sha256Hex(body));
+  assert.equal(state.release_offered, true);
   assert.equal(state.security_review.partitions[0].findings[0].message, longFinding);
   assert.ok(body.includes(offer));
   assert.ok(
@@ -475,12 +487,12 @@ test("an accepted release is still known in the next review but does not clear a
   const { replay } = await resolve(held.body, json(reviewStateOutFile));
   const accepted = await reduce(replay);
   assert.match(accepted.body, / release=accepted/u);
-  const again = await resolve(accepted.body);
+  const passed = statusAt(REVIEW_STATUS_TEXT.passed);
+  const again = await resolve(accepted.body, undefined, summary, [passed, offeredHold]);
   const next = await reduce({ ownerRelease: again.replay.ownerRelease });
   assert.equal(next.ownerReleased, true);
   assert.equal(next.pipelineOutcome, hold);
-  const unreleased = accepted.body.replace(" release=accepted", "");
-  const without = await resolve(unreleased);
+  const without = await resolve(accepted.body, undefined, summary, [passed]);
   assert.equal(without.replay.ownerRelease.labelRemoval, undefined);
 });
 
@@ -492,7 +504,8 @@ test("an accepted release survives a review of the same commit that fails", asyn
   const { replay } = await resolve(held.body, json(reviewStateOutFile));
   const failed = await reduce({ ownerRelease: replay.ownerRelease, ctxResult: "failure" });
   assert.equal(failed.pipelineOutcome, "fail");
-  const again = await resolve(failed.body);
+  const statuses = [statusAt(REVIEW_STATUS_TEXT.failed), offeredHold];
+  const again = await resolve(failed.body, undefined, summary, statuses);
   assert.equal((await reduce({ ownerRelease: again.replay.ownerRelease })).ownerReleased, true);
 });
 
@@ -606,8 +619,8 @@ for (const [code, security, skipped = false, semanticClassifierOutcome = undefin
       ...[
         ["the head commit changed", { head_sha: baseSha }],
         ["the merge base changed", { merge_base: headSha }],
-        ["the review comment names another review", { run_attempt: 2 }],
-        ["the review comment names another review", { coverage_complete: false }],
+        ["the newest hold of this commit comes from another review run", { run_id: 1 }],
+        ["its verdicts or partitions do not allow a release", { coverage_complete: false }],
       ].map(([reason, change]) => [
         reason,
         {

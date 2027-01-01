@@ -58,12 +58,6 @@ export {
   GITHUB_MAX_PAGE_SIZE,
   type GithubApiHeadersOptions,
 } from "./github-http.ts";
-export {
-  findLatestStickyPrVerdictComment,
-  type PullRequestCommentRecord,
-  type StickyVerdictReadResult,
-  toChangeRef,
-} from "./github-pr-reader.ts";
 export { parseGitHubPrSnapshot } from "./pr-snapshot-parser.ts";
 export {
   CI_STATUS_CHECK_NAME,
@@ -76,6 +70,14 @@ export {
   REVIEW_JOB_PREFIX,
   REVIEW_VERDICT_JOB_NAME,
 } from "./review-pipeline-names.ts";
+export {
+  REVIEW_STATUS_CONTEXT,
+  REVIEW_STATUS_TEXT,
+  REVIEW_STATUS_WRITER,
+  type ReviewResult,
+  type ReviewStatusRecord,
+  readReviewResult,
+} from "./review-status.ts";
 export {
   buildCreateCommitOnBranchVariables,
   type CommitAdditionInput,

@@ -9,12 +9,12 @@ import {
 } from "#automation-core/code-hosting";
 
 import { matchesReferencedWorkflow, SHARED_REVIEW } from "../_review-verdict/pass-file.mjs";
+import { readCommitReview } from "../_review-verdict/review-result.mjs";
 import {
   findUntrusted,
   isReleaseBotPr,
   isSameRepository,
   isStandardsSyncBotPr,
-  readAll,
   SHA_RE,
   STANDARDS_SYNC_STOP,
   stopIfHeld,
@@ -24,17 +24,11 @@ import { standardsSyncNeedsReview } from "./standards-sync-review.mjs";
 
 /** @import { Reader, RunReader, HeadRequest, WorkflowRequest, Decision, Stop, BotBranch, Candidate, SyncRequest } from "./types.ts" */
 /** @import { WorkflowRun, Job, Jobs, Runs, TriggerPull } from "../check-trusted-trigger/types.ts" */
-/** @import { PullComment } from "../automerge-dependabot/types.ts" */
 
 const require = createRequire(import.meta.url);
-const {
-  PRE_AI_PROVENANCES,
-  REVIEW_WORKFLOW_FILE,
-  readAiVerdicts,
-} = require("../automerge-dependabot/gate.cjs");
+const { REVIEW_WORKFLOW_FILE } = require("../automerge-dependabot/gate.cjs");
 
 const PR_CHECKS_WORKFLOW_FILE = "pr-require-checks.yml";
-const LANES_VERDICT_AUTHOR = "melodic-automation-lanes[bot]";
 
 /** @param {string} reason @returns {Stop} */
 const stop = (reason) => ({ proceed: false, reason });
@@ -99,38 +93,6 @@ function validatePullRequest({ pr, workflowRun, repository, repositoryId, payloa
     return { proceed: false, reason: `untrusted-${untrusted.role}`, accountId: untrusted.id };
   }
   return { proceed: true, headSha, senderLogin, authorLogin, headRef };
-}
-
-/** @param {ReturnType<typeof readAiVerdicts>[number]} meta */
-function isDegradedVerdict(meta) {
-  return (
-    meta?.outcome === "waiting" ||
-    PRE_AI_PROVENANCES.has(meta?.code_provenance ?? "none") ||
-    PRE_AI_PROVENANCES.has(meta?.security_provenance ?? "none")
-  );
-}
-
-/** @param {PullComment[]} comments @param {string} headSha */
-function summarizeVerdictComments(comments, headSha) {
-  let hasRealLanesVerdict = false;
-  let hasRealActionsVerdict = false;
-  let hasDegradedVerdict = false;
-  for (const comment of comments) {
-    for (const meta of readAiVerdicts([comment], headSha)) {
-      if (isDegradedVerdict(meta)) {
-        hasDegradedVerdict = true;
-      } else if (comment?.user?.login === LANES_VERDICT_AUTHOR) {
-        hasRealLanesVerdict = true;
-      } else {
-        hasRealActionsVerdict = true;
-      }
-    }
-  }
-  return {
-    hasRealLanesVerdict,
-    hasRealActionsVerdict,
-    hasOnlyDegradedVerdict: hasDegradedVerdict && !hasRealLanesVerdict && !hasRealActionsVerdict,
-  };
 }
 
 /** @param {Candidate & { run: WorkflowRun }} params */
@@ -223,22 +185,24 @@ function failOnlyWhenAwaited(promise) {
   return promise;
 }
 
-/** @param {HeadRequest & { prNumber: number | string, runId: number }} params */
-export async function isAlreadyReviewed({ request, repository, prNumber, headSha, runId }) {
-  /** @type {Promise<PullComment[]>} */
-  const commentsRead = readAll(request, `/repos/${repository}/issues/${prNumber}/comments`);
+/** @param {HeadRequest & { runId: number }} params */
+export async function isAlreadyReviewed({ request, repository, headSha, runId }) {
+  const reviewRead = readCommitReview({
+    get: async (route) => (await request(route)).json(),
+    repository,
+    sha: headSha,
+  });
   const runsRead = failOnlyWhenAwaited(listReviewRuns({ request, repository }));
-  const comments = await commentsRead;
-  const summary = summarizeVerdictComments(comments, headSha);
-  if (summary.hasRealLanesVerdict) return true;
-  if (summary.hasOnlyDegradedVerdict) return false;
+  const { isReadable, result } = await reviewRead;
+  if (result?.outcome === "waiting") return false;
+  if (result) return !(result.outcome === "pass" && result.coverage === "none");
   return hasConfirmedReviewRun({
     request,
     repository,
     runs: await runsRead,
     headSha,
     runId,
-    allowFailedVerdict: summary.hasRealActionsVerdict,
+    allowFailedVerdict: !isReadable,
   });
 }
 
@@ -312,15 +276,7 @@ export async function resolveWorkflowRunReview({
     reviewStandardsSync = true;
   }
 
-  if (
-    await isAlreadyReviewed({
-      request,
-      repository,
-      prNumber: pr.number,
-      headSha: checked.headSha,
-      runId,
-    })
-  ) {
+  if (await isAlreadyReviewed({ request, repository, headSha: checked.headSha, runId })) {
     return ALREADY_REVIEWED;
   }
 

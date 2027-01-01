@@ -7,7 +7,6 @@ const { createMergeOps } = require("./merge-ops.cjs");
 const {
   gateFailure,
   listPrChangedFilePaths,
-  listPrComments,
   listPrCommits,
   parseCommitMetadata,
 } = require("./gate.cjs");
@@ -70,7 +69,6 @@ async function skipReason({ prQuery, pr, inputs, proveReview }) {
     pr,
     updates,
     listCommits: async () => commits,
-    listComments: listPrComments(prQuery),
     listFiles: () => listPrChangedFilePaths(prQuery),
     proveReview,
     inputs,

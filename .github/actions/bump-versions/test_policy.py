@@ -517,6 +517,8 @@ class LaneGateTest(unittest.TestCase):
             def fake_run(
                 args: list[str], *, _comments: str = comments, **_: Any
             ) -> str:
+                if args[0] == "node":
+                    return "null"
                 if "--paginate" not in args:
                     return ""
                 self.assertIn('.user.login == "github-actions[bot]"', args[-1])

@@ -1,4 +1,4 @@
-import type { ExemptBot } from "../_review-verdict/types.ts";
+import type { ExemptBot, Gh, ReviewFile } from "../_review-verdict/types.ts";
 import type { User } from "../check-trusted-trigger/types.ts";
 import type { DependabotPull, Reader } from "../resolve-pr-review-trigger/types.ts";
 
@@ -77,6 +77,12 @@ export type AnswerRequest = ApprovalReader & { runId: string | number; environme
 export type RejectionRequest = ApprovalReader & {
   workflowRun: { id: number; path: string } | undefined;
 };
+export interface ReviewFileRequest {
+  gh: Gh;
+  repository: string;
+  runId: number;
+  runAttempt: number;
+}
 export interface ApprovalAnswer {
   runId: string;
   result: string;
@@ -97,4 +103,6 @@ export type ReportRequest = Reader & {
   statusWriterId: number;
   standardsDir: string;
   hasPassedReview: (pull: Pull) => boolean;
+  /** The result that the review of this run stored, or nothing in it when it cannot be read. */
+  readReviewFile: (prNumber: number) => ReviewFile;
 };

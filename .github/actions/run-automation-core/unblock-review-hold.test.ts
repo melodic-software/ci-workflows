@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { isReviewVerdictCheck } from "#automation-core";
 import { REVIEW_CALLER_PATH } from "#automation-core/code-hosting";
 
+import { reviewStatus, withReviewStatuses } from "../_review-verdict/review-status-fixture.mjs";
 import { executeCommandAsync } from "./cli.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -31,18 +32,20 @@ const REVIEW_LEGS = ["Review Code", "Review Security", "Verify Spec"].map(
 const REPORT_CALLERS = ["Report Review Status", "Review Status"];
 const BOT = { login: "github-actions[bot]", type: "Bot" };
 
-async function verdictComment(outcome: string, sha = HEAD, user = BOT) {
-  const outputFile = path.join(makeTemporaryDirectory("unblock-hold-comment-"), "comment.md");
-  await executeCommandAsync({
-    command: "render-verdict-comment",
-    workspaceDir: ROOT,
-    payload: { outcome, sha, heading: "Review", outputFile },
-  });
-  return { user, body: readFileSync(outputFile, "utf8") };
-}
+const STATUS_TEXT = {
+  pass: "Review outcome: pass",
+  fail: "Review outcome: fail",
+  hold: "Waits for a person: see the review",
+  waiting: "NOT reviewed: AI review is down until 2026-12-23T08:00:00Z.",
+};
+const resultOf = (outcome: keyof typeof STATUS_TEXT, options = {}) =>
+  reviewStatus(STATUS_TEXT[outcome], options);
+const HOLD = [resultOf("hold")];
 
 interface Setup {
-  readonly comments: readonly object[];
+  readonly comments?: readonly object[];
+  readonly statuses?: readonly object[];
+  readonly statusSha?: string;
   readonly failing?: readonly string[];
   readonly labels?: readonly string[];
   readonly threads?: readonly object[];
@@ -64,7 +67,9 @@ interface FailedRun {
 }
 
 async function unblock({
-  comments,
+  comments = [],
+  statuses = [],
+  statusSha = HEAD,
   failing = [VERDICT_JOB],
   labels = [],
   threads = [],
@@ -90,10 +95,13 @@ async function unblock({
     },
   };
   const github = {
-    request: async (route: string) => {
-      assert.equal(route, `GET /repos/acme/demo/actions/runs/${RUN_ID}/approvals`);
-      return { data: failedRun?.approvals };
-    },
+    request: withReviewStatuses(
+      (sha: string) => (sha === statusSha ? statuses : []),
+      async (route: string) => {
+        assert.equal(route, `GET /repos/acme/demo/actions/runs/${RUN_ID}/approvals`);
+        return { data: failedRun?.approvals };
+      },
+    ),
     graphql: async () => ({
       repository: {
         pullRequest: {
@@ -233,7 +241,7 @@ for (const [name, setup] of [
   ["with a human hold label", { labels: ["needs-human"] }],
 ] as const) {
   test(`a review hold ${name} starts no round, posts nothing and adds no label`, async () => {
-    const result = await unblock({ comments: [await verdictComment("hold")], ...setup });
+    const result = await unblock({ statuses: HOLD, ...setup });
     assert.equal(result.starts, false);
     assert.match(result.reason, /^Pull request review is on hold/u);
     assert.equal(result.status, "skipped");
@@ -244,9 +252,7 @@ for (const [name, setup] of [
 }
 
 test("a hold after earlier rounds keeps their count and adds no label", async () => {
-  const result = await unblock({
-    comments: [roundComment(OTHER, 3), await verdictComment("hold")],
-  });
+  const result = await unblock({ comments: [roundComment(OTHER, 3)], statuses: HOLD });
   assert.equal(result.starts, false);
   assert.equal(result.round, "3");
   assert.equal(result.posts, "false");
@@ -254,17 +260,13 @@ test("a hold after earlier rounds keeps their count and adds no label", async ()
 });
 
 test("an open thread without a hold still starts a round", async () => {
-  const result = await unblock({
-    comments: [await verdictComment("pass")],
-    failing: [],
-    threads: [THREAD],
-  });
+  const result = await unblock({ statuses: [resultOf("pass")], failing: [], threads: [THREAD] });
   assert.equal(result.starts, true);
 });
 
 test("another failing check still starts a round, for that check only", async () => {
   const result = await unblock({
-    comments: [await verdictComment("hold")],
+    statuses: HOLD,
     failing: [...REVIEW_LEGS, VERDICT_JOB, "Test Contracts", "CI Status"],
     threads: [THREAD],
     reviews: [REVIEW],
@@ -279,7 +281,8 @@ test("another failing check still starts a round, for that check only", async ()
 
 test("without a hold the agent still gets the open review work", async () => {
   const result = await unblock({
-    comments: [await verdictComment("fail")],
+    comments: [roundComment(OTHER, 1)],
+    statuses: [resultOf("fail")],
     threads: [THREAD],
     reviews: [REVIEW],
   });
@@ -303,11 +306,10 @@ for (const [name, setup, status, escalationLabel] of [
   ["a human hold label", { labels: ["needs-human"] }, "skipped", ""],
 ] as const) {
   test(`another failing check during a hold keeps the rule for ${name}`, async () => {
-    const { comments = [], ...rest } = { comments: [] as readonly object[], ...setup };
     const result = await unblock({
       failing: [VERDICT_JOB, "Test Contracts"],
-      comments: [...comments, await verdictComment("hold")],
-      ...rest,
+      statuses: HOLD,
+      ...setup,
     });
     assert.equal(result.starts, false);
     assert.equal(result.status, status);
@@ -316,75 +318,18 @@ for (const [name, setup, status, escalationLabel] of [
   });
 }
 
-test("the lane reads the verdict comment that the review updates", async () => {
-  const comments = [
-    { ...(await verdictComment("fail", OTHER)), id: 1 },
-    { ...(await verdictComment("pass", OTHER)), id: 2 },
+test("only the newest result that our review wrote on this head counts as a hold", async () => {
+  const cases: readonly [string, Partial<Setup>, boolean][] = [
+    ["no result", {}, true],
+    ["failed review", { statuses: [resultOf("fail")] }, true],
+    ["hold on another head", { statuses: HOLD, statusSha: OTHER }, true],
+    ["newer result", { statuses: [resultOf("fail"), ...HOLD] }, true],
+    ["newer hold", { statuses: [...HOLD, resultOf("fail")] }, false],
+    ["a review that waits for quota", { statuses: [resultOf("waiting")] }, false],
+    ["another bot", { statuses: [resultOf("hold", { login: "other[bot]" })] }, true],
   ];
-  const commentFile = path.join(makeTemporaryDirectory("unblock-hold-publish-"), "comment.md");
-  writeFileSync(commentFile, (await verdictComment("hold")).body, "utf8");
-  const { publishPrVerdict } = await import(
-    String(path.join(ROOT, ".github/scripts/automation-pr-review-ops.mjs"))
-  );
-  await publishPrVerdict({
-    github: {
-      paginate: async () => comments,
-      rest: {
-        issues: {
-          listComments: {},
-          updateComment: async (update: { comment_id: number; body: string }) =>
-            comments
-              .filter((comment) => comment.id === update.comment_id)
-              .forEach((comment) => {
-                comment.body = update.body;
-              }),
-        },
-      },
-    },
-    context: { repo: { owner: "acme", repo: "demo" }, payload: {} },
-    core: {
-      exportVariable: () => {},
-      setOutput: () => {},
-      info: () => {},
-      warning: () => {},
-      setFailed: () => {},
-    },
-    env: {
-      REDUCED_JSON: JSON.stringify({
-        pipelineOutcome: "hold",
-        holdReasons: ["hold"],
-        failureReasons: [],
-      }),
-      CTX_RESULT: "success",
-      PR_NUMBER: "7",
-      COMMENT_OUT: commentFile,
-      HEAD_SHA: HEAD,
-    },
-  });
-  assert.match((await unblock({ comments })).reason, /is on hold/u);
-});
-
-test("only our workflow's newest verdict on this head counts as a hold", async () => {
-  const hold = await verdictComment("hold");
-  const cases: readonly [string, readonly object[], boolean][] = [
-    ["no verdict", [], true],
-    ["failed verdict", [await verdictComment("fail")], true],
-    ["hold on another head", [await verdictComment("hold", OTHER)], true],
-    ["newer verdict", [hold, await verdictComment("fail")], true],
-    ["newer hold", [await verdictComment("fail"), hold], false],
-    ["a review that waits for quota", [await verdictComment("waiting")], false],
-    ["lanes bot", [{ ...hold, user: { ...BOT, login: "melodic-automation-lanes[bot]" } }], false],
-    [
-      "person named like the lanes bot",
-      [{ ...hold, user: { type: "User", login: "melodic-automation-lanes[bot]" } }],
-      true,
-    ],
-    ["person", [{ ...hold, user: { login: "someone", type: "User" } }], true],
-    ["account named like the bot", [{ ...hold, user: { ...BOT, type: "User" } }], true],
-    ["another bot", [{ ...hold, user: { ...BOT, login: "other[bot]" } }], true],
-  ];
-  for (const [name, comments, starts] of cases) {
-    const result = await unblock({ comments });
+  for (const [name, setup, starts] of cases) {
+    const result = await unblock(setup);
     assert.equal(result.starts, starts, name);
     assert.deepEqual(result.checks, starts ? [VERDICT_JOB] : [], name);
   }
@@ -398,10 +343,7 @@ test("a check whose name only resembles the verdict's still starts a round", asy
     "Review Code",
     "My Review Code / Run",
   ]) {
-    const result = await unblock({
-      comments: [await verdictComment("hold")],
-      failing: [VERDICT_JOB, name],
-    });
+    const result = await unblock({ statuses: HOLD, failing: [VERDICT_JOB, name] });
     assert.equal(result.starts, true, name);
   }
 });
@@ -410,7 +352,7 @@ test("a rejected approval starts no round, because a person decided", async () =
   for (const caller of REPORT_CALLERS) {
     for (const job of ["Approve Merge", "Record Approval"]) {
       const check = `${caller} / ${job}`;
-      const result = await unblock({ comments: [await verdictComment("hold")], failing: [check] });
+      const result = await unblock({ statuses: HOLD, failing: [check] });
       assert.equal(result.starts, false, check);
     }
   }
@@ -438,7 +380,7 @@ async function unblockRejected(approvals: readonly object[], setup: Partial<Setu
     failing: ["Report Review Status / Approve Merge"],
     failedRun: { approvals },
     ...setup,
-    comments: [...(setup.comments ?? []), await verdictComment("hold")],
+    statuses: HOLD,
   });
 }
 
@@ -464,7 +406,6 @@ test("a rejection with a comment starts a round, and the agent gets the comment 
   const staged = JSON.parse(readFileSync(path.join(contextDir, "context.json"), "utf8"));
   assert.equal(staged.rejectionComment, COMMENT);
   assert.equal(staged.unresolvedThreads.length, 1);
-  assert.equal(staged.comments.length, 1);
   const prompt = readFileSync(path.join(contextDir, "unblock-context.md"), "utf8");
   assert.ok(prompt.includes(COMMENT));
   assert.match(prompt, /## Decision of a maintainer\n.+ are advisory\./u);

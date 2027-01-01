@@ -5,7 +5,7 @@ const { describeApiFailure } = require(
   path.join(__dirname, "..", "_shared", "describe-api-failure.cjs"),
 );
 
-const { readAiVerdicts } = require("../automerge-dependabot/gate.cjs");
+const { octokitGet, readCommitReview } = require("../_review-verdict/review-result.mjs");
 
 const TRANSIENT_HTTP_STATUSES = new Set([500, 502, 503, 504]);
 const MAX_TRANSIENT_ATTEMPTS = 3;
@@ -57,7 +57,6 @@ const READ_PULL = `query($owner: String!, $repo: String!, $number: Int!) {
       timelineItems(first: 1, itemTypes: [AUTO_MERGE_ENABLED_EVENT, AUTO_SQUASH_ENABLED_EVENT, AUTO_REBASE_ENABLED_EVENT]) {
         nodes { __typename }
       }
-      comments(last: 100) { nodes { author { __typename login } body } }
     }
   }
 }`;
@@ -95,22 +94,25 @@ function createPullRequestApi({ github, core, env, sleep }) {
       const { repository } = await call(READ_PULL, { owner, repo, number: Number(env.PR_NUMBER) });
       return repository?.pullRequest;
     },
+    readReview: (sha) =>
+      withTransientRetry(retry, () =>
+        readCommitReview({ get: octokitGet(github), repository: `${owner}/${repo}`, sha }),
+      ),
     disarm: (pullRequestId) => call(DISARM, { pullRequestId }),
     arm: (pullRequestId, expectedHeadOid) => call(ARM, { pullRequestId, expectedHeadOid }),
   };
 }
 
-function isUnreviewed({ headRefOid, comments }) {
-  const verdicts = readAiVerdicts(
-    (comments?.nodes ?? [])
-      .filter(({ author }) => author?.__typename === "Bot")
-      .map(({ author, body }) => ({ user: { login: `${author.login}[bot]` }, body })),
-    headRefOid,
-  );
-  return verdicts.at(-1)?.outcome === "waiting";
+function findUnreviewed({ isReadable, result }, { name, headChanged }) {
+  if (result?.outcome === "waiting") {
+    return `The AI review of ${name} is down; not arming auto-merge for an unreviewed commit.`;
+  }
+  return isReadable || headChanged
+    ? undefined
+    : `The review result of ${name} cannot be read; not arming auto-merge for a commit that may be unreviewed.`;
 }
 
-function findReasonToLeave(pull, { name, headChanged }) {
+async function findReasonToLeave(api, pull, { name, headChanged }) {
   if (!pull) return { warning: `Could not read ${name} to arm auto-merge.` };
   const everArmed = pull.autoMergeRequest || pull.timelineItems.nodes.length > 0;
   if (everArmed && !headChanged) {
@@ -119,16 +121,11 @@ function findReasonToLeave(pull, { name, headChanged }) {
       info: `Auto-merge was already armed on ${name} and its head is unchanged; leaving its current state alone.`,
     };
   }
-  if (isUnreviewed(pull)) {
-    return {
-      armed: Boolean(pull.autoMergeRequest),
-      info: `The AI review of ${name} is down; not arming auto-merge for an unreviewed commit.`,
-    };
-  }
   if (!pull.headRefOid) {
     return { warning: `No head oid for ${name}; not arming auto-merge without a head check.` };
   }
-  return undefined;
+  const info = findUnreviewed(await api.readReview(pull.headRefOid), { name, headChanged });
+  return info && { armed: Boolean(pull.autoMergeRequest), info };
 }
 
 async function armAtCurrentHead(api, pull, { requireOwnHead, waitForHead }) {
@@ -151,7 +148,7 @@ async function armAutomerge({ github, core, env, sleep }) {
   const api = createPullRequestApi({ github, core, env, sleep });
   const pull = await api.read();
   const headChanged = ["created", "updated"].includes(env.OPERATION);
-  const leave = findReasonToLeave(pull, { name, headChanged });
+  const leave = await findReasonToLeave(api, pull, { name, headChanged });
   if (leave) {
     core.setOutput("armed", String(leave.armed ?? false));
     if (leave.info) core.info(leave.info);

@@ -2,37 +2,7 @@
 import { isPlainObject, isPositiveInt } from "./merge-queue.mjs";
 
 /** @import { ExemptBot, BotEnvelope, BotReview, MatchesCommitRule } from "./types.ts" */
-/** @import { Metadata, ParsedComment } from "./types.ts" */
 /** @import { ChangedFile } from "../automerge-dependabot/types.ts" */
-
-const VERDICT_MARKER = "<!-- automation-review-pull-request -->";
-const VERDICT_V1_RE = /^<!-- automation-review-pull-request:v1 ([^\r\n]+) -->$/u;
-const VERDICT_TOKEN_RE = /^[A-Za-z0-9_-]+=[^ \t\r\n<>]+$/u;
-
-/** @param {unknown} body @returns {ParsedComment} */
-export function parseVerdictComment(body) {
-  const lines = String(body ?? "")
-    .split("\n")
-    .map((line) => line.replace(/\r$/u, ""));
-  if (lines[0] !== VERDICT_MARKER) return null;
-  const match = VERDICT_V1_RE.exec(lines[1] ?? "");
-  if (!match) return { error: "tampered" };
-  const tokens = (match[1] ?? "")
-    .trim()
-    .split(/[ \t]+/u)
-    .filter(Boolean);
-  if (tokens.length === 0) return { error: "tampered" };
-  /** @type {Metadata} */
-  const meta = {};
-  for (const token of tokens) {
-    if (!VERDICT_TOKEN_RE.test(token)) return { error: "tampered" };
-    const eq = token.indexOf("=");
-    const key = token.slice(0, eq);
-    if (Object.hasOwn(meta, key)) return { error: "tampered" };
-    meta[key] = token.slice(eq + 1);
-  }
-  return { meta };
-}
 
 /** @param {Partial<ChangedFile>[]} files @param {ExemptBot["fileRules"]} fileRules */
 function matchesFileRules(files, fileRules) {

@@ -3,6 +3,8 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+
+const { withReviewStatuses } = require("../actions/_review-verdict/review-status-fixture.mjs");
 const { test } = require("node:test");
 
 const { collectUnblockContext } = require("../actions/collect-unblock-context/collect.cjs");
@@ -157,6 +159,7 @@ async function collect({
   };
   await collectUnblockContext({
     github: {
+      request: withReviewStatuses(() => []),
       graphql: async (query) => {
         if (!query.includes("READY_FOR_REVIEW_EVENT")) {
           return { repository: { pullRequest } };

@@ -4,18 +4,27 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 
 const { FIRST_PARTY_WORKFLOW_REFS } = require("#automation-core/code-hosting");
+const { reviewStatus } = require("../_review-verdict/review-status-fixture.mjs");
 const { reviewActions, reviewRun, stage } = require("./review-run-fixtures.cjs");
 
 const HEAD = "a".repeat(40);
 const OTHER = "c".repeat(40);
 const PULL = { repository: "melodic-software/target", prNumber: 7, headSha: HEAD };
 
-async function prove(scenario) {
+async function prove({ statuses = [], ...scenario } = {}) {
   const { proveReview } = await import("./prove-review.mjs");
   const calls = [];
   const refusal = await proveReview({
     github: {
       rest: { actions: reviewActions(PULL, scenario) },
+      request: async (route) => {
+        assert.equal(
+          route,
+          `GET /repos/${PULL.repository}/commits/${HEAD}/statuses?per_page=100&page=1`,
+        );
+        if (statuses instanceof Error) throw statuses;
+        return { data: statuses };
+      },
       paginate: async (method, params) => {
         calls.push(params);
         return (await method(params)).data;
@@ -124,6 +133,22 @@ for (const name of ["code_review", "security_review"]) {
     });
   }
 }
+
+test("only a pass as the newest result of the commit proves the update", async () => {
+  const passed = reviewStatus("Review outcome: pass (code and security reviewed)");
+  const label = reviewStatus("Waits for a person: label needs-human");
+  assert.equal((await prove({ statuses: [label, passed] })).refusal, "");
+  for (const [text, outcome] of [
+    ["Review outcome: fail", "fail"],
+    ["Waits for a person: see the review", "hold"],
+    ["NOT reviewed: AI review is down.", "waiting"],
+  ]) {
+    const { refusal } = await prove({ statuses: [reviewStatus(text), passed] });
+    assert.equal(refusal, `the newest review of this commit ended as ${outcome}`);
+  }
+  const statuses = Object.assign(new Error("no"), { status: 403 });
+  assert.equal((await prove({ statuses })).refusal, "its review status cannot be read");
+});
 
 test("a later run that reviewed nothing does not hide the review", async () => {
   const runs = [reviewRun(PULL, { id: 901 }), reviewRun(PULL)];

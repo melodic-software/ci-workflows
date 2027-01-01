@@ -1,11 +1,11 @@
 // @ts-check
 import { appendFileSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { REVIEW_STATUS_TEXT, REVIEW_STATUS_WRITER } from "#automation-core/code-hosting";
 import { writeGithubOutputs } from "#automation-core/runtime";
 import {
   describeOutage,
@@ -18,6 +18,7 @@ import {
 import { PR_LABELS } from "#automation-core/work-tracking";
 
 import { hasRequiredReviewer } from "../../scripts/find-approval-environment.mjs";
+import { createGhClient } from "../_review-verdict/gh-client.mjs";
 import { parseMergeGroupRef } from "../_review-verdict/merge-queue.mjs";
 import { loadTrustedList, STANDARDS_LIST_PATH } from "../check-trusted-trigger/trusted-actors.mjs";
 import { readAll, SHA_RE } from "../resolve-pr-review-trigger/eligibility.mjs";
@@ -26,21 +27,23 @@ import { createRequest } from "../resolve-pr-review-trigger/resolve.mjs";
 import { readTrustedAnswers } from "./approval.mjs";
 import { createGraphql, readEarlierStatuses } from "./earlier-reviews.mjs";
 import { findExemption, POLICY } from "./exemption.mjs";
+import { createReviewFileReader, describePass } from "./review-file.mjs";
 
 /** @import { TriggerEvent } from "../check-trusted-trigger/types.ts" */
-/** @import { PullComment } from "../automerge-dependabot/types.ts" */
+/** @import { ReviewFile } from "../_review-verdict/types.ts" */
 /** @import { ReviewPull } from "../resolve-pr-review-trigger/types.ts" */
 /** @import { ApprovalAnswer, CommitStatus, Pull, Report, ReportRequest, Verdict } from "./types.ts" */
 
-const require = createRequire(import.meta.url);
-const { readAiVerdicts } = require("../automerge-dependabot/gate.cjs");
-
 const WAITING = "waiting";
-const STATUS_WRITER_LOGIN = "melodic-automation-lanes[bot]";
 const NO_PASSING_REVIEW =
   "No passing review of the queued commit. Start the review by hand, then queue again.";
-const WAITS_FOR_REVIEW_DECISION = "Waits for a person: see the review";
-const WAITS_FOR_APPROVAL = "Waits for approval";
+const WAITS_FOR_APPROVAL = REVIEW_STATUS_TEXT.asksApproval;
+/** @type {ReadonlySet<string>} */
+const REVIEW_HOLDS = new Set([
+  REVIEW_STATUS_TEXT.held,
+  REVIEW_STATUS_TEXT.heldUntilLabelRemoval,
+  WAITS_FOR_APPROVAL,
+]);
 const REJECTED = "Review outcome: rejected";
 /** @type {Readonly<Record<string, string>>} */
 const EARLIER_CAUSES = Object.freeze({
@@ -110,14 +113,21 @@ async function carryToMergeGroup(params) {
   };
 }
 
-/** @param {string} outcome @param {Pull} pull @returns {Verdict} */
-function decideReviewed(outcome, pull) {
+/** @param {string} outcome @param {ReviewFile} review */
+function describeReviewed(outcome, review) {
+  if (outcome === "pass") return describePass(review);
+  if (outcome !== "hold") return `Review outcome: ${outcome}`;
+  return review.release_offered
+    ? REVIEW_STATUS_TEXT.heldUntilLabelRemoval
+    : REVIEW_STATUS_TEXT.held;
+}
+
+/** @param {string} outcome @param {Pull} pull @param {ReviewFile} [review] @returns {Verdict} */
+function decideReviewed(outcome, pull, review = {}) {
   const state = Object.hasOwn(POLICY.states, outcome) && POLICY.states[outcome];
   if (!state) throw new Error(`policy.json has no state for review outcome '${outcome}'`);
   if (state === "success" && isHeld(pull)) return HELD_BY_LABEL;
-  const description =
-    state === "pending" ? WAITS_FOR_REVIEW_DECISION : `Review outcome: ${outcome}`;
-  return { state, description };
+  return { state, description: describeReviewed(outcome, review) };
 }
 
 /** @param {string} reason @param {Pull} pull @param {boolean} [mayAutoMerge] @returns {Verdict} */
@@ -132,20 +142,22 @@ function allowUnreviewed(reason, pull, mayAutoMerge = false) {
 }
 
 /** @param {Pick<CommitStatus, "description">} status */
-const isLabelHold = ({ description }) => description === HELD_BY_LABEL.description;
+const isLabelHold = ({ description }) =>
+  Boolean(description?.startsWith(HELD_BY_LABEL.description));
 
 /** @param {CommitStatus} status */
 const isBlockedByReview = ({ state, description }) =>
-  state === "failure" ||
-  description === WAITS_FOR_REVIEW_DECISION ||
-  description === WAITS_FOR_APPROVAL;
+  state === "failure" || REVIEW_HOLDS.has(description ?? "");
 
 /** @param {CommitStatus} status */
 const isAllowedUnreviewed = ({ description }) => Boolean(description?.startsWith(NOT_REVIEWED));
 
 /** @param {Pick<CommitStatus, "description">} status */
-const isOutage = ({ description }) =>
-  Boolean(description?.includes(NOT_REVIEWED) || description?.startsWith("Waits for quota"));
+const isOutage = (status) =>
+  !isLabelHold(status) &&
+  Boolean(
+    status.description?.includes(NOT_REVIEWED) || status.description?.startsWith("Waits for quota"),
+  );
 
 /** @param {Pick<CommitStatus, "description">} status */
 const isReviewResult = (status) => !isLabelHold(status) && !isOutage(status);
@@ -169,18 +181,19 @@ async function readEarlierResult(params, pull) {
 
 /** @param {ReportRequest} params @param {Pull} pull @returns {Promise<Verdict | null>} */
 async function decideOutage(params, pull) {
-  const { request, repository, headSha, approvalEnvironment } = params;
+  const { headSha, approvalEnvironment } = params;
   const statuses = await readOwnStatuses(params, headSha);
   const reviewed = statuses.find(isReviewResult);
   if (reviewed?.description === WAITS_FOR_APPROVAL && approvalEnvironment && !isHeld(pull)) {
     return { state: "pending", description: WAITS_FOR_APPROVAL, approvalEnvironment };
   }
   if (reviewed && isBlockedByReview(reviewed)) return null;
-  /** @type {PullComment[]} */
-  const comments = await readAll(request, `/repos/${repository}/issues/${pull.number}/comments`);
-  const verdict = readAiVerdicts(comments, headSha).findLast(({ outcome }) => outcome === WAITING);
-  const reason = describeOutage({ resetsAt: earliestReset([{ resetsAt: verdict?.resets_at }]) });
-  if (isHeld(pull)) return HELD_BY_LABEL;
+  const { waiting } = params.readReviewFile(pull.number);
+  const reason = describeOutage({ resetsAt: earliestReset([{ resetsAt: waiting?.resetsAt }]) });
+  if (isHeld(pull)) {
+    const description = `${HELD_BY_LABEL.description}. ${NOT_REVIEWED}, ${reason}`;
+    return { ...HELD_BY_LABEL, description };
+  }
   const earlier = params.needsApproval ? "" : await readEarlierResult(params, pull);
   const cause = params.needsApproval ? "security-sensitive change" : EARLIER_CAUSES[earlier];
   if (!cause) {
@@ -240,7 +253,7 @@ async function decide(params, pull) {
   if (approvalAnswer) return decideAnswered({ ...params, approvalAnswer }, pull);
   if (!reviewOutcome) return decideUnreviewed(params, pull);
   if (reviewOutcome === WAITING) return decideOutage(params, pull);
-  const verdict = decideReviewed(reviewOutcome, pull);
+  const verdict = decideReviewed(reviewOutcome, pull, params.readReviewFile(pull.number));
   return verdict.state === "pending" && approvalEnvironment && !isHeld(pull)
     ? { ...verdict, description: WAITS_FOR_APPROVAL, approvalEnvironment }
     : verdict;
@@ -305,6 +318,14 @@ function readNoReview(value) {
 }
 
 /** @param {NodeJS.ProcessEnv} env */
+const readOwnRun = (env) => ({
+  gh: createGhClient(),
+  repository: env.GITHUB_REPOSITORY ?? "",
+  runId: Number(env.GITHUB_RUN_ID),
+  runAttempt: Number(env.GITHUB_RUN_ATTEMPT),
+});
+
+/** @param {NodeJS.ProcessEnv} env */
 async function main(env) {
   /** @type {TriggerEvent} */
   const { workflow_run: run, pull_request: labeled } = JSON.parse(
@@ -312,9 +333,9 @@ async function main(env) {
   );
   const standardsDir = env.STANDARDS_DIR ?? "";
   const { humans, logins } = loadTrustedList(path.join(standardsDir, STANDARDS_LIST_PATH));
-  const statusWriterId = logins.get(STATUS_WRITER_LOGIN);
+  const statusWriterId = logins.get(REVIEW_STATUS_WRITER);
   if (statusWriterId === undefined) {
-    throw new Error(`${STANDARDS_LIST_PATH} in standards has no ${STATUS_WRITER_LOGIN}`);
+    throw new Error(`${STANDARDS_LIST_PATH} in standards has no ${REVIEW_STATUS_WRITER}`);
   }
   const report = await resolveReport({
     graphql: createGraphql({ url: env.GITHUB_GRAPHQL_URL ?? "", token: env.GH_TOKEN }),
@@ -333,6 +354,7 @@ async function main(env) {
     statusWriterId,
     trustedPeople: humans,
     standardsDir,
+    readReviewFile: createReviewFileReader(readOwnRun(env)),
     hasPassedReview: (pr) => hasPassedReview({ env, pr: /** @type {ReviewPull} */ (pr) }),
   });
   process.stdout.write(`${describeReport(report, Boolean(env.APPROVAL_RESULT))}\n`);

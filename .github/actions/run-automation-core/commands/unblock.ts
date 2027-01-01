@@ -35,15 +35,6 @@ import {
   toStringArray,
 } from "./unblock-validate.ts";
 
-function toVerdictComments(raw: unknown) {
-  return (Array.isArray(raw) ? raw : []).map((comment) => ({
-    id: "",
-    authorLogin: String(comment?.authorLogin ?? ""),
-    body: String(comment?.body ?? ""),
-    createdAt: "",
-  }));
-}
-
 function toPrState(raw: unknown): PrSnapshotIR["state"] {
   const s = String(raw ?? "OPEN").toUpperCase();
   if (s === "CLOSED" || s === "MERGED") return s;
@@ -285,7 +276,7 @@ function renderUnblockPrompt(
 function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const headSha = String(payload.headSha ?? "");
-  const reviewOnHold = isReviewOnHold(toVerdictComments(payload.comments), headSha);
+  const reviewOnHold = isReviewOnHold(payload.reviewOutcome);
   const { checks, rawLogsByCheckName } = buildUnblockChecks(payload.failingChecks, reviewOnHold);
   const failingChecks = normalizeFailingChecks(checks, rawLogsByCheckName);
   const rejectionComment = readString(payload.rejectionComment);

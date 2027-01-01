@@ -1,5 +1,6 @@
 "use strict";
 
+const { withReviewStatuses } = require("../actions/_review-verdict/review-status-fixture.mjs");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -26,10 +27,11 @@ function pullRequestNode(overrides) {
   };
 }
 
-async function runCollect({ pullRequest, rest, env }) {
+async function runCollect({ pullRequest, rest, env, statuses = [] }) {
   const payloadFile = path.join(makeTemporaryDirectory("collect-unblock-"), "eval.json");
   await collectUnblockContext({
     github: {
+      request: withReviewStatuses(() => statuses),
       graphql: async () => ({ repository: { pullRequest: pullRequestNode(pullRequest) } }),
       paginate: async () => [],
       rest: {

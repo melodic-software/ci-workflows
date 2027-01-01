@@ -5,6 +5,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const {
+  reviewStatus,
+  withReviewStatuses,
+} = require("../actions/_review-verdict/review-status-fixture.mjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const workflowPath = path.join(__dirname, "..", "workflows", "sync-standards.yml");
@@ -63,6 +67,8 @@ async function runArming({
   pullRequest = {},
   missingPullRequest = false,
   graphqlError,
+  statuses = [],
+  statusErrors = [],
   readErrors = [],
   disarmErrors = [],
   armErrors = [],
@@ -111,7 +117,6 @@ async function runArming({
           id: nodeId,
           headRefOid,
           autoMergeRequest: pullRequest.autoMergeRequest ?? null,
-          comments: { nodes: pullRequest.comments ?? [] },
           timelineItems: {
             totalCount: 4,
             nodes: pullRequest.wasEverArmed ? [{ __typename: "AutoSquashEnabledEvent" }] : [],
@@ -120,7 +125,14 @@ async function runArming({
       },
     };
   };
+  let statusReads = 0;
   const github = {
+    request: withReviewStatuses((sha) => {
+      const statusError = statusErrors[statusReads];
+      statusReads += 1;
+      if (statusError) throw statusError;
+      return sha === headSha ? statuses : [];
+    }),
     graphql: async (query, variables) => {
       graphqlCalls.push({ query, variables });
       if (/disablePullRequestAutoMerge/u.test(query)) return handleDisable();
@@ -156,20 +168,28 @@ async function runArming({
 }
 
 test("leaves a commit alone whose review is down, and arms any other", async () => {
-  const sha = "1".repeat(40);
-  const verdict = (outcome, { commit = sha, type = "Bot" } = {}) => ({
-    author: { __typename: type, login: "melodic-automation-lanes" },
-    body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${commit} outcome=${outcome} -->`,
-  });
-  for (const [comments, arms] of [
-    [[verdict("waiting")], 0],
-    [[verdict("waiting"), verdict("pass")], 1],
-    [[verdict("waiting", { commit: "2".repeat(40) })], 1],
-    [[verdict("waiting", { type: "User" })], 1],
+  const down = reviewStatus("NOT reviewed: AI review is down. Review locally before merging.");
+  const passed = reviewStatus("Review outcome: pass");
+  for (const [statuses, arms] of [
+    [[down], 0],
+    [[passed, down], 1],
+    [[reviewStatus(down.description, { login: "someone" })], 1],
   ]) {
-    const { graphqlCalls, outputs } = await runArming({ pullRequest: { comments } });
+    const { graphqlCalls, outputs } = await runArming({ statuses });
     assert.equal(mutationCalls(graphqlCalls).length, arms);
     assert.equal(outputs.armed, String(arms === 1));
+  }
+});
+
+test("without the right to read statuses, only a commit that the sync just pushed is armed", async () => {
+  const forbidden = Object.assign(new Error("Resource not accessible"), { status: 403 });
+  for (const [operation, arms] of [
+    ["none", 0],
+    ["created", 1],
+    ["updated", 1],
+  ]) {
+    const { graphqlCalls } = await runArming({ operation, statusErrors: [forbidden] });
+    assert.equal(mutationCalls(graphqlCalls).length, arms, operation);
   }
 });
 

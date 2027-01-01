@@ -38,7 +38,7 @@ const VERIFY_TRIGGER_CHECKS = [
 ];
 
 /** @type {Verdict.FlattenFieldPages} */
-function flattenFieldPages(pages, field) {
+export function flattenFieldPages(pages, field) {
   if (isPlainObject(pages) && Array.isArray(pages[field])) return pages[field];
   if (!Array.isArray(pages)) return [];
   return pages.flatMap((page) =>

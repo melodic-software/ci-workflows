@@ -4,6 +4,7 @@ import { test } from "node:test";
 
 import { DEFAULT_REVIEW_POLICY } from "#automation-core/config";
 
+import { reviewStatus } from "../_review-verdict/review-status-fixture.mjs";
 import { resolveDependabotReview } from "./dependabot-review.mjs";
 import { resolveReviewTrigger } from "./resolve.mjs";
 
@@ -23,8 +24,6 @@ const REPO_ID = 7;
 const RUN_ID = 5000;
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 const BRANCH = `dependabot/github_actions/${DEPENDENCY}-7`;
-const VERDICT = `<!-- automation-review-pull-request -->
-<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=fail code=fail -->`;
 const tier = (autoMergeUpdates, ecosystems = {}) => ({
   autoMergeUpdates,
   majorGate: "ai-review",
@@ -77,7 +76,7 @@ const NOT_FOUND = httpError(404);
 async function resolve({
   pr = pull(),
   commits = [commitTo("7.0.0", "major")],
-  comments = [],
+  statuses = [],
   runs = [],
   total = runs.length,
   jobs = [],
@@ -95,7 +94,7 @@ async function resolve({
       [/\/contents\//u, NOT_FOUND],
       [/\/pulls\?/u, [pr]],
       [/\/commits\?/u, commits],
-      [/\/comments\?/u, comments],
+      [/\/statuses\?/u, statuses],
       [/\/runs\?/u, { total_count: total, workflow_runs: runs }],
       [/\/jobs\?/u, { total_count: jobs.length, jobs }],
     ].find(([pattern]) => pattern.test(route))[1];
@@ -227,29 +226,25 @@ test("only the current head of an open, unheld Dependabot pull request into the 
 });
 
 test("one head commit gets one review, also when that review failed", async () => {
-  for (const login of ["github-actions[bot]", "melodic-automation-lanes[bot]"]) {
-    const comments = [{ user: { login }, body: VERDICT }];
-    assert.equal(await reasonOf({ comments }), "already-reviewed", login);
-  }
+  const failed = reviewStatus("Review outcome: fail");
+  assert.equal(await reasonOf({ statuses: [failed] }), "already-reviewed");
   assert.equal(await reasonOf({ runs: [reviewRun(HEAD)] }), "already-started");
   for (const scenario of [
     { runs: [reviewRun(HEAD, RUN_ID), reviewRun(HEAD, RUN_ID + 1)] },
-    { comments: [{ user: { login: "someone" }, body: VERDICT }] },
-    {
-      comments: [
-        { user: { login: "github-actions[bot]" }, body: VERDICT.replace(HEAD, "f".repeat(40)) },
-      ],
-    },
+    { statuses: [reviewStatus("Review outcome: fail", { login: "someone" })] },
   ]) {
     assert.equal(await reasonOf(scenario), "dependabot-review");
   }
 });
 
 test("a review that a limit refused does not use up the review of its commit, a finished one does", async () => {
-  const verdict = (outcome) => ({
-    user: { login: "melodic-automation-lanes[bot]" },
-    body: VERDICT.replace("outcome=fail code=fail", `outcome=${outcome} code=${outcome}`),
-  });
+  const textOf = {
+    pass: "Review outcome: pass",
+    fail: "Review outcome: fail",
+    hold: "Waits for a person: see the review",
+    waiting: "NOT reviewed: AI review is down until 2026-12-23T08:00:00Z.",
+  };
+  const resultOf = (outcome) => reviewStatus(textOf[outcome]);
   const jobs = [{ name: "Review Pull Request / Code Review", conclusion: "failure" }];
   const ended = [{ ...reviewRun(HEAD), status: "completed" }];
   const running = [{ ...reviewRun(HEAD), status: "in_progress" }];
@@ -263,14 +258,14 @@ test("a review that a limit refused does not use up the review of its commit, a 
     [["pass"], ended, "already-reviewed"],
     [["fail"], ended, "already-reviewed"],
     [["hold"], ended, "already-reviewed"],
-    [["waiting", "pass"], ended, "already-reviewed"],
+    [["pass", "waiting"], ended, "already-reviewed"],
     [[], ended, "already-started"],
   ]) {
-    const comments = outcomes.map(verdict);
-    assert.equal(await reasonOf({ comments, runs, jobs }), reason, outcomes.join());
+    const statuses = outcomes.map(resultOf);
+    assert.equal(await reasonOf({ statuses, runs, jobs }), reason, outcomes.join());
   }
   const others = otherRuns(DAILY_LIMIT);
-  assert.equal(await reasonOf({ comments: [verdict("waiting")], runs: others }), "daily-limit");
+  assert.equal(await reasonOf({ statuses: [resultOf("waiting")], runs: others }), "daily-limit");
 });
 
 test("an earlier run that ended without a review does not use up the review of its commit", async () => {
@@ -403,6 +398,6 @@ test("runs that somebody else caused, also from a fork branch dependabot/x, use 
 });
 
 test("data that cannot be read starts no review", async () => {
-  await assert.rejects(resolve({ comments: new Error("HTTP 502") }), /502/u);
+  await assert.rejects(resolve({ statuses: new Error("HTTP 502") }), /502/u);
   await assert.rejects(resolve({ policyText: "{}" }), /Dependabot policy: /u);
 });

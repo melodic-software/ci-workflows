@@ -6,6 +6,7 @@ import {
   reviewStateRefusal,
   SHARED_REVIEW,
 } from "../_review-verdict/pass-file.mjs";
+import { octokitGet, readCommitReview } from "../_review-verdict/review-result.mjs";
 import constants from "./constants.cjs";
 import { httpStatus } from "./http-status.cjs";
 
@@ -36,6 +37,15 @@ async function findRefusal({ github, repo, pr }) {
     headSha: pr.head.sha,
     baseRef: pr.base.ref,
   };
+  const { isReadable, result } = await readCommitReview({
+    get: octokitGet(github),
+    repository: pull.repository,
+    sha: pull.headSha,
+  });
+  if (!isReadable) return "its review status cannot be read";
+  if (result && result.outcome !== "pass") {
+    return `the newest review of this commit ended as ${result.outcome}`;
+  }
   const runs = await github.paginate(actions.listWorkflowRuns, {
     ...repo,
     workflow_id: REVIEW_WORKFLOW_FILE,

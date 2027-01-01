@@ -76,7 +76,7 @@ export function prepareHeldReview(
 }
 
 function fitsReleaseArtifact(state: ReviewStatePayload, released: string) {
-  const file = { ...state, released, comment_digest: sha256Hex("") };
+  const file = { ...state, released, comment_digest: sha256Hex(""), release_offered: true };
   return Buffer.byteLength(JSON.stringify(file)) <= MAX_REVIEW_STATE_BYTES;
 }
 
@@ -134,11 +134,13 @@ export function publishReviewState(
     proof,
   );
   if (state && outFile) {
-    const comment = readTrimmedString(payload.commentOutFile);
-    if (proof.review && comment) {
-      state = { ...state, comment_digest: sha256Hex(readFileSync(comment, "utf8")) };
-    }
-    writeTextFile(outFile, JSON.stringify(state));
+    const comment = proof.review && readTrimmedString(payload.commentOutFile);
+    const file: ReviewStatePayload = {
+      ...state,
+      ...(comment && { comment_digest: sha256Hex(readFileSync(comment, "utf8")) }),
+      ...(releaseOffered && { release_offered: true }),
+    };
+    writeTextFile(outFile, JSON.stringify(file));
   }
   return { releaseOffered };
 }

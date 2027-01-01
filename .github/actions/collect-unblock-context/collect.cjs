@@ -9,6 +9,7 @@ const {
   isTrustedAccount,
   readTrustedList,
 } = require("./codex-request.mjs");
+const { octokitGet, readCommitReview } = require("../_review-verdict/review-result.mjs");
 const { readRejectionComment } = require("../resolve-review-status/approval.mjs");
 
 const MARKER_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
@@ -539,6 +540,16 @@ async function collectFeedback({
   return { configuredBots, comments, reviewFindings, unresolvedThreads, rejection };
 }
 
+async function readReviewOutcome({ github, repo, headSha }) {
+  if (!headSha) return undefined;
+  const { result } = await readCommitReview({
+    get: octokitGet(github),
+    repository: `${repo.owner}/${repo.repo}`,
+    sha: headSha,
+  });
+  return result?.outcome;
+}
+
 function triggerDetails(effectiveEnv) {
   const failedHeadSha = String(effectiveEnv.FAILED_HEAD_SHA || "").trim();
   const failedRunId = String(effectiveEnv.FAILED_RUN_ID || "").trim();
@@ -627,6 +638,7 @@ async function collectUnblockContext({ github, context, core, env }) {
       headSha,
       authorLogin,
     });
+  const reviewOutcome = await readReviewOutcome({ github, repo: context.repo, headSha });
   const trigger = triggerDetails(effectiveEnv);
   const failingChecks = await collectTriggeredChecks({
     github,
@@ -679,6 +691,7 @@ async function collectUnblockContext({ github, context, core, env }) {
       configuredReviewerBots: [...configuredBots],
       failingChecks,
       reviewFindings,
+      reviewOutcome,
       unresolvedThreads,
       comments,
     }),

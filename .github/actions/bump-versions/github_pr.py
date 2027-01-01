@@ -20,16 +20,7 @@ MERGEABLE_TRIES = 5
 MERGEABLE_WAIT = 3.0
 REVIEW_LANES = ("claude-review", "claude-security-review")
 LANE_AUTHORS = ("github-actions[bot]", "melodic-automation-lanes[bot]")
-BLOCKING_FINDING_RE = re.compile(
-    r"^\s*-\s+\[(?:error|critical)\]\s+", re.IGNORECASE | re.MULTILINE
-)
-AUTOMATION_VERDICT_MARKER = "<!-- automation-review-pull-request -->"
-PIPELINE_VERDICT_META_RE = re.compile(
-    r"^<!-- automation-review-pull-request:v1 ([^\n]+) -->$"
-)
-PRE_AI_PROVENANCES = frozenset(
-    {"automation-off-deterministic", "degraded-deterministic"}
-)
+REVIEW_RESULT = Path(__file__).parent.parent / "_review-verdict" / "review-result.mjs"
 REVIEW_STALL_DAYS = 3
 MANIFEST_CHANGE_BANNER = (
     "This release changes what the pin had, so this bump waits for review:"
@@ -176,36 +167,23 @@ def tag_cooldown(rows: list[dict[str, Any]]) -> int:
     )
 
 
-def _pipeline_verdict_meta(sha: str, body: str) -> dict[str, str] | None:
-    lines = body.splitlines()
-    if len(lines) < 2 or lines[0] != AUTOMATION_VERDICT_MARKER:
-        return None
-    match = PIPELINE_VERDICT_META_RE.match(lines[1])
-    if not match:
-        return None
-    meta = dict(pair.split("=", 1) for pair in match.group(1).split() if "=" in pair)
-    return meta if meta.get("sha") == sha else None
-
-
-def _pipeline_verdict_lane_clean(lane: str, sha: str, body: str) -> bool:
-    meta = _pipeline_verdict_meta(sha, body)
-    if meta is None or meta.get("outcome") != "pass":
-        return False
-    prefix = "code" if lane == "claude-review" else "security"
-    findings = meta.get(f"{prefix}_findings")
-    if not isinstance(findings, str) or not findings.isdigit():
-        return False
-    if BLOCKING_FINDING_RE.search(body):
-        return False
-    return (
-        meta.get(prefix) == "pass"
-        and meta.get(f"{prefix}_provenance", "none") not in PRE_AI_PROVENANCES
-    )
+def _review_result(repo: str, sha: str) -> dict[str, Any] | None:
+    try:
+        return json.loads(runtime.run(["node", str(REVIEW_RESULT), repo, sha]))
+    except BumpError as error:
+        print(f"::warning::{error}, so {sha[:12]} counts as not reviewed.")
+        return {"outcome": "unreadable"}
 
 
 def unreviewed_lanes(
     pr: int, repo: str, sha: str, ctx: RunContext | None = None
 ) -> list[str]:
+    if ctx is not None:
+        ctx.api_calls["rest"] += 1
+    result = _review_result(repo, sha)
+    if result is not None:
+        is_clean = result["outcome"] == "pass" and result["coverage"] == "full"
+        return [] if is_clean else list(REVIEW_LANES)
     if ctx is not None:
         ctx.api_calls["rest"] += 1
     author_filter = " or ".join(f'.user.login == "{author}"' for author in LANE_AUTHORS)
@@ -216,7 +194,6 @@ def unreviewed_lanes(
         ]
     )
     bodies = [json.loads(line) for line in lines.splitlines() if line]
-    verdicts = [b for b in bodies if _pipeline_verdict_meta(sha, b) is not None]
 
     def clean(lane: str, body: str) -> bool:
         head, _, rest = body.partition("\n")
@@ -227,12 +204,6 @@ def unreviewed_lanes(
         marker = f"<!-- claude-lane-reviewed-head lane={lane} sha={sha} -->"
         return head == marker and bool(status.search(rest))
 
-    if verdicts:
-        return [
-            lane
-            for lane in REVIEW_LANES
-            if not all(_pipeline_verdict_lane_clean(lane, sha, b) for b in verdicts)
-        ]
     return [lane for lane in REVIEW_LANES if not any(clean(lane, b) for b in bodies)]
 
 

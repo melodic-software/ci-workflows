@@ -131,10 +131,13 @@ export interface GitHubClient {
     endpoint: Endpoint<Params, Item[]>,
     params: Params,
   ) => Promise<Item[]>;
-  readonly request: (
-    route: "GET /repos/{owner}/{repo}/rules/branches/{branch}",
-    params: RepositoryRef & PageSize & { branch: string },
-  ) => Promise<{ data: BranchRule[] }>;
+  readonly request: {
+    (
+      route: "GET /repos/{owner}/{repo}/rules/branches/{branch}",
+      params: RepositoryRef & PageSize & { branch: string },
+    ): Promise<{ data: BranchRule[] }>;
+    (route: string): Promise<{ data: unknown }>;
+  };
   readonly graphql: <Response>(query: string, variables: object) => Promise<Response>;
 }
 
@@ -281,7 +284,6 @@ export interface CallerInputs {
   readonly publisherAllowlist: string | undefined;
   readonly packageAutoMerge: string | undefined;
   readonly reviewOnly: string | undefined;
-  readonly verdictAuthors?: unknown;
 }
 
 export interface GateInputs extends CallerInputs {

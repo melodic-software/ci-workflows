@@ -81,6 +81,7 @@ export interface ReviewStatePayload {
   readonly held?: HeldReviewVerdicts | undefined;
   readonly waiting?: (ReviewWait & HeldReviewVerdicts) | undefined;
   readonly comment_digest?: string | undefined;
+  readonly release_offered?: boolean | undefined;
   readonly released?: string | undefined;
   readonly schema_version: typeof REVIEW_STATE_SCHEMA_VERSION;
   readonly repository: string;

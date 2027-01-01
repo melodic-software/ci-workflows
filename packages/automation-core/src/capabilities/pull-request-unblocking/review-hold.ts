@@ -1,9 +1,4 @@
-import {
-  CI_STATUS_CHECK_NAME,
-  findLatestStickyPrVerdictComment,
-  PUBLISH_VERDICT_JOB_NAME,
-  type PullRequestCommentRecord,
-} from "#shared/code-hosting/index.ts";
+import { CI_STATUS_CHECK_NAME, PUBLISH_VERDICT_JOB_NAME } from "#shared/code-hosting/index.ts";
 
 const EXACT_VERDICT_CHECKS = [
   PUBLISH_VERDICT_JOB_NAME,
@@ -27,18 +22,10 @@ function lastLineBreakIndex(value: string): number {
   );
 }
 
-const OUTCOMES_WITHOUT_REPAIR = new Set(["hold", "waiting"]);
+const OUTCOMES_WITHOUT_REPAIR: ReadonlySet<unknown> = new Set(["hold", "waiting"]);
 
-export function isReviewOnHold(
-  comments: readonly PullRequestCommentRecord[],
-  headSha: string,
-): boolean {
-  const verdict = findLatestStickyPrVerdictComment(comments);
-  return (
-    headSha !== "" &&
-    verdict?.headSha === headSha &&
-    OUTCOMES_WITHOUT_REPAIR.has(verdict.marker.meta.outcome ?? "")
-  );
+export function isReviewOnHold(reviewOutcome: unknown): boolean {
+  return OUTCOMES_WITHOUT_REPAIR.has(reviewOutcome);
 }
 
 export function findRejectionBlocker(rejection: {
