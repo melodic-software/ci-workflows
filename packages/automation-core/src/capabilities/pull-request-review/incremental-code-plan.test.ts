@@ -95,7 +95,7 @@ test("planIncrementalCodeReview caches unchanged passing partitions and converge
   assert.equal(allCached.carriedForwardProvenance, formatCarriedForwardProvenance(PRIOR_HEAD_SHA));
 });
 
-test("planIncrementalCodeReview needs an ancestor for a follow-up and whole coverage for cached passes", () => {
+test("planIncrementalCodeReview needs an ancestor for a follow-up and reuses an unchanged part also when other files stayed unseen", () => {
   const plan = (priorHeadIsAncestor: boolean, state: Partial<ReviewStatePayload> = {}) =>
     planIncrementalCodeReview({
       priorHeadIsAncestor,
@@ -118,13 +118,11 @@ test("planIncrementalCodeReview needs an ancestor for a follow-up and whole cove
   assert.equal(diverged.round, 1);
   assert.equal(diverged.effectiveFollowUpMode, "full");
   assert.deepEqual(diverged.activePartitionIds, ["partition-01"]);
-  const gaps: Partial<ReviewStatePayload>[] = [
-    { coverage_complete: false },
-    { unseen_files: [{ filename: "x", reason: "cut" }] },
-  ];
-  for (const incomplete of gaps) {
-    assert.deepEqual(plan(true, incomplete).cachedPartitionIds, []);
-  }
+  const unseenElsewhere = {
+    coverage_complete: false,
+    unseen_files: [{ filename: "x", reason: "cut" }],
+  };
+  assert.deepEqual(plan(true, unseenElsewhere).cachedPartitionIds, ["partition-01"]);
 });
 
 test("planIncrementalCodeReview starts over when the code review before it did not pass for every part", () => {
