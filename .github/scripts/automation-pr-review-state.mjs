@@ -12,7 +12,11 @@ import {
   verifyOwnerReleaseReceipt,
 } from "#automation-core";
 import { isAgentInstructionPath } from "#automation-core/code-hosting";
-import { DEFAULT_STAGE_INCREMENTAL_CONFIG, stagedPromptPath } from "#automation-core/config";
+import {
+  DEFAULT_REVIEW_POLICY,
+  DEFAULT_STAGE_INCREMENTAL_CONFIG,
+  stagedPromptPath,
+} from "#automation-core/config";
 
 import { asksOwner, heldReviewRefusal } from "../actions/_review-verdict/pass-file.mjs";
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
@@ -173,15 +177,15 @@ function readMergeBaseTree(cwd, env, sha) {
   return tree.status === 0 && SHA_RE.test(oid) ? oid : undefined;
 }
 
+const readIncrementalConfig = (json) => ({
+  ...DEFAULT_STAGE_INCREMENTAL_CONFIG,
+  convergeAfterRound: DEFAULT_REVIEW_POLICY.convergeAfterRound,
+  ...parseJsonObject(json, {}),
+});
+
 function readIncrementalInputs({ env, context, cwd, gitEnv }) {
-  const codeIncremental = {
-    ...DEFAULT_STAGE_INCREMENTAL_CONFIG,
-    ...parseJsonObject(env.CODE_INCREMENTAL_CONFIG, {}),
-  };
-  const secIncremental = {
-    ...DEFAULT_STAGE_INCREMENTAL_CONFIG,
-    ...parseJsonObject(env.SEC_INCREMENTAL_CONFIG, {}),
-  };
+  const codeIncremental = readIncrementalConfig(env.CODE_INCREMENTAL_CONFIG);
+  const secIncremental = readIncrementalConfig(env.SEC_INCREMENTAL_CONFIG);
   const codeStageConfig = buildEffectiveStageConfig(env.CODE_STAGE_CONFIG, codeIncremental, env);
   const securityStageConfig = buildEffectiveStageConfig(env.SEC_STAGE_CONFIG, secIncremental, env);
   const contextDir = String(env.CONTEXT_DIR || "");

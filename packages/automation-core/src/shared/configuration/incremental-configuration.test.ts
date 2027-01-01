@@ -11,12 +11,7 @@ test("incremental stage configuration parses on both stages and execution.stages
     stages: {
       "code-review": {
         enabled: true,
-        incremental: {
-          enabled: true,
-          partitionCache: true,
-          followUpMode: "delta-focused",
-          convergeAfterRound: 2,
-        },
+        incremental: { enabled: true, partitionCache: true, followUpMode: "delta-focused" },
       },
       "security-review": {
         enabled: true,
@@ -31,7 +26,7 @@ test("incremental stage configuration parses on both stages and execution.stages
       stages: {
         "code-review": {
           enabled: true,
-          incremental: { enabled: true, followUpMode: "blocking-only", convergeAfterRound: 3 },
+          incremental: { enabled: true, followUpMode: "blocking-only" },
         },
       },
     },
@@ -45,7 +40,6 @@ test("incremental stage configuration parses on both stages and execution.stages
     carryForwardSecurityOnNonSensitiveDelta: true,
     allowTestOnlyDelta: false,
     followUpMode: "delta-focused",
-    convergeAfterRound: 2,
   });
   assert.deepEqual(parsed.stages["security-review"]?.incremental, {
     enabled: true,
@@ -53,25 +47,19 @@ test("incremental stage configuration parses on both stages and execution.stages
     carryForwardSecurityOnNonSensitiveDelta: true,
     allowTestOnlyDelta: true,
     followUpMode: "delta-focused",
-    convergeAfterRound: 2,
   });
   assert.equal(parsed.execution.stages["code-review"]?.incremental?.followUpMode, "delta-focused");
 
   const execOnly = loadConfigStrict({
     schemaVersion: 1,
     execution: {
-      stages: {
-        "code-review": {
-          incremental: { enabled: true, followUpMode: "blocking-only", convergeAfterRound: 3 },
-        },
-      },
+      stages: { "code-review": { incremental: { enabled: true, followUpMode: "blocking-only" } } },
     },
   });
   assert.equal(
     execOnly.execution.stages["code-review"]?.incremental?.followUpMode,
     "blocking-only",
   );
-  assert.equal(execOnly.execution.stages["code-review"]?.incremental?.convergeAfterRound, 3);
   assert.equal(execOnly.stages["code-review"]?.incremental?.followUpMode, "blocking-only");
 
   assert.equal(
@@ -97,7 +85,6 @@ test("incremental stage configuration parses on both stages and execution.stages
     carryForwardSecurityOnNonSensitiveDelta: true,
     allowTestOnlyDelta: false,
     followUpMode: "delta-focused",
-    convergeAfterRound: 2,
   });
   assert.deepEqual(
     defaulted.execution.stages["security-review"]?.incremental,

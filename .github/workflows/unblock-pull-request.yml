@@ -12,7 +12,7 @@ on:
         type: string
         default: automations
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides (`pipeline-outcome`, `model`, `plugin-dirs`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `failed-run-id`, `failed-head-sha`, `trigger-event`, `merge-group-base-sha`, `stale-base-sync`, `conflict-action`, `active-author-cooldown-minutes`, `budget-tier`, `max-rounds`).
+        description: Optional JSON object of kebab-case workflow option overrides (`pipeline-outcome`, `model`, `plugin-dirs`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `failed-run-id`, `failed-head-sha`, `trigger-event`, `merge-group-base-sha`, `stale-base-sync`, `conflict-action`, `active-author-cooldown-minutes`, `budget-tier`, `max-rounds`). `max-rounds` is deprecated and goes away on 2027-04-01; set `reviewPolicy.maxRepairRounds` in `automation.json` instead.
         type: string
         default: "{}"
       verify-proceed:
@@ -90,6 +90,7 @@ jobs:
       stale-base-message: ${{ steps.deterministic-fix.outputs.deterministic-fix-message || steps.stale-base-sync.outputs.stale-base-message }}
       round: ${{ steps.evaluate.outputs.unblock-round }}
       max-rounds: ${{ steps.evaluate.outputs.unblock-max-rounds }}
+      review-policy: ${{ steps.config.outputs.review-policy }}
       reason: ${{ steps.evaluate.outputs.unblock-reason }}
       target-mode: ${{ steps.evaluate.outputs.unblock-target-mode }}
       marker: ${{ steps.evaluate.outputs.unblock-marker }}
@@ -195,7 +196,7 @@ jobs:
         with:
           pr-number: ${{ steps.gate.outputs.pr-number }}
           eval-payload-file: ${{ runner.temp }}/unblock-eval-payload.json
-          options-json: ${{ format('{{"max-rounds":{10},"unblock-enabled":{0},"pipeline-outcome":{1},"reviewers-trusted-bots":{2},"failed-run-id":{3},"failed-head-sha":{4},"trigger-event":{5},"merge-group-base-sha":{6},"stale-base-sync":{7},"conflict-action":{8},"active-author-cooldown-minutes":{9}}}', toJSON(steps.config.outputs.stage-enabled), toJSON(steps.opts.outputs.pipeline-outcome), toJSON(steps.config.outputs.reviewers-trusted-bots), toJSON(steps.opts.outputs.failed-run-id), toJSON(needs.resolve-pr.outputs.head-sha || steps.opts.outputs.failed-head-sha), toJSON(steps.opts.outputs.trigger-event), toJSON(needs.resolve-pr.outputs.merge-group-base-sha || steps.opts.outputs.merge-group-base-sha), toJSON(steps.opts.outputs.stale-base-sync), toJSON(steps.opts.outputs.conflict-action), toJSON(steps.opts.outputs.active-author-cooldown-minutes != '' && steps.opts.outputs.active-author-cooldown-minutes || steps.config.outputs.active-author-cooldown-minutes), toJSON(steps.opts.outputs.max-rounds)) }}
+          options-json: ${{ format('{{"max-rounds":{10},"unblock-enabled":{0},"pipeline-outcome":{1},"reviewers-trusted-bots":{2},"failed-run-id":{3},"failed-head-sha":{4},"trigger-event":{5},"merge-group-base-sha":{6},"stale-base-sync":{7},"conflict-action":{8},"active-author-cooldown-minutes":{9}}}', toJSON(steps.config.outputs.stage-enabled), toJSON(steps.opts.outputs.pipeline-outcome), toJSON(steps.config.outputs.reviewers-trusted-bots), toJSON(steps.opts.outputs.failed-run-id), toJSON(needs.resolve-pr.outputs.head-sha || steps.opts.outputs.failed-head-sha), toJSON(steps.opts.outputs.trigger-event), toJSON(needs.resolve-pr.outputs.merge-group-base-sha || steps.opts.outputs.merge-group-base-sha), toJSON(steps.opts.outputs.stale-base-sync), toJSON(steps.opts.outputs.conflict-action), toJSON(steps.opts.outputs.active-author-cooldown-minutes), toJSON(steps.opts.outputs.max-rounds)) }}
           standards-dir: ${{ steps.standards.outputs.path }}
           github-token: ${{ github.token }}
       - name: Evaluate unblock eligibility
@@ -204,6 +205,7 @@ jobs:
         uses: $/.github/actions/run-automation-core
         with:
           command: evaluate-unblock
+          config-path: ${{ steps.opts.outputs.config-path }}
           payload-file: ${{ runner.temp }}/unblock-eval-payload.json
       - name: Sync stale PR branch with base
         id: stale-base-sync
