@@ -170,7 +170,7 @@
       "baseSha": "f904a7f94844579259a6a4e14ca7ed5f4002f5bb",
       "baseRef": "main",
       "mergedAt": "2026-12-30T22:14:16Z",
-      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "standardsRef": "f904a7f94844579259a6a4e14ca7ed5f4002f5bb",
       "label": "positive",
       "changedLines": 286,
       "commits": 12,

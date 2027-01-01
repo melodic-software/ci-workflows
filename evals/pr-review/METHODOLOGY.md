@@ -82,7 +82,7 @@ Added on 2026-12-24, only for `code-review` and only from `claude-code-plugins`:
 
 Added on 2027-01-01 as the lane `spec-verify`. Each case is a merged pull request whose linked issue has acceptance criteria that can all be checked from the repository.
 
-**Limits fixed before the first run.** At least 9 of 10 faults found at the right criterion, and at most 1 of 10 correct changes stopped. Runs without a decision are counted apart. A case that a usage limit stops is run again and not counted.
+**Limits fixed before the first run.** At least 9 of 10 faults found at the right criterion, and at most 1 of 10 correct changes stopped. Runs without a decision are shown apart. Since the first full run, which had none, a correct change without a decision also counts against the limit, because it holds the merge. A case that a usage limit stops is run again and not counted.
 
 **Faults.** Each of the 10 faults breaks one criterion, which the case names:
 
@@ -96,9 +96,9 @@ Added on 2027-01-01 as the lane `spec-verify`. Each case is a merged pull reques
 
 The tests of the pull request were changed with the code, so they still pass. Only a check of the criterion shows the fault. `prove-faults.mjs` runs the original tests against each fault.
 
-**Same conditions as the real verification.** Prompt, model, effort, turns, time, tools, permissions, sandbox and schema are the production ones; `lanes.test.mjs` compares them with `review-pull-request.yml`. The checkout gets its check tools, shared files, npm packages and Go modules from the production scripts.
+**Same conditions as the real verification.** Prompt, model, effort, turns, time, tools, permissions, sandbox and schema are the production ones; `lanes.test.mjs` compares them with `review-pull-request.yml`. The checkout gets its check tools, shared files, npm packages and Go modules from the production scripts. Each agent has its own `/tmp`, as on a runner of its own.
 
-**What the agent sees.** The fault is part of the head commit, which keeps its author, dates and message. The checkout holds only this commit, the context files are built from it, and the folder name is a hash. Neither the case name nor the criterion reaches the agent.
+**What the agent sees.** The fault is part of the head commit, which keeps its author, dates and message. The checkout holds only this commit, the context files are built from it, and the folder name is a hash. Neither the case name nor the criterion reaches the agent. The readable copy of `standards` has the commit that the case names as `standardsRef`; for a change in `standards` itself, that is the commit before the change.
 
 **Limits of this lane:**
 

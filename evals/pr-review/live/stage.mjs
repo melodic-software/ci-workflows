@@ -9,16 +9,15 @@ import { runOptIn, runStage } from "#actions/collect-review-standards/collect.mj
 import { executeCommandAsync } from "#actions/run-automation-core/cli.ts";
 import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 import { buildPolicyDiscoveryPlan, sha256Hex } from "#automation-core";
-import { DEFAULT_STAGE_ROUTING, SECTIONED_PROMPT_STAGES } from "#automation-core/config";
 import { runPrPayloadAction } from "#scripts/stage-pr-payloads.mjs";
 
 import { laneSettings, SPEC_LANE } from "./lanes.mjs";
 import { withTrialOverrides } from "./overrides.mjs";
 import { plantFault } from "./plant.mjs";
 import { prepareCheckout } from "./prepare.mjs";
+import { OWNER, productionEnv } from "./production-env.mjs";
 import { hasCriterion } from "./spec.mjs";
 
-const OWNER = "melodic-software";
 const FETCH_TIMEOUT_MS = 600_000;
 const HEAD_REF = "refs/staging/head";
 const STANDARDS_CHECKOUT = path.join(
@@ -37,12 +36,6 @@ export const PATCH_DIFF_ARGS = Object.freeze([
   ...DIFF_PREFIX,
   ..."diff --no-color --no-ext-diff --no-textconv --no-renames --unified=3".split(" "),
 ]);
-
-const PRODUCTION_PROMPT_FILES = JSON.stringify(
-  Object.fromEntries(
-    SECTIONED_PROMPT_STAGES.map((stage) => [stage, DEFAULT_STAGE_ROUTING[stage].prompt]),
-  ),
-);
 
 class StagingError extends Error {
   constructor(failureClass, message, options) {
@@ -173,39 +166,6 @@ async function fetchBaseWorkspace(git, dir, caseDef) {
   return planted;
 }
 
-function productionEnv(caseDef, { dir, standardsRoot }) {
-  const at = (name) => path.join(dir, name);
-  return {
-    GITHUB_WORKSPACE: at("base"),
-    GITHUB_REPOSITORY: `${OWNER}/${caseDef.repo}`,
-    GITHUB_STEP_SUMMARY: "",
-    STANDARDS_REF: caseDef.standardsRef,
-    STANDARDS_DIR: standardsRoot,
-    HEAD_SHA: caseDef.headSha,
-    MERGE_BASE: caseDef.baseSha,
-    EVENT_BASE_REF: caseDef.baseRef,
-    EVENT_BASE_SHA: caseDef.baseSha,
-    DEFAULT_BRANCH: caseDef.baseRef,
-    OWNER_THREAT_MODEL_PREFETCHED: "true",
-    ALL_AI_DISABLED: "false",
-    META_FILE: at("pr-meta.json"),
-    COMBINED_DIFF_FILE: at("pr-combined.bin"),
-    RAW_FILE: at("pr-raw.tsv"),
-    NUMSTAT_FILE: at("pr-numstat.tsv"),
-    SELECT_PAYLOAD: at("select-paths-payload.json"),
-    PATHS_FILE: at("paths-to-fetch.nul"),
-    RENAMES_FILE: at("edited-renames.nul"),
-    PATCH_FILE: at("pr-full.patch"),
-    PARTITION_PAYLOAD: at("partition-payload.json"),
-    RISK_FILE: at("merge-risk-input.json"),
-    CONTEXT_ARTIFACT: "context",
-    PARTITIONS_ARTIFACT: "partitions",
-    CONTEXT_DIR: at("pr-context"),
-    PARTITIONS_OUT_DIR: at("pr-partitions"),
-    PROMPT_FILES: PRODUCTION_PROMPT_FILES,
-  };
-}
-
 async function runCoreCommand(env, command, payloadFile) {
   const { outputs } = await executeCommandAsync({
     command,
@@ -265,20 +225,21 @@ async function assertPolicyStaged(git, env) {
   }
 }
 
+const checkOutStandards = (env) =>
+  orFail("fetch-failed", "standards checkout", () =>
+    execFileSync("bash", [STANDARDS_CHECKOUT], {
+      env: { ...process.env, ...env },
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "inherit"],
+    }).trim(),
+  );
+
 async function stageReviewRules(git, env, overrides) {
   const { optedIn } = runOptIn({
     env: { REPOSITORY: env.GITHUB_REPOSITORY },
     cwd: env.GITHUB_WORKSPACE,
   });
-  const standardsDir = optedIn
-    ? await orFail("fetch-failed", "standards checkout", () =>
-        execFileSync("bash", [STANDARDS_CHECKOUT], {
-          env: { ...process.env, ...env },
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "inherit"],
-        }).trim(),
-      )
-    : "";
+  const standardsDir = optedIn ? await checkOutStandards(env) : "";
   await orFail("policy-missing", "review policy", async () => {
     runPrPayloadAction("owner-threat-model", env);
     runPrPayloadAction("review-prompts", await withTrialOverrides(git, env, overrides));
@@ -348,7 +309,7 @@ function readCheckTools(baseDir) {
   return (fs.existsSync(file) ? readJson(file).checks?.tools : undefined) ?? [];
 }
 
-async function prepareForCommands(git, { caseDir, workingDir, checkTools }) {
+async function prepareForCommands(git, { caseDir, workingDir, checkTools, standardsDir }) {
   const tracked = (await git(["ls-files", "-z"], { cwd: workingDir })).toString("utf8");
   const env = await orFail("fetch-failed", "preparing the checkout", () =>
     prepareCheckout({
@@ -356,6 +317,7 @@ async function prepareForCommands(git, { caseDir, workingDir, checkTools }) {
       runnerTemp: path.join(caseDir, "temp"),
       trackedFiles: tracked.split("\0").filter(Boolean),
       checkTools,
+      standardsDir,
     }),
   );
   return { env };
@@ -382,7 +344,11 @@ async function stageInto(caseDir, caseDef, { lane, git, standardsRoot, overrides
     const workingDir = path.join(caseDir, partitionId);
     const manifest = await checkoutPartition(git, env, { repo: caseDef.repo, workingDir, sources });
     const prepared =
-      lane === SPEC_LANE && (await prepareForCommands(git, { caseDir, workingDir, checkTools }));
+      lane === SPEC_LANE &&
+      (await prepareForCommands(git, {
+        ...{ caseDir, workingDir, checkTools },
+        standardsDir: await checkOutStandards(env),
+      }));
     partitions.push({ partitionId, workingDir, coverage, manifest, ...prepared });
   }
   fs.rmSync(stagingDir, { recursive: true });

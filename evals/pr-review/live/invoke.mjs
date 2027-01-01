@@ -40,14 +40,22 @@ function buildPayload(settings, partition, outputDir, env) {
   };
 }
 
-function runCli({ cliPath, env, logFile, signal }) {
+function withOwnTmp({ runnerTemp, outputDir, standardsDir }, command) {
+  const ownTmp = path.join(runnerTemp, "tmp");
+  fs.mkdirSync(ownTmp, { recursive: true });
+  const stillVisible = [path.dirname(runnerTemp), outputDir, standardsDir].filter(Boolean);
+  return [
+    ...["bwrap", "--die-with-parent", "--dev-bind", "/", "/", "--bind", ownTmp, "/tmp"],
+    ...stillVisible.flatMap((dir) => ["--bind", dir, dir]),
+    "--",
+    ...command,
+  ];
+}
+
+function runCli({ command: [program, ...args], env, logFile, signal }) {
   const log = fs.openSync(logFile, "w");
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [cliPath], {
-      env,
-      stdio: ["ignore", log, log],
-      detached: true,
-    });
+    const child = spawn(program, args, { env, stdio: ["ignore", log, log], detached: true });
     const killProcessGroup = () => process.kill(-child.pid, "SIGKILL");
     signal?.addEventListener("abort", killProcessGroup, { once: true });
     child.once("exit", (code) => {
@@ -92,11 +100,16 @@ export async function invokeAdapter({
   fs.mkdirSync(outputDir, { recursive: true });
   const outputsFile = path.join(outputDir, "outputs.txt");
   fs.writeFileSync(outputsFile, "");
+  const command = [process.execPath, cliPath];
+  const { RUNNER_TEMP: runnerTemp, AUTOMATION_INVOKE_STANDARDS_DIR: standardsDir } =
+    partition.env ?? {};
   const started = Date.now();
   const exitCode = signal?.aborted
     ? null
     : await runCli({
-        cliPath,
+        command: runnerTemp
+          ? withOwnTmp({ runnerTemp, outputDir, standardsDir }, command)
+          : command,
         signal,
         logFile: path.join(outputDir, "adapter.log"),
         env: {

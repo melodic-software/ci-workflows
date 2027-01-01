@@ -112,7 +112,7 @@ The summary counts these results apart:
 | Correct change stopped | It fails a correct change |
 | Not decided | It left a criterion open, or gave no usable answer in its time or turns |
 
-- `limits-met` needs at least 9 of 10 faults found and at most 1 of 10 correct changes stopped. `incomplete` names the cases that a usage limit or an error stopped. Run them again with `cases`, and add the numbers. Such a run with a part of the cases gives `partial`, because the limits are for all 20.
+- `limits-met` needs at least 9 of 10 faults found and at most 1 of 10 correct changes stopped or not decided, because both hold the merge. `incomplete` names the cases that a usage limit or an error stopped. Run them again with `cases`, and add the numbers. Such a run with a part of the cases gives `partial`, because the limits are for all 20.
 - The result compares the words of the failed criterion with the criteria of the issue. `failedCriteria` in `results.jsonl` holds the words, so check each missed fault there.
 - A run that looked up the original pull request on GitHub is the error `leak` and is not counted.
 

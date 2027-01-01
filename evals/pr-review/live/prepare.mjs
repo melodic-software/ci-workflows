@@ -50,14 +50,20 @@ async function runScript([script, ...args], options) {
   }
 }
 
-export async function prepareCheckout({ workingDir, runnerTemp, trackedFiles, checkTools }) {
+export async function prepareCheckout({
+  workingDir,
+  runnerTemp,
+  trackedFiles,
+  checkTools,
+  standardsDir,
+}) {
   fs.mkdirSync(runnerTemp, { recursive: true });
   const [pathFile, envFile, outputFile] = ["path", "env", "output"].map((name) => {
     const file = path.join(runnerTemp, `github-${name}`);
     fs.writeFileSync(file, "");
     return file;
   });
-  const { PATH, HOME, LANG, TMPDIR, AUTOMATION_INVOKE_STANDARDS_DIR = "" } = process.env;
+  const { PATH, HOME, LANG, TMPDIR } = process.env;
   const env = {
     ...{ HOME, LANG, TMPDIR },
     RUNNER_TEMP: runnerTemp,
@@ -66,12 +72,16 @@ export async function prepareCheckout({ workingDir, runnerTemp, trackedFiles, ch
     GITHUB_ENV: envFile,
     GITHUB_OUTPUT: outputFile,
     AUTOMATION_CHECK_TOOLS: JSON.stringify(checkTools),
-    STANDARDS_CHECKOUT: AUTOMATION_INVOKE_STANDARDS_DIR,
+    STANDARDS_CHECKOUT: standardsDir,
     SHARED_FILES_OUTCOME: "success",
   };
   for (const step of planPreparation(trackedFiles, checkTools)) {
     const { PATH: pathNow } = envAfter(pathFile, envFile, PATH);
     await runScript(step, { cwd: workingDir, timeout: TIMEOUT_MS, env: { ...env, PATH: pathNow } });
   }
-  return { RUNNER_TEMP: runnerTemp, ...envAfter(pathFile, envFile, PATH) };
+  return {
+    RUNNER_TEMP: runnerTemp,
+    AUTOMATION_INVOKE_STANDARDS_DIR: standardsDir,
+    ...envAfter(pathFile, envFile, PATH),
+  };
 }

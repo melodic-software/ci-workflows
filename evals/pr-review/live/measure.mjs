@@ -145,7 +145,7 @@ class LaneRun {
 
   forbiddenReads({ caseDef }, { workingDir, env }, transcriptPath) {
     if (this.options.lane !== SPEC_LANE) return findOutsideReads(transcriptPath, workingDir);
-    const readable = [env?.RUNNER_TEMP, this.deps.env.AUTOMATION_INVOKE_STANDARDS_DIR];
+    const readable = [env?.RUNNER_TEMP, env?.AUTOMATION_INVOKE_STANDARDS_DIR];
     return [
       ...findOutsideReads(transcriptPath, workingDir, readable.filter(Boolean)),
       ...findLookups({ transcriptPath, repo: caseDef.repo, workingDir }),

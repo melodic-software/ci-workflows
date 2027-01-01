@@ -170,7 +170,6 @@ jobs:
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.EVALS_CLAUDE_CODE_OAUTH_TOKEN }}
           AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH: ${{ steps.standards.outputs.path }}/components/global-agent-instructions/instructions.md
-          AUTOMATION_INVOKE_STANDARDS_DIR: ${{ matrix.lane == 'spec-verify' && steps.standards.outputs.path || '' }}
           GH_TOKEN: ${{ github.token }}
           LANE: ${{ matrix.lane }}
           REPS: ${{ matrix.reps }}

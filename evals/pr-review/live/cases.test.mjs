@@ -86,6 +86,12 @@ test("commits and text hashes are pinned in full", () => {
   }
 });
 
+test("the verification of a change in standards never sees the merged change in the standards folder", () => {
+  const own = readLaneCases(SPEC_LANE).filter(({ repo }) => repo === "standards");
+  assert.ok(own.length > 0);
+  for (const { id, standardsRef, baseSha } of own) assert.equal(standardsRef, baseSha, id);
+});
+
 test("cases come only from public repositories", () => {
   const others = allCases.filter(({ item }) => !PUBLIC_REPOSITORIES.has(item.repo));
   assert.deepEqual(

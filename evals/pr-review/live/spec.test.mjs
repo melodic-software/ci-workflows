@@ -134,6 +134,18 @@ test("a case without an answer is named for another run and leaves the decision 
   assert.match(specLines(spec).join("\n"), /run these cases again: `positive-0`/u);
 });
 
+test("a correct change without a decision counts against the limit, because it holds the merge", () => {
+  const decisionOf = (undecided) =>
+    summarizeSpec(
+      [
+        ...rowsOf("positive", Array(10).fill("fault-found")),
+        ...rowsOf("negative", tenOf("correct-passed", "not-decided", undecided)),
+      ],
+      20,
+    ).decision;
+  assert.deepEqual([decisionOf(1), decisionOf(2)], ["limits-met", "limits-missed"]);
+});
+
 test("a run with only some cases of the lane gives no decision about the limits", () => {
   const rows = rowsOf("positive", ["fault-found"]);
   assert.equal(summarizeSpec(rows, 20).decision, "partial");

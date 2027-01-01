@@ -290,6 +290,7 @@ test("no name, file or folder tells the verification that its case is prepared",
   assert.ok(partition.env.PATH.endsWith(process.env.PATH));
   assert.equal(path.dirname(partition.env.RUNNER_TEMP), path.dirname(partition.workingDir));
   assert.equal(staged.settings.stage, "spec-verify");
+  assert.equal(path.basename(partition.env.AUTOMATION_INVOKE_STANDARDS_DIR), standardsRef);
 });
 
 test("a split diff gives each review its own partition and the classifier every partition", async () => {

@@ -4,11 +4,11 @@ import path from "node:path";
 import { reduceSpecVerifyStage } from "#automation-core/capabilities/pull-request-review";
 
 import { readToolCalls } from "./invoke.mjs";
+import { OWNER } from "./production-env.mjs";
 
 const MIN_FOUND_SHARE = 0.9;
 const MAX_STOPPED_SHARE = 0.1;
 const MIN_SIMILARITY = 0.5;
-const OWNER = "melodic-software";
 
 export function parseCriteria(issueBody) {
   const text = issueBody.replaceAll("\r\n", "\n");
@@ -125,9 +125,10 @@ export function findLookups({ transcriptPath, repo, workingDir }) {
 function decide({ counts, faults, correct, notCounted, hasEveryCase }) {
   if (notCounted.length > 0) return "incomplete";
   if (!hasEveryCase) return "partial";
+  const undecidedCorrect = correct - counts.correctPassed - counts.correctStopped;
   const areLimitsMet =
     counts.faultsFound >= faults * MIN_FOUND_SHARE &&
-    counts.correctStopped <= correct * MAX_STOPPED_SHARE;
+    counts.correctStopped + undecidedCorrect <= correct * MAX_STOPPED_SHARE;
   return areLimitsMet ? "limits-met" : "limits-missed";
 }
 
@@ -157,7 +158,7 @@ export function specLines(spec) {
   const { faults, correct, notCounted, decision } = spec;
   return [
     "",
-    `**${decision}** (limits fixed before the run: at least ${percent(MIN_FOUND_SHARE)} of the faults found, at most ${percent(MAX_STOPPED_SHARE)} of the correct changes stopped)`,
+    `**${decision}** (limits fixed before the run: at least ${percent(MIN_FOUND_SHARE)} of the faults found, at most ${percent(MAX_STOPPED_SHARE)} of the correct changes stopped or not decided)`,
     "",
     "| Result | Runs |",
     "| --- | --- |",
