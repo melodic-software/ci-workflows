@@ -18,18 +18,32 @@ function ensureCommit(git, sha) {
   }
 }
 
+const isAncestor = (git, ancestorSha, headSha) =>
+  git("merge-base", "--is-ancestor", ancestorSha, headSha).status === 0;
+
+const deepen = (git, sha) =>
+  git("fetch", "--quiet", "--no-tags", "--filter=blob:none", "--deepen=50", "origin", sha);
+
 export function ensureCommitAndCheckAncestor(cwd, gitEnv, ancestorSha, headSha) {
   const git = (...args) => spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8" });
   ensureCommit(git, ancestorSha);
-  if (git("merge-base", "--is-ancestor", ancestorSha, headSha).status === 0) {
-    return true;
-  }
-  git("fetch", "--quiet", "--no-tags", "--filter=blob:none", "--deepen=50", "origin", headSha);
-  return git("merge-base", "--is-ancestor", ancestorSha, headSha).status === 0;
+  if (isAncestor(git, ancestorSha, headSha)) return true;
+  deepen(git, headSha);
+  return isAncestor(git, ancestorSha, headSha);
 }
 
-const PULL_BASE_HISTORY = `query($owner: String!, $repo: String!, $number: Int!, $head: String!) {
+function isOnBase({ cwd, gitEnv, git, run, baseSha }) {
+  const env = { ...gitEnv, GIT_NO_LAZY_FETCH: "1" };
+  const localGit = (...args) => spawnSync("git", args, { cwd, env, encoding: "utf8" });
+  ensureCommit(git, baseSha);
+  if (isAncestor(localGit, run.head_sha, baseSha)) return true;
+  deepen(git, baseSha);
+  return isAncestor(localGit, run.head_sha, baseSha);
+}
+
+const PULL_BASE_HISTORY = `query($owner: String!, $repo: String!, $number: Int!, $head: String!, $baseTag: String!) {
   repository(owner: $owner, name: $repo) {
+    baseTag: ref(qualifiedName: $baseTag) { id }
     pullRequest(number: $number) {
       headRefName
       baseRef { target { oid } }
@@ -51,8 +65,9 @@ const PULL_BASE_HISTORY = `query($owner: String!, $repo: String!, $number: Int!,
     }
   }
 }`;
-const PULL_HEAD_AND_BASE = `query($owner: String!, $repo: String!, $number: Int!) {
+const PULL_HEAD_AND_BASE = `query($owner: String!, $repo: String!, $number: Int!, $baseTag: String!) {
   repository(owner: $owner, name: $repo) {
+    baseTag: ref(qualifiedName: $baseTag) { id }
     pullRequest(number: $number) {
       headRefName
       baseRef { target { oid } }
@@ -79,29 +94,27 @@ const SAME_BRANCH_PULLS = `query($owner: String!, $repo: String!, $head: String!
   }
 }`;
 
-async function queryBaseHistory(github, repo, prNumber, headRef) {
-  if (headRef) {
-    const data = await github.graphql(PULL_BASE_HISTORY, {
-      owner: repo.owner,
-      repo: repo.repo,
-      number: prNumber,
-      head: headRef,
-    });
-    return { pull: data?.repository?.pullRequest, sameBranch: data?.repository?.pullRequests };
-  }
-  const pullData = await github.graphql(PULL_HEAD_AND_BASE, {
+async function queryBaseHistory({ github, repo, prNumber, headRef, stagedHeadRef, baseRef }) {
+  const variables = {
     owner: repo.owner,
     repo: repo.repo,
     number: prNumber,
-  });
-  const pull = pullData?.repository?.pullRequest;
-  if (!pull?.headRefName) return { pull, sameBranch: null };
+    baseTag: `refs/tags/${baseRef}`,
+  };
+  const head = headRef || stagedHeadRef;
+  const data = head
+    ? await github.graphql(PULL_BASE_HISTORY, { ...variables, head })
+    : await github.graphql(PULL_HEAD_AND_BASE, variables);
+  const { pullRequest: pull, pullRequests: sameBranch, baseTag } = data?.repository ?? {};
+  if (headRef || !pull?.headRefName || pull.headRefName === head) {
+    return { pull, sameBranch, baseTag };
+  }
   const branchData = await github.graphql(SAME_BRANCH_PULLS, {
     owner: repo.owner,
     repo: repo.repo,
     head: pull.headRefName,
   });
-  return { pull, sameBranch: branchData?.repository?.pullRequests };
+  return { pull, sameBranch: branchData?.repository?.pullRequests, baseTag };
 }
 
 function hasOtherBasePr(entry, baseRef) {
@@ -110,7 +123,8 @@ function hasOtherBasePr(entry, baseRef) {
   return !Array.isArray(entry?.baseChanges?.nodes) || entry.baseChanges.nodes.length > 0;
 }
 
-export async function hasCleanBaseHistory({ github, repo, prNumber, headRef, baseRef, core }) {
+export async function hasCleanBaseHistory(params) {
+  const { github, prNumber, headRef, baseRef, core } = params;
   const skip = (reason) => {
     core?.info?.(`Skipped prior review state: ${reason}`);
     return { ok: false, headRef: "" };
@@ -121,7 +135,7 @@ export async function hasCleanBaseHistory({ github, repo, prNumber, headRef, bas
   if (typeof github?.graphql !== "function") {
     return skip("GraphQL client is unavailable to verify base history");
   }
-  const { pull, sameBranch } = await queryBaseHistory(github, repo, prNumber, headRef);
+  const { pull, sameBranch, baseTag } = await queryBaseHistory(params);
   const resolvedHeadRef = pull?.headRefName || "";
   if (
     !resolvedHeadRef ||
@@ -144,7 +158,7 @@ export async function hasCleanBaseHistory({ github, repo, prNumber, headRef, bas
     );
   }
   const tip = pull.baseRef?.target?.oid;
-  return { ok: true, headRef: resolvedHeadRef, tip: SHA_RE.test(tip) ? tip : "" };
+  return { ok: true, headRef: resolvedHeadRef, tip: SHA_RE.test(tip) ? tip : "", baseTag };
 }
 
 function readReviewCallerAt(git, commit) {
@@ -153,28 +167,19 @@ function readReviewCallerAt(git, commit) {
   return caller.status === 0 ? caller.stdout : null;
 }
 
-function hasNoRemoteBaseTag(git, baseRef) {
+function hasNoBaseTag(git, baseRef, baseTag) {
   if (git("show-ref", "--verify", "--quiet", `refs/tags/${baseRef}`).status === 0) {
     return false;
   }
+  if (baseTag !== undefined) return baseTag === null;
   const remote = git("ls-remote", "--exit-code", "origin", `refs/tags/${baseRef}`);
   return remote.status === 2;
 }
 
-function isTrustedBaseBranchRun({
-  cwd,
-  gitEnv,
-  git,
-  run,
-  mergeBase,
-  baseSha,
-  baseRef,
-  workflowsRepository,
-}) {
+function isTrustedBaseBranchRun(params) {
+  const { git, run, mergeBase, baseSha, baseRef, baseTag, workflowsRepository } = params;
   if (!baseRef || !SHA_RE.test(String(run.head_sha || ""))) return false;
-  if (!hasNoRemoteBaseTag(git, baseRef)) return false;
-  ensureCommit(git, baseSha);
-  if (!ensureCommitAndCheckAncestor(cwd, gitEnv, run.head_sha, baseSha)) return false;
+  if (!hasNoBaseTag(git, baseRef, baseTag) || !isOnBase(params)) return false;
   const [runTree, mergeBaseTree, baseTipTree] = [run.head_sha, mergeBase, baseSha].map((commit) =>
     git("ls-tree", commit, "--", REVIEW_CALLER_PATH),
   );
@@ -195,6 +200,7 @@ export function hasReviewWorkflowOfBase({
   baseSha,
   baseRef = "",
   workflowsRepository = DEFAULT_WORKFLOWS_REPOSITORY,
+  baseTag,
 }) {
   if (!mergeBase || !baseSha) return false;
   const git = (...args) => spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8" });
@@ -208,6 +214,7 @@ export function hasReviewWorkflowOfBase({
       baseSha,
       baseRef,
       workflowsRepository,
+      baseTag,
     });
   }
   ensureCommit(git, run.head_sha);
