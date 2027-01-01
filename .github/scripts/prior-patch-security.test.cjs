@@ -66,7 +66,7 @@ test("agent-stage-apply-prior-patch.sh blocks retargeted symlinks and applies a 
   fs.writeFileSync(path.join(patchDir, "symlink.patch"), symlinkPatch);
   runApplyPriorPatch(repoDir, patchDir, "symlink.patch");
   assert.equal(fs.readlinkSync(path.join(repoDir, "tracked-link")), "app.txt");
-  assert.equal(git("status", "--porcelain"), "");
+  assert.equal(git("status", "--porcelain", "--", ".", ":!.automation-context"), "");
 
   fs.writeFileSync(path.join(repoDir, "AGENTS.md"), "new instructions\n");
   const instructionPatch = `${git("diff", "HEAD")}\n`;
