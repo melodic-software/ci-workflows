@@ -53,8 +53,9 @@ export const STANDARDS_READING_CHECKS = [
 
 const SHELL_SCRIPT = /\.(?:sh|bash)$/u;
 const SHELL_FILE_FINDER = path.join(import.meta.dirname, "../_shared/shell-files.sh");
+const SHELL_FILE_RULE = "components/lefthook/lib/shell-files.sh";
 const KEEP_SHELL_FILES =
-  'source "$1" && mapfile -d "" -t files && keep_shell_files files && printf "%s" "$files"';
+  'source "$1" && source "$2" && mapfile -d "" -t files && keep_shell_files files && printf "%s" "$files"';
 const POWERSHELL_FILE = /\.ps[dm]?1$/iu;
 const POWERSHELL_SETTINGS = "PSScriptAnalyzerSettings.psd1";
 const SKIP_SCAN_DIRS = new Set([".git", "node_modules", ".work", "dist", "bin", "obj"]);
@@ -127,10 +128,12 @@ function hasShellFile(rootDir: string): boolean {
   if (files.some((file) => SHELL_SCRIPT.test(file))) return true;
   const extensionless = files.filter((file) => !path.basename(file).includes("."));
   if (extensionless.length === 0) return false;
-  const shellFiles = execFileSync("bash", ["-c", KEEP_SHELL_FILES, "bash", SHELL_FILE_FINDER], {
-    cwd: rootDir,
-    input: extensionless.join("\0"),
-  });
+  const rule = path.join(process.env.STANDARDS_DIR ?? "", SHELL_FILE_RULE);
+  const shellFiles = execFileSync(
+    "bash",
+    ["-c", KEEP_SHELL_FILES, "bash", rule, SHELL_FILE_FINDER],
+    { cwd: rootDir, input: extensionless.join("\0") },
+  );
   return shellFiles.length > 0;
 }
 

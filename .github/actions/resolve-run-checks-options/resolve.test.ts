@@ -546,8 +546,12 @@ test("a tracked PowerShell file switches psscriptanalyzer on, and automation.jso
 });
 
 test("a tracked shell file switches shfmt on at any depth and without an extension", () => {
-  process.env.RUNNER_TEMP ??= makeTemporaryDirectory("resolve-runner-temp-");
-  delete process.env.STANDARDS_DIR;
+  const checkout = makeTemporaryDirectory("resolve-standards-");
+  const rule = "components/lefthook/lib/shell-files.sh";
+  fs.mkdirSync(path.join(checkout, path.dirname(rule)), { recursive: true });
+  fs.copyFileSync(path.join(STANDARDS_ROOT, rule), path.join(checkout, rule));
+  fs.mkdirSync(path.join(checkout, ".git"));
+  process.env.STANDARDS_DIR = checkout;
   for (const [files, untracked, expected] of [
     [{ "a/b/c/d/e/run.sh": "" }, {}, "true"],
     [{ "a/b/c/d/e/run.bash": "" }, {}, "true"],
