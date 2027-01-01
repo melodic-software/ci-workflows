@@ -111,10 +111,10 @@ async function report({ github, context, core, env, now = Date.now() }) {
     ...new Set([...markers(data.artifacts, name, sinceMs).map(({ run }) => run), runId]),
   ];
   const windowStart = now - windowDays * DAY_MS;
-  if (runsSince(windowStart).length < threshold) return;
-
   const marker = markerFor(name);
   const [open] = await findMarked(github, repo, marker);
+  if (!open && runsSince(windowStart).length < threshold) return;
+
   const runs = runsSince(await lastClosedAt(github, repo, marker, windowStart));
   const runsUrl = `${serverUrl}/${repo.owner}/${repo.repo}/actions/runs`;
   const runLines = runs.map((run) => `- ${runsUrl}/${run}`);

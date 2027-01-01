@@ -162,6 +162,15 @@ test("a later run keeps what a person added to the issue, and lists only the run
   assert.ok(body.endsWith(`${note}\nCause: #7`));
 });
 
+test("a run after the window still updates the open issue", async () => {
+  const { issues, writes, report } = repository();
+  await report(1, { daysAgo: 12 });
+  await report(2, { daysAgo: 11 });
+  await report(3);
+  assert.equal(writes.length, 2);
+  assert.match(issues[0].body, /\n\n- \S+\/runs\/3\n\n/u);
+});
+
 test("a later run leaves an issue without a list of runs as it is", async () => {
   const { issues, writes, report } = repository();
   await report(1);
