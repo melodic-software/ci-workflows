@@ -41,8 +41,7 @@ export function checkStagedChange({ cwd, standardsDir }) {
   );
   if (entries.length === 0) return { entries, hasExecutableModeChange: false, rejection: "" };
   const { ok, reason, hasExecutableModeChange } = validateStagedEntries(entries);
-  const rejection = ok
-    ? findContentRejection({ cwd, standardsDir })
-    : `${reason.slice(0, 240)}. ${ENTRY_FIX}`;
+  const entryRejection = ok ? "" : `${reason.slice(0, 240)}. ${ENTRY_FIX}`;
+  const rejection = findContentRejection({ cwd, standardsDir }) || entryRejection;
   return { entries, hasExecutableModeChange, rejection };
 }

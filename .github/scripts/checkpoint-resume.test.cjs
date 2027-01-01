@@ -279,6 +279,31 @@ test("publishWork upserts sticky automation-checkpoint:v1 comment with local rep
   assert.equal(updated[0].body.includes("<!-- automation-work-failure"), false);
   assert.equal(updated[0].body.includes("Resume Locally"), false);
 
+  created.length = 0;
+  await publishWork({
+    github,
+    context: {
+      serverUrl: "https://github.com",
+      repo: { owner: "acme", repo: "demo" },
+      runId: 7780,
+    },
+    core: { info() {}, warning() {}, setOutput() {} },
+    env: {
+      SELECTED_ISSUE: "42",
+      OUTPUT_DIR: outDir,
+      ARTIFACT_NAME: "structured.json",
+      RESOLVE_OUTCOME: "failure",
+      RESOLVE_FAILURE_CLASS: "max-turns",
+      PUSH_WORK_RESULT: "failure",
+      PUSH_REJECTED_REASON: "notes.txt:1: a secret",
+      PATCH_KIND: "rejected",
+    },
+  });
+  const refusal = created.join("\n");
+  assert.match(refusal, /max-turns/u);
+  assert.match(refusal, /Nothing was pushed: notes\.txt:1: a secret/u);
+  assert.doesNotMatch(refusal, /push-work/u);
+
   const wipSha = "d".repeat(40);
   const runCompletedWip = (getRefImpl) => {
     let opened = 0;

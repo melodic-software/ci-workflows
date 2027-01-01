@@ -234,7 +234,8 @@ function tidyBriefing(input: EvaluateTidyResultInput, parsed: TidyAgentOutput): 
 
 function tidyRejectionReason(parsed: TidyAgentOutput, hasPatchArtifact: boolean): string {
   if (parsed.status !== "changes-proposed") return "";
-  if (!hasPatchArtifact) return "Agent proposed changes but no patch artifact was exported";
+  if (!hasPatchArtifact)
+    return "Agent proposed changes, but no patch was stored. The push job names the reason";
   return parsed.verification_passed
     ? ""
     : "Verification did not pass for proposed code tidying changes";

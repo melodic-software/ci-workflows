@@ -111,7 +111,8 @@ function resolvePublicationGate(
   if (!hasPatchArtifact) {
     return {
       shouldPublishPatch: false,
-      rejectionReason: "Agent proposed changes but no patch artifact was exported",
+      rejectionReason:
+        "Agent proposed changes, but no patch was stored. The push job names the reason",
     };
   }
   if (!parsed.verification_passed) {

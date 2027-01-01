@@ -61,6 +61,12 @@ test("a draft with a link stores no patch, because the scan does not read its ta
   assert.match(run.log, /^::error .*symlink mode 120000 \(link\)/mu);
 });
 
+test("a link whose own name holds a secret is refused without that name", () => {
+  const change = startWithChange({});
+  fs.symlinkSync("notes.txt", path.join(change.repo, `link-${PLANTED_TOKEN}`));
+  assertNothingStored(exportPatch(change, { stage: DRAFT, standardsDir }));
+});
+
 test("a draft with a file over the size limit of the scan stores no patch and names the file", () => {
   const overLimit = 1024 * 1024 + 1;
   for (const [name, content] of [
