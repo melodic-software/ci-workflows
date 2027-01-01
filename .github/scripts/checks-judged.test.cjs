@@ -68,6 +68,23 @@ test("a single check that judged no code reaches the evaluation under its step i
   assert.deepEqual(outcomes, Array(singleChecks.length).fill("not-judged"));
 });
 
+test("the lockfile check runs in every repository with a lockfile, and only there", () => {
+  const settings = { opts: { outputs: { zizmor: "true" } }, detect: { outputs: { skipped: "" } } };
+  for (const file of ["workflows/run-checks.yml", "workflows/_run-checks-single.yml"]) {
+    const { if: condition } = Object.values(readYaml(file).jobs)
+      .flatMap(({ steps = [] }) => steps)
+      .flatMap((step) => step.parallel ?? [step])
+      .find(({ id }) => id === "actions_lock");
+    for (const [hash, expected] of [
+      ["'abc'", true],
+      ["''", false],
+    ]) {
+      const known = condition.replace("hashFiles('.github/workflows/actions.lock')", () => hash);
+      assert.equal(evaluate(known, { steps: settings }), expected, file);
+    }
+  }
+});
+
 test("shared files that were not downloaded count as a failed check, and no analysis runs without them", async () => {
   const { stageWorkflowPayload } = await import("./stage-workflow-payload.mjs");
   const payload = path.join(makeTemporaryDirectory("shared-files-payload-"), "payload.json");
