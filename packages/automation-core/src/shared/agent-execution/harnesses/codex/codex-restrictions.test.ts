@@ -22,7 +22,6 @@ test("codexDriver fails closed on unsupported restrictions, incompatible models,
     ["disallowedTools", { disallowedTools: ["Bash"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     ["tools", { tools: ["Read"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     ["allowedTools", { allowedTools: ["read"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
-    ["pluginDirs", { pluginDirs: ["/plugins/a"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     ["skills", { skills: ["skill-a"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     [
       "readOnlyPaths",

@@ -16,7 +16,7 @@ on:
         type: string
         default: issue-lane
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides (`targets`, `scope`, `command-label`, `model`, `plugin-dirs`, `block-outside-reads`, `skip-handoff-artifact`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
+        description: Optional JSON object of kebab-case workflow option overrides (`targets`, `scope`, `command-label`, `model`, `block-outside-reads`, `skip-handoff-artifact`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
         type: string
         default: "{}"
     secrets:
@@ -114,7 +114,6 @@ jobs:
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
       issue-number: ${{ inputs.issue-number || inputs.work-item-id }}
       role: ${{ steps.opts.outputs.role }}
-      plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
       skip-handoff-artifact: ${{ steps.opts.outputs.skip-handoff-artifact }}
       config-path: ${{ steps.opts.outputs.config-path }}

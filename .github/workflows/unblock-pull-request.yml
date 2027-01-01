@@ -12,7 +12,7 @@ on:
         type: string
         default: automations
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides (`pipeline-outcome`, `model`, `plugin-dirs`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `failed-run-id`, `failed-head-sha`, `trigger-event`, `merge-group-base-sha`, `stale-base-sync`, `conflict-action`, `active-author-cooldown-minutes`, `budget-tier`, `max-rounds`).
+        description: Optional JSON object of kebab-case workflow option overrides (`pipeline-outcome`, `model`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `failed-run-id`, `failed-head-sha`, `trigger-event`, `merge-group-base-sha`, `stale-base-sync`, `conflict-action`, `active-author-cooldown-minutes`, `budget-tier`, `max-rounds`).
         type: string
         default: "{}"
       verify-proceed:
@@ -112,7 +112,6 @@ jobs:
       prompt-file: ${{ steps.config.outputs.prompt }}
       install-playwright: ${{ steps.config.outputs.setup-install-playwright || 'false' }}
       role: ${{ steps.opts.outputs.role }}
-      plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
       config-path: ${{ steps.opts.outputs.config-path }}
       evidence: ${{ steps.config.outputs.evidence }}

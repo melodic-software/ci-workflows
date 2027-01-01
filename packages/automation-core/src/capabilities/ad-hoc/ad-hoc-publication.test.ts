@@ -180,6 +180,22 @@ for (const [name, input, reason] of [
   });
 }
 
+test("the next step of a refused change fits a finding, a scan that did not run and a patch that does not apply", () => {
+  for (const rejectedReason of [
+    "notes.txt:1: GitHub PAT",
+    "content scan did not run: gitleaks is not installed",
+    "patch failed git apply --check",
+  ]) {
+    for (const mode of ["draft-pr", "pr"] as const) {
+      const result = evaluate(mode, { rejectedReason });
+      assert.equal(result.outcome, "failed");
+      assert.equal(result.shouldPublishPr, false);
+      assert.equal(result.publishBlockedReason, `Nothing was pushed: ${rejectedReason}`);
+      assert.equal(result.publishNextStep, "Follow the reason above, then start the run again.");
+    }
+  }
+});
+
 test("a change whose branch was not pushed gets no pull request", () => {
   for (const mode of ["draft-pr", "pr"] as const) {
     for (const pushStatus of ["not-pushed", "skipped"] as const) {

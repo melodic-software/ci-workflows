@@ -37,7 +37,6 @@ import {
   assertRunnerTempReadBlocked,
   buildClaudeSettingsDocument,
   READ_BLOCKED_ROOTS,
-  resolveExternalPluginCandidates,
   resolveSandboxReadOnlyPaths,
   underReadBlockedRoot,
 } from "./runner-root.ts";
@@ -76,25 +75,11 @@ const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
 const READ_BLOCK_SHELL_HINT =
   "You are already in the repository root. Commands containing `cd` are refused. Pass paths as arguments.";
 
-function appendAddDirs(
-  args: string[],
+function addDirFlags(
   blockOutsideReads: boolean | undefined,
   readOnlyPaths: readonly string[],
-  pluginDirs: readonly string[] | undefined,
-): void {
-  const dirs = new Set<string>();
-  const canonicalSeen = new Set<string>();
-  const addDir = (dir: string) => {
-    const canonical = fs.existsSync(dir) ? fs.realpathSync(dir) : path.resolve(dir);
-    if (canonicalSeen.has(canonical)) return;
-    canonicalSeen.add(canonical);
-    dirs.add(dir);
-  };
-  if (blockOutsideReads) {
-    for (const dir of readOnlyPaths) addDir(dir);
-  }
-  for (const dir of pluginDirs ?? []) addDir(dir);
-  for (const dir of dirs) args.push("--add-dir", dir);
+): readonly string[] {
+  return blockOutsideReads ? readOnlyPaths.flatMap((dir) => ["--add-dir", dir]) : [];
 }
 
 function assertHarnessTempReadBlocked(
@@ -155,11 +140,6 @@ function pushOptionalClaudeFlags(
   }
   if (disallowed.length > 0) {
     args.push("--disallowedTools", disallowed.join(","));
-  }
-  if (invocation.pluginDirs !== undefined) {
-    for (const dir of invocation.pluginDirs) {
-      args.push("--plugin-dir", dir);
-    }
   }
 }
 
@@ -235,7 +215,6 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         allowedTools: resolveClaudeTools(invocation.allowedTools),
         allowedEffects,
         hasOutputSchema: input.jsonSchema !== undefined || invocation.jsonSchemaPath !== undefined,
-        pluginDirs: invocation.pluginDirs,
         skills: invocation.skills,
       });
       const manifestPath = layout.writeFile(
@@ -261,18 +240,12 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       const realWorkingDir = fs.existsSync(invocation.workingDir)
         ? fs.realpathSync(invocation.workingDir)
         : path.resolve(invocation.workingDir);
-      const externalPluginCandidates = resolveExternalPluginCandidates(
-        invocation.workingDir,
-        realWorkingDir,
-        invocation.pluginDirs,
-      );
       const standards = shareStandards(invocation, sandboxEnabled);
       const readOnlyPaths = resolveSandboxReadOnlyPaths(
         [
           ...invocation.sandbox.readOnlyPaths,
           ...standards.readOnlyPaths,
           ...sharePackages(invocation, sandboxEnabled).readOnlyPaths,
-          ...externalPluginCandidates,
         ],
         [harnessRoot, ...runnerRootDenyRead(runnerRoot)],
       );
@@ -323,8 +296,8 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         writeBranchConfig(layout, realWorkingDir),
         "--permission-prompts",
         "none",
+        ...addDirFlags(invocation.blockOutsideReads, readOnlyPaths),
       ];
-      appendAddDirs(args, invocation.blockOutsideReads, readOnlyPaths, invocation.pluginDirs);
       if (mcpConfigPath !== undefined) args.push("--mcp-config", mcpConfigPath);
       const schemaJsonText = input.jsonSchema
         ? JSON.stringify(sanitizeClaudeOutputSchema(input.jsonSchema))

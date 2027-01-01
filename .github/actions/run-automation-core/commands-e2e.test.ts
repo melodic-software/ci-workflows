@@ -629,57 +629,6 @@ test("PR risk, D3 spec-verify short-circuit, D6 overlap, verdict comments, reduc
   }
 });
 
-test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --plugin-dir flags", async () => {
-  const tmp = makeTemporaryDirectory("invoke-plugin-dirs-");
-  const promptPath = path.join(tmp, "prompt.md");
-  writeFileSync(promptPath, "Evaluate plugin.", "utf8");
-  const pluginFlags = async (payload?: Record<string, unknown>) => {
-    let capturedArgs: readonly string[] = [];
-    const res = await executeCommandAsync({
-      command: "invoke-agent-adapter",
-      workspaceDir: tmp,
-      stage: "work-implementation",
-      runProcess: async (_cmd, args) => {
-        capturedArgs = args;
-        return finished({
-          num_turns: 1,
-          result: "Done",
-          usage: { input_tokens: 10, output_tokens: 5 },
-        });
-      },
-      payload,
-    });
-    assert.equal(res.outputs.outcome, "success");
-    return capturedArgs.flatMap((arg, index) =>
-      arg === "--plugin-dir" ? [capturedArgs[index + 1]] : [],
-    );
-  };
-  const env = {
-    CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-plugin-test-token-123",
-    AUTOMATION_INVOKE_PROVIDER_ID: "claude",
-    AUTOMATION_INVOKE_PROMPT_PATH: promptPath,
-    RUNNER_TEMP: tmp,
-    AUTOMATION_INVOKE_STAGE: "work-implementation",
-    AUTOMATION_INVOKE_PLUGIN_DIRS: '["plugins/review", "plugins/tidy"]',
-  };
-  await withEnv(env, async () => {
-    assert.deepEqual(await pluginFlags(), ["plugins/review", "plugins/tidy"]);
-
-    process.env.AUTOMATION_INVOKE_PLUGIN_DIRS = "plugins/env\nplugins/lines\n";
-    assert.deepEqual(await pluginFlags(), ["plugins/env", "plugins/lines"]);
-    assert.deepEqual(
-      await pluginFlags({
-        providerId: "claude",
-        promptPath,
-        outputDir: path.join(tmp, "out"),
-        workingDir: tmp,
-        pluginDirs: "plugins/alpha\nplugins/beta\n",
-      }),
-      ["plugins/alpha", "plugins/beta"],
-    );
-  });
-});
-
 test("invoke-agent-adapter hands AUTOMATION_INVOKE_STANDARDS_DIR to the shell of an ad-hoc run, which blocks outside reads", async () => {
   const tmp = makeTemporaryDirectory("invoke-standards-dir-");
   const standardsDir = path.join(realpathSync(tmp), "standards");
