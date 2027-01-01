@@ -159,75 +159,62 @@ test("publish.mjs blocks excluded patches, persists report-dir before PR open fa
   });
 });
 
-const FINISHED_REPORT = {
-  status: "changes-proposed",
-  capability: "custom",
-  mode: "draft-pr",
-  summary: "The list is sorted.",
-  changes: [],
-  findings: [],
-  files_changed: ["a.ts"],
-  checks: [{ command: "npm test", result: "passed", detail: "" }],
-  remaining_work: [],
-  harness_problems: [],
-};
+const OPEN = { number: 9, html_url: "https://github.com/org/repo/pull/9", draft: true };
+const refusal = (status) => ({ ok: false, status, text: async () => "GitHub is not well" });
+const answer = (data) => ({ ok: true, status: 200, json: async () => data });
 
-async function publishWithAnswers(statuses) {
-  const { ensureDraftPullRequest, runPublish } = await import("./publish.mjs");
-  const root = makeTemporaryDirectory("publish-retry-");
-  const report = path.join(root, "report.json");
-  const patch = path.join(root, "changes.patch");
-  const output = path.join(root, "output");
-  fs.writeFileSync(report, JSON.stringify(FINISHED_REPORT));
-  fs.writeFileSync(patch, "diff --git a/a.ts b/a.ts\n");
-  fs.writeFileSync(output, "");
+async function openWithAnswers(answers, { draft = true, labels = [] } = {}) {
+  const { ensureDraftPullRequest } = await import("./publish.mjs");
   const requests = [];
-  const fetchImpl = async (_url, { method = "GET" } = {}) => {
-    requests.push(method);
-    if (method === "GET") return { ok: true, json: async () => [] };
-    const status = statuses.shift() ?? 201;
-    const isOpened = status === 201;
-    const text = async () => "GitHub is not well";
-    return {
-      ok: isOpened,
-      status,
-      headers: new Headers(),
-      text,
-      json: async () => ({ number: 9 }),
-    };
-  };
-  const published = runPublish({
-    env: {
-      AD_HOC_OPERATION: "publish",
-      CAPABILITY: "custom",
-      MODE: "draft-pr",
-      AGENT_OUTCOME: "success",
-      PUSHED: "true",
-      FINAL_REPORT: "true",
-      GH_TOKEN: "token",
-      GITHUB_REPOSITORY: "melodic-software/ci-workflows",
-      TARGET_BRANCH: "automation/ad-hoc-custom-9",
-      STRUCTURED_OUTPUT_PATH: report,
-      PATCH_PATH: patch,
-      REPORT_DIR: path.join(root, "report"),
-      GITHUB_OUTPUT: output,
+  const publication = ensureDraftPullRequest({
+    apiUrl: "https://api.github.com",
+    token: "tok",
+    repository: "melodic-software/ci-workflows",
+    title: "fix: sort the list",
+    body: "Checks: passed",
+    headBranch: "automation/ad-hoc-custom-9",
+    baseBranch: "main",
+    draft,
+    labels,
+    fetchImpl: async (url, { method = "GET" } = {}) => {
+      requests.push(`${method} ${new URL(url).pathname.split("/").slice(4).join("/")}`);
+      return answers.shift();
     },
-    openDraftPr: (request) => ensureDraftPullRequest({ ...request, fetchImpl }),
     retryOptions: { sleep: async () => {} },
   });
-  return { published, requests };
+  return { publication, requests };
 }
 
-test("a pull request that GitHub fails to open is tried again, after a new look for an open one", async () => {
-  const { published, requests } = await publishWithAnswers([500, 502]);
-  assert.equal((await published).outputs["pr-number"], "9");
-  assert.deepEqual(requests, ["GET", "POST", "GET", "POST", "GET", "POST"]);
+test("a pull request that GitHub fails to open is tried again after a new look for it", async () => {
+  const { publication, requests } = await openWithAnswers([
+    refusal(502),
+    answer([]),
+    refusal(500),
+    answer([]),
+    answer(OPEN),
+  ]);
+  assert.equal((await publication).number, "9");
+  assert.deepEqual(requests, ["GET pulls", "GET pulls", "POST pulls", "GET pulls", "POST pulls"]);
+});
+
+test("a pull request that GitHub opened in spite of its error is used, and closed when it cannot be held", async () => {
+  const opened = [answer([]), refusal(500), answer([OPEN])];
+  const used = await openWithAnswers([...opened]);
+  assert.equal((await used.publication).number, "9");
+  assert.deepEqual(used.requests, ["GET pulls", "POST pulls", "GET pulls"]);
+
+  const held = await openWithAnswers([...opened, refusal(503), answer({})], {
+    draft: false,
+    labels: ["needs-human"],
+  });
+  await assert.rejects(held.publication, /Failed to apply label/u);
+  assert.deepEqual(held.requests.slice(3), ["POST issues/9/labels", "PATCH pulls/9"]);
 });
 
 test("a pull request that GitHub refuses is not tried again", async () => {
-  const { published, requests } = await publishWithAnswers([422]);
-  await assert.rejects(published, /Failed to open PR \(HTTP 422\): GitHub is not well/u);
-  assert.deepEqual(requests, ["GET", "POST"]);
+  const { publication, requests } = await openWithAnswers([answer([]), refusal(422)]);
+  await assert.rejects(publication, /Failed to open PR \(HTTP 422\): GitHub is not well/u);
+  assert.deepEqual(requests, ["GET pulls", "POST pulls"]);
 });
 
 function makeLabelFailFetch(status, failRequests) {
