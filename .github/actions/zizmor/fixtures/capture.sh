@@ -89,7 +89,6 @@ capture_host() {
 }
 
 capture_normalize() {
-  # Why: the C library words a failed lookup differently when no DNS server answers.
   sed -E -e 's/localhost:[0-9]+/localhost:PORT/g' \
     -e 's/(failed to lookup address information: )Temporary failure in name resolution$/\1Name or service not known/'
 }

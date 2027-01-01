@@ -121,20 +121,23 @@ run_systemd() {
     record_setup_failure systemd "systemd-analyze is missing, so ${#files[@]} systemd unit file(s) were not checked"
     return 0
   fi
-  local file output unit_name escaped_unit
+  local file output status unit_name escaped_unit
   local missing_here=': (Command .+ is not executable: No such file or directory|service .+ not loaded, socket cannot be started\.)$'
+  local any_unit='\.(service|socket|timer|target|mount|automount|swap|path|slice|scope|device)([^[:alnum:]]|$)'
   for file in "${files[@]}"; do
     [[ -f "$file" ]] || continue
-    output="$(LC_ALL=C systemd-analyze verify --man=no --recursive-errors=no "$file" 2>&1)" && continue
-    if [[ -z "$output" ]]; then
-      output="systemd-analyze rejects $file"
-    else
-      unit_name="${file##*/}"
-      escaped_unit="$(printf '%s' "$unit_name" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
-      escaped_unit="${escaped_unit//@\\./@[^/[:space:]]*\\.}"
-      output="$(grep -E "(^|[/[:space:]'\"\`])${escaped_unit}([:[:space:]'\"\`]|$)" <<<"$output")" || continue
-      output="$(grep -Ev "$missing_here" <<<"$output")" || continue
+    status=0
+    output="$(LC_ALL=C systemd-analyze verify --man=no --recursive-errors=no "$file" 2>&1)" || status=$?
+    ((status != 0)) || continue
+    if ! grep -Eq "$any_unit" <<<"$output"; then
+      record_setup_failure systemd "systemd-analyze judged no unit (exit $status), so the systemd unit files were not checked: ${output:-no message}"
+      return 0
     fi
+    unit_name="${file##*/}"
+    escaped_unit="$(printf '%s' "$unit_name" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
+    escaped_unit="${escaped_unit//@\\./@[^/[:space:]]*\\.}"
+    output="$(grep -E "(^|[/[:space:]'\"\`])${escaped_unit}([:[:space:]'\"\`]|$)" <<<"$output")" || continue
+    output="$(grep -Ev "$missing_here" <<<"$output")" || continue
     record_finding systemd "$output
 Fix: correct the setting or section that systemd-analyze names in $file. Not a fix: removing the setting when the unit needs it, or renaming the file." "$file"
   done

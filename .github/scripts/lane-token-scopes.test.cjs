@@ -22,6 +22,10 @@ const ACCEPTED_READS = new Map([
     "imports shared artifact helper whose artifact reads are gated on explicit artifact inputs",
   ],
   [
+    "ad-hoc-agent.yml: resolve-ad-hoc / Stage the issues and pull requests that the task names: ad-hoc:stage-named-issues needs actions: read",
+    "imports the shared comment reader, whose module also looks up workflow runs for other operations",
+  ],
+  [
     `maintenance-sync-upstream-prompts.yml: sync / Open or update the sync pull request: publish-sync-pr uses unrecognized token '\${{ steps.app-token.outputs.token }}'`,
     "dedicated plugin-release App token minted for opening and updating upstream prompt sync PRs",
   ],
@@ -154,8 +158,8 @@ for (const [label, job, expected] of [
       steps: [
         {
           name: "Assess",
-          uses: "$/.github/actions/run-automation-script",
-          with: { "github-token": JOB_TOKEN, script: "red-main:assess" },
+          uses: "$/.github/actions/run-github-operation",
+          with: { "github-token": JOB_TOKEN, operation: "red-main:assess" },
         },
       ],
     },
@@ -210,8 +214,8 @@ for (const [label, job, expected] of [
       steps: [
         {
           name: "Publish",
-          uses: "$/.github/actions/run-automation-script",
-          with: { "github-token": JOB_TOKEN, script: "unblock:publish-update" },
+          uses: "$/.github/actions/run-github-operation",
+          with: { "github-token": JOB_TOKEN, operation: "unblock:publish-update" },
         },
       ],
     },

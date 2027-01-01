@@ -64,7 +64,6 @@ runs:
         RAW_FILE: ${{ runner.temp }}/pr-raw.tsv
         PAYLOAD_FILE: ${{ runner.temp }}/dependabot-tier-payload.json
       with:
-        runner: bash
         script: stage-workflow-payload:dependabot-tier-payload
 
     - name: Classify Dependabot tier
@@ -85,7 +84,6 @@ runs:
         CONTEXT_DIR: ${{ runner.temp }}/pr-context
         PARTITIONS_OUT_DIR: ${{ runner.temp }}/pr-partitions
       with:
-        runner: bash
         script: stage-workflow-payload:security-coverage
 
     - name: Upload PR context artifact

@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet, parseOsvJsonFindings } from "#automation-core/checks";
@@ -12,6 +11,7 @@ import { assumeAlreadyPresent, warn } from "./baseline.mjs";
 import { stageBaseSnapshots } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
 import { resolvePinnedTool } from "./pinned-tool.mjs";
+import { withTemporaryFolder } from "./temporary-folders.mjs";
 
 export const OSV_SCANNER = { binary: "osv-scanner", version: osvPin.version };
 
@@ -45,12 +45,9 @@ function assertAllReadable(unreadable) {
 }
 
 function runOsvScanner(cwd, env, binary) {
-  const outFile = path.join(
-    os.tmpdir(),
-    `sa-osv-${String(process.pid)}-${String(process.hrtime.bigint())}.json`,
-  );
-  let unreadable = [];
-  try {
+  return withTemporaryFolder("osv", (reportDir) => {
+    const outFile = path.join(reportDir, "report.json");
+    let unreadable = [];
     const findings = runScanner({
       tool: "osv-scanner",
       command: [binary, "scan", "source", "--format=json", `--output-file=${outFile}`, "-r", "."],
@@ -67,9 +64,7 @@ function runOsvScanner(cwd, env, binary) {
       },
     });
     return { findings, unreadable };
-  } finally {
-    fs.rmSync(outFile, { force: true });
-  }
+  });
 }
 
 function scanBaseOsv({ rootDir, env, snapshot }, osvBinary, changedLocks) {

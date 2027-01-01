@@ -12,14 +12,11 @@ const { jobs } = parseWorkflow(
 );
 const load = (file) => import(pathToFileURL(path.join(__dirname, file)).href);
 const dispatch = async (operation, runtime) =>
-  (await load("../actions/run-automation-script/dispatch.mjs")).dispatchAutomationScript(
-    operation,
-    {
-      context: { repo: { owner: "acme", repo: "demo" } },
-      env: { SELECTED_ISSUE: "7" },
-      ...runtime,
-    },
-  );
+  (await load("../actions/run-github-operation/dispatch.mjs")).dispatchAutomationScript(operation, {
+    context: { repo: { owner: "acme", repo: "demo" } },
+    env: { SELECTED_ISSUE: "7" },
+    ...runtime,
+  });
 
 const APP = "melodic-automation-lanes[bot]";
 const assigned = (assignee, assigner) => ({
@@ -140,7 +137,7 @@ test("the selection ends by setting the status with its one token, which cannot 
   const mint = steps.find(({ id }) => id === "mint");
   const [start, revoke] = steps.slice(-2);
   assert.equal(mint.with.activity, "open-pr");
-  assert.equal(start.with.script, "work:start-issue");
+  assert.equal(start.with.operation, "work:start-issue");
   assert.equal(start["continue-on-error"], true);
   assert.match(start.with["github-token"], /steps\.mint\.outputs\.token/u);
   assert.match(revoke.with.token, /steps\.mint\.outputs\.token/u);
@@ -172,10 +169,10 @@ test("only a cancelled run with a chosen issue and no pull request returns the i
 
 test("the return step sets Todo and leaves labels, comments and assignees alone", async () => {
   const step = jobs["return-cancelled-work"].steps.find(
-    ({ with: inputs }) => inputs?.script === "work:return-cancelled-issue",
+    ({ with: inputs }) => inputs?.operation === "work:return-cancelled-issue",
   );
   const fake = fakeGithub({ issue: { assignees: [{ login: "ours" }] } });
   fake.github.rest = {};
-  await dispatch(step.with.script, fake);
+  await dispatch(step.with.operation, fake);
   assert.deepEqual(fake.writes, [["status", "Todo"]]);
 });

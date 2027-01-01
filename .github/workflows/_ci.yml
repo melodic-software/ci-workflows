@@ -104,6 +104,7 @@ jobs:
               .github/actions/zizmor/**
               .github/actions/_shared/download-verified.sh
               .github/actions/_shared/install-release.sh
+              .github/actions/_shared/shell-files.sh
               .github/actions/_shared/workflow-command.*
               .github/actions/download-standards/**
               .github/workflows/_pr-test-contracts.yml
@@ -121,6 +122,8 @@ jobs:
               .github/scripts/with-test-git-settings.sh
               .github/scripts/write-unusable-git-settings.sh
               **/*.lua
+            zizmor-config:
+              .github/zizmor*.y*ml
             actionlint-pin:
               .github/actions/actionlint/action.yml
               .github/scripts/verify-actionlint-attestation.sh

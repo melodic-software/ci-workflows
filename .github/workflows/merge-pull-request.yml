@@ -46,8 +46,8 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      auto-merge-status: ${{ steps.reconcile.outputs.status || steps.mint.outputs.skip-status || steps.broker.outputs.skip-status || steps.gate.outputs.skip-status || 'skipped' }}
-      auto-merge-reason: ${{ steps.reconcile.outputs.reason || steps.mint.outputs.skip-reason || steps.broker.outputs.skip-reason || steps.gate.outputs.skip-reason || '' }}
+      auto-merge-status: ${{ steps.reconcile.outputs.status || steps.mint.outputs.skip-status || steps.broker.outputs.skip-status || steps.lanes-off.outputs.skip-status || 'skipped' }}
+      auto-merge-reason: ${{ steps.reconcile.outputs.reason || steps.mint.outputs.skip-reason || steps.broker.outputs.skip-reason || steps.lanes-off.outputs.skip-reason || '' }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}
     steps:
       - name: Set up Node
@@ -77,15 +77,24 @@ jobs:
 
       - name: Check automation kill switches
         id: gate
-        uses: $/.github/actions/check-merge-kill-switch
+        uses: $/.github/actions/check-kill-switch
         with:
           org-enabled: ${{ vars.AUTOMATION_LANES_ENABLED }}
           repo-enabled: ${{ vars.AUTOMATION_LANES_REPO_ENABLED }}
-          pr-number: ${{ inputs.pr-number }}
+
+      - name: Report disabled automation lanes
+        id: lanes-off
+        if: ${{ steps.gate.outputs.proceed != 'true' }}
+        shell: bash
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+        run: |
+          printf 'skip-status=skipped-automation-off\nskip-reason=automation-lanes-disabled\n' >>"$GITHUB_OUTPUT"
+          printf "#### Auto-Merge: PR #%s\n\n- Status: \`skipped-automation-off\` (\`automation-lanes-disabled\`)\n" "$PR_NUMBER" >>"$GITHUB_STEP_SUMMARY"
 
       - name: Check merge token broker configuration
         id: broker
-        if: ${{ steps.gate.outputs.enabled == 'true' && (steps.opts.outputs.broker-url == '' || steps.opts.outputs.broker-audience == '') }}
+        if: ${{ steps.gate.outputs.proceed == 'true' && (steps.opts.outputs.broker-url == '' || steps.opts.outputs.broker-audience == '') }}
         uses: $/.github/actions/report-missing-merge-broker
         with:
           pr-number: ${{ inputs.pr-number }}
@@ -94,7 +103,7 @@ jobs:
 
       - name: Mint OIDC merge token
         id: mint
-        if: ${{ steps.gate.outputs.enabled == 'true' && steps.broker.outputs.skip-status == '' }}
+        if: ${{ steps.gate.outputs.proceed == 'true' && steps.broker.outputs.skip-status == '' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ steps.opts.outputs.broker-url }}
@@ -104,7 +113,7 @@ jobs:
           allow-kill-switch-skip: "true"
 
       - name: Report a missing base branch
-        if: ${{ steps.gate.outputs.enabled == 'true' && steps.broker.outputs.skip-status == '' && steps.mint.outputs.skip-status != 'skipped-kill-switch' && !(steps.opts.outputs.base-ref || github.event.pull_request.base.ref) }}
+        if: ${{ steps.gate.outputs.proceed == 'true' && steps.broker.outputs.skip-status == '' && steps.mint.outputs.skip-status != 'skipped-kill-switch' && !(steps.opts.outputs.base-ref || github.event.pull_request.base.ref) }}
         shell: bash
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
@@ -114,7 +123,7 @@ jobs:
 
       - name: Reconcile auto-merge state
         id: reconcile
-        if: ${{ steps.gate.outputs.enabled == 'true' && steps.broker.outputs.skip-status == '' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        if: ${{ steps.gate.outputs.proceed == 'true' && steps.broker.outputs.skip-status == '' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/reconcile-auto-merge
         with:
           token: ${{ steps.mint.outputs.token || github.token }}
@@ -126,7 +135,7 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
         with:
-          task-result: ${{ contains(format(',{0},{1},{2},', steps.gate.outcome, steps.mint.outcome, steps.reconcile.outcome), ',failure,') && 'failure' || (contains(',,skipped,', format(',{0},', steps.reconcile.outputs.status)) && 'skipped' || 'success') }}
+          task-result: ${{ contains(format(',{0},{1},{2},{3},', steps.gate.outcome, steps.lanes-off.outcome, steps.mint.outcome, steps.reconcile.outcome), ',failure,') && 'failure' || (contains(',,skipped,', format(',{0},', steps.reconcile.outputs.status)) && 'skipped' || 'success') }}
           options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"merge-pull-request","task-name":"reconcile-merge","stage":"merge","capability":"pull-request-merging","entity-kind":"pr","entity-id":{0},"parent-traceparent":{1},"verify-hold":{2},"artifact-name":{3},"file-stem":{4},"include-rollup":"true","retention-days":"7"}}', toJSON(inputs.pr-number), toJSON(steps.trace.outputs.traceparent), toJSON(steps.opts.outputs.verify-hold), toJSON(format('automation-otel-merge-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt)), toJSON(format('merge-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt))) }}
 
       - name: Revoke merge lane token

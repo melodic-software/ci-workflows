@@ -12,6 +12,9 @@ const commitLink = (repositoryUrl, sha) =>
 
 const issueTitle = (tag) => `Fix the canary that holds back the ${tag} tag`;
 
+const issueGoal = ({ tag, branch }) =>
+  `\`${tag}\` is on the newest commit of \`${branch}\` that passes the canary, so that its users get the latest fixes.`;
+
 const issueMarker = (tag) => `stable-tag-canary: ${tag}`;
 
 const failureMarker = ({ sha, runId, runAttempt }) =>
@@ -93,6 +96,7 @@ function renderDecision(assessment) {
 
 module.exports = {
   SANDBOX_REPOSITORY,
+  issueGoal,
   issueMarker,
   issueTitle,
   issueWording,

@@ -106,6 +106,16 @@ test("a rate limit event without a reset time keeps the earlier one", () => {
   assert.equal(parseAgentStream(stdout).resetsAt, "2025-12-13T20:00:00.000Z");
 });
 
+test("a refusal without a reset time never takes over the time of another limit", () => {
+  const stdout = [
+    { rateLimitType: "five_hour", status: "allowed", resetsAt: 1765656000 },
+    { rateLimitType: "seven_day", status: "rejected" },
+  ]
+    .map((info) => JSON.stringify({ type: "rate_limit_event", rate_limit_info: info }))
+    .join("\n");
+  assert.equal(parseAgentStream(stdout).resetsAt, null);
+});
+
 test("the harness environment allowlist holds no provider credential key", () => {
   assert.deepEqual(
     SAFE_BASE_ENV_KEYS.filter((key) => STRIPPED_PROVIDER_ENV_KEYS.includes(key)),

@@ -1,5 +1,7 @@
 "use strict";
 
+const { renderIssueBody } = require("#automation-core/presentation");
+
 const { watch } = require("../report-api-budget/api-budget.cjs");
 
 const MAX_TITLE = 256;
@@ -61,12 +63,13 @@ function sanitizeBodyMarkdown(text) {
   return String(text ?? "").replace(/^#(\d+)\b/gmu, "Issue #$1");
 }
 
-function buildIssueBody(rawBody, title, runUrl, marker, wording) {
-  const sanitized = sanitizeBodyMarkdown(rawBody).trim();
-  const hasH2 = /^\s*##\s+/mu.test(sanitized);
-  const content = hasH2 ? sanitized : `## Summary\n\n${sanitized || sanitizeBodyMarkdown(title)}`;
-  const heading = /^\s*##\s+Evidence\b/imu.test(sanitized) ? "" : "## Evidence\n\n";
-  return `${content}\n\n${heading}${wording.run}: ${runUrl}\n\n${wording.closes}\n\n${marker}`;
+function buildIssueBody({ goal, title, rawBody, marker }, runUrl, wording) {
+  const body = renderIssueBody({
+    goal: goal || `The check behind "${title}" has nothing to report any more.`,
+    text: sanitizeBodyMarkdown(rawBody),
+    source: `${wording.run}: ${runUrl}\n\n${wording.closes}`,
+  });
+  return `${body}\n\n${marker}`;
 }
 
 function readFlag(env, variable, name, fallback = "") {
@@ -91,13 +94,14 @@ function readRequest(env) {
     failed: readFlag(env, "FAILED", "failed"),
     markerOnly: readFlag(env, "MARKER_ONLY", "MARKER_ONLY", "false"),
     labels: labelsOf(input(env, "LABELS")),
+    goal: input(env, "ISSUE_GOAL"),
     rawBody: input(env, "BODY"),
   };
 }
 
 async function recordFailure({ github, repo, issue, request, runUrl, wording }) {
-  const { title, marker, markerOnly, labels, rawBody } = request;
-  const body = buildIssueBody(rawBody, title, runUrl, marker, wording);
+  const { title, markerOnly, labels, rawBody } = request;
+  const body = buildIssueBody(request, runUrl, wording);
   if (!issue) {
     const created = await github.rest.issues.create({
       ...repo,

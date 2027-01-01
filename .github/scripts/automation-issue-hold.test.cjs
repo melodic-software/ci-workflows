@@ -376,7 +376,8 @@ test("the workflow exempts only an issue that a person named", () => {
     fs.readFileSync(path.join(__dirname, "../workflows/implement-work-item.yml"), "utf8"),
   );
   const [fetch, context] = ["work:fetch-queue", "work:stage-context"].map(
-    (script) => jobs["select-work-slot"].steps.find((step) => step.with?.script === script).env,
+    (operation) =>
+      jobs["select-work-slot"].steps.find((step) => step.with?.operation === operation).env,
   );
   assert.equal(fetch.IS_MANUAL_DISPATCH, `\${{ github.event_name == 'workflow_dispatch' }}`);
   assert.equal(

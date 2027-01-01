@@ -41,10 +41,10 @@ const RECORDS = {
   knip: { files: JS_TS_PATTERN, judges: "repository", job: "repo-code" },
   "ast-grep": {
     files:
-      /\.(?:[cm]?[jt]s|[jt]sx|pyi?|go|cs|sh|bash)$|(?:^|\/)\.github\/(?:workflows\/[^/]+|actions\/(?:.+\/)?action)\.ya?ml$/u,
+      /\.(?:[cm]?[jt]s|[jt]sx|pyi?|go|cs|sh|bash|lua)$|(?:^|\/)\.github\/(?:workflows\/[^/]+|actions\/(?:.+\/)?action)\.ya?ml$/u,
     judges: "files",
     job: "repo-code",
-    concurrencyDomains: ["js-ts", "python", "go", "csharp", "shell", "yaml"],
+    concurrencyDomains: ["js-ts", "python", "go", "csharp", "shell", "lua", "yaml"],
   },
   ty: { files: /\.pyi?$/u, judges: "files", job: "repo-code", needsUv: "always" },
   hadolint: {

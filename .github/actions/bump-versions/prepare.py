@@ -73,15 +73,22 @@ class PrepareContext:
 
 
 def run_hooks(
-    policy: dict[str, Any], ready: list[tuple[dict[str, Any], dict[str, Any], Any]]
+    policy: dict[str, Any],
+    ready: list[tuple[dict[str, Any], dict[str, Any], Any]],
+    now: dt.datetime,
 ) -> None:
-    """Run the policy's afterBump commands; each reads the bump from VERSION_BUMP_READY."""
+    """Run the policy's afterBump commands, which read the bump from VERSION_BUMP_*."""
+    if not policy.get("afterBump"):
+        return
     payload = [
         {"name": row["tool"], "version": row["target"], "tool": tool}
         for row, tool, _ in ready
     ]
-    env = {"VERSION_BUMP_READY": json.dumps(payload)}
-    for argv in policy.get("afterBump", []):
+    env = {
+        "VERSION_BUMP_READY": json.dumps(payload),
+        "VERSION_BUMP_DEPENDENCIES_BEFORE": policy_mod.dependencies_before(policy, now),
+    }
+    for argv in policy["afterBump"]:
         runtime.run(argv, env=env)
 
 
@@ -90,16 +97,14 @@ def changed_paths() -> list[str]:
     return runtime.run(["git", "diff", "--name-only", "-z"]).split("\0")[:-1]
 
 
-def apply_bump(
-    bump: dict[str, Any], ready: list[Ready], out: Path, policy: dict[str, Any]
-) -> None:
+def apply_bump(bump: dict[str, Any], ready: list[Ready], run: PrepareContext) -> None:
     """Rewrite every ready pin of one bump, run the hooks and capture the changed files."""
     try:
         for _, _, edits in ready:
             pins.rewrite(edits)
-        run_hooks(policy, ready)
+        run_hooks(run.policy, ready, run.now)
         paths = changed_paths()
-        dest = out / "bumps" / bump["name"] / "files"
+        dest = run.out / "bumps" / bump["name"] / "files"
         dest.mkdir(parents=True, exist_ok=True)
         for i, p in enumerate(paths):
             shutil.copyfile(p, dest / str(i))
@@ -117,7 +122,7 @@ def finish_bump(bump: dict[str, Any], ready: list[Ready], run: PrepareContext) -
         bump["outcome"] = "dry-run"
     else:
         try:
-            apply_bump(bump, ready, run.out, run.policy)
+            apply_bump(bump, ready, run)
             bump["outcome"] = "prepared"
         except TOOL_ERRORS as exc:
             bump["outcome"], bump["detail"] = "failed", failure_text(exc)

@@ -1,4 +1,3 @@
-import { toolsForLanguages } from "./agent-tools.ts";
 import { DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING } from "./defaults-routing.ts";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "./extension-stage-parsers.ts";
 import { DEFAULT_POLICY_CASCADE_CONFIG } from "./policy-cascade-parsers.ts";
@@ -28,7 +27,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     harnessRunners: {},
   },
   setup: { installPlaywright: true },
-  checks: { languages: ["typescript"], tools: toolsForLanguages(["typescript"]), customChecks: [] },
+  checks: { languages: ["typescript"], customChecks: [] },
   execution: {
     defaultHarness: "claude-code",
     harnesses: ["claude-code"],

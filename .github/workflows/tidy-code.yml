@@ -80,7 +80,6 @@ jobs:
       timeout-minutes: ${{ steps.config.outputs.timeout-minutes }}
       model-level: ${{ steps.config.outputs.model-level }}
       prompt-file: ${{ steps.config.outputs.prompt }}
-      check-tools: ${{ steps.config.outputs.check-tools }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
@@ -147,7 +146,7 @@ jobs:
       - name: Collect periodic tidying targets and open PR state
         id: prepare
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           BASE_BRANCH: ${{ inputs.base-branch }}
           HAS_READ_TOKEN: ${{ steps.mint.outputs.token != '' }}
@@ -161,7 +160,7 @@ jobs:
           PLAN_PAYLOAD_FILE: ${{ runner.temp }}/tidy-plan-input.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: tidy:prepare-context
+          operation: tidy:prepare-context
 
       - name: Plan periodic tidying targets and run advisory clone sensor
         id: plan
@@ -211,7 +210,7 @@ jobs:
   push-tidying:
     name: Push Tidying
     needs: [select-tidy-targets, tidy-code]
-    if: ${{ always() && !cancelled() && needs.select-tidy-targets.outputs.can-publish == 'true' && needs.tidy-code.outputs.patch-artifact != '' }}
+    if: ${{ always() && !cancelled() && needs.select-tidy-targets.outputs.can-publish == 'true' && (needs.tidy-code.outputs.patch-artifact != '' || needs.tidy-code.outputs.patch-rejected-reason != '') }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -221,9 +220,17 @@ jobs:
     outputs:
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
       branch: ${{ steps.push.outputs.branch }}
-      rejected-reason: ${{ steps.push.outputs.rejected-reason }}
+      rejected-reason: ${{ steps.push.outputs.rejected-reason || needs.tidy-code.outputs.patch-rejected-reason }}
       skip-status: ${{ steps.mint.outputs.skip-status }}
     steps:
+      - name: Stop when the change was not stored
+        if: ${{ needs.tidy-code.outputs.patch-rejected-reason != '' }}
+        env:
+          REJECTED_REASON: ${{ needs.tidy-code.outputs.patch-rejected-reason }}
+        run: |
+          echo "::error::Nothing was pushed: $REJECTED_REASON"
+          exit 1
+
       - name: Check out target revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -331,7 +338,7 @@ jobs:
       - name: Publish tidying PR and sticky comment
         id: publish
         if: ${{ (needs.push-tidying.result == 'success' || needs.push-tidying.result == 'skipped' || needs.push-tidying.outputs.rejected-reason != '') && needs.push-tidying.outputs.skip-status != 'skipped-kill-switch' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           PUSHED: ${{ needs.push-tidying.outputs.pushed || 'false' }}
           HAS_WRITE_TOKEN: ${{ steps.mint.outputs.token != '' }}
@@ -346,7 +353,7 @@ jobs:
           WATERMARKS_FILE: ${{ runner.temp }}/tidy-watermarks.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: tidy:publish-result
+          operation: tidy:publish-result
 
       - name: Upload tidying watermarks artifact
         if: ${{ !cancelled() && steps.publish.outputs.watermarks-path != '' }}

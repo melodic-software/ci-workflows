@@ -50,6 +50,8 @@ export interface McpServerConfig {
   readonly args?: readonly string[] | undefined;
   readonly url?: string | undefined;
   readonly envSecretRefs?: readonly string[] | undefined;
+  /** Hosted servers only. A value may name a secret of `envSecretRefs` as `${NAME}`. */
+  readonly headers?: Readonly<Record<string, string>> | undefined;
   readonly allowedStages?: readonly string[] | undefined;
 }
 
@@ -78,7 +80,6 @@ export interface ArchitectureScanningConfig {
 
 export interface ChecksConfig {
   readonly languages: readonly string[];
-  readonly tools: readonly string[];
   readonly staticAnalysis?: StaticAnalysisChecksConfig | undefined;
   readonly runChecks?: RunChecksConfig | undefined;
   readonly codeql?: CodeqlChecksConfig | undefined;

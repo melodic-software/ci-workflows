@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import path from "node:path";
 
 import {
   BASE_BRANCH_REVIEW_EVENTS,
@@ -22,11 +23,76 @@ import {
   hasCleanBaseHistory,
   hasReviewWorkflowOfBase,
 } from "./review-base-trust.mjs";
+import { readJsonObject } from "./stage-policy-input.mjs";
 
 const MAX_CANDIDATE_RUNS = 5;
+const MAX_READ_AHEAD_RUNS = 3;
 export const SHA_RE = /^[0-9a-f]{40}$/u;
 
-async function readCandidateRun(run, params) {
+function startRead(read) {
+  const answer = (async () => read())();
+  answer.catch(() => {});
+  return answer;
+}
+
+function createEvidenceReader({ github, repo }, candidates) {
+  const lists = new Map();
+  const startList = (run) => {
+    if (!lists.has(run.id)) {
+      const query = { ...repo, run_id: run.id, per_page: GITHUB_MAX_PAGE_SIZE };
+      lists.set(
+        run.id,
+        startRead(() => github.rest.actions.listWorkflowRunArtifacts(query)),
+      );
+    }
+    return lists.get(run.id);
+  };
+  const startChecks = (run, needsResolveCheck) =>
+    startRead(() =>
+      github.rest.checks.listForRef({
+        ...repo,
+        ref: run.head_sha,
+        ...(needsResolveCheck ? { check_name: RESOLVE_CONTEXT_CHECK_NAME, filter: "all" } : {}),
+        per_page: GITHUB_MAX_PAGE_SIZE,
+      }),
+    );
+  const startJobs = (run) =>
+    startRead(() =>
+      github.rest.actions.listJobsForWorkflowRunAttempt({
+        ...repo,
+        run_id: run.id,
+        attempt_number: run.run_attempt,
+        per_page: GITHUB_MAX_PAGE_SIZE,
+      }),
+    );
+
+  return async (run, params) => {
+    const isFirst = lists.size === 0;
+    const needsResolveCheck = (artifacts) =>
+      needsResolveContextCheck({ ...params, run, artifacts });
+    const list = startList(run);
+    const expected = needsResolveCheck([]);
+    const early = isFirst ? { checks: startChecks(run, expected), jobs: startJobs(run) } : null;
+
+    const artifacts = (await list)?.data?.artifacts || [];
+    const needed = needsResolveCheck(artifacts);
+    const isExpected = early !== null && needed === expected;
+    if (isExpected) {
+      candidates.slice(candidates.indexOf(run) + 1, MAX_READ_AHEAD_RUNS).forEach(startList);
+    }
+    const [checksRes, jobsRes] = await Promise.all([
+      isExpected ? early.checks : startChecks(run, needed),
+      early?.jobs ?? startJobs(run),
+    ]);
+    return {
+      artifacts,
+      checkRuns: checksRes?.data?.check_runs || [],
+      attemptJobs: jobsRes?.data?.jobs || [],
+    };
+  };
+}
+
+async function readCandidateRun(run, params, readEvidence) {
   const { github, repo, baseRef, core } = params;
   if (!hasReviewWorkflowOfBase({ ...params, run })) {
     core.info?.(
@@ -34,34 +100,7 @@ async function readCandidateRun(run, params) {
     );
     return null;
   }
-  const artifactsRes = await github.rest.actions.listWorkflowRunArtifacts({
-    ...repo,
-    run_id: run.id,
-    per_page: GITHUB_MAX_PAGE_SIZE,
-  });
-  const artifacts = artifactsRes?.data?.artifacts || [];
-  const needsResolveCheck = needsResolveContextCheck({ ...params, run, artifacts });
-  const [checksRes, jobsRes] = await Promise.all([
-    github.rest.checks.listForRef({
-      ...repo,
-      ref: run.head_sha,
-      ...(needsResolveCheck ? { check_name: RESOLVE_CONTEXT_CHECK_NAME, filter: "all" } : {}),
-      per_page: GITHUB_MAX_PAGE_SIZE,
-    }),
-    github.rest.actions.listJobsForWorkflowRunAttempt({
-      ...repo,
-      run_id: run.id,
-      attempt_number: run.run_attempt,
-      per_page: GITHUB_MAX_PAGE_SIZE,
-    }),
-  ]);
-  const verified = verifyPriorReviewRun({
-    ...params,
-    run,
-    checkRuns: checksRes?.data?.check_runs || [],
-    attemptJobs: jobsRes?.data?.jobs || [],
-    artifacts,
-  });
+  const verified = verifyPriorReviewRun({ ...params, run, ...(await readEvidence(run, params)) });
   if (!verified.valid || !verified.artifactId) {
     core.info?.(`Ignored review run ${run.id}: ${verified.reason}`);
     return null;
@@ -165,12 +204,12 @@ async function loadVerifiedPriorState(params, baseCheck) {
     return null;
   }
   const candidates = await listCandidateRuns({ ...params, headRef: baseCheck.headRef });
+  const readEvidence = createEvidenceReader(params, candidates);
   for (const run of candidates) {
     const baseRun = run.event === BASE_BRANCH_REVIEW_EVENTS.WORKFLOW_RUN;
-    const candidate = await readCandidateRun(run, {
-      ...params,
-      baseSha: baseRun && baseCheck.tip ? baseCheck.tip : params.baseSha,
-    });
+    const baseSha = baseRun && baseCheck.tip ? baseCheck.tip : params.baseSha;
+    const trust = { baseSha, baseTag: baseCheck.baseTag };
+    const candidate = await readCandidateRun(run, { ...params, ...trust }, readEvidence);
     if (candidate?.state) return candidate.state;
     if (candidate?.policyChanged) return null;
   }
@@ -210,6 +249,12 @@ async function tryLoadPriorState(params) {
   return { state, releasable };
 }
 
+function readStagedHeadRef(env) {
+  if (!env.RUNNER_TEMP) return "";
+  const meta = readJsonObject(path.join(env.RUNNER_TEMP, "pr-meta.json"));
+  return typeof meta?.headRef === "string" ? meta.headRef : "";
+}
+
 export async function loadStateOfAncestorReview(params) {
   const { github, context, core, env, inputs, cwd, gitEnv } = params;
   const { state, releasable } = await tryLoadPriorState({
@@ -217,6 +262,7 @@ export async function loadStateOfAncestorReview(params) {
     github,
     repo: context.repo,
     headRef: String(env.GITHUB_HEAD_REF || "").trim(),
+    stagedHeadRef: readStagedHeadRef(env),
     currentRunId: Number(env.GITHUB_RUN_ID || "0"),
     workflowsRepository: resolveWorkflowsRepository(env),
     cwd,

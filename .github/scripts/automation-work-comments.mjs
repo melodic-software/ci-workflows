@@ -195,22 +195,53 @@ export function selectWorkContextComments(rawComments, corePkg, trustedList) {
     }
   }
   if (lastRejection) eligible.push(lastRejection);
+  return boundContextComments(eligible, corePkg);
+}
 
-  const selected = corePkg.selectWorkItemComments(
-    eligible
-      .map((comment, index) => ({
-        id: String(index),
-        authorLogin: comment.author,
-        authorTrusted: true,
-        createdAt: comment.created_at,
-        body: comment.body,
-      }))
-      .reverse(),
+export function selectPullContextComments(rawComments, corePkg, trustedList) {
+  const trusted = selectReporterContextComments(rawComments, null, corePkg, trustedList).filter(
+    ({ body }) => corePkg.sanitizeBoundedWorkItemComment(body ?? "") !== "",
   );
-  return {
-    comments: selected
-      .map(({ id, sanitizedBody }) => ({ ...eligible[Number(id)], body: sanitizedBody }))
-      .reverse(),
-    omittedCount: eligible.length - selected.length,
-  };
+  const eligible = trusted.map((comment) => {
+    const association = comment.authorAssociation ?? comment.author_association;
+    const standing = {
+      author_association: String(association ?? "").toUpperCase(),
+      trust_kind: trustKindOf(readActor(comment.author ?? comment.user), association, trustedList),
+    };
+    return { ...toContextComment(comment, standing, comment.body), ...comment.place };
+  });
+  return boundContextComments(eligible, corePkg);
+}
+
+const openingIdsOf = (comments) => new Set(comments.map((comment) => comment.in_reply_to_id));
+
+export function removeOpeningsWithoutReplies(shown, eligible) {
+  const answered = openingIdsOf(eligible);
+  const stillAnswered = openingIdsOf(shown);
+  return shown.filter(({ id }) => !answered.has(id) || stillAnswered.has(id));
+}
+
+function boundContextComments(eligible, corePkg) {
+  const newestFirstAfterOpening = new Set(
+    eligible.toReversed().flatMap((comment) => {
+      const opening = eligible.find(({ id }) => id === comment.in_reply_to_id);
+      return opening ? [opening, comment] : [comment];
+    }),
+  );
+  const selected = corePkg.selectWorkItemComments(
+    [...newestFirstAfterOpening].map((comment) => ({
+      id: String(eligible.indexOf(comment)),
+      authorLogin: comment.author,
+      authorTrusted: true,
+      createdAt: comment.created_at,
+      body: comment.body,
+    })),
+  );
+  const comments = removeOpeningsWithoutReplies(
+    selected
+      .toSorted((a, b) => Number(a.id) - Number(b.id))
+      .map(({ id, sanitizedBody }) => ({ ...eligible[Number(id)], body: sanitizedBody })),
+    eligible,
+  );
+  return { comments, omittedCount: eligible.length - comments.length };
 }

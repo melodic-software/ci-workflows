@@ -1,1 +1,1 @@
-# Why: other repositories list this one as a Lefthook remote for its files only. If they named no config, Lefthook would run the hooks of this repository there: https://lefthook.dev/configuration/configs/
+# Default of configs: https://lefthook.dev/configuration/configs/

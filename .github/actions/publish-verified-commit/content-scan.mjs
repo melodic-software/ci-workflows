@@ -10,11 +10,11 @@ const UNREAD_FILE_FIX =
 
 function describeMissingScanner({ cwd, standardsDir }) {
   if (!standardsDir || !fs.existsSync(path.join(standardsDir, STANDARDS_CONTENT_SCAN))) {
-    return `the standards rules (${STANDARDS_CONTENT_SCAN}) are missing. Fix: make the "Download standards" step of publish-verified-commit deliver them.`;
+    return `the standards rules (${STANDARDS_CONTENT_SCAN}) are missing. Fix: make the step of this job that downloads the standards deliver them.`;
   }
   const gitleaks = spawnSync("gitleaks", ["version"], { cwd, stdio: "ignore" });
   if (gitleaks.status !== 0) {
-    return 'gitleaks does not run. Fix: make the "Install gitleaks" step of publish-verified-commit put it on PATH.';
+    return "gitleaks does not run. Fix: make the step of this job that installs it put it on PATH.";
   }
   return "";
 }
