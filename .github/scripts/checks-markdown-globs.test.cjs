@@ -132,7 +132,6 @@ const REPO_CODE_PARALLEL_CHECKS = [
   "lychee_offline",
   "markdown",
   "tsc",
-  "pyright",
   "shfmt",
   "psscriptanalyzer",
 ];

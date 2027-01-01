@@ -61,7 +61,6 @@ export interface RunChecksConfig extends StaticAnalysisToolSwitches, StaticAnaly
   readonly policyRatchetsMode?: StaticAnalysisMode | undefined;
   readonly biomeIncludePlugins?: boolean | undefined;
   readonly tsc?: boolean | undefined;
-  readonly pyright?: boolean | undefined;
   readonly shfmt?: boolean | undefined;
   readonly psscriptanalyzer?: boolean | undefined;
   readonly dotnetFormat?: boolean | undefined;

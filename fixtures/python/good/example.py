@@ -1,4 +1,4 @@
-"""Clean Python input for the Ruff and Pyright action contract fixtures."""
+"""Clean Python input for the Ruff action contract fixture."""
 
 from pathlib import Path
 
