@@ -156,6 +156,10 @@ test("file-dead-links update-rollup.sh names the fix and what is not a fix, with
       },
     );
     const issue = fs.readFileSync(calls, "utf8");
+    assert.match(
+      issue,
+      /rollup -->\n\n## Goal\n\nEvery link in this repository leads to a live source/u,
+    );
     assert.match(issue, /`https:\/\/example\.com\/gone`, status 404: `a\.md` line 3/u);
     assert.match(issue, /^Fix: .*live source.*\.lycheeignore.* Not a fix: .*closing this issue/mu);
     assert.equal(issue.includes("(https://example.com/demotion)"), demotionUrl !== "");
@@ -338,6 +342,12 @@ test("file-recurring-issues files due items and skips covered or future rows", a
   assert.equal(byId.get("audit-a")?.outcome, "filed");
   assert.equal(byId.get("audit-a")?.issue, 42);
   assert.equal(byId.get("audit-b")?.outcome, "not-due");
+  const { body } = calls.find(({ method }) => method === "POST");
+  assert.match(
+    body.body,
+    /^## Goal\n\nThe recurring check "Audit A" .+2026-12-01.+\n\n## Context\n\n/u,
+  );
+  assert.match(body.body, /^<!-- recurring-schedule id=audit-a -->$/mu);
 });
 
 test("file-recurring-issues supports per-row, schedule-level, and workflow-input digest mode with zero GitHub API calls", async () => {

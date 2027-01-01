@@ -57,6 +57,7 @@ test("the second run opens the issue, and the runs around it change nothing", as
   await report(3);
   assert.deepEqual(writes, [["create", "Fix the harness problem with GUIDE.md"]]);
   const [{ body }] = issues;
+  assert.match(body, /^## Goal\n\nNo agent run has the problem with `GUIDE\.md` any more/u);
   for (const text of ["`code-review`", "`GUIDE.md`", PROBLEM.summary, "/runs/1\n", "/runs/2"]) {
     assert.ok(body.includes(text), text);
   }

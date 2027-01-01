@@ -342,7 +342,7 @@ test("an exclusion that leaves out nothing is reported", (t) => {
   assert.match(output, /^found=true\n/u);
   assert.match(output, /^- `dead-suppressions-exclude` entry `gone\/\*\*`$/mu);
   assert.match(output, /^- `dead-suppressions-exclude` entry `clean\.sh`$/mu);
-  assert.match(output, /^Remove each listed entry\. .*\n\nNot a fix: /mu);
+  assert.match(output, /^Fix: remove each listed entry\. .*\n\nNot a fix: /mu);
   assert.doesNotMatch(output, /These suppressions hide no finding/u);
 });
 

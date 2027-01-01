@@ -58,35 +58,8 @@ if [[ "$state" == "closed" && "$reason" == "not_planned" ]]; then
   exit 0
 fi
 
-render_body() {
-  local keep_n="$1"
-  local more_n=$((MORE + count - keep_n))
-  jq -r --arg marker "$MARKER" --arg run "$RUN_URL" --arg demote "$DEMOTION_PATH" \
-    --argjson keep "$keep_n" --argjson more "$more_n" '
-    "\($marker)\n\n"
-    + "## Summary\n\n"
-    + "The weekly online link check found these links dead in \($run). Each run rewrites this list.\n\n"
-    + ([.[:$keep][] | "- [ ] `\(.url)`, status \(.status // "none"): "
-        + ([.locations[:5][] | "`\(.path)`" + (if .line then " line \(.line)" else "" end)] | join(", "))
-        + (((.more_locations // 0) + ((.locations | length) - 5 | if . < 0 then 0 else . end)) as $k
-           | if $k > 0 then ", +\($k) more locations" else "" end)]
-       | join("\n"))
-    + (if $more > 0 then "\n- +\($more) more, see the run." else "" end)
-    + "\n\n## Context\n\nThe status is the code alone: the text the server sent is left out, since it is written outside the org and intake reads this body.\n\n"
-    + "Fix: point each listed place at a live source that holds the same fact, or remove the pointer. A page that is alive but refuses the checker gets an exact-URL `.lycheeignore` entry under a reason comment of at most 2 lines ending in a URL that records the dated evidence. Not a fix: ignoring a page that is gone or more than the exact URL, or closing this issue while a listed link is dead.\n\n"
-    + (if ($demote | length) > 0 then
-        "When no live source is left, follow [the demotion path when a pointer later dies](\($demote)): demote the pointer to a stamped record or an archived-snapshot citation; never re-expand it into a copy.\n\n"
-      else "" end)
-    + "## Acceptance criteria\n\n- [ ] Every URL listed above is removed, replaced with a live target, or, when its page is alive, ignored via `.lycheeignore` with dated evidence, so the weekly link check reports zero dead links.\n"
-  ' <<<"$LINKS"
-}
-
-keep="$count"
-body="$(render_body "$keep")"
-while ((${#body} > 60000 && keep > 0)); do
-  keep=$((keep - 1))
-  body="$(render_body "$keep")"
-done
+body="$(LINKS="$LINKS" MORE="$MORE" MARKER="$MARKER" RUN_URL="$RUN_URL" DEMOTION_PATH="$DEMOTION_PATH" \
+  node "$(dirname "${BASH_SOURCE[0]}")/render-rollup.mjs")"
 
 if [[ -z "$number" ]]; then
   number="$(gh api -X POST "repos/$GITHUB_REPOSITORY/issues" -f type=Task \
