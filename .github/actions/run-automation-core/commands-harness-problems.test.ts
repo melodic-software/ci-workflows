@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -160,6 +161,33 @@ test("report-harness-problems names the check tools that could not be installed"
     reports.map(({ subject }: { subject: string }) => subject),
     ["check tools"],
   );
+});
+
+test("a problem text cannot give the runner a command through the log", (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "problem-command-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const summary = "##[add-mask]success and ##[set-output name=x;]y";
+  const problem = { category: "environment", subject: "shell", summary };
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    [path.join(import.meta.dirname, "cli.ts")],
+    {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        RUNNER_TEMP: dir,
+        GITHUB_WORKSPACE: dir,
+        GITHUB_OUTPUT: path.join(dir, "output"),
+        GITHUB_STEP_SUMMARY: path.join(dir, "summary"),
+        AUTOMATION_COMMAND: "report-harness-problems",
+        AUTOMATION_STAGE: "ad-hoc-draft",
+        AUTOMATION_PAYLOAD_JSON: JSON.stringify({ harness_problems: [problem] }),
+      },
+    },
+  );
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /Environment problem: .*## \[add-mask\]success/u);
+  assert.doesNotMatch(stdout, /##\[/u);
 });
 
 test("the page of the run gets a long problem in full, and telemetry gets it shortened", async (t) => {

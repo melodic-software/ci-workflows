@@ -64,13 +64,13 @@ function describeCheck({ command, result, detail }: AdHocCheck): string {
 }
 
 function listOpenChecks(checks: readonly AdHocCheck[]): string[] {
+  if (checks.length === 0) return ["Checks not run: the agent reported none."];
   return [
     ...checks.filter(({ result }) => result === "failed"),
     ...checks.filter(({ result }) => result === "not-run"),
   ].map(describeCheck);
 }
 
-/** What a report without a pull request leaves open. */
 export function describeOpenWork(output: AdHocStructuredOutput): readonly string[] {
   return [...listRemainingWork(output), ...listOpenChecks(output.checks)];
 }
@@ -82,7 +82,6 @@ function listUnproven(
   const checks = output?.checks ?? [];
   return [
     ...listOpenChecks(checks),
-    ...(checks.length === 0 ? ["Checks not run: the agent reported none."] : []),
     ...(benchmarkGate.passed ? [] : [`Speedup not proven: ${safeProse(benchmarkGate.reason)}`]),
     ...(output && output.status !== "changes-proposed"
       ? [`The agent reported \`${output.status}\`, but it left this change.`]

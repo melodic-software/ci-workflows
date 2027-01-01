@@ -1,21 +1,19 @@
 import { isAdHocPrMode } from "./ad-hoc-context.ts";
 import { describeOpenWork } from "./ad-hoc-gaps.ts";
+import { READ_LOGS } from "./ad-hoc-outcome.ts";
 import { safeCodeSpan, safeProse } from "./ad-hoc-prose.ts";
 import type { AdHocResultJson } from "./ad-hoc-result.ts";
 
 export interface AdHocRunSummaryInput {
   readonly outcome: string;
   readonly mode: string;
-  /** Reason of a refusal or of a stop, in the words of the code that decided it. */
   readonly reason: string;
   readonly result: (AdHocResultJson & { readonly branch?: string; readonly title?: string }) | null;
   readonly pullRequest: { readonly number: string; readonly url: string } | null;
   readonly isPushed: boolean;
   readonly reportUrl: string;
   readonly environmentProblems: readonly string[];
-  /** Markdown that `renderAdHocReportMarkdown` wrote, so its agent text is already safe. */
-  readonly reportMarkdown: string;
-  /** Markdown with the commands that recover the patch, or empty. */
+  readonly safeReportMarkdown: string;
   readonly recoveryMarkdown: string;
 }
 
@@ -24,7 +22,6 @@ export const OPEN_PULL_REQUEST: Readonly<Record<string, string>> = {
   "changes-unverified": "but something is left to check or to do",
   "changes-unfinished": "but the agent stopped before it was done",
 };
-const READ_LOG = "Read the log of the job that failed, then start the run again.";
 
 const linkTo = (label: string, url: string): string => (url ? `[${label}](${url})` : label);
 
@@ -40,17 +37,22 @@ function describeReport({ mode, result }: AdHocRunSummaryInput): string {
     return `The agent proposes a change, but mode \`${safeCodeSpan(mode)}\` opens no pull request.`;
   }
   if (status === "clean") {
-    return "The agent found nothing to change, but not every check passed.";
+    return result?.output?.checks.length === 0
+      ? "The agent found nothing to change, but it reported no check."
+      : "The agent found nothing to change, but not every check passed.";
   }
   return findings === 0
     ? `The agent wrote a report and ${ending}.`
     : `The agent reported ${countFindings(findings)} and ${ending}.`;
 }
 
-function describeSkip({ result, isPushed }: AdHocRunSummaryInput): string {
-  if (result?.output?.status === "skipped") return "The agent skipped the task.";
-  return isPushed
-    ? `The change is on the branch \`${safeCodeSpan(result?.branch ?? "")}\`, but no pull request is open.`
+function describeSkip({ result, isPushed, recoveryMarkdown }: AdHocRunSummaryInput): string {
+  if (isPushed) {
+    return `The change is on the branch \`${safeCodeSpan(result?.branch ?? "")}\`, but no pull request is open.`;
+  }
+  const hasChange = recoveryMarkdown !== "";
+  return result?.output?.status === "skipped" && !hasChange
+    ? "The agent skipped the task."
     : "The change of the agent was not published.";
 }
 
@@ -97,7 +99,7 @@ function listOpenPoints(input: AdHocRunSummaryInput): readonly string[] {
         : []),
     ];
   }
-  const nextStep = result?.publishNextStep || (outcome === "failed" ? READ_LOG : "");
+  const nextStep = result?.publishNextStep || (outcome === "failed" ? READ_LOGS : "");
   return [
     ...(reason ? [`Reason: ${safeProse(reason)}`] : []),
     ...(result?.output ? describeOpenWork(result.output) : []),
@@ -123,6 +125,6 @@ export function renderAdHocRunSummary(input: AdHocRunSummaryInput): string {
     ...renderList("Open points", listOpenPoints(input)),
     ...renderList("Environment problems", input.environmentProblems.map(safeProse)),
     ...renderDetails("Recover the change of the agent", input.recoveryMarkdown),
-    ...renderDetails("Full report", input.reportMarkdown),
+    ...renderDetails("Full report", input.safeReportMarkdown),
   ].join("\n\n");
 }

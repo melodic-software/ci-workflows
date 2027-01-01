@@ -710,6 +710,7 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, and opt
     "switch-enabled": "true",
     "trigger-trusted": "true",
   });
+  assert.equal(evalSwitches({ GATE_PROCEED: "false", GATE_REASON: "bot-actor" }).proceed, "false");
   assert.deepEqual(evalSwitches({ REPO_ON: "" }), {
     proceed: "false",
     reason: "automation-lanes-disabled",

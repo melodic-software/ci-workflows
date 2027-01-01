@@ -122,3 +122,10 @@ runs:
         retention-days: 3
         if-no-files-found: error
         overwrite: false
+
+    - name: Log how to recover the patch
+      if: ${{ inputs.patch-artifact-path != '' }}
+      shell: bash
+      env:
+        PATCH_ARTIFACT: ${{ inputs.patch-artifact-name }}
+      run: node "$GITHUB_ACTION_PATH/log-patch-recovery.mjs"

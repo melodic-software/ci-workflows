@@ -132,7 +132,7 @@ export async function runReportOutcome({ env = process.env } = {}) {
       isPushed,
       reportUrl: published["report-url"] ?? "",
       environmentProblems,
-      reportMarkdown: markdown,
+      safeReportMarkdown: markdown,
       recoveryMarkdown: buildPatchRecoverySteps({
         repository: env.GITHUB_REPOSITORY,
         runId: env.GITHUB_RUN_ID,

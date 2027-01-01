@@ -162,6 +162,11 @@ for (const [name, run, expected] of [
     `The agent found nothing to change, but not every check passed. ${REPORT_LINK}.`,
   ],
   [
+    "a clean verification without a check",
+    { mode: "verify", report: { ...NO_CHANGE, status: "clean", checks: [] }, hasPatch: false },
+    `The agent found nothing to change, but it reported no check. ${REPORT_LINK}.`,
+  ],
+  [
     "a draft run that only reports findings",
     {
       report: { ...NO_CHANGE, status: "findings-reported", findings: [FINDING, FINDING] },
@@ -173,6 +178,11 @@ for (const [name, run, expected] of [
     "a skipped task",
     { report: { ...NO_CHANGE, status: "skipped" }, hasPatch: false },
     `The agent skipped the task. ${REPORT_LINK}.`,
+  ],
+  [
+    "a skipped task that left a change",
+    { report: { ...NO_CHANGE, status: "skipped" }, isPushed: false },
+    `The change of the agent was not published. ${REPORT_LINK}.`,
   ],
   [
     "a pushed change without a pull request",
@@ -259,6 +269,12 @@ test("only a page of a run that pushed nothing offers the stored patch", async (
   for (const run of [{}, { hasPatch: false, report: { ...NO_CHANGE, status: "clean" } }]) {
     assert.doesNotMatch((await showRun(run)).page, /Recover the change/u);
   }
+});
+
+test("a page without a reported check says so in its open points", async () => {
+  const report = { ...NO_CHANGE, status: "clean", checks: [] };
+  const { page } = await showRun({ mode: "verify", report, hasPatch: false });
+  assert.match(page, /### Open points\n\n- Checks not run: the agent reported none\./u);
 });
 
 test("an error text of GitHub cannot break the page", async () => {

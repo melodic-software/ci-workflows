@@ -54,7 +54,7 @@ case "$reason" in
     fix="Set the variables \`AUTOMATION_LANES_ENABLED\` and \`AUTOMATION_LANES_REPO_ENABLED\` to \`true\`."
     ;;
   switch-disabled) fix="Set the variable \`$SWITCH_NAME\` to the value that permits this workflow." ;;
-  untrusted-*) fix="Start the run as a person whom the trigger policy trusts." ;;
+  untrusted-* | bot-actor) fix="Start the run as a person whom the trigger policy trusts." ;;
   *) fix="Read the log of the step that checks the trigger." ;;
 esac
 
