@@ -106,7 +106,6 @@ jobs:
             ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY != '' && vars.PLUGIN_RELEASE_APP_CLIENT_ID
             || secrets.STANDARDS_SYNC_APP_PRIVATE_KEY != '' && secrets.STANDARDS_SYNC_APP_CLIENT_ID
             || (secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY == '' && secrets.STANDARDS_SYNC_APP_PRIVATE_KEY == '' && 'Iv23liB36cN0ipXYShXh' || '') }}
-          # Why: without a key the action signs in with the OIDC token of the job, which is how the melodic-ai App signs in.
           private-key: ${{ secrets.PLUGIN_RELEASE_APP_PRIVATE_KEY || secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}

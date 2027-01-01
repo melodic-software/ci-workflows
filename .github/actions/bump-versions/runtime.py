@@ -21,7 +21,6 @@ CURL_OPTIONS = [
 ]
 UNDATED = dt.datetime.max.replace(tzinfo=dt.UTC)
 GITHUB_COMMITTER = "noreply@github.com"
-# Why: with these two, any command could request the OIDC token that signs in as the App; only the token step may.
 OIDC_REQUEST_VARIABLES = {
     "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
     "ACTIONS_ID_TOKEN_REQUEST_URL",
