@@ -96,6 +96,12 @@ const DRAFTS: readonly [string, Partial<EvaluateAdHocResultInput>, string, strin
     "Checks: passed\n\n## Not finished\n\n- Left to do: The test of the empty key.",
   ],
   [
+    "a file that the scan did not read",
+    { omission: "image_1.bin (1048578 bytes) is over 1048576 bytes and not text." },
+    "changes-unverified",
+    "Checks: passed\n\n## Not finished\n\n- Not published: image_1.bin (1048578 bytes) is over 1048576 bytes and not text.",
+  ],
+  [
     "the limit of turns and a report",
     { ...TURN_LIMIT, rawOutput: { ...REPORT, remaining_work: ["The test of the empty key."] } },
     "changes-unfinished",
@@ -185,6 +191,11 @@ for (const [name, input, reason] of [
     }
   });
 }
+
+test("mode pr names the file that is missing from a change that it does not publish", () => {
+  const result = evaluate("pr", { omission: "image.bin (1048578 bytes) is over 1048576 bytes" });
+  assert.match(result.publishBlockedReason, /missing: image\.bin \(1048578 bytes\)/u);
+});
 
 test("a change whose branch was not pushed gets no pull request", () => {
   for (const mode of ["draft-pr", "pr"] as const) {

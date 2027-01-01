@@ -358,7 +358,7 @@ jobs:
 
       - name: Mint OIDC branch push token
         id: mint
-        if: ${{ steps.evaluate.outputs.should-publish == 'true' }}
+        if: ${{ steps.evaluate.outputs.should-publish == 'true' && (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.run-ad-hoc-agent.outputs.patch-rejected-reason == '') }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ needs.resolve-ad-hoc.outputs.broker-url }}
@@ -450,7 +450,7 @@ jobs:
           PUSHED: ${{ needs.push-ad-hoc-draft.outputs.pushed || 'false' }}
           VALIDATED_PR_TITLE: ${{ needs.push-ad-hoc-draft.outputs.pr-title }}
           PUSH_RESULT: ${{ needs.push-ad-hoc-draft.result }}
-          PUSH_REJECTED_REASON: ${{ needs.run-ad-hoc-agent.outputs.patch-rejected-reason || needs.push-ad-hoc-draft.outputs.rejected-reason }}
+          PUSH_REJECTED_REASON: ${{ needs.push-ad-hoc-draft.outputs.rejected-reason || needs.push-ad-hoc-draft.result != 'failure' && needs.run-ad-hoc-agent.outputs.patch-rejected-reason || '' }}
           MINT_SKIP_STATUS: ${{ steps.mint.outputs.skip-status }}
           TARGET_BRANCH: ${{ needs.push-ad-hoc-draft.outputs.branch || needs.resolve-ad-hoc.outputs.target-branch }}
           BASE_BRANCH: ${{ needs.resolve-ad-hoc.outputs.base-branch }}

@@ -93,9 +93,13 @@ export function findGaps(
   stop: AgentStop,
   output: AdHocStructuredOutput | null,
   benchmarkGate: BenchmarkGateEvaluation,
+  omission = "",
 ): AdHocGaps {
   return {
-    unfinished: listUnfinished(stop, output),
+    unfinished: [
+      ...listUnfinished(stop, output),
+      ...(omission ? [`Not published: ${safeProse(omission)}`] : []),
+    ],
     unproven: listUnproven(output, benchmarkGate),
   };
 }
