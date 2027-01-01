@@ -244,7 +244,7 @@ test("on merge_group every aggregated lane and ci-status run in full", () => {
     ...mergeGroupContext,
     needs: {
       ci: { result: "success" },
-      "detect-changes": { outputs: { "run-url": "", results: relevant, skipped: "" } },
+      "detect-changes": { outputs: { results: relevant, skipped: "" } },
     },
   };
   const gated = [];

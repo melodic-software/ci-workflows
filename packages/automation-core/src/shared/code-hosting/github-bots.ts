@@ -129,7 +129,6 @@ export function isTrustedAutomationBotLogin(
 }
 
 export interface TrustedBotCommentOptions {
-  readonly requireBotType?: boolean;
   readonly extraBaseLogins?: readonly string[];
 }
 
@@ -149,8 +148,7 @@ export function isTrustedAutomationBotComment(
         ? { login: record.user.login, type: record.user.type }
         : null;
   if (!actor) return false;
-  const requireBotType = options.requireBotType ?? true;
-  if (requireBotType && actor.type !== "Bot") return false;
+  if (actor.type !== "Bot") return false;
   return isTrustedAutomationBotLogin(actor.login, options.extraBaseLogins);
 }
 

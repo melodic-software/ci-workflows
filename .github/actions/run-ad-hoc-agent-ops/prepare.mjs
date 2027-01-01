@@ -13,8 +13,7 @@ import {
   prepareAdHocContext,
 } from "#automation-core/capabilities/ad-hoc";
 import { buildGithubApiHeaders } from "#automation-core/code-hosting";
-import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
-import workflowCommands from "#scripts/workflow-commands";
+import { writeGithubOutputs } from "#automation-core/runtime";
 
 import { hasTrustedArtifactProvenance } from "../../scripts/automation-work-ops.mjs";
 import { resolveClosesIssue } from "./closes-issue.mjs";
@@ -26,7 +25,6 @@ import { checkPrAdmission } from "./pull-request-admission.mjs";
 const MAX_PR_PAGES = 20;
 const PR_PAGE_SIZE = 100;
 const AD_HOC_USER_AGENT = "melodic-ci-workflows-ad-hoc-agent";
-const REFUSAL_TITLE = "Ad-hoc run refused";
 const PR_COUNT_REMEDY =
   "Fix: verify repository access and pull-requests: read. Not a fix: raising the PR limits.";
 
@@ -201,12 +199,8 @@ export function downloadIssueArtifactText({
   }
 }
 
-async function refuseRun(preliminary, skipReason, env) {
+function refuseRun(preliminary, skipReason, env) {
   const ctx = preliminary.context;
-  process.stdout.write(
-    `::notice title=${REFUSAL_TITLE}::${workflowCommands.escapeData(skipReason)}\n`,
-  );
-  await writeStepSummary(`## ${REFUSAL_TITLE}\n\n${skipReason}`, env.GITHUB_STEP_SUMMARY ?? "");
   const outputs = {
     "should-run": "false",
     "can-publish": "false",

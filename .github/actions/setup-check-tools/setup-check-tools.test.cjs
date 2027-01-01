@@ -426,6 +426,7 @@ test("a shallow checkout gets the history back to the merge base with the base b
     });
     assert.equal(fetched.status, 0, fetched.stderr);
     assert.equal(git(checkout, "merge-base", "HEAD", "origin/HEAD"), mergeBase);
+    assert.equal(git(checkout, "show", `${mergeBase}:a.txt`), "1");
     assert.equal(git(checkout, "rev-parse", "--abbrev-ref", "origin/HEAD"), `origin/${branch}`);
     assert.equal(git(checkout, "rev-parse", "HEAD"), head);
   }

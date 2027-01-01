@@ -242,6 +242,12 @@ test("no message repeats a value from a place where a secret can be pasted", () 
     server({ envSecretRefs: pasted }),
     server({ envSecretRefs: [pasted] }),
     server({ envSecretRefs: [pasted, pasted] }),
+    server({ headers: { A: pasted } }),
+    server({ transport: "http", headers: pasted }),
+    server({ transport: "http", headers: { [`A: ${pasted}`]: "x" } }),
+    server({ transport: "http", headers: { A: [pasted] } }),
+    server({ transport: "http", headers: { A: `${pasted}\n` } }),
+    server({ transport: "http", headers: { A: `\${${pasted}}` } }),
   ]) {
     const messages = messagesOf({ schemaVersion: 1, ...config });
     assert.notDeepEqual(messages, []);

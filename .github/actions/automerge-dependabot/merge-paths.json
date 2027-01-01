@@ -55,7 +55,6 @@
         ".github/actions/_review-verdict/**",
         ".github/actions/automerge-dependabot*/**",
         ".github/actions/check-kill-switch/**",
-        ".github/actions/check-merge-kill-switch/**",
         ".github/actions/check-trusted-trigger/**",
         ".github/actions/collect-pr-review-context/**",
         ".github/actions/collect-review-standards/**",

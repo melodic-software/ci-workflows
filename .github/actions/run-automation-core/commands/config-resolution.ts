@@ -223,6 +223,7 @@ export function buildResolvedConfigOutputs(params: {
   return {
     "result-json": JSON.stringify(params.config),
     "stage-enabled": String(params.enabled),
+    "kill-switch": params.killSwitch ?? "",
     "stage-mode": params.effectiveMode,
     provider: params.providerMeta.id,
     harness: params.harness,

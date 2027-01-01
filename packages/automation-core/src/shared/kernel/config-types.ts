@@ -50,6 +50,8 @@ export interface McpServerConfig {
   readonly args?: readonly string[] | undefined;
   readonly url?: string | undefined;
   readonly envSecretRefs?: readonly string[] | undefined;
+  /** Hosted servers only. A value may name a secret of `envSecretRefs` as `${NAME}`. */
+  readonly headers?: Readonly<Record<string, string>> | undefined;
   readonly allowedStages?: readonly string[] | undefined;
 }
 

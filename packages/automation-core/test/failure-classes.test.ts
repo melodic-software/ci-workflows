@@ -206,6 +206,13 @@ test("a review that changed the workspace gives no passing document", async () =
   assert.equal(outcome.structuredOutput, undefined);
 });
 
+test("a refused document never hides a change that breaks the policy", async () => {
+  const events = [...REFUSED, { type: "result", subtype: "success", num_turns: 2 }];
+  const { runResult } = await runLeg("code-review", events, 0, { changesWorkspace: true });
+  assert.equal(runResult.failureClass, "policy-denied");
+  assert.equal(runResult.stopReason, "policy-blocked");
+});
+
 test("only the last result's problems are recorded", async () => {
   const report = await runLeg("code-review", [SESSION_LIMIT, CRASHED], 1);
   assert.deepEqual(report.outcome.harnessProblems, ["boom"]);

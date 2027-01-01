@@ -72,7 +72,7 @@ function exportPatchWithLog(root, repo, baseSha) {
       ...process.env,
       STAGE: "work",
       LEG_ID: "primary",
-      RUN_ATTEMPT: "1",
+      GITHUB_RUN_ATTEMPT: "1",
       BASE_SHA: baseSha,
       RUNNER_TEMP: root,
       GITHUB_OUTPUT: output,
