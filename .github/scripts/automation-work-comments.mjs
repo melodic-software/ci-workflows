@@ -214,21 +214,25 @@ export function selectPullContextComments(rawComments, corePkg, trustedList) {
 }
 
 function boundContextComments(eligible, corePkg) {
+  const newestFirstAfterOpening = new Set(
+    eligible.toReversed().flatMap((comment) => {
+      const opening = eligible.find(({ id }) => id === comment.in_reply_to_id);
+      return opening ? [opening, comment] : [comment];
+    }),
+  );
   const selected = corePkg.selectWorkItemComments(
-    eligible
-      .map((comment, index) => ({
-        id: String(index),
-        authorLogin: comment.author,
-        authorTrusted: true,
-        createdAt: comment.created_at,
-        body: comment.body,
-      }))
-      .reverse(),
+    [...newestFirstAfterOpening].map((comment) => ({
+      id: String(eligible.indexOf(comment)),
+      authorLogin: comment.author,
+      authorTrusted: true,
+      createdAt: comment.created_at,
+      body: comment.body,
+    })),
   );
   return {
     comments: selected
-      .map(({ id, sanitizedBody }) => ({ ...eligible[Number(id)], body: sanitizedBody }))
-      .reverse(),
+      .toSorted((a, b) => Number(a.id) - Number(b.id))
+      .map(({ id, sanitizedBody }) => ({ ...eligible[Number(id)], body: sanitizedBody })),
     omittedCount: eligible.length - selected.length,
   };
 }
