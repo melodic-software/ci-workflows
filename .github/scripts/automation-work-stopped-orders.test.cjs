@@ -154,16 +154,6 @@ test("an order that is being built is not stopped, whatever changed on the issue
   assert.equal(endsRed(await queue(ordered(sized("large")), options, SWEEP)), true);
 });
 
-test("the next step names the status field of the repository", async () => {
-  const { SKIP_REASONS } = await import("#automation-core/work-tracking");
-  const { buildStoppedOrderComment } = await import(
-    "../actions/publish-work-result/work-status.mjs"
-  );
-  const code = "missing-ready-status";
-  const body = buildStoppedOrderComment({ code, ...SKIP_REASONS[code], statusField: "Sta`ge" });
-  assert.match(body, /Set `Sta ge` to `agent-ready`/u);
-});
-
 test("a person's comment with the marker does not silence the report", async () => {
   const body = "<!-- automation-work-stopped reason=size-exceeds-cap -->";
   const options = { posted: [] };
@@ -259,16 +249,13 @@ test("every reason has a kind, and every stopped reason a next step in its comme
       rest: { issues: { createComment: async ({ body }) => posted.push(body) } },
     };
     const context = { repo: { owner: "acme", repo: "demo" }, runId: 1 };
-    const statusField = "Stage";
     const stoppedOrders = [];
-    const policyConfig = { statusField };
-    const order = { github, context, stoppedOrders, claimedIds: new Set(), policyConfig };
+    const order = { github, context, stoppedOrders, claimedIds: new Set() };
     await skipOrder(order, 7, code);
     const isStopped = kind === "stopped";
     assert.deepEqual(stoppedOrders, isStopped ? [`#7 (${code})`] : [], code);
     assert.equal(posted.length, isStopped ? 1 : 0, code);
     if (!isStopped) continue;
-    const shownStep = nextStep.replace("{status-field}", statusField);
-    assert.ok(posted[0].includes(why) && posted[0].includes(shownStep), code);
+    assert.ok(posted[0].includes(why) && posted[0].includes(nextStep), code);
   }
 });

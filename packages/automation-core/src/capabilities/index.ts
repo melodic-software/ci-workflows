@@ -154,7 +154,6 @@ export {
 } from "./repository-checks/index.ts";
 export * from "./research/index.ts";
 export * from "./telemetry-analysis/index.ts";
-export * from "./work-admission/index.ts";
 export * from "./work-implementation/index.ts";
 export {
   buildTriageInvestigationHandoffPayload,

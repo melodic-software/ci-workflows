@@ -264,7 +264,7 @@ test("attempt-1 max-turns with a pushed WIP checkpoint cools down for continuati
   const { evaluateWorkEligibility } = await import(
     path.join(
       repoRoot,
-      "packages/automation-core/src/capabilities/work-admission/work-eligibility.ts",
+      "packages/automation-core/src/capabilities/work-implementation/work-eligibility.ts",
     )
   );
   const postedComment = posted.find((body) => body.includes("automation-work-failure"));
@@ -294,14 +294,8 @@ test("attempt-1 max-turns with a pushed WIP checkpoint cools down for continuati
     "",
   );
   const admitted = evaluateWorkEligibility(
-    {
-      workItemId: "7",
-      state: "open",
-      workStatus: "agent-ready",
-      size: "small",
-      latestFailure: parsedMarker,
-    },
-    { policy: { enabled: true, maxFailureAttempts: 3 }, nowMs: nextAfterMs + 1000 },
+    { workItemId: "7", state: "open", size: "small", latestFailure: parsedMarker },
+    { maxFailureAttempts: 3, nowMs: nextAfterMs + 1000 },
   );
   assert.equal(admitted.eligible, true, admitted.reason);
 });
