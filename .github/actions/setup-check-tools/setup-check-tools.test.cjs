@@ -65,7 +65,8 @@ function makeRunner(commands) {
     });
   const problems = () => {
     const file = path.join(root, "check-tools-harness-problems.jsonl");
-    return fs.existsSync(file) ? read(file).trim().split("\n").map(JSON.parse) : [];
+    const lines = fs.existsSync(file) ? read(file).split("\n").filter(Boolean) : [];
+    return lines.map((line) => JSON.parse(line));
   };
   const tools = path.join(root, "check-tools");
   const missing = () => {
@@ -220,16 +221,31 @@ test("an installer that never starts is a problem too", () => {
   );
 });
 
+function runInstallerThatReports(missing, exitCode) {
+  const runner = makeRunner({ npm: "#!/bin/sh\n" });
+  const standards = path.join(runner.root, "standards");
+  const installer = path.join(standards, CLOUD, "install-git-hook-tools.sh");
+  fs.mkdirSync(path.dirname(installer), { recursive: true });
+  fs.writeFileSync(installer, `printf '${missing}' >"$1/missing-tools"\nexit ${exitCode}\n`);
+  const result = runner.run("install.sh", ["tools"], { env: { STANDARDS_CHECKOUT: standards } });
+  return { ...runner, ...result, summaries: runner.problems().map(({ summary }) => summary) };
+}
+
 test("an installer that is stopped halfway is a problem, whatever it had reported", () => {
   for (const earlier of ["", "gh\tno network\n"]) {
-    const { root, run, problems } = makeRunner({ npm: FAIL });
-    const standards = path.join(root, "standards");
-    const installer = path.join(standards, CLOUD, "install-git-hook-tools.sh");
-    fs.mkdirSync(path.dirname(installer), { recursive: true });
-    fs.writeFileSync(installer, `printf '${earlier}' >"$1/missing-tools"\nexit 124\n`);
-    run("install.sh", ["tools"], { env: { STANDARDS_CHECKOUT: standards } });
-    assert.match(problems()[0].summary, /the shared check tools/u);
+    assert.match(runInstallerThatReports(earlier, 124).summaries[0], /the shared check tools/u);
   }
+});
+
+test("a tool that has no build for the machine is a notice and no problem, and another missing one stays a problem", () => {
+  const withoutBuild = "selene\tselene has no pinned build for Linux arm64\n";
+  const { stdout, summaries } = runInstallerThatReports(withoutBuild, 1);
+  assert.match(stdout, /^::notice::The agent runs without selene: /mu);
+  assert.doesNotMatch(stdout, /^::warning::/mu);
+  assert.deepEqual(summaries, []);
+  assert.deepEqual(runInstallerThatReports(`${withoutBuild}gh\tno network\n`, 1).summaries, [
+    "The agent ran without: gh",
+  ]);
 });
 
 test("text that a pull request controls cannot give the runner a command", withBwrap, () => {
