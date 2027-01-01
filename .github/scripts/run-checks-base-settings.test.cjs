@@ -210,14 +210,14 @@ test("a path exclusion can be narrowed in one change but not moved or widened", 
 test("Markdown globs can gain files but not lose them", async () => {
   const extra = (globs) => runChecks({ markdownExtraGlobs: globs });
   for (const [base, head, expected] of [
-    ["", "docs/a.tmpl", "**/*.md docs/a.tmpl"],
-    ["docs/a.tmpl", "", "**/*.md docs/a.tmpl"],
-    ["", "!docs/**", "**/*.md"],
-    ["", "#docs/**", "**/*.md"],
-    ["", "{!docs/**,x.md}", "**/*.md"],
-    ["", "--config lax.jsonc", "**/*.md lax.jsonc"],
-    ["!a/** !b/**", "!a/**", "**/*.md !a/**"],
-    ["!a/**", "a/keep.md", "**/*.md a/keep.md"],
+    ["", "docs/a.tmpl", "**/*.md **/*.markdown docs/a.tmpl"],
+    ["docs/a.tmpl", "", "**/*.md **/*.markdown docs/a.tmpl"],
+    ["", "!docs/**", "**/*.md **/*.markdown"],
+    ["", "#docs/**", "**/*.md **/*.markdown"],
+    ["", "{!docs/**,x.md}", "**/*.md **/*.markdown"],
+    ["", "--config lax.jsonc", "**/*.md **/*.markdown lax.jsonc"],
+    ["!a/** !b/**", "!a/**", "**/*.md **/*.markdown !a/**"],
+    ["!a/**", "a/keep.md", "**/*.md **/*.markdown a/keep.md"],
   ]) {
     assert.equal(
       await changedOutput("markdown-globs", extra(base), extra(head)),
@@ -227,7 +227,7 @@ test("Markdown globs can gain files but not lose them", async () => {
   }
   assert.equal(
     await changedOutput("markdown-globs", runChecks({}), runChecks({ markdownGlobs: "docs/*.md" })),
-    "**/*.md docs/*.md",
+    "**/*.md **/*.markdown docs/*.md",
   );
 });
 
