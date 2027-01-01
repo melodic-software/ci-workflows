@@ -122,3 +122,12 @@ runs:
         retention-days: 3
         if-no-files-found: error
         overwrite: false
+
+    - name: Name the commands that recover the patch
+      if: ${{ inputs.patch-artifact-path != '' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        PATCH_ARTIFACT: ${{ inputs.patch-artifact-name }}
+        RETENTION_DAYS: "3"
+      run: node "$GITHUB_ACTION_PATH/summarize-patch.mjs"

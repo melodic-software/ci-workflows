@@ -46,7 +46,7 @@ The last job of [`ad-hoc-agent.yml`](.github/workflows/ad-hoc-agent.yml), `Repor
 | `refused` | The run ended before the agent started. The summary names the reason and the fix. | red; green for a schedule at its limit of open pull requests or with the agent or its provider turned off |
 | `failed` | Nothing was published, or its publication failed. | red |
 
-- Mode `draft-pr` publishes every change, whatever the checks say and also when the agent stopped early or wrote no valid report. Only a patch with a secret, a path of one machine or a forbidden path, or a broken sandbox rule, stops it. The patch is scanned before it is stored; if the scan finds something or cannot run, the patch is not stored either.
+- Mode `draft-pr` publishes every change, whatever the checks say and also when the agent stopped early or wrote no valid report. Only a patch with a secret, a path of one machine or a forbidden path, or a broken sandbox rule, stops it. The patch is scanned before it is stored; if the scan finds something or cannot run, the patch is not stored either. The run summary names the commands that fetch a stored patch and apply it.
 - Mode `pr` opens a pull request only when the task is finished and every check passed.
 
 ## Set up security triage

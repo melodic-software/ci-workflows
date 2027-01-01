@@ -220,11 +220,11 @@ test("publishWork upserts sticky automation-checkpoint:v1 comment with local rep
     assert.match(updated[0].body, /<!-- automation-checkpoint:v1 -->/u);
     assert.match(
       updated[0].body,
-      /gh run download 7777 -n automation-patch-work-implementation-p01-primary-1\.patch/u,
+      /gh run download 7777 -R acme\/demo -n automation-patch-work-implementation-p01-primary-1\.patch/u,
     );
     assert.match(
       updated[0].body,
-      /git apply --stat automation-patch-work-implementation-p01-primary-1\.patch && git apply automation-patch-work-implementation-p01-primary-1\.patch/u,
+      /git apply --stat automation-patch-work-implementation-p01-primary-1\.patch && git apply --3way automation-patch-work-implementation-p01-primary-1\.patch/u,
     );
   }
 

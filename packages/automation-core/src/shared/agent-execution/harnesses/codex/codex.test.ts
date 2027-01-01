@@ -205,8 +205,11 @@ test("codexDriver derives sandbox from allowedEffects, writes hardened config.to
     promptText: "Review only",
   });
   try {
-    // Why: Codex ignores the permission profile when the older sandbox flag is present.
-    assert.equal(readOnlyPrepared.args?.includes("--sandbox"), false);
+    assert.equal(
+      readOnlyPrepared.args?.includes("--sandbox"),
+      false,
+      "Codex ignores the permission profile when the older sandbox flag is present",
+    );
     const configToml = readCodexConfig(readOnlyPrepared);
     assert.match(configToml, /^default_permissions = "automation"$/mu);
     assert.match(configToml, /^extends = ":read-only"$/mu);
