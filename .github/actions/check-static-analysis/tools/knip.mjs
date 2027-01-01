@@ -289,7 +289,9 @@ function findClearedByNamedEntries(judged, own) {
   if (contents.length === 0) return new Set();
   const remaining = new Set([...own.blockingFindings, ...own.advisoryFindings].map(findingKey));
   return new Set(
-    withFilesReplaced(rootDir, contents, () => runKnipInPackages(rootDir, roots, env))
+    withFilesReplaced(rootDir, contents, (copyDir) =>
+      withPackages({ ...judged, rootDir: copyDir }, () => runKnipInPackages(copyDir, roots, env)),
+    )
       .map((item) => findingKey(explain(item)))
       .filter((key) => !remaining.has(key)),
   );
@@ -365,9 +367,7 @@ export function checkKnip(ctx) {
     changedConfig: comparisons
       .filter((comparison) => !incomparable.includes(comparison))
       .flatMap(({ edited }) => edited),
-    readChange: (own) => ({
-      clearedByNamedEntries: withPackages(checked, () => findClearedByNamedEntries(checked, own)),
-    }),
+    readChange: (own) => ({ clearedByNamedEntries: findClearedByNamedEntries(checked, own) }),
   };
   return judgeWithOwnAndBaseConfig(checked, configuration, judge);
 }

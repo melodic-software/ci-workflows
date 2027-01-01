@@ -189,30 +189,38 @@ test("shallow synthetic PR merge commit resolves HEAD^1 when merge-base is absen
   }
 });
 
-test("compareKnipConfig compares with moving refs/remotes/origin/main rather than merge-base", () => {
+test("only a knip configuration that the branch edits is compared, and then with the tip of the base branch", () => {
+  const config = (ignore) => JSON.stringify({ entry: ["src/index.mjs"], ignore });
+  const manifest = (ignore) => JSON.stringify({ name: "a", knip: { ignore } });
   const { dir, git, commitFiles } = openRepo({
-    "package.json": JSON.stringify({ name: "knip-fixture", type: "module" }),
-    "knip.json": JSON.stringify({ entry: ["src/index.mjs"] }),
+    "knip.json": config([]),
+    "package.json": manifest([]),
     "src/index.mjs": "export const ok = 1;\n",
   });
+  const listEdited = () =>
+    compareKnipConfig(dir, createRepoSnapshot(dir, "main")).edited.map(({ name, content }) => [
+      name,
+      JSON.parse(content).knip ?? JSON.parse(content),
+    ]);
   try {
     git("checkout", "-q", "-b", "pr-branch");
     commitFiles({ "src/index.mjs": "export const ok = 2;\n" }, "P1");
 
     git("checkout", "-q", "main");
     const m1 = commitFiles(
-      { "knip.json": JSON.stringify({ entry: ["src/index.mjs"], ignore: ["dist/**"] }) },
+      { "knip.json": config(["dist/**"]), "package.json": manifest(["dist/**"]) },
       "M1",
     );
     git("update-ref", "refs/remotes/origin/main", m1);
 
     git("checkout", "-q", "pr-branch");
-    const snapshot = createRepoSnapshot(dir, "main");
-    assert.equal(snapshot.resolvedBaseRef, "refs/remotes/origin/main");
-    assert.deepEqual(
-      compareKnipConfig(dir, snapshot).edited.map(({ name }) => name),
-      ["knip.json"],
-    );
+    assert.deepEqual(listEdited(), []);
+
+    writeFiles(dir, { "knip.json": config(["src/**"]) });
+    assert.deepEqual(listEdited(), [["knip.json", JSON.parse(config(["dist/**"]))]]);
+
+    writeFiles(dir, { "knip.json": config([]), "package.json": manifest(["src/**"]) });
+    assert.deepEqual(listEdited(), [["the knip field of package.json", { ignore: ["dist/**"] }]]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
