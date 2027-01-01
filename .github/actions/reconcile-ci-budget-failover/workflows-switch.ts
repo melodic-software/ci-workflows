@@ -22,12 +22,10 @@ export interface LiveWorkflowsSwitch {
   readonly workflowsDisabled?: string | undefined;
 }
 
-// Why: GitHub expressions ignore case, so "True" stops the workflows too.
 export function isWorkflowsSwitchOn(value: string | undefined): boolean {
   return value?.toLowerCase() === "true";
 }
 
-// Invariant: only the pause tier owns the switch. It never enters pause while a person has the switch on, so leaving pause may turn it off.
 function resolveWorkflowsSwitch(
   policy: FailoverPolicy,
   live: LiveWorkflowsSwitch,

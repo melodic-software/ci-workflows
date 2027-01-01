@@ -121,7 +121,6 @@ async function checkPull(args, pr) {
   return { number: pr.number, files, mode, commitArgs };
 }
 
-// Why: null means the commit check already reported its own failure.
 async function resolveMode(args, pulls, problems) {
   const checked = [];
   for (const pr of pulls) {

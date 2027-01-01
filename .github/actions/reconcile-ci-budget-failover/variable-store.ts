@@ -161,7 +161,6 @@ export class OrgVariableStore implements VariableStore {
     workflowsSwitch: WorkflowsSwitchChange,
   ): Promise<number> {
     assertSpilloverOnlyPatches(patches);
-    // Why: the switch stops the jobs, so it is on before any role names a GitHub runner again. The tier comes first, because it lets the next run finish an interrupted change.
     if (workflowsSwitch === "turn-on") {
       const { visibility } = await this.#requireOrgVariable(WORKFLOWS_SWITCH_VARIABLE);
       if (visibility !== "private") {
@@ -257,7 +256,6 @@ export class RepoVariableStore implements VariableStore {
     for (const patch of patches) {
       await this.#writeRepoVariable(patch.variable, patch.nextValue);
     }
-    // Why: deleted instead of set to false, because a repository value would override the organization's switch.
     if (workflowsSwitch === "turn-off") {
       await this.#deleteRepoVariable(WORKFLOWS_SWITCH_VARIABLE);
     }

@@ -36,7 +36,6 @@ runs:
         leg="${SOURCE#automation-structured-output-}"
         printf 'name=automation-media-%s\n' "${leg%.json}" >>"$GITHUB_OUTPUT"
 
-    # Why: `pattern` accepts that no artifact matches; `name` would report an error.
     - name: Download the hand-over
       id: download
       if: ${{ steps.handover.outputs.name != '' }}
