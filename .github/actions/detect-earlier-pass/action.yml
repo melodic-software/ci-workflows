@@ -2,7 +2,8 @@ name: Detect Earlier Pass
 description: >-
   Tell a merge queue run whether the pull request already passed the same
   checks on the same files, so that the caller can skip its other jobs. The
-  output stays empty, and everything runs, unless all of this holds: the run is
+  output stays empty, and everything runs, unless all of this holds: the merge
+  queue uses selective CI (`merge-queue-selective-ci`), the run is
   the newest one of the same workflow on the pull request's last commit, a
   trusted actor started it in this repository, it passed at the first attempt
   within `max-age-minutes`, no other run of that commit or of this queue entry
@@ -41,6 +42,13 @@ inputs:
       everything run.
     required: false
     default: melodic-software/standards
+  merge-queue-selective-ci:
+    description: >-
+      Value of `vars.MERGE_QUEUE_SELECTIVE_CI_ENABLED`. Only `true` looks for an
+      earlier run. A pull request run is selective, so it never replaces a merge
+      queue run while the queue runs full CI.
+    required: false
+    default: ""
   github-token:
     description: >-
       Token of the calling job. It needs `actions: read`, `contents: read` and
@@ -58,19 +66,19 @@ runs:
   steps:
     - name: Download the trusted actor list
       id: standards
-      if: ${{ github.event_name == 'merge_group' }}
+      if: ${{ github.event_name == 'merge_group' && inputs.merge-queue-selective-ci == 'true' }}
       continue-on-error: true
       uses: $/.github/actions/download-standards
 
     - name: Ensure Node is available
-      if: ${{ github.event_name == 'merge_group' }}
+      if: ${{ github.event_name == 'merge_group' && inputs.merge-queue-selective-ci == 'true' }}
       continue-on-error: true
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
     - name: Detect the earlier pass
       id: detect
-      if: ${{ !cancelled() && github.event_name == 'merge_group' }}
+      if: ${{ !cancelled() && github.event_name == 'merge_group' && inputs.merge-queue-selective-ci == 'true' }}
       continue-on-error: true
       shell: bash
       env:
