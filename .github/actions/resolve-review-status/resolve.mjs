@@ -23,6 +23,7 @@ import { readAll, SHA_RE } from "../resolve-pr-review-trigger/eligibility.mjs";
 import { hasPassedReview } from "../resolve-pr-review-trigger/passed-review.mjs";
 import { createRequest } from "../resolve-pr-review-trigger/resolve.mjs";
 import { readTrustedAnswers } from "./approval.mjs";
+import { createGraphql, readEarlierStatuses } from "./earlier-reviews.mjs";
 import { findExemption, POLICY } from "./exemption.mjs";
 
 /** @import { TriggerEvent } from "../check-trusted-trigger/types.ts" */
@@ -40,6 +41,7 @@ const NO_PASSING_REVIEW =
 const WAITS_FOR_REVIEW_DECISION = "Waits for a person: see the review";
 const WAITS_FOR_APPROVAL = "Waits for approval";
 const REJECTED = "Review outcome: rejected";
+const EARLIER_HOLD = "earlier commit was held";
 /** @type {Readonly<Record<Exclude<ReportRequest["noReview"], "">, string>>} */
 const NO_REVIEW_REASONS = Object.freeze({
   paused: "workflows are paused",
@@ -124,7 +126,7 @@ function allowUnreviewed(reason, pull, mayAutoMerge = false) {
     : { state: "success", description: describeUnreviewed(reason) };
 }
 
-/** @param {CommitStatus} status */
+/** @param {Pick<CommitStatus, "description">} status */
 const isLabelHold = ({ description }) => description === HELD_BY_LABEL.description;
 
 /** @param {CommitStatus} status */
@@ -136,24 +138,25 @@ const isBlockedByReview = ({ state, description }) =>
 /** @param {CommitStatus} status */
 const isAllowedUnreviewed = ({ description }) => Boolean(description?.startsWith(NOT_REVIEWED));
 
-/** @param {CommitStatus} status */
+/** @param {Pick<CommitStatus, "description">} status */
 const isOutage = ({ description }) =>
   Boolean(description?.includes(NOT_REVIEWED) || description?.startsWith("Waits for quota"));
 
-/** @param {CommitStatus} status */
+/** @param {Pick<CommitStatus, "description">} status */
 const isReviewResult = (status) => !isLabelHold(status) && !isOutage(status);
 
-/** @param {ReportRequest} params @param {Pull} pull @returns {Promise<boolean>} whether the last review of an earlier commit left the decision to a person */
-async function wasHeldBefore(params, pull) {
-  const { request, repository, headSha } = params;
-  /** @type {{ sha: string }[]} */
-  const commits = await readAll(request, `/repos/${repository}/pulls/${pull.number}/commits`);
-  for (const { sha } of commits.toReversed()) {
-    if (sha === headSha) continue;
-    const reviewed = (await readOwnStatuses(params, sha)).find(isReviewResult);
-    if (reviewed) return reviewed.state === "pending" || reviewed.description === REJECTED;
-  }
-  return false;
+/** @param {ReportRequest} params @param {Pull} pull @returns {Promise<"held" | "failed" | "">} what the last review of an earlier commit left open */
+async function readEarlierResult(params, pull) {
+  const { statuses, isComplete } = await readEarlierStatuses({
+    ...params,
+    number: pull.number,
+    context: POLICY.context,
+  });
+  const last = statuses.find(
+    (status) => !isOutage(status) || status.description?.includes(EARLIER_HOLD),
+  );
+  if (!isComplete || last?.state === "PENDING" || last?.description === REJECTED) return "held";
+  return last?.state === "FAILURE" ? "failed" : "";
 }
 
 /** @param {ReportRequest} params @param {Pull} pull @returns {Promise<Verdict | null>} */
@@ -167,10 +170,15 @@ async function decideOutage(params, pull) {
   const verdict = readAiVerdicts(comments, headSha).findLast(({ outcome }) => outcome === WAITING);
   const reason = describeOutage({ resetsAt: earliestReset([{ resetsAt: verdict?.resets_at }]) });
   if (isHeld(pull)) return HELD_BY_LABEL;
-  const isHeldEarlier = !params.needsApproval && (await wasHeldBefore(params, pull));
-  if (!params.needsApproval && !isHeldEarlier) return allowUnreviewed(reason, pull);
+  const earlier = params.needsApproval ? "" : await readEarlierResult(params, pull);
+  if (!params.needsApproval && earlier !== "held") {
+    const verdict = allowUnreviewed(reason, pull);
+    return earlier === "failed" && verdict.state === "success"
+      ? { ...verdict, description: `${verdict.description} The last review failed.` }
+      : verdict;
+  }
   const waitsFor = approvalEnvironment ? WAITS_FOR_APPROVAL : "Waits for the AI review";
-  const cause = isHeldEarlier ? "earlier commit was held" : "security-sensitive change";
+  const cause = earlier ? EARLIER_HOLD : "security-sensitive change";
   return {
     state: "pending",
     description: `${waitsFor}: ${cause}, ${NOT_REVIEWED}, ${reason}`,
@@ -293,6 +301,7 @@ async function main(env) {
     throw new Error(`${STANDARDS_LIST_PATH} in standards has no ${STATUS_WRITER_LOGIN}`);
   }
   const report = await resolveReport({
+    graphql: createGraphql({ url: env.GITHUB_GRAPHQL_URL ?? "", token: env.GH_TOKEN }),
     request: createRequest({ apiUrl: env.GITHUB_API_URL ?? "", token: env.GH_TOKEN }),
     repository: env.GITHUB_REPOSITORY ?? "",
     reviewOutcome: env.REVIEW_OUTCOME ?? "",

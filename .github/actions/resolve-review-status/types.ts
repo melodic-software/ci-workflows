@@ -37,6 +37,26 @@ export interface CommitStatus {
   description: string | null;
   creator: User | null;
 }
+/** As GraphQL returns it: `state` is in capitals. */
+export interface EarlierStatus {
+  state: string;
+  description: string | null;
+  createdAt: string;
+  creator: { databaseId?: number | null } | null;
+}
+interface EarlierCommit {
+  oid: string;
+  status: { context: EarlierStatus | null } | null;
+}
+interface EarlierReviews {
+  repository: {
+    pullRequest: {
+      commits: { nodes: { commit: EarlierCommit }[] };
+      timelineItems: { nodes: { beforeCommit: EarlierCommit | null }[] };
+    };
+  };
+}
+export type GraphqlQuery = (query: string, variables: object) => Promise<EarlierReviews>;
 export interface Verdict {
   state: State;
   description: string;
@@ -63,6 +83,7 @@ export interface ApprovalAnswer {
 }
 export type Report = Verdict & { prNumber: number; sha: string };
 export type ReportRequest = Reader & {
+  graphql: GraphqlQuery;
   reviewOutcome: string;
   headSha: string;
   /** Why no review starts: workflows are paused, or AI reviews are switched off. */

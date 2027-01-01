@@ -107,12 +107,12 @@ const labeled = (scenario = {}, name = "needs-human") => ({
 
 const REVIEWED = { protection_rules: [{ type: "required_reviewers", reviewers: [{}] }] };
 
-const report = ({
+const report = async ({
   pr = pullBy(HUMAN, "feat/change"),
   commits = [],
   files = [],
   statuses = [],
-  earlierStatuses = [],
+  earlier = { commits: [], replaced: [] },
   reviewOutcome = "",
   approvalEnvironment = "",
   approvalAnswer = null,
@@ -126,7 +126,6 @@ const report = ({
 }) => {
   const answers = [
     [/\/commits\/\w+\/pulls/u, [pr]],
-    [/\/commits\/c{40}\/statuses/u, earlierStatuses],
     [/\/commits\/\w+\/statuses/u, statuses],
     [/\/pulls\/\d+\/commits/u, commits],
     [/\/pulls\/\d+\/files/u, files],
@@ -142,8 +141,18 @@ const report = ({
     const [, body] = answer;
     return { json: async () => (page ? body.slice((page - 1) * 100, page * 100) : body) };
   };
+  const commitNodes = [...earlier.commits, { oid: HEAD, status: null }];
+  const graphql = async () => ({
+    repository: {
+      pullRequest: {
+        commits: { nodes: commitNodes.map((commit) => ({ commit })) },
+        timelineItems: { nodes: earlier.replaced.map((beforeCommit) => ({ beforeCommit })) },
+      },
+    },
+  });
   return resolveReport({
     request,
+    graphql,
     repository: REPO,
     headSha: HEAD,
     noReview,
@@ -260,29 +269,63 @@ describe("the status on the head commit", () => {
     });
   }
 
-  for (const [name, state, text, waits] of [
-    ["was held", "pending", "Waits for a person: see the review", true],
-    ["waits for approval", "pending", "Waits for approval", true],
-    ["was rejected", "failure", "Review outcome: rejected", true],
-    ["was approved", "success", "Review outcome: approved", false],
-    ["failed", "failure", "Review outcome: fail", false],
-    ["was not reviewed", "success", "NOT reviewed: AI review is down", false],
+  const earlierCommit = (
+    state,
+    description,
+    { at = "2026-12-10T08:00:00Z", by = LANES.id } = {},
+  ) => ({
+    oid: "c".repeat(40),
+    status: { context: { state, description, createdAt: at, creator: { databaseId: by } } },
+  });
+  const afterEarlier = (commits, replaced = []) =>
+    report({ ...down, earlier: { commits, replaced }, approvalEnvironment: "merge-approval" });
+
+  for (const [name, state, text] of [
+    ["was held", "PENDING", "Waits for a person: see the review"],
+    ["waits for approval", "PENDING", "Waits for approval"],
+    [
+      "waits because a commit before it was held",
+      "PENDING",
+      `Waits for approval: earlier commit was held, NOT reviewed, ${UNKNOWN}`,
+    ],
+    ["has the label needs-human", "PENDING", LABEL_HOLD.description],
+    ["was rejected", "FAILURE", "Review outcome: rejected"],
   ]) {
-    test(`a new commit while the AI review is down ${waits ? "waits" : "may merge"} when the earlier one ${name}`, async () => {
-      const commits = [{ sha: "c".repeat(40) }, { sha: HEAD }];
-      const earlierStatuses = [status(LANES, state, CONTEXT, text)];
-      const scenario = { ...down, commits, earlierStatuses, approvalEnvironment: "merge-approval" };
-      const decided = await report(scenario);
-      assert.ok(decided.description.length <= 140);
-      if (!waits) return assert.deepEqual(decided, unreviewed(UNTIL));
-      assert.equal(decided.state, "pending");
-      assert.match(
-        decided.description,
-        /^Waits for approval: earlier commit was held, NOT reviewed/u,
-      );
-      assert.equal(decided.approvalEnvironment, "merge-approval");
+    test(`a new commit waits for approval while the AI review is down and the earlier one ${name}`, async () => {
+      const commit = earlierCommit(state, text);
+      for (const decided of [await afterEarlier([commit]), await afterEarlier([], [commit])]) {
+        assert.equal(decided.state, "pending");
+        assert.match(
+          decided.description,
+          /^Waits for approval: earlier commit was held, NOT reviewed/u,
+        );
+        assert.ok(decided.description.length <= 140);
+        assert.equal(decided.approvalEnvironment, "merge-approval");
+      }
     });
   }
+
+  for (const [name, state, text, note] of [
+    ["was approved", "SUCCESS", "Review outcome: approved", ""],
+    ["was not reviewed", "SUCCESS", `NOT reviewed: ${UNKNOWN}`, ""],
+    ["failed", "FAILURE", "Review outcome: fail", " The last review failed."],
+  ]) {
+    test(`a new commit may merge while the AI review is down and the earlier one ${name}`, async () => {
+      const { state: decided, description } = await afterEarlier([earlierCommit(state, text)]);
+      assert.equal(decided, "success");
+      assert.equal(description, `${unreviewed(UNTIL).description}${note}`);
+      assert.ok(description.length <= 140);
+    });
+  }
+
+  test("the newest earlier review counts, only from the status App, and a lost commit counts as held", async () => {
+    const held = earlierCommit("PENDING", "Waits for approval");
+    const approved = (options) => earlierCommit("SUCCESS", "Review outcome: approved", options);
+    const later = { at: "2026-12-10T09:00:00Z" };
+    assert.equal((await afterEarlier([approved(later)], [held])).state, "success");
+    assert.equal((await afterEarlier([approved({ ...later, by: 999 })], [held])).state, "pending");
+    assert.equal((await afterEarlier([], [null])).state, "pending");
+  });
 
   test("replaces an earlier pass while a new review of the commit is down", async () => {
     const statuses = [status(LANES, "success")];
