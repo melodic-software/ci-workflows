@@ -103,6 +103,7 @@ const ISSUE_SELECTED = "steps.allocate.outputs.selected-issue != ''";
 const ENABLED = ".outputs.enabled == 'true'";
 const SELECTED = ".outputs.selected-issue != ''";
 const SHOULD_RUN = ".outputs.should-run == 'true'";
+const RECORDED = ".outputs.recorded == 'true'";
 const GATES = {
   "ad-hoc-agent.yml": {
     steps: [],
@@ -110,6 +111,7 @@ const GATES = {
       "run-ad-hoc-agent": SHOULD_RUN,
       "push-ad-hoc-draft": ".outputs.can-publish == 'true'",
       "publish-ad-hoc-result": SHOULD_RUN,
+      "publish-evidence": RECORDED,
     },
   },
   "explore.yml": {
@@ -123,6 +125,7 @@ const GATES = {
       "implement-issue": SELECTED,
       "push-work": SELECTED,
       "publish-work": SELECTED,
+      "publish-evidence": RECORDED,
       "return-cancelled-work": SELECTED,
     },
   },
@@ -166,7 +169,7 @@ const GATES = {
       "steps.evaluate.outputs.unblock-eligible == 'true'",
       "steps.evaluate.outputs.unblock-eligible == 'true'",
     ],
-    jobs: { "unblock-pr": ".outputs.eligible == 'true'" },
+    jobs: { "unblock-pr": ".outputs.eligible == 'true'", "publish-evidence": RECORDED },
     agentGatedJobs: {
       "push-unblock": [
         "needs.unblock-pr.outputs.has-structured-success == 'true'",
