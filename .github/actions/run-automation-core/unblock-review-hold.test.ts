@@ -46,6 +46,7 @@ interface Setup {
   readonly failing?: readonly string[];
   readonly labels?: readonly string[];
   readonly threads?: readonly object[];
+  readonly threadsGoOn?: boolean;
   readonly reviews?: readonly object[];
   readonly enabled?: boolean;
   readonly fork?: boolean;
@@ -68,6 +69,7 @@ async function unblock({
   failing = [VERDICT_JOB],
   labels = [],
   threads = [],
+  threadsGoOn = false,
   reviews = [],
   enabled = true,
   fork = false,
@@ -110,7 +112,10 @@ async function unblock({
           headRepository: repository,
           baseRepository: repository,
           labels: { nodes: labels.map((name) => ({ name })) },
-          reviewThreads: { nodes: threads },
+          reviewThreads: {
+            pageInfo: { hasNextPage: threadsGoOn, endCursor: null },
+            nodes: threads,
+          },
         },
       },
     }),
@@ -251,6 +256,16 @@ test("a hold after earlier rounds keeps their count and adds no label", async ()
   assert.equal(result.round, "3");
   assert.equal(result.posts, "false");
   assert.equal(result.label, "false");
+});
+
+test("the agent is told when review threads were left unread", async () => {
+  for (const threadsGoOn of [true, false]) {
+    const comments = [await verdictComment("pass")];
+    const result = await unblock({ comments, failing: [], threads: [THREAD], threadsGoOn });
+    assert.equal(result.starts, true);
+    assert.match(result.prompt, /rename it/u);
+    assert.equal(result.prompt.includes("Not all review threads"), threadsGoOn);
+  }
 });
 
 test("an open thread without a hold still starts a round", async () => {

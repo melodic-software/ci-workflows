@@ -41,6 +41,7 @@ const PROTECTED_PATHS: readonly string[] = Object.freeze([
   "packages/automation-core/src/capabilities/pull-request-review/codex-comment-parser.ts",
   "packages/automation-core/src/capabilities/pull-request-review/codex-fallback.ts",
   "packages/automation-core/src/capabilities/pull-request-review/degradation.ts",
+  "packages/automation-core/src/capabilities/pull-request-review/merge-risk*",
   "packages/automation-core/src/capabilities/pull-request-review/owner-release-match.ts",
   "packages/automation-core/src/capabilities/pull-request-review/partition-verdict.ts",
   "packages/automation-core/src/capabilities/pull-request-review/review-stage-verdicts.ts",
