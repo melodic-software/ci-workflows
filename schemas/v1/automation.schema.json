@@ -867,7 +867,6 @@
         "gltf": { "type": "boolean" },
         "gltfMode": { "enum": ["auto", "enforcing", "advisory"] },
         "tsc": { "$ref": "#/$defs/checkSwitch" },
-        "pyright": { "$ref": "#/$defs/checkSwitch" },
         "shfmt": { "$ref": "#/$defs/checkSwitch" },
         "psscriptanalyzer": { "$ref": "#/$defs/checkSwitch" },
         "dotnetFormat": { "$ref": "#/$defs/checkSwitch" },

@@ -344,7 +344,6 @@ test("a check found from repository files follows the files in the change", asyn
 
 const CONFIG_FOUND_CHECKS = [
   { check: "tsc", setting: "tsc", file: "tsconfig.json", input: "src/app.ts" },
-  { check: "pyright", setting: "pyright", file: "pyrightconfig.json", input: "tools/app.py" },
   { check: "dotnet-format", setting: "dotnetFormat", file: "global.json", input: "src/app.csproj" },
 ];
 

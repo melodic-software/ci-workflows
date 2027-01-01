@@ -388,9 +388,9 @@ class LineAndFormatTest(unittest.TestCase):
         self.assertEqual(_require(free.chosen).version, "7.0.0")
 
     def test_pinned_version_reads_the_format(self) -> None:
-        tool = {"format": "pyright[nodejs]=={version}"}
+        tool = {"format": "coverage[toml]=={version}"}
         self.assertEqual(
-            bump.pinned_version(tool, "pyright[nodejs]==1.1.411"), "1.1.411"
+            bump.pinned_version(tool, "coverage[toml]==7.10.1"), "7.10.1"
         )
         npm_tool = {"format": "@upstash/context7-mcp@{version}"}
         self.assertEqual(

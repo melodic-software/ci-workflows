@@ -54,7 +54,10 @@ test("a raised Python version renews the lock of that tool and no other", () => 
     fs.mkdirSync(path.join(root, path.dirname(lockOf(tool))), { recursive: true });
     fs.writeFileSync(path.join(root, lockOf(tool)), "old\n");
   }
-  const withoutLock = POLICY.tools.pyright;
+  const withoutLock = {
+    file: ".github/actions/unlocked/action.yml",
+    source: { type: "pypi", package: "unlocked" },
+  };
   const notPython = POLICY.tools["biome-static-analysis"];
   const ready = [raised, withoutLock, notPython].map((tool) => ({ version: "99.0.0", tool }));
   const renew = () =>

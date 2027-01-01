@@ -132,7 +132,6 @@ const RUN_CHECKS_READERS: FieldReaders<RunChecksConfig> = {
   lycheeOffline: parseCheckSwitch,
   policyRatchets: parseCheckSwitch,
   tsc: parseCheckSwitch,
-  pyright: parseCheckSwitch,
   shfmt: parseCheckSwitch,
   psscriptanalyzer: parseCheckSwitch,
   dotnetFormat: parseCheckSwitch,
