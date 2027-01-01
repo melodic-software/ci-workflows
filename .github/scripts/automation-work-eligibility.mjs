@@ -1,7 +1,6 @@
 import {
   evaluateWorkEligibility,
   extractBlockedByBodyRefs,
-  hasBlockedLabel,
   resolveOpenSubIssuesCount,
 } from "#automation-core/capabilities/work-admission";
 import { asWorkItemId } from "#automation-core/types";
@@ -29,7 +28,7 @@ function addGqlBlockedByNodes(gqlBlockedByNodes, ids, openIds, closedIds) {
   }
 }
 
-export function collectIssueDependencies(body, labels, gqlBlockedByNodes, openIssueNumbers) {
+export function collectIssueDependencies(body, gqlBlockedByNodes, openIssueNumbers) {
   const ids = new Set();
   const openIds = new Set();
   const closedIds = new Set();
@@ -42,10 +41,7 @@ export function collectIssueDependencies(body, labels, gqlBlockedByNodes, openIs
     }
   }
 
-  return {
-    blockedByIds: [...ids],
-    blockedByCount: openIds.size > 0 ? openIds.size : hasBlockedLabel(labels) ? 1 : 0,
-  };
+  return { blockedByIds: [...ids], blockedByCount: openIds.size };
 }
 
 export function readOpenSubIssuesCount(item) {
@@ -79,7 +75,7 @@ export function readQueuedItem(node, { statusField, openIssueNumbers }) {
     labels,
     size: readIssueSize(node, labels),
     priority: readIssuePriority(node, labels),
-    deps: collectIssueDependencies(node.body, labels, node.blockedBy?.nodes, openIssueNumbers),
+    deps: collectIssueDependencies(node.body, node.blockedBy?.nodes, openIssueNumbers),
     openSubIssuesCount: readOpenSubIssuesCount(node),
     parent: readParentIssue(node),
   };

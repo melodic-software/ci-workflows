@@ -74,7 +74,7 @@ test("evaluateWorkEligibility enforces statusField, blockedBy, leaf-only sub-iss
     { policy },
   );
   assert.equal(blockedByLabel.eligible, false);
-  assert.equal(blockedByLabel.reasonCode, "blocked-by-dependency");
+  assert.equal(blockedByLabel.reasonCode, "blocked-label");
 
   const circuitBreaker = evaluateWorkEligibility(
     {

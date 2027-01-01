@@ -63,6 +63,7 @@ jobs:
     outputs:
       selected-issue: ${{ steps.allocate.outputs.selected-issue }}
       slot-id: ${{ steps.allocate.outputs.slot-id }}
+      stopped-orders: ${{ steps.queue.outputs.stopped-orders }}
       wip-branch-sha: ${{ steps.wip-branch.outputs.head-sha }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
@@ -167,6 +168,7 @@ jobs:
         uses: $/.github/actions/download-standards
 
       - name: Fetch candidate queue and WIP counts
+        id: queue
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/run-automation-script
         env:
@@ -295,6 +297,22 @@ jobs:
         uses: $/.github/actions/delete-lane-token
         with:
           token: ${{ steps.mint.outputs.token }}
+
+  report-stopped-orders:
+    name: Report Stopped Orders
+    needs: select-work-slot
+    if: ${{ needs.select-work-slot.outputs.stopped-orders != '' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions: {}
+    steps:
+      - name: Fail for orders that somebody has to change
+        env:
+          STOPPED_ORDERS: ${{ needs.select-work-slot.outputs.stopped-orders }}
+        run: |
+          echo "::error::Not started until somebody changes something: $STOPPED_ORDERS. The comment on each issue names the next step; the job Select Work Slot warns when it could not write one."
+          exit 1
 
   implement-issue:
     name: Implement Issue

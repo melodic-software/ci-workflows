@@ -117,6 +117,7 @@ const GATES = {
   "implement-work-item.yml": {
     steps: [...Array(3).fill(STAGE_ON), ...Array(5).fill(ISSUE_SELECTED)],
     jobs: {
+      "report-stopped-orders": ".outputs.stopped-orders != ''",
       "implement-issue": SELECTED,
       "push-work": SELECTED,
       "publish-work": SELECTED,
