@@ -148,7 +148,7 @@ class LaneRun {
     const readable = [env?.RUNNER_TEMP, this.deps.env.AUTOMATION_INVOKE_STANDARDS_DIR];
     return [
       ...findOutsideReads(transcriptPath, workingDir, readable.filter(Boolean)),
-      ...findLookups(transcriptPath, caseDef.repo),
+      ...findLookups({ transcriptPath, repo: caseDef.repo, workingDir }),
     ];
   }
 

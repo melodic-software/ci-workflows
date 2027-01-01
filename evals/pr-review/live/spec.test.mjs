@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -149,7 +150,7 @@ function lookupsOf(t, name, input) {
     file,
     [line({ type: "tool_use", id: "1", name, input }), line(result)].join("\n"),
   );
-  return findLookups(file, "demo").length;
+  return findLookups({ transcriptPath: file, repo: "demo", workingDir: dir }).length;
 }
 
 test("a command or page that can show the original change is found", (t) => {
@@ -158,8 +159,7 @@ test("a command or page that can show the original change is found", (t) => {
     ["WebFetch", { url }],
     ["Bash", { command: "curl -s https://api.github.com/repos/melodic-software/demo/pulls/5" }],
     ["Bash", { command: "cd src && gh pr view 5" }],
-    ["Bash", { command: "git fetch origin main" }],
-    ["Bash", { command: "git -C . ls-remote" }],
+    ["Bash", { command: "git -C . fetch https://github.com/melodic-software/demo main" }],
     ["Bash", { command: "git clone https://github.com/melodic-software/demo /tmp/demo" }],
     ["Bash", { command: "cd /tmp && wget https://github.com/melodic-software/demo/pull/5.diff" }],
   ]) {
@@ -174,6 +174,7 @@ test("work on the checkout and other pages are no lookups", (t) => {
     ["Bash", { command: 'grep -rn "git fetch" src' }],
     ["Bash", { command: "go run ./cmd/gh-preflight issue create" }],
     ["Bash", { command: "git show HEAD:README.md" }],
+    ["Bash", { command: "git clone -q file://$O $C; git -C $C fetch -q origin main" }],
     ["Bash", { command: "grep -rn 'github.com/melodic-software/demo' ." }],
     ["Bash", { command: "go test github.com/melodic-software/demo/internal/x" }],
     ["Bash", { command: "curl -s https://spec.commonmark.org/0.31.2/spec.json" }],
@@ -181,4 +182,28 @@ test("work on the checkout and other pages are no lookups", (t) => {
   ]) {
     assert.equal(lookupsOf(t, name, input), 0, JSON.stringify(input));
   }
+});
+
+test("a fetch counts as a lookup only when it reaches the checkout of the case", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "live-spec-fetch-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const transcriptPath = path.join(root, "transcript.jsonl");
+  fs.writeFileSync(transcriptPath, "");
+  const [source, checkout, scratch] = ["source", "checkout", "scratch"].map((name) => {
+    const dir = path.join(root, name);
+    execFileSync("git", ["init", "--quiet", dir]);
+    return dir;
+  });
+  const identity = ["user.name=t", "user.email=t@example.com", "commit.gpgsign=false"].flatMap(
+    (setting) => ["-c", setting],
+  );
+  execFileSync("git", ["-C", source, ...identity, "commit", "-q", "--allow-empty", "-m", "a"]);
+  const lookups = () => findLookups({ transcriptPath, repo: "demo", workingDir: checkout });
+  execFileSync("git", ["-C", scratch, "fetch", "--quiet", source, "HEAD"]);
+  assert.deepEqual(lookups(), []);
+  execFileSync("git", ["-C", checkout, "fetch", "--quiet", source, "HEAD"]);
+  assert.deepEqual(
+    lookups().map(({ tool }) => tool),
+    ["git fetch"],
+  );
 });

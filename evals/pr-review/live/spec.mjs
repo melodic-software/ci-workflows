@@ -89,12 +89,10 @@ export function gradeSpec({ caseDef, partitions: [partition], criteria }) {
   };
 }
 
-const COMMANDS_THAT_ASK_GITHUB = [
-  /(?:^|[;&|(]\s*)gh\s+(?:api|browse|issue|pr|release|repo|run|search)\b/mu,
-  /(?:^|[;&|(]\s*)git(?:\s+-\S+(?:\s+[^\s-]\S*)?)*\s+(?:fetch|ls-remote|pull)\b/mu,
-];
+const COMMAND_THAT_ASKS_GITHUB =
+  /(?:^|[;&|(]\s*)gh\s+(?:api|browse|issue|pr|release|repo|run|search)\b/mu;
 const COMMAND_THAT_LOADS_AN_ADDRESS =
-  /(?:^|[;&|(]\s*)(?:curl|wget|git(?:\s+-\S+(?:\s+[^\s-]\S*)?)*\s+clone)\b/mu;
+  /(?:^|[;&|(]\s*)(?:curl|wget|git(?:\s+-\S+(?:\s+[^\s-]\S*)?)*\s+(?:clone|fetch|pull|remote))\b/mu;
 
 function asksForOriginal({ name, input = {} }, repo) {
   const text = input.command ?? input.url ?? "";
@@ -102,19 +100,26 @@ function asksForOriginal({ name, input = {} }, repo) {
   if (name === "WebFetch") return names.test(text);
   if (name !== "Bash") return false;
   return (
-    COMMANDS_THAT_ASK_GITHUB.some((pattern) => pattern.test(text)) ||
+    COMMAND_THAT_ASKS_GITHUB.test(text) ||
     (COMMAND_THAT_LOADS_AN_ADDRESS.test(text) && names.test(text))
   );
 }
 
-export function findLookups(transcriptPath, repo) {
-  return readToolCalls(transcriptPath)
+function findFetchIntoCheckout(workingDir) {
+  const file = path.join(workingDir, ".git/FETCH_HEAD");
+  const fetched = fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim() : "";
+  return fetched ? [{ tool: "git fetch", path: fetched, succeeded: true }] : [];
+}
+
+export function findLookups({ transcriptPath, repo, workingDir }) {
+  const asked = readToolCalls(transcriptPath)
     .filter((call) => asksForOriginal(call, repo))
     .map(({ name, input, succeeded }) => ({
       tool: name,
       path: input.command ?? input.url,
       succeeded,
     }));
+  return [...asked, ...findFetchIntoCheckout(workingDir)];
 }
 
 function decide({ counts, faults, correct, notCounted, hasEveryCase }) {
