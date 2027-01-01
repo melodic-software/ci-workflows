@@ -213,9 +213,10 @@ for (const [file, gates] of Object.entries(GATES)) {
       .slice(at + 1)
       .filter(({ uses, with: inputs }) => {
         const acts =
-          /request-lane-token|run-automation-script|collect-investigation-context/u.test(uses) ||
-          PICKS_WORK.includes(inputs?.command);
-        return acts && !PURE_LOCAL_SCRIPTS.has(inputs?.script);
+          /request-lane-token|run-automation-script|run-github-operation|collect-investigation-context/u.test(
+            uses,
+          ) || PICKS_WORK.includes(inputs?.command);
+        return acts && !PURE_LOCAL_SCRIPTS.has(inputs?.script ?? inputs?.operation);
       })
       .map((step) => step.if ?? "");
     assert.equal(conditions.length, gates.steps.length);

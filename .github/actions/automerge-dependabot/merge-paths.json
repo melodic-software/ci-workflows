@@ -71,6 +71,7 @@
         ".github/actions/resolve-review-status/**",
         ".github/actions/run-automation-core/**",
         ".github/actions/run-automation-script/**",
+        ".github/actions/run-github-operation/**",
         ".github/actions/select-model-credential/**",
         ".github/actions/setup-api-budget/**",
         ".github/actions/validate-pr-review-inputs/**",

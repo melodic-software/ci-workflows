@@ -80,7 +80,6 @@ runs:
         GH_TOKEN: ${{ github.token }}
         GITHUB_SERVER_URL: ${{ github.server_url }}
       with:
-        runner: bash
         script: stage-workflow-payload:owner-threat-model
 
     - name: Stage review prompts
@@ -95,7 +94,6 @@ runs:
         GH_TOKEN: ${{ github.token }}
         GITHUB_SERVER_URL: ${{ github.server_url }}
       with:
-        runner: bash
         script: stage-workflow-payload:review-prompts
 
     - name: Stage review criteria

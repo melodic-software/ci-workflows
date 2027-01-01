@@ -158,8 +158,8 @@ for (const [label, job, expected] of [
       steps: [
         {
           name: "Assess",
-          uses: "$/.github/actions/run-automation-script",
-          with: { "github-token": JOB_TOKEN, script: "red-main:assess" },
+          uses: "$/.github/actions/run-github-operation",
+          with: { "github-token": JOB_TOKEN, operation: "red-main:assess" },
         },
       ],
     },
@@ -214,8 +214,8 @@ for (const [label, job, expected] of [
       steps: [
         {
           name: "Publish",
-          uses: "$/.github/actions/run-automation-script",
-          with: { "github-token": JOB_TOKEN, script: "unblock:publish-update" },
+          uses: "$/.github/actions/run-github-operation",
+          with: { "github-token": JOB_TOKEN, operation: "unblock:publish-update" },
         },
       ],
     },

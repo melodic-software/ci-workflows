@@ -270,9 +270,7 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
   const { computeUnblockResolution, finalizeUnblockResolution } = await loadEsm(
     "automation-unblock-ops.mjs",
   );
-  const { dispatchAutomationScript } = await loadEsm(
-    "../actions/run-automation-script/dispatch.mjs",
-  );
+  const { dispatchGithubOperation } = await loadEsm("../actions/run-github-operation/dispatch.mjs");
 
   for (const [label, overrides, [eligible, evalStatus, shouldEscalate, shouldPublish]] of [
     ["stale-base step skipped", { staleBaseOutcome: "skipped" }, [true, "pending", false, true]],
@@ -360,7 +358,7 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
   }
 
   const jsonOutputs = {};
-  await dispatchAutomationScript("unblock:finalize-resolution", {
+  await dispatchGithubOperation("unblock:finalize-resolution", {
     core: {
       setOutput(k, v) {
         jsonOutputs[k] = String(v);

@@ -198,13 +198,13 @@ jobs:
       - name: Start from an empty workspace when the checkout is withheld
         if: ${{ steps.checkout.outcome == 'skipped' }}
         uses: $/.github/actions/run-automation-script
-        with: { runner: bash, script: agent-stage-empty-workspace.sh }
+        with: { script: agent-stage-empty-workspace.sh }
 
       - name: Remove setup outputs that the target commit does not ignore
         id: clean-setup
         if: ${{ steps.pre-sandbox-setup.outcome == 'success' }}
         uses: $/.github/actions/run-automation-script
-        with: { runner: bash, script: agent-stage-remove-unignored-setup-outputs.sh }
+        with: { script: agent-stage-remove-unignored-setup-outputs.sh }
 
       - name: Record checkout base SHA
         id: base-sha
@@ -232,7 +232,7 @@ jobs:
       - name: Exclude staged context folder from git status
         if: ${{ steps.opts.outputs.context-artifact != '' }}
         uses: $/.github/actions/run-automation-script
-        with: { runner: bash, script: agent-stage-exclude-context.sh }
+        with: { script: agent-stage-exclude-context.sh }
 
       - name: Flatten partition context directory
         if: ${{ steps.opts.outputs.context-artifact != '' && steps.opts.outputs.context-subdir != '' }}
@@ -246,7 +246,7 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           SHARED_FILES_OUTCOME: ${{ steps.shared-files.outcome }}
-        with: { runner: bash, script: agent-stage-describe-shared-files.sh }
+        with: { script: agent-stage-describe-shared-files.sh }
 
       - name: Resolve stage prompt, trace context, and provider
         id: prepare
@@ -306,12 +306,18 @@ jobs:
           PATCH_NAME: ${{ steps.opts.outputs.prior-patch-artifact }}
           FALLBACK_REASON: ${{ inputs.fallback-reason }}
         with:
-          runner: bash
           script: agent-stage-apply-prior-patch.sh
 
       - name: Check out standards
         id: standards
         uses: $/.github/actions/download-standards
+
+      - name: Set up uv
+        if: ${{ steps.opts.outputs.has-shell == 'true' }}
+        continue-on-error: true
+        uses: $/.github/actions/setup-uv
+        with:
+          python-version: "3.14.11"
 
       - name: Give the agent the tools of the shared checks
         if: ${{ steps.opts.outputs.has-shell == 'true' }}
@@ -406,7 +412,6 @@ jobs:
           LANE_MESSAGES_FILE: ${{ (steps.prepare.outputs.harness || steps.opts.outputs.harness || 'claude-code') == 'claude-code' && steps.adapter.outputs.transcript-file || '' }}
           LANE_LEG_JOB_ID: ${{ inputs.stage }}-${{ inputs.leg-id }}
         with:
-          runner: bash
           script: agent-stage-normalize-outputs.sh
 
       - name: Upload the videos and images of the agent
@@ -425,7 +430,6 @@ jobs:
           STANDARDS_DIR: ${{ steps.standards.outputs.path }}
           STAGE_OUTCOME: ${{ steps.normalize.outputs.outcome }}
         with:
-          runner: bash
           script: agent-stage-export-patch.sh
 
       - name: Remove the agent's git data

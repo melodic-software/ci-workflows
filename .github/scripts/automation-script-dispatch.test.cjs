@@ -14,7 +14,9 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const GITHUB_DIR = path.join(__dirname, "..");
 const ACTION_DIR = path.join(GITHUB_DIR, "actions/run-automation-script");
-const DISPATCH = pathToFileURL(path.join(ACTION_DIR, "dispatch.mjs")).href;
+const DISPATCH = pathToFileURL(
+  path.join(GITHUB_DIR, "actions/run-github-operation/dispatch.mjs"),
+).href;
 const PINNED = fs.readFileSync(path.join(GITHUB_DIR, "../.node-version"), "utf8").trim();
 
 const readYaml = (file) => parseWorkflow(fs.readFileSync(file, "utf8"));
@@ -58,7 +60,7 @@ function runShellSteps(steps, env) {
 }
 
 test("every operation id reaches the function that serves it", async () => {
-  const { OPERATIONS, dispatchAutomationScript } = await import(DISPATCH);
+  const { OPERATIONS, dispatchGithubOperation } = await import(DISPATCH);
   const reached = new Error("the operation read its runtime");
   const runtime = new Proxy(
     {},
@@ -73,7 +75,7 @@ test("every operation id reaches the function that serves it", async () => {
   const outcomes = await Promise.all(
     ids.map(async (id) => {
       try {
-        await dispatchAutomationScript(id, runtime);
+        await dispatchGithubOperation(id, runtime);
         return `${id}: returned`;
       } catch (error) {
         return error === reached ? id : `${id}: ${error.message}`;
@@ -85,12 +87,12 @@ test("every operation id reaches the function that serves it", async () => {
 });
 
 test("an unknown or inherited operation id is refused by name", async () => {
-  const { dispatchAutomationScript } = await import(DISPATCH);
-  await assert.rejects(dispatchAutomationScript(" toString ", {}), {
-    message: "Unsupported automation github-script operation: toString",
+  const { dispatchGithubOperation } = await import(DISPATCH);
+  await assert.rejects(dispatchGithubOperation(" toString ", {}), {
+    message: "Unsupported GitHub operation: toString",
   });
-  await assert.rejects(dispatchAutomationScript(undefined, {}), {
-    message: "Unsupported automation github-script operation: ",
+  await assert.rejects(dispatchGithubOperation(undefined, {}), {
+    message: "Unsupported GitHub operation: ",
   });
 });
 
@@ -104,10 +106,7 @@ test("the dispatcher allows every shell script that a workflow or an action name
     .map((file) => readYaml(path.join(GITHUB_DIR, file)))
     .flatMap(({ jobs, runs }) => [runs, ...Object.values(jobs ?? {})])
     .flatMap((owner) => flattenSteps(owner?.steps ?? []))
-    .filter(
-      ({ uses, with: input }) =>
-        uses?.includes("/run-automation-script") && input.runner === "bash",
-    )
+    .filter(({ uses }) => uses === "$/.github/actions/run-automation-script")
     .map((step) => step.with.script)
     .filter((script) => !script.includes("${{"));
   assert.ok(scripts.includes("agent-stage-export-patch.sh"));
@@ -120,18 +119,27 @@ test("the dispatcher allows every shell script that a workflow or an action name
   assert.deepEqual(refused, []);
 });
 
+test("run-automation-script contains no uses, because the runner looks up the actions inside a composite action once per use, before the first step of the job", () => {
+  const { steps } = readYaml(path.join(ACTION_DIR, "action.yml")).runs;
+  assert.ok(steps.length > 0);
+  assert.deepEqual(
+    flattenSteps(steps).filter(({ uses }) => uses !== undefined),
+    [],
+  );
+});
+
 test("a payload script runs on the pinned Node when an older one comes first on PATH", () => {
   const steps = readYaml(path.join(ACTION_DIR, "action.yml")).runs.steps;
-  const outputs = runShellSteps(
-    steps.filter((step) => step.run),
-    { GITHUB_ACTION_PATH: ACTION_DIR, AUTOMATION_SCRIPT: "stage-workflow-payload:pr-plan-stages" },
-  );
+  const outputs = runShellSteps(steps, {
+    GITHUB_ACTION_PATH: ACTION_DIR,
+    AUTOMATION_SCRIPT: "stage-workflow-payload:pr-plan-stages",
+  });
   assert.equal(outputs.at(-1), `ran on ${PINNED}\n`);
 });
 
 test("the action finds the pinned Node for exactly the shell scripts that run node", () => {
   const [ensure] = readYaml(path.join(ACTION_DIR, "action.yml")).runs.steps;
-  const finds = (script, runner = "bash") => evaluate(ensure.if, { inputs: { runner, script } });
+  const finds = (script) => evaluate(ensure.if, { inputs: { script } });
   const scripts = fs
     .readFileSync(path.join(ACTION_DIR, "dispatch-bash.sh"), "utf8")
     .match(/[\w-]+\.sh\b/gu);
@@ -141,7 +149,6 @@ test("the action finds the pinned Node for exactly the shell scripts that run no
     assert.equal(finds(script), /\bnode "/u.test(source), script);
   }
   assert.equal(finds("stage-workflow-payload:pr-plan-stages"), true);
-  assert.equal(finds("unblock:stage-publish", "github-script"), false);
 });
 
 test("the embedded-script check runs on the pinned Node when an older one comes first on PATH", () => {

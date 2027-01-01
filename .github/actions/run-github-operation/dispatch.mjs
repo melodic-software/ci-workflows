@@ -96,10 +96,10 @@ export const OPERATIONS = Object.freeze({
   "work:start-issue": async (runtime) => (await workStart()).startWorkIssue(runtime),
 });
 
-export async function dispatchAutomationScript(operationId, runtime) {
+export async function dispatchGithubOperation(operationId, runtime) {
   const key = typeof operationId === "string" ? operationId.trim() : "";
   if (!Object.hasOwn(OPERATIONS, key)) {
-    throw new Error(`Unsupported automation github-script operation: ${key}`);
+    throw new Error(`Unsupported GitHub operation: ${key}`);
   }
   return await OPERATIONS[key](runtime);
 }

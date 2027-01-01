@@ -234,7 +234,7 @@ test("the partition selector passes the selected provider, matching model and cr
   const { resolveWorkflowOptions } = await import("#actions/resolve-workflow-options/resolve.ts");
   const { jobs } = readYaml(path.join(WORKFLOWS_DIR, "_partitioned-agent-stage.yml"));
   const agent = readYaml(path.join(WORKFLOWS_DIR, "_execute-agent.yml"));
-  const action = readYaml(path.join(ACTIONS_DIR, "run-automation-script/action.yml"));
+  const action = readYaml(path.join(ACTIONS_DIR, "run-github-operation/action.yml"));
   const select = jobs["select-fallback-partitions"];
   const plan = select.steps.find(({ id }) => id === "plan");
   const leg = jobs["run-fallback"];

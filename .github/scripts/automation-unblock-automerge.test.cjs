@@ -164,13 +164,11 @@ test("unblock:sync-stale-base logs a clear warning on re-arm failure without fai
 });
 
 test("unblock:snapshot-auto-merge, unblock:rearm-automerge, and stageUnblockPublish handle queued skip, re-arm, disabled, and failure gracefully", async () => {
-  const { dispatchAutomationScript } = await loadEsm(
-    "../actions/run-automation-script/dispatch.mjs",
-  );
+  const { dispatchGithubOperation } = await loadEsm("../actions/run-github-operation/dispatch.mjs");
   const { stageUnblockPublish } = await loadEsm("automation-unblock-ops.mjs");
 
   const { core, outputs: queuedOutputs } = recordingCore();
-  await dispatchAutomationScript("unblock:snapshot-auto-merge", {
+  await dispatchGithubOperation("unblock:snapshot-auto-merge", {
     github: {
       graphql: async () => ({
         repository: {
@@ -237,7 +235,7 @@ test("unblock:snapshot-auto-merge, unblock:rearm-automerge, and stageUnblockPubl
 
   const rearm = async ({ prNumber, enabled, method, graphql }) => {
     const { core, ...recorded } = recordingCore();
-    await dispatchAutomationScript("unblock:rearm-automerge", {
+    await dispatchGithubOperation("unblock:rearm-automerge", {
       github: { graphql },
       context: CONTEXT,
       core,
@@ -419,9 +417,9 @@ test("unblock-pull-request.yml wires merge-queue-guard and rearm-auto-merge with
   const guardStep = pushJob.steps.find(({ id }) => id === "merge-queue-guard");
   const pushStep = pushJob.steps.find(({ id }) => id === "push");
   const rearmStep = pushJob.steps.find(({ id }) => id === "rearm-auto-merge");
-  assert.equal(guardStep?.with?.script, "unblock:snapshot-auto-merge");
+  assert.equal(guardStep?.with?.operation, "unblock:snapshot-auto-merge");
   assert.match(pushStep?.if || "", /steps\.merge-queue-guard\.outputs\.in-merge-queue != 'true'/u);
-  assert.equal(rearmStep?.with?.script, "unblock:rearm-automerge");
+  assert.equal(rearmStep?.with?.operation, "unblock:rearm-automerge");
   assert.match(
     rearmStep?.if || "",
     /steps\.push\.outputs\.pushed == 'true' && steps\.merge-queue-guard\.outputs\.auto-merge-enabled == 'true'/u,

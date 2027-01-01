@@ -15,7 +15,7 @@ EXT_REPO='github/gh-pr-artifact' \
   EXT_SHA256="$sha" \
   EXT_SOURCE_BIN="$src" \
   GH_EXTENSIONS_DIR="$tmp/exts" \
-  bash "$script_dir/install.sh"
+  bash "$script_dir/install-gh-extension.sh"
 
 [[ -x "$tmp/exts/gh-pr-artifact/gh-pr-artifact" ]]
 grep -qxF 'owner: github' "$tmp/exts/gh-pr-artifact/manifest.yml"
@@ -28,10 +28,10 @@ if EXT_REPO='github/gh-pr-artifact' \
   EXT_SHA256='0000000000000000000000000000000000000000000000000000000000000000' \
   EXT_SOURCE_BIN="$src" \
   GH_EXTENSIONS_DIR="$tmp/exts-bad" \
-  bash "$script_dir/install.sh" 2>/dev/null; then
+  bash "$script_dir/install-gh-extension.sh" 2>/dev/null; then
   echo "expected checksum mismatch to fail" >&2
   exit 1
 fi
 [[ ! -e "$tmp/exts-bad/gh-pr-artifact/gh-pr-artifact" ]]
 
-echo "install-gh-extension/install.test.sh: passed"
+echo "install-gh-extension.test.sh: passed"

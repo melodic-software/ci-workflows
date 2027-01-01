@@ -491,6 +491,10 @@ test("every agent with a shell gets the tools first and the git hooks last", () 
   );
   for (const step of parts) assert.match(step.if, /steps\.opts\.outputs\.has-shell == 'true'/u);
   assert.match(parts[0].with["base-ref"], /outputs\.base-branch \|\| .*outputs\.base-ref/u);
+  const uv = steps[uses.indexOf("setup-check-tools") - 1];
+  assert.equal(uv.uses, "$/.github/actions/setup-uv");
+  assert.equal(uv.if, parts[0].if);
+  assert.equal(uv["continue-on-error"], true);
   const packages = uses.indexOf("install-agent-packages");
   assert.ok(uses.indexOf("setup-check-tools") < packages);
   assert.equal(uses.lastIndexOf("setup-check-tools"), packages + 1);

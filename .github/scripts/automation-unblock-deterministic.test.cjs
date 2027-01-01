@@ -18,9 +18,7 @@ function b64(text) {
 }
 
 test("unblock:deterministic-fix applies allowScripts pin sync via createCommitOnBranch with zero LLM tokens", async () => {
-  const { dispatchAutomationScript } = await loadEsm(
-    "../actions/run-automation-script/dispatch.mjs",
-  );
+  const { dispatchGithubOperation } = await loadEsm("../actions/run-github-operation/dispatch.mjs");
   const { computeUnblockResolution, stageUnblockPublish } = await loadEsm(
     "automation-unblock-ops.mjs",
   );
@@ -58,7 +56,7 @@ test("unblock:deterministic-fix applies allowScripts pin sync via createCommitOn
     });
     let gqlCall = null;
     const outputs = {};
-    await dispatchAutomationScript("unblock:deterministic-fix", {
+    await dispatchGithubOperation("unblock:deterministic-fix", {
       github: {
         rest: {
           pulls: {
@@ -196,5 +194,5 @@ test("unblock:deterministic-fix skips non-Dependabot PRs and wires cleanly in un
   const steps = wfDoc.jobs["resolve-unblock"].steps;
   const detStep = steps.find(({ id }) => id === "deterministic-fix");
   assert.ok(detStep, "deterministic-fix step exists in resolve-unblock");
-  assert.equal(detStep.with.script, "unblock:deterministic-fix");
+  assert.equal(detStep.with.operation, "unblock:deterministic-fix");
 });

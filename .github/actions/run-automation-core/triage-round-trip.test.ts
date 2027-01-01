@@ -456,7 +456,7 @@ test("the admission check sees the issue author", async () => {
 test("the admission result reaches the workflow output callers read", () => {
   const action = parseWorkflow(
     readFileSync(
-      path.join(import.meta.dirname, "..", "run-automation-script", "action.yml"),
+      path.join(import.meta.dirname, "..", "run-github-operation", "action.yml"),
       "utf8",
     ),
   ) as { outputs: Record<string, { value: string }> };

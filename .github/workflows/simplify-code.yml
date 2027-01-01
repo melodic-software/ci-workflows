@@ -149,7 +149,7 @@ jobs:
       - name: Collect simplification targets and window context
         id: prepare
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
           HAS_READ_TOKEN: ${{ steps.mint.outputs.token != '' }}
@@ -164,7 +164,7 @@ jobs:
           PLAN_PAYLOAD_FILE: ${{ runner.temp }}/simplify-plan-input.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: simplify:prepare-context
+          operation: simplify:prepare-context
 
       - name: Plan code simplification execution
         id: plan
@@ -344,7 +344,7 @@ jobs:
       - name: Publish simplification PR or sticky comment
         id: publish
         if: ${{ (needs.push-simplification.result == 'success' || needs.push-simplification.result == 'skipped') && needs.push-simplification.outputs.skip-status != 'skipped-kill-switch' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           PR_NUMBER: ${{ needs.select-simplify-targets.outputs.pr-number }}
           PUSHED: ${{ needs.push-simplification.outputs.pushed || 'false' }}
@@ -359,7 +359,7 @@ jobs:
           CHECKPOINT_FILE: ${{ runner.temp }}/simplify-checkpoint.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: simplify:publish-result
+          operation: simplify:publish-result
 
       - name: Upload simplification checkpoint artifact
         if: ${{ !cancelled() && steps.publish.outputs.checkpoint-path != '' }}
