@@ -2,7 +2,7 @@
   "homes": [
     {
       "repository": "https://github.com/melodic-software/standards",
-      "commit": "2e7eeed16a03b6860ef6edf7719df55428de2eaa",
+      "commit": "5fb2b1e6f8c0a049f27f11a8c65b7750dc250a93",
       "to": ".shared-files/standards",
       "paths": [
         "components/global-agent-instructions/instructions.md",
