@@ -50,7 +50,6 @@ function runsPinnedTool(pin) {
   }
 }
 
-/** Options for a test that runs the real tool, in the pinned version from PATH or through uvx. */
 export function withTool(tool) {
   if (!STATIC_ANALYSIS_TOOL_REGISTRY[tool].needsUv) return {};
   if (!toolOptions.has(tool)) {

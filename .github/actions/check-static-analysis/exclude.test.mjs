@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { writeBiomeStandards } from "./biome-fixture.mjs";
-import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
+import { initFixtureRepo, withTool, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const RUN_PATH = fileURLToPath(new URL("run.mjs", import.meta.url));
@@ -172,36 +172,40 @@ test("an exclusion of one rule keeps the other rules and the other files", (t) =
   }
 });
 
-test("a change that moves a rule from automation.json to the tool's config keeps the entry of the base", () => {
-  const excluding = (...rules) =>
-    rules.map((rule) => ({
-      glob: "**",
-      rule,
-      reason: "outside-limit: example: https://example.invalid/why",
-    }));
-  const automation = (...rules) =>
-    JSON.stringify({
-      checks: { staticAnalysis: { tools: { ruff: { exclude: excluding(...rules) } } } },
+test(
+  "a change that moves a rule from automation.json to the tool's config keeps the entry of the base",
+  withTool("ruff"),
+  () => {
+    const excluding = (...rules) =>
+      rules.map((rule) => ({
+        glob: "**",
+        rule,
+        reason: "outside-limit: example: https://example.invalid/why",
+      }));
+    const automation = (...rules) =>
+      JSON.stringify({
+        checks: { staticAnalysis: { tools: { ruff: { exclude: excluding(...rules) } } } },
+      });
+    const { dir, gitEnv } = initFixtureRepo({
+      "automation.json": automation("F401", "F841"),
+      "ruff.toml": '[lint]\nselect = ["F"]\n',
     });
-  const { dir, gitEnv } = initFixtureRepo({
-    "automation.json": automation("F401", "F841"),
-    "ruff.toml": '[lint]\nselect = ["F"]\n',
-  });
-  writeFiles(dir, {
-    "automation.json": automation("F401"),
-    "ruff.toml": '[lint]\nselect = ["F"]\nignore = ["F841"]\n',
-    "a.py": "import os\n\n\ndef f():\n    x = 1\n",
-  });
-  spawnSync("git", ["add", "."], { cwd: dir, env: gitEnv });
-  const result = runStaticAnalysisCheck({
-    tool: "ruff",
-    rootDir: dir,
-    mode: "enforcing",
-    baseRef: "HEAD",
-    env: { ...gitEnv, STATIC_ANALYSIS_EXCLUDE_RUFF: JSON.stringify(excluding("F401")) },
-  });
-  assert.deepEqual(result.blockingFindings, []);
-});
+    writeFiles(dir, {
+      "automation.json": automation("F401"),
+      "ruff.toml": '[lint]\nselect = ["F"]\nignore = ["F841"]\n',
+      "a.py": "import os\n\n\ndef f():\n    x = 1\n",
+    });
+    spawnSync("git", ["add", "."], { cwd: dir, env: gitEnv });
+    const result = runStaticAnalysisCheck({
+      tool: "ruff",
+      rootDir: dir,
+      mode: "enforcing",
+      baseRef: "HEAD",
+      env: { ...gitEnv, STATIC_ANALYSIS_EXCLUDE_RUFF: JSON.stringify(excluding("F401")) },
+    });
+    assert.deepEqual(result.blockingFindings, []);
+  },
+);
 
 const runWithExclusions = ({ dir, env, standardsDir }, exclude) =>
   spawnSync("node", [RUN_PATH], {

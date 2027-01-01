@@ -456,50 +456,62 @@ for (const { tool, how, ...files } of LEGITIMATE) {
   }
 }
 
-test("ruff is skipped for a change that deletes the last Python file and its configuration", (t) => {
-  const repository = change(t, {
-    base: { "ruff.toml": "", "a.py": UNUSED_IMPORT },
-    remove: ["ruff.toml", "a.py"],
-  });
-  const result = check(repository, { tool: "ruff" });
-  assert.equal(result.ok, true);
-  assert.equal(result.skipped, true);
-});
+test(
+  "ruff is skipped for a change that deletes the last Python file and its configuration",
+  withTool("ruff"),
+  (t) => {
+    const repository = change(t, {
+      base: { "ruff.toml": "", "a.py": UNUSED_IMPORT },
+      remove: ["ruff.toml", "a.py"],
+    });
+    const result = check(repository, { tool: "ruff" });
+    assert.equal(result.ok, true);
+    assert.equal(result.skipped, true);
+  },
+);
 
-test("an exclusion that a change adds to automation.json does not cover the finding it hides", (t) => {
-  const repository = change(t, {
-    edit: {
-      "ruff.toml": "",
-      "automation.json": excludeOnly("ruff", "a.py"),
-      "a.py": UNUSED_IMPORT,
-    },
-  });
-  const result = check(repository, { tool: "ruff", mode: "enforcing" });
-  assert.deepEqual(
-    result.blockingFindings.map(({ file, code }) => [file, code]),
-    [["a.py", "F401"]],
-  );
-});
+test(
+  "an exclusion that a change adds to automation.json does not cover the finding it hides",
+  withTool("ruff"),
+  (t) => {
+    const repository = change(t, {
+      edit: {
+        "ruff.toml": "",
+        "automation.json": excludeOnly("ruff", "a.py"),
+        "a.py": UNUSED_IMPORT,
+      },
+    });
+    const result = check(repository, { tool: "ruff", mode: "enforcing" });
+    assert.deepEqual(
+      result.blockingFindings.map(({ file, code }) => [file, code]),
+      [["a.py", "F401"]],
+    );
+  },
+);
 
-test("following the message clears the check: the edit of the configuration merges alone, then the code", (t) => {
-  const vendored = { "vendored/a.py": UNFORMATTED };
-  const config = { "ruff.toml": '[format]\nexclude = ["vendored/**"]\n' };
-  const together = change(t, { edit: { ...config, ...vendored } });
-  const blocked = check(together, { tool: "ruff", mode: "enforcing" });
-  assert.equal(blocked.ok, false);
-  assert.match(blocked.blockingFindings[0].message, /\(with ruff\.toml as on HEAD\)$/u);
-  assert.match(
-    blocked.remedy.join("\n"),
-    /Blocked: this change edits ruff\.toml.*Fix: .*Not a fix: .*merge the edit of ruff\.toml alone first/su,
-  );
+test(
+  "following the message clears the check: the edit of the configuration merges alone, then the code",
+  withTool("ruff"),
+  (t) => {
+    const vendored = { "vendored/a.py": UNFORMATTED };
+    const config = { "ruff.toml": '[format]\nexclude = ["vendored/**"]\n' };
+    const together = change(t, { edit: { ...config, ...vendored } });
+    const blocked = check(together, { tool: "ruff", mode: "enforcing" });
+    assert.equal(blocked.ok, false);
+    assert.match(blocked.blockingFindings[0].message, /\(with ruff\.toml as on HEAD\)$/u);
+    assert.match(
+      blocked.remedy.join("\n"),
+      /Blocked: this change edits ruff\.toml.*Fix: .*Not a fix: .*merge the edit of ruff\.toml alone first/su,
+    );
 
-  const alone = change(t, { edit: config });
-  assert.equal(check(alone, { tool: "ruff", mode: "enforcing" }).ok, true);
-  alone.mergeAlone();
-  writeFiles(alone.dir, vendored);
-  alone.git("add", "-A");
-  assert.equal(check(alone, { tool: "ruff", mode: "enforcing" }).ok, true);
-});
+    const alone = change(t, { edit: config });
+    assert.equal(check(alone, { tool: "ruff", mode: "enforcing" }).ok, true);
+    alone.mergeAlone();
+    writeFiles(alone.dir, vendored);
+    alone.git("add", "-A");
+    assert.equal(check(alone, { tool: "ruff", mode: "enforcing" }).ok, true);
+  },
+);
 
 test("following the message clears two styles that contradict each other: off first, then the new one", (t) => {
   const style = (settings) => ({
@@ -528,60 +540,75 @@ test("following the message clears two styles that contradict each other: off fi
   assert.equal(passes(), true);
 });
 
-test("a configuration that the change replaces with a link is judged as the base branch has it, and the link comes back", (t) => {
-  const repository = change(t, {
-    base: { "ruff.toml": "line-length = 88\n" },
-    edit: { "off.txt": '[lint]\nignore = ["ALL"]\n', "a.py": UNUSED_IMPORT },
-    remove: ["ruff.toml"],
-  });
-  const config = path.join(repository.dir, "ruff.toml");
-  fs.symlinkSync("off.txt", config);
-  repository.git("add", "-A");
-  const result = check(repository, { tool: "ruff" });
-  assert.equal(result.ok, false);
-  assert.equal(fs.readlinkSync(config), "off.txt");
-});
+test(
+  "a configuration that the change replaces with a link is judged as the base branch has it, and the link comes back",
+  withTool("ruff"),
+  (t) => {
+    const repository = change(t, {
+      base: { "ruff.toml": "line-length = 88\n" },
+      edit: { "off.txt": '[lint]\nignore = ["ALL"]\n', "a.py": UNUSED_IMPORT },
+      remove: ["ruff.toml"],
+    });
+    const config = path.join(repository.dir, "ruff.toml");
+    fs.symlinkSync("off.txt", config);
+    repository.git("add", "-A");
+    const result = check(repository, { tool: "ruff" });
+    assert.equal(result.ok, false);
+    assert.equal(fs.readlinkSync(config), "off.txt");
+  },
+);
 
-test("a folder that the change puts in the place of a linked configuration folder is judged as the base branch has it, and comes back whole", (t) => {
-  const repository = change(t, {
-    base: {
-      "ruff.toml": 'extend = "conf/lint.cfg"\n',
-      "shared/lint.cfg": '[lint]\nselect = ["F"]\n',
-    },
-    baseLinks: { conf: "shared" },
-    remove: ["conf"],
-    edit: {
-      "conf/lint.cfg": '[lint]\nselect = ["E"]\n',
-      "conf/docs/README.txt": "x\n",
-      "conf/run.sh": "exit 0\n",
-      "a.py": UNUSED_IMPORT,
-    },
-  });
-  const conf = path.join(repository.dir, "conf");
-  fs.chmodSync(path.join(conf, "run.sh"), 0o755);
-  fs.symlinkSync("docs/README.txt", path.join(conf, "notes"));
-  repository.git("add", "-A");
+test(
+  "a folder that the change puts in the place of a linked configuration folder is judged as the base branch has it, and comes back whole",
+  withTool("ruff"),
+  (t) => {
+    const repository = change(t, {
+      base: {
+        "ruff.toml": 'extend = "conf/lint.cfg"\n',
+        "shared/lint.cfg": '[lint]\nselect = ["F"]\n',
+      },
+      baseLinks: { conf: "shared" },
+      remove: ["conf"],
+      edit: {
+        "conf/lint.cfg": '[lint]\nselect = ["E"]\n',
+        "conf/docs/README.txt": "x\n",
+        "conf/run.sh": "exit 0\n",
+        "a.py": UNUSED_IMPORT,
+      },
+    });
+    const conf = path.join(repository.dir, "conf");
+    fs.chmodSync(path.join(conf, "run.sh"), 0o755);
+    fs.symlinkSync("docs/README.txt", path.join(conf, "notes"));
+    repository.git("add", "-A");
 
-  const result = check(repository, { tool: "ruff", mode: "enforcing" });
-  assert.deepEqual(
-    result.blockingFindings.map(({ code }) => code),
-    ["F401"],
-  );
-  assert.equal(String(repository.git("diff", "--name-only")), "");
-  assert.equal(fs.readlinkSync(path.join(conf, "notes")), "docs/README.txt");
-});
+    const result = check(repository, { tool: "ruff", mode: "enforcing" });
+    assert.deepEqual(
+      result.blockingFindings.map(({ code }) => code),
+      ["F401"],
+    );
+    assert.equal(String(repository.git("diff", "--name-only")), "");
+    assert.equal(fs.readlinkSync(path.join(conf, "notes")), "docs/README.txt");
+  },
+);
 
-test("a change that lowers the ceiling is held to the base branch's own ceiling under its configuration", (t) => {
-  const ceiling = (maxFindings) => JSON.stringify({ tools: { ruff: { maxFindings } } });
-  const RATCHETS = ".github/static-analysis-ratchets.json";
-  const repository = change(t, {
-    base: { [RATCHETS]: ceiling(1), "ruff.toml": "", "old.py": UNUSED_IMPORT },
-    edit: { [RATCHETS]: ceiling(0), "ruff.toml": '[lint.per-file-ignores]\n"old.py" = ["F401"]\n' },
-  });
-  assert.equal(check(repository, { tool: "ruff" }).ok, true);
-});
+test(
+  "a change that lowers the ceiling is held to the base branch's own ceiling under its configuration",
+  withTool("ruff"),
+  (t) => {
+    const ceiling = (maxFindings) => JSON.stringify({ tools: { ruff: { maxFindings } } });
+    const RATCHETS = ".github/static-analysis-ratchets.json";
+    const repository = change(t, {
+      base: { [RATCHETS]: ceiling(1), "ruff.toml": "", "old.py": UNUSED_IMPORT },
+      edit: {
+        [RATCHETS]: ceiling(0),
+        "ruff.toml": '[lint.per-file-ignores]\n"old.py" = ["F401"]\n',
+      },
+    });
+    assert.equal(check(repository, { tool: "ruff" }).ok, true);
+  },
+);
 
-test("the Python version of one project is not used to judge another", (t) => {
+test("the Python version of one project is not used to judge another", withTool("ruff"), (t) => {
   const requires = (version) =>
     `${PROJECT}requires-python = ">=${version}"\n[tool.ruff.lint]\nselect = ["UP017"]\n`;
   const repository = change(t, {
@@ -596,39 +623,47 @@ test("the Python version of one project is not used to judge another", (t) => {
   assert.equal(check(repository, { tool: "ruff", mode: "enforcing" }).ok, true);
 });
 
-test("a configuration outside the checked folder is put back when it is reached through a linked folder", (t) => {
-  const repository = change(t, {
-    base: {
-      "project/ruff.toml": 'extend = "../conf/lint.cfg"\n',
-      "shared/lint.cfg": '[lint]\nselect = ["F"]\n',
-    },
-    baseLinks: { conf: "shared" },
-    edit: { "shared/lint.cfg": '[lint]\nselect = ["E"]\n', "project/a.py": UNUSED_IMPORT },
-  });
-  const result = check(
-    { ...repository, dir: path.join(repository.dir, "project") },
-    { tool: "ruff", mode: "enforcing" },
-  );
-  assert.deepEqual(
-    result.blockingFindings.map(({ code }) => code),
-    ["F401"],
-  );
-});
+test(
+  "a configuration outside the checked folder is put back when it is reached through a linked folder",
+  withTool("ruff"),
+  (t) => {
+    const repository = change(t, {
+      base: {
+        "project/ruff.toml": 'extend = "../conf/lint.cfg"\n',
+        "shared/lint.cfg": '[lint]\nselect = ["F"]\n',
+      },
+      baseLinks: { conf: "shared" },
+      edit: { "shared/lint.cfg": '[lint]\nselect = ["E"]\n', "project/a.py": UNUSED_IMPORT },
+    });
+    const result = check(
+      { ...repository, dir: path.join(repository.dir, "project") },
+      { tool: "ruff", mode: "enforcing" },
+    );
+    assert.deepEqual(
+      result.blockingFindings.map(({ code }) => code),
+      ["F401"],
+    );
+  },
+);
 
-test("a configuration in the root folder is put back when the checkout is reached through a link", (t) => {
-  const repository = change(t, {
-    base: { "ruff.toml": "" },
-    edit: { "ruff.toml": '[lint]\nignore = ["ALL"]\n', "a.py": UNUSED_IMPORT },
-  });
-  const link = `${repository.dir}-link`;
-  fs.symlinkSync(repository.dir, link);
-  t.after(() => fs.rmSync(link));
-  const result = check({ ...repository, dir: link }, { tool: "ruff", mode: "enforcing" });
-  assert.deepEqual(
-    result.blockingFindings.map(({ code }) => code),
-    ["F401"],
-  );
-});
+test(
+  "a configuration in the root folder is put back when the checkout is reached through a link",
+  withTool("ruff"),
+  (t) => {
+    const repository = change(t, {
+      base: { "ruff.toml": "" },
+      edit: { "ruff.toml": '[lint]\nignore = ["ALL"]\n', "a.py": UNUSED_IMPORT },
+    });
+    const link = `${repository.dir}-link`;
+    fs.symlinkSync(repository.dir, link);
+    t.after(() => fs.rmSync(link));
+    const result = check({ ...repository, dir: link }, { tool: "ruff", mode: "enforcing" });
+    assert.deepEqual(
+      result.blockingFindings.map(({ code }) => code),
+      ["F401"],
+    );
+  },
+);
 
 const OPTION_LIKE_NAMES = [
   { tool: "ruff", name: "--config=other.py", bad: UNUSED_IMPORT },

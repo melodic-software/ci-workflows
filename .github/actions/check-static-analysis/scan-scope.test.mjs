@@ -197,13 +197,17 @@ for (const [label, files] of [
   });
 }
 
-test("enforcing mode checks every file when the change edits the configuration of the tool", (t) => {
-  const { enforce } = change(t, {
-    base: { "old.py": UNUSED_IMPORT, "ruff.toml": '[lint]\nselect = ["E"]\n' },
-    edit: { "ruff.toml": '[lint]\nselect = ["F"]\n' },
-  });
-  assert.deepEqual(blockedFiles(enforce("ruff")), ["old.py"]);
-});
+test(
+  "enforcing mode checks every file when the change edits the configuration of the tool",
+  withTool("ruff"),
+  (t) => {
+    const { enforce } = change(t, {
+      base: { "old.py": UNUSED_IMPORT, "ruff.toml": '[lint]\nselect = ["E"]\n' },
+      edit: { "ruff.toml": '[lint]\nselect = ["F"]\n' },
+    });
+    assert.deepEqual(blockedFiles(enforce("ruff")), ["old.py"]);
+  },
+);
 
 test("enforcing mode checks only changed files with a ceiling of 0, and every file with a higher one", (t) => {
   for (const [maxFindings, blocked] of [
