@@ -11,6 +11,7 @@ import {
   extractRedMainRevertCulprit,
   GITHUB_MAX_PAGE_SIZE,
   isFailedRunConclusion,
+  isTrustedAutomationBotComment,
   POST_MERGE_REVERTED_LABEL,
   planSignedRevert,
   renderIssueBody,
@@ -232,6 +233,11 @@ function listPullsCreatedSince(github, repo, sinceMs) {
   );
 }
 
+const isOwnRevert = (pr, { owner, repo }) =>
+  isTrustedAutomationBotComment(pr) &&
+  pr.head?.repo?.full_name === `${owner}/${repo}` &&
+  REVERT_BRANCH_RE.test(pr.head.ref);
+
 async function evaluateCulpritPlan({
   github,
   repo,
@@ -254,11 +260,12 @@ async function evaluateCulpritPlan({
     repo,
     Math.min(cutoffMs, Date.parse(culpritCommit?.committedAt) || cutoffMs),
   );
-  const revertsInLast24h = pulls.filter(
+  const ownReverts = pulls.filter((pr) => isOwnRevert(pr, repo));
+  const revertsInLast24h = ownReverts.filter(
     (pr) =>
       Date.parse(pr.created_at) > cutoffMs && Boolean(extractRedMainRevertCulprit(pr.body || "")),
   ).length;
-  const alreadyDecided = pulls.some(
+  const alreadyDecided = ownReverts.some(
     (pr) => extractRedMainRevertCulprit(pr.body || "") === culpritSha,
   );
   const culprit = {
