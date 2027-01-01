@@ -38,8 +38,8 @@ The last job of [`ad-hoc-agent.yml`](.github/workflows/ad-hoc-agent.yml), `Repor
 | Outcome | Meaning | Color |
 | --- | --- | --- |
 | `changes-proposed` | A pull request is open and every check passed. | green |
-| `changes-unverified` | A draft is open, but a check failed or was not run. The text of the draft names it first. | green, with a warning |
-| `changes-unfinished` | A draft is open, but the agent stopped early or left work open. | red |
+| `changes-unverified` | A draft is open, but a check failed or was not run, or the agent names work that is left. The text of the draft says so first. | green, with a warning |
+| `changes-unfinished` | A draft is open, but the agent was stopped early or wrote no valid report. | red |
 | `clean` | The agent found nothing to change. | green |
 | `findings-reported` | The agent reports findings and no change. | green; red in `draft-pr` and `pr` |
 | `skipped` | The agent skipped the task, automation is switched off, the CI budget pauses a schedule, or a finished change was not published because the token broker is off. | green; red in `draft-pr` and `pr` when the agent skipped or the change was not published |

@@ -124,15 +124,10 @@ test("incremental stage configuration parses on both stages and execution.stages
   assert.equal(optedOutExecution.stages["code-review"]?.incremental?.enabled, false);
 });
 
-test("checks.codeql and checks.prContract parse, validate against schema, and reject invalid fields", () => {
+test("checks.prContract parses, validates against schema, and rejects invalid fields", () => {
   const validDoc = {
     schemaVersion: 1,
     checks: {
-      codeql: {
-        languages: ["actions", "go", "javascript-typescript"],
-        minRateLimitRemaining: 500,
-        maxAgeDays: 3.5,
-      },
       prContract: {
         draft: "refuse",
         exemptAuthors: ["dependabot[bot]", "melodic-standards-sync[bot]"],
@@ -150,22 +145,13 @@ test("checks.codeql and checks.prContract parse, validate against schema, and re
   assert.equal(validate(validDoc), true, JSON.stringify(validate.errors));
 
   const parsed = loadConfigStrict(validDoc);
-  assert.deepEqual(parsed.checks.codeql, validDoc.checks.codeql);
   assert.deepEqual(parsed.checks.prContract, validDoc.checks.prContract);
-  assert.equal(loadConfig().checks.codeql, undefined);
   assert.equal(loadConfig().checks.prContract, undefined);
 
-  assert.equal(validate({ schemaVersion: 1, checks: { codeql: { languages: ["rust"] } } }), false);
-  assert.equal(validate({ schemaVersion: 1, checks: { codeql: { languages: [] } } }), false);
   assert.equal(
     validate({ schemaVersion: 1, checks: { prContract: { rateLimitWaitSeconds: 3601 } } }),
     false,
   );
-  assertConfigRejected(
-    { checks: { codeql: { languages: ["actions", "actions"] } } },
-    /checks\.codeql\.languages\[1\]/u,
-  );
-  assertConfigRejected({ checks: { codeql: { maxAgeDays: 0 } } }, /checks\.codeql\.maxAgeDays/u);
   assertConfigRejected(
     { checks: { prContract: { draft: "maybe" } } },
     /checks\.prContract\.draft/u,
