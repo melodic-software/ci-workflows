@@ -138,6 +138,8 @@ test("the label set again is a new order, and another reason is a new comment", 
 test("an order that is being built is not stopped, whatever changed on the issue", async () => {
   const pull = {
     number: 40,
+    node_id: "PR_40",
+    linked: [["acme/demo", 7]],
     head: { ref: "automation/issue-7", repo: { full_name: "acme/demo" } },
     user: { login: LANES_BOT.login, type: LANES_BOT.__typename },
   };
@@ -206,7 +208,8 @@ for (const [name, overrides] of [
 test("an order that waits for a free slot gets no comment and the run stays green", async () => {
   const pull = {
     number: 40,
-    body: "Fixes #3",
+    node_id: "PR_40",
+    linked: [["acme/demo", 3]],
     head: { ref: "automation/issue-3", repo: { full_name: "acme/demo" } },
     user: { login: LANES_BOT.login, type: LANES_BOT.__typename },
   };

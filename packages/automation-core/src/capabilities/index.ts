@@ -161,7 +161,6 @@ export {
   evaluateTriageInvestigationChain,
   evaluateWorkTriageAdmission,
   evaluateWorkTriageDeduplication,
-  type OpenWorkPullRequestRef,
   preclassifyWorkTriage,
   renderTriageComment,
   resolveTriageInvestigationHandoff,

@@ -46,14 +46,6 @@ export function extractClosingIssueNumbers(body: string): readonly string[] {
   return [...new Set(refs)];
 }
 
-export function extractClosedIssueIds(body: string, repository = ""): readonly string[] {
-  const local = repository.toLowerCase();
-  return extractClosingIssueNumbers(body)
-    .map((ref) => ref.split("#"))
-    .filter(([owner = ""]) => owner === "" || local === "" || owner.toLowerCase() === local)
-    .map(([, number = ""]) => number);
-}
-
 const REFERENCE = String.raw`(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+`;
 const CLOSING_REFERENCE = String.raw`(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?[ \t]+${REFERENCE}`;
 const LINKAGE_LINE_PATTERN = new RegExp(

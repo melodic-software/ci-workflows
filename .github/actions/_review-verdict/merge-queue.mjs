@@ -95,11 +95,12 @@ function failedAnswer(error) {
   return { errors: [{ message: reason }] };
 }
 
-/** @param {string} query @param {Record<string, string | undefined>} vars @returns {GraphAnswer} */
+/** @param {string} query @param {Record<string, string | string[] | undefined>} vars @returns {GraphAnswer} */
 export function ghGraphql(query, vars) {
   const args = ["api", "graphql", "-f", `query=${query}`];
   for (const [key, val] of Object.entries(vars)) {
-    args.push("-f", `${key}=${val}`);
+    const fields = Array.isArray(val) ? val.map((item) => `${key}[]=${item}`) : [`${key}=${val}`];
+    for (const field of fields) args.push("-f", field);
   }
   try {
     const out = execFileSync("gh", args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });

@@ -9,27 +9,14 @@ import {
   planExplorationScope,
 } from "./index.ts";
 
-test("exploration deterministic precheck detects candidate default-branch fixes", () => {
-  const workItemId = asWorkItemId("1456");
-  const matched = evaluateDeterministicExistingFixPrecheck({
-    workItemId,
-    candidatePaths: ["src/a.ts"],
-    recentDefaultBranchCommits: [
-      { sha: "1234567", message: "fix: resolve #1456 race", changedPaths: ["src/a.ts"] },
-    ],
-  });
+test("a merged pull request that GitHub links to the item is a possible existing fix", () => {
+  const mergedPullRequests = [{ number: 40, mergeCommitSha: "1234567" }];
+  const matched = evaluateDeterministicExistingFixPrecheck(mergedPullRequests);
   assert.equal(matched.status, "candidate-existing-fix");
   assert.equal(matched.requiresVerificationRun, true);
-  assert.equal(matched.matchingCommits.length, 1);
+  assert.deepEqual(matched.mergedPullRequests, mergedPullRequests);
 
-  const missed = evaluateDeterministicExistingFixPrecheck({
-    workItemId,
-    candidatePaths: ["src/other.ts"],
-    recentDefaultBranchCommits: [
-      { sha: "abcdef0", message: "chore: format readme", changedPaths: ["README.md"] },
-    ],
-  });
-  assert.equal(missed.status, "no-match");
+  assert.equal(evaluateDeterministicExistingFixPrecheck([]).status, "no-match");
 });
 
 test("existing fix pivot requires proof command exit 0 and enforces single-owner scope", () => {

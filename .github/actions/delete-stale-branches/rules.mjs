@@ -1,4 +1,3 @@
-const LANE_BRANCH = /^work-resolve-issue\/issue-([1-9][0-9]*)-[1-9][0-9]*-[1-9][0-9]*$/u;
 const DEFAULT_MAX_DELETES = 25;
 
 export function maxDeletes(raw) {
@@ -13,11 +12,6 @@ export function excluded(name, defaultBranch) {
   if (name === defaultBranch) return "the default branch";
   const prefix = EXCLUDED_PREFIXES.find((p) => name.startsWith(p));
   return prefix ? `a ${prefix}* branch` : null;
-}
-
-export function laneIssue(name) {
-  const match = LANE_BRANCH.exec(String(name ?? ""));
-  return match ? Number(match[1]) : null;
 }
 
 export const lastPull = (pulls) =>

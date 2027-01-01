@@ -16,13 +16,16 @@ test("stageWorkTriageContext writes the facts of an issue with few fields", asyn
   const dir = makeTemporaryDirectory("triage-context-");
   const inDir = (name) => path.join(dir, name);
   const warnings = [];
-  const stage = async (issue, pulls) => {
+  const stage = async (issue) => {
     await stageWorkTriageContext({
       github: {
-        rest: { issues: { get: async () => ({ data: issue }) }, pulls },
+        rest: { issues: { get: async () => ({ data: issue }) } },
         graphql: async () => ({
           repository: {
-            issue: { comments: { nodes: [{ id: "c", user: { login: "x", type: "User" } }] } },
+            issue: {
+              comments: { nodes: [{ id: "c", user: { login: "x", type: "User" } }] },
+              closedByPullRequestsReferences: { totalCount: 0, nodes: [] },
+            },
           },
         }),
       },
@@ -47,8 +50,7 @@ test("stageWorkTriageContext writes the facts of an issue with few fields", asyn
   assert.deepEqual(dedup, {
     ...facts,
     body: "",
-    repository: "acme/demo",
-    openPullRequests: [],
+    linkedPullRequestNumbers: [],
     comments: [
       {
         id: "c",
@@ -72,10 +74,87 @@ test("stageWorkTriageContext writes the facts of an issue with few fields", asyn
   });
   assert.deepEqual(warnings, []);
 
-  const failing = { list: async () => Promise.reject(new Error("down")) };
-  const [withUrl] = await stage({ number: 7, html_url: " https://x/7 " }, failing);
+  const [withUrl] = await stage({ number: 7, html_url: " https://x/7 " });
   assert.equal(withUrl.url, "https://x/7");
-  assert.match(warnings.join(), /Could not list open pull requests .*\(down\)/u);
+});
+
+async function stageWithLinks(closedByPullRequestsReferences) {
+  const { stageWorkTriageContext } = await import("./automation-work-triage-ops.mjs");
+  const dir = makeTemporaryDirectory("triage-links-");
+  const DEDUP_INPUT_FILE = path.join(dir, "dedup.json");
+  await stageWorkTriageContext({
+    github: {
+      rest: { issues: { get: async () => ({ data: { number: 7 } }) } },
+      graphql: async () => ({
+        repository: { issue: { comments: { nodes: [] }, closedByPullRequestsReferences } },
+      }),
+    },
+    context,
+    core: { warning() {}, setOutput() {} },
+    env: { STANDARDS_DIR, ISSUE_NUMBER: "7", CONTEXT_DIR: dir, DEDUP_INPUT_FILE },
+  });
+  return readJson(DEDUP_INPUT_FILE).linkedPullRequestNumbers;
+}
+
+const linkedPull = (number, overrides = {}) => ({
+  number,
+  state: "OPEN",
+  authorAssociation: "NONE",
+  author: { __typename: "User", login: "someone", databaseId: 999 },
+  headRepository: { nameWithOwner: "Acme/Demo" },
+  repository: { nameWithOwner: "acme/demo" },
+  ...overrides,
+});
+
+test("triage counts the open pull requests that GitHub links to the issue", async () => {
+  const fork = { headRepository: { nameWithOwner: "someone/demo" } };
+  const nodes = [
+    linkedPull(1),
+    linkedPull(2, { state: "MERGED" }),
+    linkedPull(3, { state: "CLOSED" }),
+    linkedPull(4, fork),
+    linkedPull(5, { headRepository: null }),
+    linkedPull(6, { ...fork, authorAssociation: "MEMBER" }),
+    linkedPull(7, { repository: { nameWithOwner: "acme/other" } }),
+  ];
+  assert.deepEqual(await stageWithLinks({ totalCount: nodes.length, nodes }), [1, 6]);
+});
+
+test("triage stops when GitHub does not give every linked pull request", async () => {
+  await assert.rejects(
+    stageWithLinks({ totalCount: 2, nodes: [linkedPull(1)] }),
+    /did not return every pull request linked to acme\/demo#7/u,
+  );
+});
+
+test("the existing-fix check takes the merged pull requests that GitHub links to the issue", async () => {
+  const { fetchPrecheckContext } = await import("./automation-precheck-fetch.mjs");
+  const PRECHECK_INPUT = path.join(makeTemporaryDirectory("precheck-"), "input.json");
+  const nodes = [
+    linkedPull(1),
+    linkedPull(2, { state: "MERGED", mergeCommit: { oid: "abc" } }),
+    linkedPull(3, { state: "MERGED", repository: { nameWithOwner: "acme/other" } }),
+  ];
+  const asked = [];
+  const fetchWith = (totalCount) =>
+    fetchPrecheckContext({
+      github: {
+        graphql: async (_query, variables) => {
+          asked.push(variables);
+          return {
+            repository: { issue: { closedByPullRequestsReferences: { totalCount, nodes } } },
+          };
+        },
+      },
+      context,
+      env: { SELECTED_ISSUE: "7", PRECHECK_INPUT },
+    });
+  await fetchWith(3);
+  assert.deepEqual(asked, [{ ...context.repo, number: 7 }]);
+  assert.deepEqual(readJson(PRECHECK_INPUT), {
+    mergedPullRequests: [{ number: 2, mergeCommitSha: "abc" }],
+  });
+  await assert.rejects(fetchWith(4), /did not return every pull request linked/u);
 });
 
 test("applyWorkTriage reports a stage that applied nothing", async () => {

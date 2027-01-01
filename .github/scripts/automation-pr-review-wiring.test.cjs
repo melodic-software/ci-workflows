@@ -186,6 +186,8 @@ async function fetchMetaWithClosingIssues(
         pulls: {
           get: async () => ({
             data: {
+              number: 7,
+              node_id: "PR_7",
               user: { login: "octo" },
               body,
               commits: 1,
@@ -195,7 +197,7 @@ async function fetchMetaWithClosingIssues(
         },
       },
       graphql: async (query, vars) => {
-        if (query.includes("closingIssuesReferences")) return graphql(vars);
+        if (/closingIssuesReferences|on Issue\{/u.test(query)) return graphql(query, vars);
         return { repository: { pullRequest: { reviewThreads: { nodes: [] } } } };
       },
     },
@@ -224,6 +226,7 @@ const VISITOR = { __typename: "User", login: "visitor" };
 
 function trustedIssue(number, overrides = {}) {
   return {
+    id: `I_${number}`,
     number,
     state: "OPEN",
     body: `## Acceptance criteria\n- [ ] issue ${number}`,
@@ -238,9 +241,10 @@ function trustedIssue(number, overrides = {}) {
 }
 
 function closingIssues(nodes, totalCount = nodes.length) {
-  return async () => ({
-    repository: { pullRequest: { closingIssuesReferences: { totalCount, nodes } } },
-  });
+  return async (query, { ids }) =>
+    query.includes("closingIssuesReferences")
+      ? { nodes: [{ closingIssuesReferences: { totalCount, nodes } }] }
+      : { nodes: ids.map((id) => nodes.find((node) => node.id === id) ?? null) };
 }
 
 const NEVER_EDITED = {
@@ -367,126 +371,49 @@ test("only a pull request that Dependabot did not open uses the paths the review
 });
 
 test("fetchPrMetadataAndThreads logs when a pull request closes more issues than it reads", async () => {
-  const { meta, infos } = await fetchMetaWithClosingIssues(closingIssues([trustedIssue(3)], 11));
-  assert.deepEqual(meta.linkedIssues, [{ number: 3, body: trustedIssue(3).body }]);
-  assert.equal(infos.length, 1);
-  assert.match(infos[0], /closes 11 issues; spec-verify reads the first 10$/u);
-});
-
-test("fetchPrMetadataAndThreads warns and records no linked issues when the closing-issue read fails", async () => {
-  const { meta, warnings } = await fetchMetaWithClosingIssues(async () => {
-    throw new Error("HTTP 502");
-  });
-  assert.deepEqual(meta.linkedIssues, []);
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /closing issues for #7: HTTP 502/u);
-});
-
-const UNREADABLE_CLOSING_ISSUES = JSON.parse(
-  fs.readFileSync(path.join(__dirname, "fixtures/closing-issues/unreadable.json"), "utf8"),
-).data;
-
-const CLOSING_BODIES = {
-  "Closes #12": "#12",
-  "closed: #12": "#12",
-  "FIX #12.": "#12",
-  "Fixed acme/demo#12": "#12",
-  "Resolves https://github.com/Acme/Demo/issues/12": "#12",
-  "Fixes #12, closes #12, resolves #3": "#12, #3",
-  "`x` Fixes #12": "#12",
-  "```js``` is a tag\n\nFixes #12": "#12",
-  "```\ncode\n```\r\nFixes #12": "#12",
-  "<!-- note -->\nFixes #12": "#12",
-  [Array.from({ length: 11 }, (_, i) => `Fixes #${i + 1}`).join("\n")]:
-    "#1, #2, #3, #4, #5, #6, #7, #8, #9, #10",
-};
-
-for (const [body, listed] of Object.entries(CLOSING_BODIES)) {
-  test(`fetchPrMetadataAndThreads warns when GitHub lists no linked issue for ${JSON.stringify(body)}`, async () => {
-    const { meta, warnings } = await fetchMetaWithClosingIssues(
-      async () => UNREADABLE_CLOSING_ISSUES,
-      body,
-    );
-    assert.deepEqual(meta.linkedIssues, []);
-    assert.equal(warnings.length, 1);
-    assert.ok(warnings[0].startsWith(`The body of #7 closes ${listed}, but GitHub`), warnings[0]);
-  });
-}
-
-const NON_CLOSING_BODIES = [
-  null,
-  "PR body",
-  "Refs #12",
-  "prefix #12",
-  "Fixes #12abc",
-  "Fixes other/repo#12",
-  "Fixes https://github.com/other/repo/issues/12",
-  "Fixes https://github.com/acme/demo/pull/12",
-  "Use `Fixes #12` in the body",
-  "Use ``Fixes #12`` in the body",
-  "```\nFixes #12\n```",
-  "~~~text\r\nFixes #12\r\n~~~\r\n",
-  "```\nFixes #12",
-  "<!-- Fixes #12 -->",
-  "<!--\nFixes #12",
-];
-
-for (const body of NON_CLOSING_BODIES) {
-  test(`fetchPrMetadataAndThreads does not warn for ${JSON.stringify(body)}`, async () => {
-    const { warnings } = await fetchMetaWithClosingIssues(
-      async () => UNREADABLE_CLOSING_ISSUES,
-      body,
-    );
-    assert.deepEqual(warnings, []);
-  });
-}
-
-test("fetchPrMetadataAndThreads does not warn when the base is not the default branch", async () => {
-  const { warnings } = await fetchMetaWithClosingIssues(
-    async () => UNREADABLE_CLOSING_ISSUES,
-    "Fixes #12",
-    "stack/one",
+  const issues = Array.from({ length: 11 }, (_, index) => trustedIssue(index + 1));
+  const { meta, infos } = await fetchMetaWithClosingIssues(closingIssues(issues));
+  assert.deepEqual(
+    meta.linkedIssues.map(({ number }) => number),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
   );
-  assert.deepEqual(warnings, []);
+  assert.equal(infos.length, 1);
+  assert.match(infos[0], /closes 11 open issues; spec-verify reads the first 10$/u);
 });
 
-test("fetchPrMetadataAndThreads does not warn when GitHub lists a linked issue", async () => {
-  for (const overrides of [{}, { authorAssociation: "NONE" }]) {
-    const { warnings } = await fetchMetaWithClosingIssues(
-      closingIssues([trustedIssue(12, overrides)]),
-      "Fixes #12 and fixes #13",
-    );
+test("a review stops with the reason when GitHub does not give the linked issues", async () => {
+  const refuse = async () => {
+    throw new Error("HTTP 502");
+  };
+  await assert.rejects(fetchMetaWithClosingIssues(refuse), /HTTP 502/u);
+  await assert.rejects(
+    fetchMetaWithClosingIssues(closingIssues([trustedIssue(3)], 2)),
+    /did not return every issue linked/u,
+  );
+  const withoutText = async (query, variables) =>
+    query.includes("closingIssuesReferences")
+      ? closingIssues([trustedIssue(3)])(query, variables)
+      : { nodes: [null] };
+  await assert.rejects(
+    fetchMetaWithClosingIssues(withoutText),
+    /did not return every issue linked to #7/u,
+  );
+});
+
+test("a review takes the link of GitHub and not the text of the pull request", async () => {
+  for (const body of ["> Fixes #12", "Use `Fixes #12`", "```\nFixes #12\n```", "Fixes #12"]) {
+    const { meta, warnings } = await fetchMetaWithClosingIssues(closingIssues([]), body);
+    assert.deepEqual(meta.linkedIssues, [], body);
     assert.deepEqual(warnings, []);
   }
-});
-
-test("fetchPrMetadataAndThreads scans a long body of repeated markers in linear time", async () => {
-  const units = [
-    "`",
-    "~",
-    "~~~\r",
-    "~~~\u2028",
-    "\u2028~~~",
-    "\u2028```",
-    "<!--",
-    "fix ",
-    "```\n",
-    "fixes a/",
-    "a/",
-    " ",
-    `fix${" ".repeat(40)}`,
-    `fixes ${"a".repeat(100)}/${"a".repeat(100)} `,
-  ];
-  for (const unit of units) {
-    const before = process.threadCpuUsage();
-    await fetchMetaWithClosingIssues(
-      async () => UNREADABLE_CLOSING_ISSUES,
-      unit.repeat(Math.ceil(65536 / unit.length)),
-    );
-    const { user, system } = process.threadCpuUsage(before);
-    const cpuMs = (user + system) / 1000;
-    assert.ok(cpuMs < 2000, `${JSON.stringify(unit)} took ${cpuMs} ms of CPU time`);
-  }
+  const { meta } = await fetchMetaWithClosingIssues(
+    closingIssues([trustedIssue(12)]),
+    "No keyword",
+  );
+  assert.deepEqual(
+    meta.linkedIssues.map(({ number }) => number),
+    [12],
+  );
 });
 
 test("publishPrVerdict fails the step on hold, on fail and on a wait that no required status shows", async () => {

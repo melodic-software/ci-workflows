@@ -32,11 +32,7 @@ async function sameRepoOutput({ apiHead = SAME_REPO, payload, env = {} }) {
       },
       graphql: async (query) =>
         query.includes("closingIssuesReferences")
-          ? {
-              repository: {
-                pullRequest: { closingIssuesReferences: { totalCount: 0, nodes: [] } },
-              },
-            }
+          ? { nodes: [{ closingIssuesReferences: { totalCount: 0, nodes: [] } }] }
           : { repository: { pullRequest: { reviewThreads: { nodes: [] } } } },
     },
     context: { repo: { owner: "acme", repo: "demo" }, payload },

@@ -84,7 +84,8 @@ for (const [name, overrides, reason] of [
 
 const workPull = (issue) => ({
   number: 40,
-  body: `Fixes #${issue}`,
+  node_id: "PR_40",
+  linked: [["acme/demo", issue]],
   head: { ref: `automation/issue-${issue}`, repo: { full_name: "acme/demo" } },
   user: { login: LANES.login, type: LANES.__typename },
 });

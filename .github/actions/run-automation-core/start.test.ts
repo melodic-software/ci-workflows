@@ -30,6 +30,7 @@ const INPUTS_OF_COMMANDS_THAT_REFUSE_AN_EMPTY_PAYLOAD: Readonly<
   "render-triage-comment": {
     AUTOMATION_PAYLOAD_JSON: '{"outcome":"ready","nextAction":"explore"}',
   },
+  "evaluate-work-triage-dedup": { AUTOMATION_PAYLOAD_JSON: '{"linkedPullRequestNumbers":[]}' },
   "build-triage-investigation-handoff": { AUTOMATION_PAYLOAD_JSON: '{"nextAction":"research"}' },
 };
 

@@ -19,11 +19,11 @@ function makeNode(position, pr) {
   return {
     position,
     pullRequest: {
+      id: `PR_${pr.number}`,
       number: pr.number,
       body: pr.body ?? "",
       labels: pr.labels ?? { totalCount: 0, nodes: [] },
       author: pr.author ?? { __typename: "User" },
-      closingIssuesReferences: pr.closingIssuesReferences ?? { totalCount: 0, nodes: [] },
     },
   };
 }
@@ -32,9 +32,29 @@ function makeQueue(nodes, totalCount = nodes.length) {
   return { data: { repository: { mergeQueue: { entries: { totalCount, nodes } } } } };
 }
 
-function check(nodes, { options = {}, labels = "do-not-merge", totalCount, rest = () => [] } = {}) {
+const linksOf = (issues) => ({
+  data: {
+    nodes: [
+      {
+        closingIssuesReferences: {
+          totalCount: issues.length,
+          nodes: issues.map((number) => ({
+            number,
+            state: "OPEN",
+            repository: { nameWithOwner: "acme/app" },
+          })),
+        },
+      },
+    ],
+  },
+});
+
+function check(
+  nodes,
+  { options = {}, labels = "do-not-merge", totalCount, rest = () => [], links = linksOf([]) } = {},
+) {
   return checkQueueHolds({
-    gh: { queryMergeQueue: () => makeQueue(nodes, totalCount), rest },
+    gh: { queryMergeQueue: () => makeQueue(nodes, totalCount), queryLinks: () => links, rest },
     githubRef: MG_REF,
     repository: "acme/app",
     options: parseOptions(JSON.stringify(options), labels),
@@ -42,43 +62,35 @@ function check(nodes, { options = {}, labels = "do-not-merge", totalCount, rest 
 }
 
 describe("check-queue-holds", () => {
-  test("passes when own PR and upstream PR carry no hold labels", () => {
-    const res = check([makeNode(1, { number: 15 }), makeNode(2, { number: 20 })], {
+  test("passes when own PR and upstream PR carry no hold labels", async () => {
+    const res = await check([makeNode(1, { number: 15 }), makeNode(2, { number: 20 })], {
       labels: "do-not-merge,human-gated",
     });
     assert.equal(res.held, false);
     assert.deepEqual(res.checkedPrs, [15, 20]);
   });
 
-  test("blocks merge group when an upstream PR carries a hold label", () => {
+  test("blocks merge group when an upstream PR carries a hold label", async () => {
     const held = { totalCount: 1, nodes: [{ name: "do-not-merge" }] };
-    const res = check([makeNode(1, { number: 15, labels: held }), makeNode(2, { number: 20 })], {
-      labels: "do-not-merge,human-gated",
-    });
+    const res = await check(
+      [makeNode(1, { number: 15, labels: held }), makeNode(2, { number: 20 })],
+      { labels: "do-not-merge,human-gated" },
+    );
     assert.equal(res.held, true);
     assert.match(res.findings[0], /upstream of #20/u);
     assert.match(res.findings[0], /do-not-merge/u);
   });
 
-  test("fails closed when queue is truncated or own PR is missing", () => {
-    assert.throws(
-      () => check([makeNode(1, { number: 20 })], { totalCount: 2 }),
+  test("fails closed when queue is truncated or own PR is missing", async () => {
+    await assert.rejects(
+      check([makeNode(1, { number: 20 })], { totalCount: 2 }),
       /could not be validated/u,
     );
   });
 
-  test("enforces kill switch, app issue linkage, and untrusted timeline removal", () => {
-    const closingIssuesReferences = {
-      totalCount: 1,
-      nodes: [
-        {
-          number: 5,
-          repository: { nameWithOwner: "acme/app" },
-          labels: { totalCount: 0, nodes: [] },
-        },
-      ],
-    };
-    const res = check([makeNode(1, { number: 20, author: APP_AUTHOR, closingIssuesReferences })], {
+  test("enforces kill switch, app issue linkage, and untrusted timeline removal", async () => {
+    const res = await check([makeNode(1, { number: 20, author: APP_AUTHOR })], {
+      links: linksOf([5]),
       options: {
         "kill-switch-active": true,
         ...APP_NEEDS_ISSUE,
@@ -96,7 +108,8 @@ describe("check-queue-holds", () => {
             },
           ];
         }
-        return [];
+        assert.equal(endpoint, "repos/acme/app/issues/5");
+        return { labels: [] };
       },
     });
     assert.equal(res.held, true);
@@ -105,8 +118,8 @@ describe("check-queue-holds", () => {
     assert.match(res.findings[1], /untrusted label removed/u);
   });
 
-  test("allows automation PR changing only baseline-only-files without issue link", () => {
-    const res = check([makeNode(1, { number: 20, author: APP_AUTHOR })], {
+  test("allows automation PR changing only baseline-only-files without issue link", async () => {
+    const res = await check([makeNode(1, { number: 20, author: APP_AUTHOR })], {
       options: { ...APP_NEEDS_ISSUE, "baseline-only-files": ["baselines/ratchet.json"] },
       rest(endpoint) {
         if (endpoint === "repos/acme/app/pulls/20") {
@@ -121,14 +134,61 @@ describe("check-queue-holds", () => {
     assert.equal(res.held, false);
   });
 
-  test("an issue that the text of an automation PR only names is no linked issue", () => {
-    const body = "Refs: #10";
-    const res = check([makeNode(1, { number: 20, body, author: APP_AUTHOR })], {
+  test("an issue that the text of an automation PR only names is no linked issue", async () => {
+    const body = "> Closes #10\n\n`Closes #10`";
+    const res = await check([makeNode(1, { number: 20, body, author: APP_AUTHOR })], {
       options: APP_NEEDS_ISSUE,
     });
     assert.equal(res.held, true);
     assert.match(res.findings[0], /must link exactly one issue/u);
   });
+
+  test("an untrusted label on a linked issue holds the pull request", async () => {
+    const run = (labels) =>
+      check([makeNode(1, { number: 20, author: APP_AUTHOR })], {
+        links: linksOf([5]),
+        options: { "check-linked-issue-trust": true, "trusted-human-ids": [101] },
+        rest: (endpoint) => (endpoint.includes("/timeline") ? [] : { labels }),
+      });
+    assert.deepEqual((await run([{ name: "ready" }])).findings, []);
+    assert.match((await run([{ name: "Untrusted-input" }])).findings[0], /untrusted provenance/u);
+    assert.match((await run(undefined)).findings[0], /labels of linked issue #5/u);
+  });
+
+  test("a refused answer about the links stops the check with its reason", async () => {
+    await assert.rejects(
+      check([makeNode(1, { number: 20, author: APP_AUTHOR })], {
+        options: APP_NEEDS_ISSUE,
+        links: { errors: [{ message: "gh: HTTP 502" }] },
+      }),
+      /gh: HTTP 502/u,
+    );
+  });
+
+  for (const [name, links, status, output] of [
+    ["passes with exactly one linked issue", linksOf([5]), 0, /no holds active/u],
+    ["holds without a linked issue", linksOf([]), 1, /must link exactly one issue/u],
+    ["fails when gh gets no answer", undefined, 1, /^::error::gh: HTTP 502$/mu],
+  ]) {
+    test(`asks GitHub itself for the links and ${name}`, (t) => {
+      const run = runGateScript(
+        t,
+        new URL("./check.mjs", import.meta.url),
+        {
+          GITHUB_REF: MG_REF,
+          GITHUB_REPOSITORY: "acme/app",
+          OPTIONS_JSON: JSON.stringify(APP_NEEDS_ISSUE),
+        },
+        {
+          queue: makeQueue([makeNode(1, { number: 20, author: APP_AUTHOR })]),
+          links,
+          prNumber: 20,
+        },
+      );
+      assert.equal(run.status, status);
+      assert.match(`${run.stdout}${run.stderr}`, output);
+    });
+  }
 
   describe("when the queue has no entry of its own pull request", () => {
     const SCRIPT = new URL("./check.mjs", import.meta.url);

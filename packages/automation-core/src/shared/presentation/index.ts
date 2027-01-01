@@ -23,7 +23,6 @@ export { type PrRisk, parsePrRisk, RISK_NOT_REPORTED } from "./pr-risk.ts";
 export {
   completePrText,
   containsNegatedClosingKeyword,
-  extractClosedIssueIds,
   extractClosingIssueNumbers,
   parsePrTemplateSections,
 } from "./pr-template.ts";

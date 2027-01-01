@@ -10,13 +10,7 @@ const load = (name) =>
 
 const REPO = "acme/demo";
 const SHA = "a".repeat(40);
-const candidate = {
-  name: "work-resolve-issue/issue-12-345-1",
-  sha: SHA,
-  rule: "pr-merged",
-  issue: 12,
-  pr: 34,
-};
+const candidate = { name: "topic", sha: SHA, rule: "pr-merged", issue: 12, pr: 34 };
 
 async function capOf(raw) {
   const { plan } = await load("cleanup.mjs");
@@ -65,20 +59,6 @@ test("a dry run reads through GraphQL and refuses every change", async (t) => {
   assert.equal(fetched.mock.callCount(), 1);
 });
 
-test("laneIssue reads the issue number of a lane branch only", async () => {
-  const { laneIssue } = await load("rules.mjs");
-  const names = [
-    candidate.name,
-    "work-resolve-issue/issue-0-345-1",
-    "work-resolve-issue/issue-12-345",
-    "work-resolve-issue/issue-12-345-1\n",
-    "x/work-resolve-issue/issue-12-345-1",
-    "work-unblock/issue-12-345-1",
-    undefined,
-  ];
-  assert.deepEqual(names.map(laneIssue), [12, null, null, null, null, null, null]);
-});
-
 async function removeWith(tipAfterFailure) {
   const { remove } = await load("cleanup.mjs");
   let tipReads = 0;
@@ -125,25 +105,30 @@ test("a refused delete is reported as moved or failed from the tip read after it
 });
 
 const MOVED = "b".repeat(40);
-const LANE = candidate.name;
 
 function linkedAnswer(pulls, { query, variables }) {
   assert.match(query, /^query\b/u);
-  const { linked } = pulls.find(({ number }) => number === variables.number);
-  const nodes = linked.map(([repo, number]) => ({ number, repository: { nameWithOwner: repo } }));
-  const closingIssuesReferences = { totalCount: nodes.length, nodes };
-  return { data: { repository: { pullRequest: { closingIssuesReferences } } } };
+  const nodes = variables.ids.map((id) => {
+    const { linked } = pulls.find((pull) => pull.node_id === id);
+    const links = linked.map(([nameWithOwner, number, state = "CLOSED"]) => ({
+      number,
+      state,
+      repository: { nameWithOwner },
+    }));
+    return { closingIssuesReferences: { totalCount: links.length, nodes: links } };
+  });
+  return { data: { nodes } };
 }
 
 async function verdictOf(branch, answers = {}) {
   const { evaluate } = await load("evaluate.mjs");
-  const { pulls = [], issues = {}, ahead = 0, rules = [] } = answers;
+  const { pulls = [], ahead = 0, rules = [] } = answers;
   const call = async (_method, apiPath, body) => {
     if (apiPath === "/graphql") return linkedAnswer(pulls, body);
     if (apiPath.includes("/pulls?")) return pulls;
     if (apiPath.includes("/compare/")) return { ahead_by: ahead };
-    if (apiPath.includes("/rules/")) return rules;
-    return issues[/issues\/(\d+)$/u.exec(apiPath)[1]] ?? null;
+    assert.match(apiPath, /\/rules\//u);
+    return rules;
   };
   const context = { repo: REPO, owner: "acme", defaultBranch: "main" };
   return evaluate(call, context, { name: "topic", sha: SHA, ...branch });
@@ -151,18 +136,18 @@ async function verdictOf(branch, answers = {}) {
 
 const pullOf = (over) => ({
   number: 34,
+  node_id: "PR_34",
   state: "closed",
   merged_at: "2026-01-01T00:00:00Z",
   head: { sha: SHA },
   body: "Refs: #8",
   linked: [
     [REPO, 5],
-    ["acme/other", 7],
+    ["acme/other", 7, "OPEN"],
     [REPO.toUpperCase(), 6],
   ],
   ...over,
 });
-const closedIssues = { 5: { state: "closed" }, 6: { state: "closed" }, 12: { state: "closed" } };
 
 test("evaluate keeps a branch that is in use", async () => {
   const about = { issue: 5, pr: 34 };
@@ -173,17 +158,17 @@ test("evaluate keeps a branch that is in use", async () => {
     reason: "open pull request",
     pr: 34,
   });
-  assert.deepEqual(await verdictOf({ name: LANE }, { issues: { 12: { state: "open" } } }), {
+  const linked = [
+    [REPO, 5],
+    [REPO, 6, "OPEN"],
+  ];
+  assert.deepEqual(await verdictOf({}, { pulls: [pullOf({ linked })] }), {
     verdict: "keep",
-    reason: "its issue is open",
-    issue: 12,
-    pr: null,
+    reason: "linked issue #6 is open",
+    issue: 6,
+    pr: 34,
   });
-  assert.deepEqual(
-    await verdictOf({}, { pulls, issues: { ...closedIssues, 6: { state: "open" } } }),
-    { verdict: "keep", reason: "linked issue #6 is open", issue: 6, pr: 34 },
-  );
-  assert.deepEqual(await verdictOf({}, { pulls, issues: closedIssues, rules: [{}] }), {
+  assert.deepEqual(await verdictOf({}, { pulls, rules: [{}] }), {
     verdict: "keep",
     reason: "a ruleset applies to it",
     ...about,
@@ -195,32 +180,21 @@ test("evaluate reports a branch that a person must judge", async () => {
   const moved = { head: { sha: MOVED } };
   const cases = [
     [{}, {}, "never had a pull request", {}],
-    [{ name: LANE }, {}, "its issue could not be read", { issue: 12, pr: null }],
-    [{}, { pulls: [pullOf()] }, "linked issue #5 could not be read", about],
+    [{ name: "automation/issue-12" }, {}, "never had a pull request", {}],
     [
       {},
-      { pulls: [pullOf(moved)], issues: closedIssues, ahead: null },
+      { pulls: [pullOf(moved)], ahead: null },
       "its commits ahead of the default branch could not be read",
       about,
     ],
+    [{}, { pulls: [pullOf(moved)], ahead: 2 }, "merged, then 2 commit(s) ahead of main", about],
     [
       {},
-      { pulls: [pullOf(moved)], issues: closedIssues, ahead: 2 },
-      "merged, then 2 commit(s) ahead of main",
-      about,
-    ],
-    [
-      {},
-      { pulls: [pullOf({ ...moved, merged_at: null })], issues: closedIssues },
+      { pulls: [pullOf({ ...moved, merged_at: null })] },
       "pull request closed unmerged, then the tip moved",
       about,
     ],
-    [
-      {},
-      { pulls: [pullOf()], issues: closedIssues, rules: null },
-      "the rules for it could not be read",
-      about,
-    ],
+    [{}, { pulls: [pullOf()], rules: null }, "the rules for it could not be read", about],
   ];
   for (const [branch, answers, reason, extra] of cases) {
     const verdict = await verdictOf(branch, answers);
@@ -237,16 +211,10 @@ test("evaluate names the rule that lets a branch go", async () => {
     [{ linked: [] }, "pr-merged"],
   ];
   for (const [over, rule] of pullCases) {
-    const verdict = await verdictOf({}, { pulls: [pullOf(over)], issues: closedIssues });
+    const verdict = await verdictOf({}, { pulls: [pullOf(over)] });
     const issue = over.linked ? null : 5;
     assert.deepEqual(verdict, { verdict: "delete", rule, issue, pr: 34 });
   }
-  assert.deepEqual(await verdictOf({ name: LANE }, { issues: closedIssues }), {
-    verdict: "delete",
-    rule: "lane-issue-closed",
-    issue: 12,
-    pr: null,
-  });
 });
 
 async function planOf(names, { env = {}, remaining, failing } = {}) {
@@ -369,7 +337,7 @@ test("remove deletes a listed branch after it is written to the ledger", async (
 test("remove deletes nothing in a dry run", async () => {
   const { deleted, ledger, summary } = await removeAll({ env: { DRY_RUN: "true" } });
   assert.deepEqual([deleted, ledger], [[], []]);
-  assert.match(summary, /\(dry-run: nothing deleted\).*Would delete \(1\).*issue-12-345-1/su);
+  assert.match(summary, /\(dry-run: nothing deleted\).*Would delete \(1\).*`topic`/su);
 });
 
 test("remove skips a branch that changed since the plan", async () => {

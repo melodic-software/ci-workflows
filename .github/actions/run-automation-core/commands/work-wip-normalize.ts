@@ -67,12 +67,10 @@ export function normalizeOpenWorkPrs(raw: unknown): readonly OpenWorkPullRequest
   return readRecords(raw, (rec) => ({
     number: Number(rec.number ?? 0),
     headRefName: String(rec.headRefName ?? rec.headRef ?? ""),
-    ...pickFields(rec, "string", ["body"]),
     ...omitUndefined({
       authorLogin: nonEmptyString(rec.authorLogin),
       authorType: nonEmptyString(rec.authorType),
       slotId: nonEmptyString(rec.slotId),
-      workItemId: toWorkItemId(rec.workItemId ?? rec.issueNumber),
       workItemIds: Array.isArray(rec.workItemIds)
         ? normalizeClaimedWorkIds(rec.workItemIds)
         : undefined,

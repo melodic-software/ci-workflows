@@ -5,8 +5,10 @@ import process from "node:process";
 import { isTrustedAutomationBotComment, upsertIssueComment } from "#automation-core/code-hosting";
 import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
+import { inRepository, readLinkedPullRequests } from "../actions/_shared/linked-references.mjs";
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import {
+  isTrustedAuthor,
   isTrustedPerson,
   readCommentText,
   readIssueText,
@@ -14,7 +16,7 @@ import {
 } from "./automation-work-comments.mjs";
 import { readIssueState, readLabelNames } from "./automation-work-markers.mjs";
 import { applyOrgIssueFields } from "./automation-work-ops.mjs";
-import { fetchIssueComments, listAllOpenPullRequests } from "./automation-work-queue.mjs";
+import { fetchIssueComments } from "./automation-work-queue.mjs";
 import {
   assessTriage,
   buildTriageComment,
@@ -63,16 +65,17 @@ function readAllowedLabels(env) {
     .filter(Boolean);
 }
 
-async function listPullRequestsForDedup({ github, context, core, trustedList }) {
-  if (typeof github.rest?.pulls?.list !== "function") return [];
-  try {
-    return await listAllOpenPullRequests(github, context.repo, trustedList);
-  } catch (error) {
-    core?.warning?.(
-      `Could not list open pull requests for triage deduplication (${error?.message || error}); skipping active-open-pr dedup.`,
-    );
-    return [];
-  }
+async function findLinkedPullRequests({ github, context, issueNumber, trustedList }) {
+  const repository = repositoryOf(context);
+  const linked = await readLinkedPullRequests(github, { ...context.repo, number: issueNumber });
+  return inRepository(linked, repository)
+    .filter(
+      ({ state, headRepository, author, authorAssociation }) =>
+        state === "OPEN" &&
+        (headRepository?.nameWithOwner.toLowerCase() === repository.toLowerCase() ||
+          isTrustedAuthor(author, authorAssociation, trustedList)),
+    )
+    .map(({ number }) => number);
 }
 
 function readTriageIssue({ issue, issueNumber, context, trustedList }) {
@@ -142,7 +145,7 @@ function readScopeMemoryPaths(env) {
 export async function stageWorkTriageContext({ github, context, core, env = process.env }) {
   const issueNumber = Number(env.ISSUE_NUMBER);
   const trustedList = readTrustedList(env, (message) => core.warning(message));
-  const [corePkg, issueRes, threaded, openPullRequests] = await Promise.all([
+  const [corePkg, issueRes, threaded, linkedPullRequestNumbers] = await Promise.all([
     import("#automation-core"),
     github.rest.issues.get({
       ...context.repo,
@@ -150,21 +153,19 @@ export async function stageWorkTriageContext({ github, context, core, env = proc
       mediaType: { format: "full" },
     }),
     fetchIssueComments(github, context.repo, issueNumber),
-    listPullRequestsForDedup({ github, context, core, trustedList }),
+    findLinkedPullRequests({ github, context, issueNumber, trustedList }),
   ]);
   const issue = issueRes.data;
   const facts = readTriageIssue({ issue, issueNumber, context, trustedList });
   const { title, body, state, issueTypeName, url, labels, authorLogin, authorTrusted } = facts;
   writeAgentContext({ env, core, corePkg, trustedList, issue, facts, comments: threaded });
-  const repository = repositoryOf(context) || String(env.GITHUB_REPOSITORY || "").trim();
   writeJson(env.DEDUP_INPUT_FILE, {
     issueNumber,
     title,
     body,
     state,
     url,
-    ...(repository ? { repository } : {}),
-    openPullRequests,
+    linkedPullRequestNumbers,
     comments: threaded.filter((c) => c && typeof c === "object").map(toDedupComment),
   });
   if (env.PRECHECK_INPUT_FILE) {

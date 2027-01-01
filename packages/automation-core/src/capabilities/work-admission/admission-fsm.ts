@@ -282,7 +282,6 @@ export function evaluateWorkAdmission(input: EvaluateWorkAdmissionInput): WorkAd
     effectiveActiveWork,
     input.claimedWorkItemIds ?? [],
     slotPool,
-    input.repository,
   );
   const band: WorkAdmissionFsmResult["band"] =
     occupied.occupiedCount <= effectiveLowWater

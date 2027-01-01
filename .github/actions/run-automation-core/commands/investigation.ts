@@ -4,42 +4,27 @@ import path from "node:path";
 import {
   evaluateDeterministicExistingFixPrecheck,
   type InvestigationPhaseId,
-  type MergedCommitRef,
+  type MergedPullRequestRef,
   planInvestigationCompensation,
   renderInvestigationComment,
   renderStageStepSummary,
 } from "#automation-core";
 
-import { asRecord } from "./auto-merge-snapshot.ts";
+import { asRecord, readRecords } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload, toNonEmptyStrings, writeRequestedOutputFile } from "./payload.ts";
 import { readWorkItemId } from "./triage-context.ts";
 
-function normalizeCommits(raw: unknown): readonly MergedCommitRef[] {
-  if (!Array.isArray(raw)) return [];
-  const commits: MergedCommitRef[] = [];
-  for (const item of raw) {
-    const rec = asRecord(item);
-    if (rec === null) continue;
-    commits.push({
-      sha: String(rec.sha ?? ""),
-      message: String(rec.message ?? ""),
-      changedPaths: toNonEmptyStrings(rec.changedPaths),
-    });
-  }
-  return commits;
-}
+const toMergedPullRequest = (rec: Readonly<Record<string, unknown>>): MergedPullRequestRef => ({
+  number: Number(rec.number),
+  mergeCommitSha: String(rec.mergeCommitSha),
+});
 
 function handleEvaluateExistingFixPrecheck(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const workItemId = readWorkItemId(payload);
-  const result = evaluateDeterministicExistingFixPrecheck({
-    workItemId,
-    candidatePaths: toNonEmptyStrings(payload.candidatePaths ?? payload.targets),
-    recentDefaultBranchCommits: normalizeCommits(
-      payload.recentDefaultBranchCommits ?? payload.recentCommits,
-    ),
-  });
+  const result = evaluateDeterministicExistingFixPrecheck(
+    readRecords(payload.mergedPullRequests, toMergedPullRequest),
+  );
   return {
     outputs: {
       "result-json": JSON.stringify(result),
@@ -47,7 +32,9 @@ function handleEvaluateExistingFixPrecheck(ctx: CommandExecutionContext): Comman
         result.status === "candidate-existing-fix" && !result.requiresVerificationRun,
       ),
       "existing-fix-mode": result.status,
-      "existing-fix-evidence": result.matchingCommits.map((c) => c.sha).join(","),
+      "existing-fix-evidence": result.mergedPullRequests
+        .map(({ mergeCommitSha }) => mergeCommitSha)
+        .join(","),
     },
     summaryMarkdown: "",
   };

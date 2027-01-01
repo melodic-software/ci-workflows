@@ -61,6 +61,9 @@ test("automation-pr-review-ops cursor-paginates reviewThreads past 100 entries",
               },
             };
           }
+          if (query.includes("closingIssuesReferences")) {
+            return { nodes: [{ closingIssuesReferences: { totalCount: 0, nodes: [] } }] };
+          }
           if (vars.cursor === null) {
             return {
               repository: {

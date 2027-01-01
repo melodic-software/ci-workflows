@@ -470,13 +470,13 @@ outputs:
     description: Reason explaining which scope-memory entry excluded the item.
     value: ${{ steps.run.outputs.scope-exclusion-reason }}
   existing-fix-pivot:
-    description: "`true` when an existing fix PR or commit was detected."
+    description: "`true` when an existing fix was detected."
     value: ${{ steps.run.outputs.existing-fix-pivot }}
   existing-fix-mode:
-    description: Resolution mode (`verify-existing-fix` or `author-fix`).
+    description: Is `candidate-existing-fix` when a merged pull request is linked to the work item, else `no-match`.
     value: ${{ steps.run.outputs.existing-fix-mode }}
   existing-fix-evidence:
-    description: Comma-separated evidence sources for existing fix detection.
+    description: Comma-separated merge commits of the merged pull requests that are linked to the work item.
     value: ${{ steps.run.outputs.existing-fix-evidence }}
   proposals-json:
     description: JSON array of sanitized root-cause proposal issue drafts.

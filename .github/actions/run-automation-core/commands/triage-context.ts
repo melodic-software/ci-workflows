@@ -3,7 +3,6 @@ import path from "node:path";
 
 import {
   asWorkItemId,
-  type OpenWorkPullRequestRef,
   type WorkItemComment,
   type WorkItemId,
   type WorkItemSnapshot,
@@ -103,22 +102,11 @@ export function normalizeWorkComments(raw: unknown): readonly WorkItemComment[] 
   return comments;
 }
 
-export function normalizeOpenPrRefs(raw: unknown): readonly OpenWorkPullRequestRef[] {
-  if (!Array.isArray(raw)) return [];
-  const refs: OpenWorkPullRequestRef[] = [];
-  for (const item of raw) {
-    const rec = asRecord(item);
-    if (rec === null) continue;
-    refs.push({
-      number: Number(rec.number ?? 0),
-      title: String(rec.title ?? ""),
-      headRefName: String(rec.headRefName ?? rec.headRef ?? ""),
-      ...(typeof rec.body === "string" ? { body: rec.body } : {}),
-      ...(Array.isArray(rec.linkedWorkItemIds)
-        ? { linkedWorkItemIds: toNonEmptyStrings(rec.linkedWorkItemIds) }
-        : {}),
-      isDraft: Boolean(rec.isDraft),
-    });
+export function readLinkedPullRequestNumbers(
+  payload: Readonly<Record<string, unknown>>,
+): readonly number[] {
+  if (!Array.isArray(payload.linkedPullRequestNumbers)) {
+    throw new Error("the triage payload does not say which pull requests are linked to the issue");
   }
-  return refs;
+  return payload.linkedPullRequestNumbers.map(Number);
 }

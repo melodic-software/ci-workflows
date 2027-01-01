@@ -1,20 +1,13 @@
 import type { WorkItemId } from "#shared/kernel/index.ts";
 
-export interface MergedCommitRef {
-  readonly sha: string;
-  readonly message: string;
-  readonly changedPaths: readonly string[];
-}
-
-export interface DeterministicExistingFixPrecheckInput {
-  readonly workItemId: WorkItemId;
-  readonly candidatePaths: readonly string[];
-  readonly recentDefaultBranchCommits: readonly MergedCommitRef[];
+export interface MergedPullRequestRef {
+  readonly number: number;
+  readonly mergeCommitSha: string;
 }
 
 export interface DeterministicExistingFixPrecheckResult {
   readonly status: "candidate-existing-fix" | "no-match";
-  readonly matchingCommits: readonly MergedCommitRef[];
+  readonly mergedPullRequests: readonly MergedPullRequestRef[];
   readonly requiresVerificationRun: boolean;
   readonly summary: string;
 }
@@ -46,35 +39,22 @@ export interface ExplorationScopePlan {
   readonly excludedResponsibilities: readonly string[];
 }
 
-function buildMentionPattern(workItemId: string): RegExp {
-  const escaped = workItemId.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?:#|\\b)${escaped}\\b`, "i");
-}
-
 export function evaluateDeterministicExistingFixPrecheck(
-  input: DeterministicExistingFixPrecheckInput,
+  mergedPullRequests: readonly MergedPullRequestRef[],
 ): DeterministicExistingFixPrecheckResult {
-  const mentionPattern = buildMentionPattern(input.workItemId);
-  const candidatePaths = new Set(input.candidatePaths);
-  const matchingCommits = input.recentDefaultBranchCommits.filter(
-    (commit) =>
-      mentionPattern.test(commit.message) ||
-      commit.changedPaths.some((path) => candidatePaths.has(path)),
-  );
-
-  if (matchingCommits.length === 0) {
+  if (mergedPullRequests.length === 0) {
     return {
       status: "no-match",
-      matchingCommits: [],
+      mergedPullRequests,
       requiresVerificationRun: false,
-      summary: "No matching recent default-branch commits found",
+      summary: "No merged pull request is linked to the work item",
     };
   }
   return {
     status: "candidate-existing-fix",
-    matchingCommits,
+    mergedPullRequests,
     requiresVerificationRun: true,
-    summary: `Found ${matchingCommits.length} default-branch commit(s) touching target work item or paths`,
+    summary: `Found ${mergedPullRequests.length} merged pull request(s) linked to the work item`,
   };
 }
 

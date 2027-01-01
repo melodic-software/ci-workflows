@@ -99,10 +99,13 @@ test("work items, pull requests and claims keep only filled fields", () => {
     ].map((item) => ({ ...item, ...flags })),
   );
   assert.deepEqual(
-    normalizeOpenWorkPrs([{}, { number: 3, headRef: "b", body: "", authorLogin: "", slotId: "s" }]),
+    normalizeOpenWorkPrs([
+      {},
+      { number: 3, headRef: "b", authorLogin: "", slotId: "s", workItemIds: ["5"] },
+    ]),
     [
       { number: 0, headRefName: "", isDraft: false },
-      { number: 3, headRefName: "b", body: "", slotId: "s", isDraft: false },
+      { number: 3, headRefName: "b", slotId: "s", workItemIds: ["5"], isDraft: false },
     ],
   );
   assert.deepEqual(

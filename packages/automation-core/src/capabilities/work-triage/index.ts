@@ -16,7 +16,6 @@ export {
 } from "./triage-comment.ts";
 export {
   evaluateWorkTriageDeduplication,
-  type OpenWorkPullRequestRef,
   type WorkTriageDeduplicationInput,
   type WorkTriageDeduplicationResult,
 } from "./triage-dedup.ts";

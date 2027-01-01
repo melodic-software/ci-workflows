@@ -34,9 +34,7 @@ test("fetchPrMetadataAndThreads executes closing-issues, review-threads, and ope
         await waitBarrier();
         inFlight -= 1;
         if (query.includes("closingIssuesReferences")) {
-          return {
-            repository: { pullRequest: { closingIssuesReferences: { totalCount: 0, nodes: [] } } },
-          };
+          return { nodes: [{ closingIssuesReferences: { totalCount: 0, nodes: [] } }] };
         }
         if (query.includes("reviewThreads")) {
           return {

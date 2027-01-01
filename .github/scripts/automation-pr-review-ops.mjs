@@ -4,6 +4,7 @@ import process from "node:process";
 
 import { BOT_ACTORS, DEPENDABOT_USER_ID } from "#automation-core/code-hosting";
 
+import { inRepository, readLinkedIssues } from "../actions/_shared/linked-references.mjs";
 import {
   isTrustedAccount,
   readTrustedList,
@@ -31,11 +32,8 @@ const OPEN_PRS_OVERLAP_QUERY =
 const MAX_REVIEW_THREAD_PAGES = 20;
 const MAX_OPEN_PR_PAGES = 4;
 const MAX_CLOSING_ISSUES = 10;
-const CLOSING_ISSUES_QUERY = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){closingIssuesReferences(first:${MAX_CLOSING_ISSUES}){totalCount nodes{number state body authorAssociation author{__typename login ... on User{databaseId}} editor{__typename login} lastEditedAt userContentEdits(first:20){totalCount nodes{editor{__typename login}}} repository{nameWithOwner}}}}}}`;
-const NON_CLOSING_MARKDOWN =
-  /<!--[\s\S]*?(?:-->|(?![\s\S]))|(?<![^\n]) {0,3}(`{3,}(?=[^`\n]*\n)|~{3,}(?!~))[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\2(?!`)/gmu;
-const CLOSING_REFERENCE =
-  /(?<!\w)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[ \t]{0,20}:?[ \t]{0,20}(?:([\w.-]{1,100}\/[\w.-]{1,100})?#|https:\/\/github\.com\/([\w.-]{1,100}\/[\w.-]{1,100})\/issues\/)(\d{1,10})(?!\w)/giu;
+const ISSUE_TEXTS_QUERY =
+  "query($ids:[ID!]!){nodes(ids:$ids){... on Issue{number body authorAssociation author{__typename login ... on User{databaseId}} editor{__typename login} lastEditedAt userContentEdits(first:20){totalCount nodes{editor{__typename login}}}}}}";
 
 function checkSameRepoOrigin(pr, repoFull, env, context) {
   const apiSameRepo = Boolean(
@@ -108,60 +106,33 @@ function isTrustedIssueBody(issue, people) {
   return historyComplete && historyByAuthor && lastEditByAuthor;
 }
 
-function closingKeywordIssues(body, repoFull) {
-  const numbers = new Set();
-  const prose = String(body || "").replace(NON_CLOSING_MARKDOWN, " ");
-  for (const [, named, linked, number] of prose.matchAll(CLOSING_REFERENCE)) {
-    if ((named || linked || repoFull).toLowerCase() === repoFull) {
-      numbers.add(Number(number));
-    }
+async function fetchSameRepoClosingIssues(github, repo, { node_id: pullId, number }, core, env) {
+  const ask = (query, variables) => github.graphql(query, variables);
+  const links = await readLinkedIssues(ask, [pullId]);
+  const linked = inRepository(links.get(pullId), `${repo.owner}/${repo.repo}`);
+  const open = linked.filter(({ state }) => state === "OPEN");
+  if (open.length < linked.length) {
+    core.info(`Ignored ${linked.length - open.length} closed closing issue(s) for #${number}`);
   }
-  return [...numbers].slice(0, MAX_CLOSING_ISSUES);
-}
-
-async function fetchSameRepoClosingIssues(github, repo, { pullNumber, pullBody }, core, env) {
-  const repoFull = `${repo.owner}/${repo.repo}`.toLowerCase();
-  try {
-    const gql = await github.graphql(CLOSING_ISSUES_QUERY, {
-      owner: repo.owner,
-      repo: repo.repo,
-      number: pullNumber,
-    });
-    const references = gql?.repository?.pullRequest?.closingIssuesReferences;
-    if (Number(references?.totalCount ?? 0) > MAX_CLOSING_ISSUES) {
-      core.info(
-        `#${pullNumber} closes ${references.totalCount} issues; spec-verify reads the first ${MAX_CLOSING_ISSUES}`,
-      );
-    }
-    const sameRepoNodes = (references?.nodes || []).filter(
-      (n) => String(n?.repository?.nameWithOwner || "").toLowerCase() === repoFull,
+  if (open.length > MAX_CLOSING_ISSUES) {
+    core.info(
+      `#${number} closes ${open.length} open issues; spec-verify reads the first ${MAX_CLOSING_ISSUES}`,
     );
-    const named = sameRepoNodes.length === 0 ? closingKeywordIssues(pullBody, repoFull) : [];
-    if (named.length > 0) {
-      core.warning(
-        `The body of #${pullNumber} closes ${named.map((n) => `#${n}`).join(", ")}, but GitHub listed no linked issue in this repository; the token may not be able to read issues, or the number may not be an issue. spec-verify falls back to the pull request body's acceptance criteria`,
-      );
-    }
-    const openNodes = sameRepoNodes.filter((n) => String(n?.state || "").toUpperCase() === "OPEN");
-    if (openNodes.length < sameRepoNodes.length) {
-      core.info(
-        `Ignored ${sameRepoNodes.length - openNodes.length} closed closing issue(s) for #${pullNumber}`,
-      );
-    }
-    const { humans } = readTrustedList(env, (message) => core.warning(message));
-    const trusted = openNodes.filter((n) => isTrustedIssueBody(n, humans));
-    if (trusted.length < openNodes.length) {
-      core.info(
-        `Ignored ${openNodes.length - trusted.length} closing issue(s) for #${pullNumber} whose author is neither an organization member nor a listed person, or whose edit history is incomplete or includes another account`,
-      );
-    }
-    return { linkedIssues: trusted.map((n) => ({ number: n.number, body: n.body || "" })) };
-  } catch (err) {
-    core.warning(
-      `Could not read closing issues for #${pullNumber}: ${err.message}; spec-verify falls back to the pull request body's acceptance criteria`,
-    );
-    return { linkedIssues: [] };
   }
+  const ids = open.slice(0, MAX_CLOSING_ISSUES).map(({ id }) => id);
+  if (ids.length === 0) return [];
+  const { nodes } = await ask(ISSUE_TEXTS_QUERY, { ids });
+  if (nodes.includes(null)) {
+    throw new Error(`GitHub did not return every issue linked to #${number}`);
+  }
+  const { humans } = readTrustedList(env, (message) => core.warning(message));
+  const trusted = nodes.filter((issue) => isTrustedIssueBody(issue, humans));
+  if (trusted.length < nodes.length) {
+    core.info(
+      `Ignored ${nodes.length - trusted.length} closing issue(s) for #${number} whose author is neither an organization member nor a listed person, or whose edit history is incomplete or includes another account`,
+    );
+  }
+  return trusted.map((issue) => ({ number: issue.number, body: issue.body || "" }));
 }
 
 async function fetchOpenPullRequestFiles(github, repo, currentPrNumber) {
@@ -273,7 +244,7 @@ function isCommitListBoundToHead(pr, commits, expectedHeadSha) {
 function buildPrMetaRecord({
   pullNumber,
   pr,
-  closing,
+  linkedIssues,
   isDependabot,
   sameRepo,
   commits,
@@ -292,7 +263,7 @@ function buildPrMetaRecord({
     body: pr.body || "",
     commitsCount: pr.commits || 1,
     commitsTruncated: !listComplete,
-    linkedIssues: closing.linkedIssues,
+    linkedIssues,
     authorKind: isDependabot ? "dependabot" : "not-dependabot",
     authorLogin: pr.user?.login || "",
     authorId: typeof pr.user?.id === "number" ? pr.user.id : null,
@@ -317,18 +288,8 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
   core.setOutput("is-same-repo", String(sameRepo));
   const isDependabot = isTrustedDependabotActor(pr.user);
   core.setOutput("is-dependabot", String(isDependabot));
-  const [closing, commits, threads, openPrs] = await Promise.all([
-    fetchSameRepoClosingIssues(
-      github,
-      context.repo,
-      {
-        pullNumber,
-        // https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue
-        pullBody: pr.base?.ref === pr.base?.repo?.default_branch ? pr.body : "",
-      },
-      core,
-      env,
-    ),
+  const [linkedIssues, commits, threads, openPrs] = await Promise.all([
+    fetchSameRepoClosingIssues(github, context.repo, pr, core, env),
     typeof github.paginate === "function" && typeof github.rest?.pulls?.listCommits === "function"
       ? github.paginate(github.rest.pulls.listCommits, {
           ...context.repo,
@@ -350,7 +311,7 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
       buildPrMetaRecord({
         pullNumber,
         pr,
-        closing,
+        linkedIssues,
         isDependabot,
         sameRepo,
         commits,

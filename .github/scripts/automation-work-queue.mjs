@@ -9,6 +9,7 @@ import {
 import { DEFAULT_AUTOMATION_CONFIG } from "#automation-core/config";
 import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
+import { inRepository, readLinkedIssues } from "../actions/_shared/linked-references.mjs";
 import { readIssueHold, readOrderHold, requireTrustedList } from "./automation-issue-hold.mjs";
 import { isTrustedAuthor } from "./automation-work-comments.mjs";
 import {
@@ -20,7 +21,6 @@ import {
   toCandidate,
   toWorkItemIds,
 } from "./automation-work-eligibility.mjs";
-import { addLinkedIssues } from "./automation-work-linked-issues.mjs";
 import {
   getCandidateSkipReason,
   parseLatestFailureMarker,
@@ -389,28 +389,29 @@ const isOutsidersFork = ({ head, user, author_association }, repo, trustedList) 
   !isTrustedAuthor(user, author_association, trustedList);
 
 export async function listAllOpenPullRequests(github, repo, trustedList) {
-  const openPullRequests = [];
+  const pulls = [];
   for (let page = 1; page <= MAX_OPEN_PR_PAGES; page += 1) {
     const prs = await withBoundedRetry(() =>
       github.rest.pulls.list({ ...repo, state: "open", per_page: OPEN_PR_PAGE_SIZE, page }),
     );
     const batch = prs?.data || [];
-    for (const pr of batch) {
-      if (isOutsidersFork(pr, repo, trustedList)) continue;
-      openPullRequests.push({
-        number: pr.number,
-        title: pr.title || "",
-        body: pr.body || "",
-        headRef: pr.head?.ref || "",
-        headRefName: pr.head?.ref || "",
-        authorLogin: pr.user?.login || "",
-        authorType: pr.user?.type || "",
-        isDraft: Boolean(pr.draft),
-      });
-    }
+    pulls.push(...batch.filter((pr) => !isOutsidersFork(pr, repo, trustedList)));
     if (batch.length < OPEN_PR_PAGE_SIZE) break;
   }
-  return openPullRequests;
+  const links = await readLinkedIssues(
+    (query, variables) => withBoundedRetry(() => github.graphql(query, variables)),
+    pulls.map((pr) => pr.node_id),
+  );
+  return pulls.map((pr) => ({
+    number: pr.number,
+    headRefName: pr.head?.ref || "",
+    authorLogin: pr.user?.login || "",
+    authorType: pr.user?.type || "",
+    isDraft: Boolean(pr.draft),
+    workItemIds: inRepository(links.get(pr.node_id), `${repo.owner}/${repo.repo}`).map((issue) =>
+      String(issue.number),
+    ),
+  }));
 }
 
 export async function fetchIssueComments(github, repo, issueNumber) {
@@ -713,14 +714,9 @@ export async function fetchCandidateQueue({
   const policyConfig = loadQueuePolicyConfig(env, core);
   const { repo } = context;
   const trustedList = requireTrustedList(env);
-  const openPullRequests = await addLinkedIssues(github, repo, {
-    openPullRequests: await listAllOpenPullRequests(github, repo, trustedList),
-    maxPages: MAX_OPEN_PR_PAGES,
-    retry: withBoundedRetry,
-  });
+  const openPullRequests = await listAllOpenPullRequests(github, repo, trustedList);
   const activeWork = await listActiveWork({ github, context, core });
-  const repository = `${repo.owner}/${repo.repo}`;
-  const { claimedIds } = resolveOccupiedState(openPullRequests, activeWork, [], [], repository);
+  const { claimedIds } = resolveOccupiedState(openPullRequests, activeWork, [], []);
   const stoppedOrders = [];
   const intake = {
     github,
