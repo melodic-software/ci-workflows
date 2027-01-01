@@ -1,0 +1,40 @@
+name: Collect Named Issues
+description: >-
+  Write the issues and pull requests that the task of an ad-hoc run names into
+  the context folder of the run, before the folder is handed to the agent.
+
+inputs:
+  context-dir:
+    description: Folder with the `context.json` of the run.
+    required: true
+  closes-issue:
+    description: Number of the issue that the run completes, or empty.
+    required: false
+    default: ""
+  github-token:
+    description: Token that reads the issues and pull requests of this repository.
+    required: true
+
+outputs:
+  hold:
+    description: "`true` when the pull request of the run must wait for a person."
+    value: ${{ steps.stage.outputs.hold }}
+
+runs:
+  using: composite
+  steps:
+    - name: Download standards
+      id: standards
+      continue-on-error: true
+      uses: $/.github/actions/download-standards
+
+    - name: Stage the issues and pull requests
+      id: stage
+      uses: $/.github/actions/run-automation-script
+      env:
+        CLOSES_ISSUE: ${{ inputs.closes-issue }}
+        CONTEXT_DIR: ${{ inputs.context-dir }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: ad-hoc:stage-named-issues

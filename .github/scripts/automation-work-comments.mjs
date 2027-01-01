@@ -195,7 +195,25 @@ export function selectWorkContextComments(rawComments, corePkg, trustedList) {
     }
   }
   if (lastRejection) eligible.push(lastRejection);
+  return boundContextComments(eligible, corePkg);
+}
 
+export function selectPullContextComments(rawComments, corePkg, trustedList) {
+  const trusted = selectReporterContextComments(rawComments, null, corePkg, trustedList).filter(
+    ({ body }) => corePkg.sanitizeBoundedWorkItemComment(body ?? "") !== "",
+  );
+  const eligible = trusted.map((comment) => {
+    const association = comment.authorAssociation ?? comment.author_association;
+    const standing = {
+      author_association: String(association ?? "").toUpperCase(),
+      trust_kind: trustKindOf(readActor(comment.author ?? comment.user), association, trustedList),
+    };
+    return { ...toContextComment(comment, standing, comment.body), ...comment.place };
+  });
+  return boundContextComments(eligible, corePkg);
+}
+
+function boundContextComments(eligible, corePkg) {
   const selected = corePkg.selectWorkItemComments(
     eligible
       .map((comment, index) => ({

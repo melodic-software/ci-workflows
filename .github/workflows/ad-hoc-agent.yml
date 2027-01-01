@@ -12,7 +12,7 @@ on:
         type: string
         default: readonly
       task-instructions:
-        description: Optional bounded owner instructions (required when `capability` is `custom`). Passed strictly via env.
+        description: "Optional bounded owner instructions (required when `capability` is `custom`). Name an issue or a pull request of this repository (`#123`, `owner/repo#123` or its address) and do not copy its text: the agent gets its text, labels and comments as a file. Passed strictly via env."
         type: string
         default: ""
       issue-artifact-ref:
@@ -110,7 +110,7 @@ jobs:
       can-publish: ${{ steps.prepare.outputs.can-publish || 'false' }}
       capability: ${{ steps.prepare.outputs.capability }}
       mode: ${{ steps.prepare.outputs.mode }}
-      hold: ${{ steps.prepare.outputs.hold || 'false' }}
+      hold: ${{ steps.named-issues.outputs.hold || steps.prepare.outputs.hold || 'false' }}
       base-branch: ${{ steps.prepare.outputs.base-branch }}
       head-sha: ${{ steps.prepare.outputs.head-sha }}
       target-branch: ${{ steps.prepare.outputs.target-branch }}
@@ -211,6 +211,15 @@ jobs:
           operation: prepare
           github-token: ${{ github.token }}
 
+      - name: Stage the issues and pull requests that the task names
+        id: named-issues
+        if: ${{ steps.prepare.outputs.should-run == 'true' }}
+        uses: $/.github/actions/collect-named-issues
+        with:
+          context-dir: ${{ steps.prepare.outputs.context-dir }}
+          closes-issue: ${{ steps.prepare.outputs.closes-issue }}
+          github-token: ${{ github.token }}
+
       - name: Upload ad-hoc context artifact
         if: ${{ steps.prepare.outputs.should-run == 'true' && steps.prepare.outputs.artifact-name != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -224,9 +233,7 @@ jobs:
   stage-context-repos:
     name: Stage Cross-Repo Context
     needs: resolve-ad-hoc
-    if: >-
-      ${{ needs.resolve-ad-hoc.outputs.should-run == 'true'
-      && needs.resolve-ad-hoc.outputs.context-repos != '[]' }}
+    if: ${{ needs.resolve-ad-hoc.outputs.should-run == 'true' && needs.resolve-ad-hoc.outputs.context-repos != '[]' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -317,7 +324,7 @@ jobs:
       ${{ !cancelled()
       && needs.resolve-ad-hoc.outputs.can-publish == 'true'
       && contains(',draft-pr,pr,', format(',{0},', needs.resolve-ad-hoc.outputs.mode))
-      && (needs.run-ad-hoc-agent.outputs.patch-artifact != '' || needs.run-ad-hoc-agent.outputs.patch-rejected-reason != '') }}
+      && needs.run-ad-hoc-agent.outputs.patch-artifact != '' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -329,7 +336,7 @@ jobs:
       branch: ${{ steps.push.outputs.branch }}
       head-sha: ${{ steps.push.outputs.head-sha }}
       pr-title: ${{ steps.evaluate.outputs.pr-title }}
-      rejected-reason: ${{ steps.push.outputs.rejected-reason || needs.run-ad-hoc-agent.outputs.patch-rejected-reason }}
+      rejected-reason: ${{ steps.push.outputs.rejected-reason }}
     steps:
       - name: Check out target revision and download ad-hoc artifacts
         uses: $/.github/actions/download-ad-hoc-artifacts
@@ -337,14 +344,6 @@ jobs:
           checkout-ref: ${{ needs.resolve-ad-hoc.outputs.head-sha || github.sha }}
           structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
           patch-artifact: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact }}
-
-      - name: Stop when the change was not stored
-        if: ${{ needs.run-ad-hoc-agent.outputs.patch-rejected-reason != '' }}
-        env:
-          REJECTED_REASON: ${{ needs.run-ad-hoc-agent.outputs.patch-rejected-reason }}
-        run: |
-          echo "::error::Nothing was pushed: $REJECTED_REASON"
-          exit 1
 
       - name: Evaluate the publish gate
         id: evaluate

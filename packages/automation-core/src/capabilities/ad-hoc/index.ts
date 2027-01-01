@@ -42,6 +42,13 @@ export {
   parseExcludePaths,
 } from "./ad-hoc-exclude-paths.ts";
 export type { AdHocGaps } from "./ad-hoc-gaps.ts";
+export {
+  type AdHocNamedIssue,
+  findNamedIssues,
+  MAX_NAMED_ISSUES,
+  NAMED_ISSUES_DIRECTORY,
+  type NamedIssueReference,
+} from "./ad-hoc-named-issues.ts";
 export { isFailedAdHocRun } from "./ad-hoc-outcome.ts";
 export {
   extractTouchedPathsFromPatch,

@@ -732,7 +732,6 @@ test("a file too large for the push is rejected with its name, although the scan
 });
 
 const PUSH_JOBS = [
-  ["ad-hoc-agent.yml", "push-ad-hoc-draft", "run-ad-hoc-agent"],
   ["implement-work-item.yml", "push-work", "implement-issue"],
   ["simplify-code.yml", "push-simplification", "simplify-code"],
   ["tidy-code.yml", "push-tidying", "tidy-code"],
@@ -753,6 +752,21 @@ function assertStops(step, reason) {
   assert.match(run.stdout, /^::error::Nothing was pushed: a\.txt:1: rule$/mu);
 }
 
+function readPushContexts(job, agentJob, reason) {
+  const open = { outputs: { "can-publish": "true", "selected-issue": "7", mode: "draft-pr" } };
+  const selectors = Object.fromEntries(job.needs.map((name) => [name, open]));
+  const outputs = { "patch-artifact": "", "patch-rejected-reason": reason };
+  return { needs: { ...selectors, [agentJob]: { outputs } } };
+}
+
+test("ad-hoc-agent.yml starts no push for a change that the export refused, and stops when the push refuses it", () => {
+  const job = readJobs("ad-hoc-agent.yml")["push-ad-hoc-draft"];
+  const contexts = readPushContexts(job, "run-ad-hoc-agent", "a.txt:1: rule");
+  assert.equal(evaluate(job.if, contexts), false);
+  const pushAt = job.steps.findIndex(({ id }) => id === "push");
+  assertStops(job.steps[pushAt + 1], "steps.push.outputs.rejected-reason");
+});
+
 for (const [file, jobId, agentJob] of PUSH_JOBS) {
   test(`${file} gives the same message and pushes nothing when the export or the push refuses the change`, () => {
     const job = readJobs(file)[jobId];
@@ -771,13 +785,8 @@ for (const [file, jobId, agentJob] of PUSH_JOBS) {
       assertStops(job.steps[pushAt + 1], "steps.push.outputs.rejected-reason");
     }
 
-    const contexts = (reason) => {
-      const open = { outputs: { "can-publish": "true", "selected-issue": "7", mode: "draft-pr" } };
-      const selectors = Object.fromEntries(job.needs.map((name) => [name, open]));
-      const outputs = { "patch-artifact": "", "patch-rejected-reason": reason };
-      return { needs: { ...selectors, [agentJob]: { outputs } } };
-    };
-    assert.equal(evaluate(job.if, contexts("a.txt:1: rule")), true, job.if);
-    assert.equal(evaluate(job.if, contexts("")), false, job.if);
+    const refused = readPushContexts(job, agentJob, "a.txt:1: rule");
+    assert.equal(evaluate(job.if, refused), true, job.if);
+    assert.equal(evaluate(job.if, readPushContexts(job, agentJob, "")), false, job.if);
   });
 }

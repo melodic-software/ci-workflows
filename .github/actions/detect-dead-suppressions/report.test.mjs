@@ -27,7 +27,7 @@ test("the issue names location, rule, fix and what is not a fix", () => {
     body,
     /^- `\.github\/zizmor\.yaml:4`: zizmor `dangerous-triggers` for `gone\.yml`$/mu,
   );
-  assert.match(body, /^## Fix\n\nRemove each listed rule/mu);
+  assert.match(body, /^Fix: remove each listed rule/mu);
   assert.match(body, /keep other settings in the same comment, such as `shell=` or `source=`/u);
   assert.match(body, /^Not a fix: /mu);
   assert.doesNotMatch(body, /more, listed in the log/u);

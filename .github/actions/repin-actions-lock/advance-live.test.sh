@@ -198,3 +198,18 @@ grep -q "could not update the changed workflows in the lock" "$tmp/errors" ||
 expect_output changed=false failure-classes=untrusted-tag
 cmp -- "$tmp/before" "$lock" || fail "a commit only a fork has must leave the lock unchanged"
 echo "locked.yml's change to actions/checkout@$fork_checkout, which only a fork has, was refused and the lock stayed"
+
+own="$tmp/own"
+mkdir -- "$own"
+cp -R -- "$script_dir/../.." "$own/.github"
+git -C "$own" init -q
+git -C "$own" remote add origin https://github.com/melodic-software/ci-workflows.git
+verify_own() {
+  env -C "$own" "$tmp/ci-workflows/bin/gh-actions-lock" --verify
+}
+verify_own || fail "the lock of this repository must match its workflows"
+sed -Ei "s|(actions/checkout@)[0-9a-f]{40}|\1$old_checkout|" "$own/.github/workflows/check-links-online.yml"
+status=0
+verify_own || status=$?
+[[ "$status" == 1 ]] || fail "a workflow whose action differs from the lock must fail with status 1, got $status"
+echo "a workflow that uses actions/checkout@$old_checkout, which the lock does not name, was refused"

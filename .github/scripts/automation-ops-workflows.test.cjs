@@ -555,7 +555,7 @@ test("ad-hoc-agent.yml supports pr mode, hold option via env, and FALLBACK_AGENT
   assert.equal(prepareStep.env.OPTIONS_JSON, `\${{ inputs.options-json }}`);
   assert.equal(
     wf.jobs["resolve-ad-hoc"].outputs.hold,
-    `\${{ steps.prepare.outputs.hold || 'false' }}`,
+    `\${{ steps.named-issues.outputs.hold || steps.prepare.outputs.hold || 'false' }}`,
   );
   assert.equal(publishStep.env.HOLD, `\${{ needs.resolve-ad-hoc.outputs.hold }}`);
   assert.equal(publishStep.env.ISSUE_ARTIFACT_REF, `\${{ inputs.issue-artifact-ref }}`);
@@ -623,6 +623,7 @@ test("unblock-pull-request.yml enforces non-public budget-tier guard and passes 
 });
 
 test("unblock-pull-request.yml skips resolve-pr for an explicit pull request without bypassing the lane, trigger, or budget guards", () => {
+  const { REVIEW_CALLER_PATH } = require("#automation-core/code-hosting");
   const { evaluateUnblockGate } = require("./automation-unblock-resolve-pr.mjs");
   const read = (file) =>
     parseWorkflow(fs.readFileSync(path.join(__dirname, "../workflows", file), "utf8"));
@@ -631,6 +632,7 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
   const context = ({
     eventName = "workflow_run",
     runEvent = "pull_request",
+    runPath = ".github/workflows/pr-require-checks.yml",
     visibility = "private",
     prNumber = "42",
     proceed = "false",
@@ -640,7 +642,7 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
   } = {}) => ({
     github: {
       event_name: eventName,
-      event: { repository: { visibility }, workflow_run: { event: runEvent } },
+      event: { repository: { visibility }, workflow_run: { event: runEvent, path: runPath } },
     },
     inputs: { "pr-number": prNumber, "verify-proceed": proceed, "options-json": "{}" },
     needs: { "resolve-pr": resolvePr },
@@ -663,8 +665,13 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
   };
 
   assert.equal(resolvesPr({}), false, "an explicit pull request needs no resolve-pr runner");
-  assert.equal(resolvesPr({ prNumber: "", runEvent: "workflow_run" }), true);
-  assert.equal(resolvesPr({ prNumber: "", runEvent: "workflow_run", vars: {} }), false);
+  for (const runEvent of ["workflow_run", "workflow_dispatch", "pull_request"]) {
+    const review = { prNumber: "", runEvent, runPath: REVIEW_CALLER_PATH };
+    assert.equal(resolvesPr(review), true, runEvent);
+    assert.equal(resolvesPr({ ...review, vars: {} }), false, runEvent);
+    const stopped = { ...lanesOn, WORKFLOWS_DISABLED: "true" };
+    assert.equal(resolvesPr({ ...review, vars: stopped }), false, runEvent);
+  }
   assert.equal(resolvesPr({ prNumber: "", runEvent: "merge_group" }), true);
   assert.equal(resolvesPr({ prNumber: "", runEvent: "merge_group", vars: {} }), false);
   assert.equal(resolvesPr({ prNumber: "", runEvent: "pull_request" }), false);

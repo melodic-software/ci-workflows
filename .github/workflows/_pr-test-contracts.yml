@@ -122,6 +122,9 @@ jobs:
         uses: $/.github/actions/dotnet-format
         with:
           project: fixtures/dotnet/good/good.csproj
+      - name: Prove the .NET format check refuses a whitespace mistake
+        if: ${{ !contains(inputs.skipped, ',dotnet,') }}
+        run: bash .github/actions/dotnet-format/verify-planted-mistake.sh
       - parallel:
           - name: Type-check Python
             if: ${{ !contains(inputs.skipped, ',python,') }}
