@@ -20,7 +20,6 @@ export function hasFailed(run: RunOutcome): boolean {
   return run.result === "failure" || run.result === "cancelled";
 }
 
-// Why: one login that is free again is enough to start again.
 export function earliestReset(runs: readonly RunOutcome[] = []): string | null {
   const times = runs.map((run) => Date.parse(run?.resetsAt ?? "")).filter(Number.isFinite);
   return times.length === 0 ? null : new Date(Math.min(...times)).toISOString();

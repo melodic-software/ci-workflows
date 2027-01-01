@@ -23,7 +23,6 @@ export function containsNegatedClosingKeyword(body: string): boolean {
 }
 
 export function extractClosingIssueNumbers(body: string): readonly string[] {
-  // Invariant: a closing word split by a zero-width space closes nothing, but visibleProse joins it.
   const stripped = visibleProse(body.replaceAll(ZERO_WIDTH_SPACE, OBJECT_REPLACEMENT_CHARACTER));
   const refs: string[] = [];
   for (const line of stripped.split(/\r?\n/)) {

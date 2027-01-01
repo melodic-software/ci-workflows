@@ -142,7 +142,6 @@ export function runUpstreamPromptSyncStep(env = process.env) {
   const hasLockRepair = !previousLockValid && changedPaths.length > 0;
   const hasDrift = changedPrompts.length > 0 || hasLockRepair;
   if (!hasDrift && changedPaths.length > 0 && previousLockRaw !== null) {
-    // Why: avoid daily PR churn when upstream commits did not alter any vendored prompt file.
     writeFileSync(lockPath, previousLockRaw, "utf8");
   }
   const shortCommit = sourceCommit.slice(0, SHORT_COMMIT_LENGTH);

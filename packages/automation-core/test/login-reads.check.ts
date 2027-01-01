@@ -133,7 +133,6 @@ async function assertLoginHidden(t: test.TestContext, overrides: Partial<AgentIn
 test("an agent without a shell cannot read the login", (t) =>
   assertLoginHidden(t, { toolProfile: "readonly-inspect" }));
 
-// Why: auto mode would ask a real model about each command, so this measures the limits that hold without its check.
 test("an agent with a shell cannot read the login, even without the auto mode check", (t) => {
   const tools = [...READ_TOOLS, "Bash"];
   return assertLoginHidden(t, { tools, allowedTools: tools, permissionMode: "acceptEdits" });
