@@ -101,8 +101,10 @@ test("the installation of packages sees no credential of the step", async () => 
     AGENT_CREDENTIAL: "planted-credential",
     SOME_NEW_SECRET: "planted-credential",
     HTTPS_PROXY: "http://proxy.example:8080",
+    NODE_DISABLE_COMPILE_CACHE: "1",
   });
   assert.match(run.stderr, /HTTPS_PROXY=http:\/\/proxy\.example:8080/u);
+  assert.match(run.stderr, /^NODE_DISABLE_COMPILE_CACHE=1$/mu);
   assert.doesNotMatch(run.stderr, /planted-credential/u);
 });
 
