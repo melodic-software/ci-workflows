@@ -1,6 +1,8 @@
 import { compareCodeUnits } from "#automation-core/types";
 
 import { GRADERS } from "./grade.mjs";
+import { SPEC_LANE } from "./lanes.mjs";
+import { specLines, summarizeSpec } from "./spec.mjs";
 import { mean, signFlipTest, wilson } from "./stats.mjs";
 
 const ALPHA = 0.05;
@@ -99,6 +101,7 @@ export function summarize(rows, meta) {
     },
     cases,
     planted: caseEntries(true),
+    ...(meta.lane === SPEC_LANE && { spec: summarizeSpec(rows) }),
     usage: sumUsage(scored.map((row) => row.usage)),
     judge: {
       ...meta.judge,
@@ -271,6 +274,7 @@ export function renderMarkdown(summary) {
     `### Live review eval: ${summary.lane}`,
     "",
     `**${summary.verdict}** (mode ${summary.mode}, grader ${summary.grader}, ${summary.reps} repeats, ${cases.length} of ${summary.casesPlanned} cases measured)`,
+    ...(summary.spec ? specLines(summary.spec) : []),
     "",
     "| Measure | Cases | Rate | 95% interval |",
     "| --- | --- | --- | --- |",

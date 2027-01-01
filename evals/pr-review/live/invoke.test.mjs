@@ -8,7 +8,7 @@ import test from "node:test";
 
 import { findOutsideReads, invokeAdapter } from "./invoke.mjs";
 import { createJudgeWorkspace, judgeFindings } from "./judge.mjs";
-import { LANES, laneSettings } from "./lanes.mjs";
+import { ALL_LANES, laneSettings } from "./lanes.mjs";
 
 const FAKE_ADAPTER = path.join(import.meta.dirname, "fake-adapter.mjs");
 const SETTINGS = laneSettings("code-review", "ci-workflows");
@@ -211,7 +211,7 @@ test("the production adapter refuses an answer that breaks the judge's schema", 
 test("the production adapter takes each lane's settings up to the credential", async (t) => {
   const dir = tempDir(t);
   execFileSync("git", ["init", "--quiet", dir]);
-  for (const lane of LANES) {
+  for (const lane of ALL_LANES) {
     const settings = laneSettings(lane, "ci-workflows");
     const { failureClass } = await invokeAdapter({
       settings,

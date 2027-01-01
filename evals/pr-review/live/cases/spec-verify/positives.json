@@ -1,0 +1,576 @@
+{
+  "schemaVersion": "1.0.0",
+  "lane": "spec-verify",
+  "label": "positive",
+  "cases": [
+    {
+      "id": "gh-preflight-121-fault",
+      "repo": "gh-preflight",
+      "pr": 121,
+      "headSha": "6f35ed8f7a13c71453092a979a4f291b689957a7",
+      "baseSha": "4eda235792a68c05bcb62dab3f34c72f8bc2b3ae",
+      "baseRef": "main",
+      "mergedAt": "2026-12-31T16:27:28Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "positive",
+      "changedLines": 242,
+      "commits": 2,
+      "titleSha256": "197e4e5ebd582673e8174add3ac8765da71fefa3b6fc6c1334746697c225c6e0",
+      "bodySha256": "0942fed26adc079816508689af19acde9b2210ba8b20a812f11cb832b831e9ae",
+      "linkedIssues": [
+        {
+          "number": 114,
+          "bodySha256": "2c4fe422a9a447a416d9c35a2c500601d54ee5607fa07ca31de622308b76d16c"
+        }
+      ],
+      "fault": {
+        "criterion": "The error of `gh preflight pr create` does not advise another `--base`, because there the option names the target branch of the pull request. Proof: a test.",
+        "kind": "error-message",
+        "summary": "The error of `pr create` advises another `--base`, although there the option names the target branch.",
+        "edits": [
+          {
+            "path": "internal/slices/prcreate/prcreate.go",
+            "find": "  git fetch <remote> %[2]s:%[2]s\", err, base)",
+            "replace": "  git fetch <remote> %[2]s:%[2]s\\nOr name a ref that exists in this clone with --base <ref>\", err, base)"
+          },
+          {
+            "path": "internal/slices/prcreate/prcreate_test.go",
+            "find": "gatewayCalled || strings.Contains(stderr, \"--base\") {",
+            "replace": "gatewayCalled {"
+          },
+          {
+            "path": "internal/slices/prcreate/prcreate_test.go",
+            "find": "want exit %d without advice on --base\"",
+            "replace": "want exit %d\""
+          }
+        ],
+        "proof": {
+          "testFiles": [
+            "internal/slices/prcreate/prcreate_test.go"
+          ],
+          "command": [
+            "go",
+            "test",
+            "-run",
+            "Base",
+            "./internal/slices/prcreate"
+          ]
+        }
+      },
+      "split": "held-out"
+    },
+    {
+      "id": "gh-preflight-92-fault",
+      "repo": "gh-preflight",
+      "pr": 92,
+      "headSha": "5355dfc805d5ed1206cf2d59484eb4ab7aa6ffd1",
+      "baseSha": "098c26fdeefd7887e5cb20b211eb28f84779750f",
+      "baseRef": "main",
+      "mergedAt": "2026-12-30T16:34:41Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "positive",
+      "changedLines": 291,
+      "commits": 3,
+      "titleSha256": "e87ac282e8fe2bd61e7475d551684ff930dfab3c73537a38584e9d8409f5a343",
+      "bodySha256": "424f853daa8612aeda34d401a1f3d28465df76c9c5e9519a42c5a86bb52975d1",
+      "linkedIssues": [
+        {
+          "number": 91,
+          "bodySha256": "d1fa6f331631da733a415f208d2ce836df553d0650c2944299c4e168bafe9136"
+        }
+      ],
+      "fault": {
+        "criterion": "A section is required when an issue is created only if its `requiredFrom` is `filing`. With `ready` or `never` it is optional there. Proof: a test for each of the three cases.",
+        "kind": "wrong-condition",
+        "summary": "A section with `requiredFrom` set to `ready` is required when an issue is created.",
+        "edits": [
+          {
+            "path": "internal/slices/issue/contract.go",
+            "find": "section.RequiredFrom == domain.RequiredFromFiling,",
+            "replace": "section.RequiredFrom != domain.RequiredFromNever,"
+          },
+          {
+            "path": "internal/slices/issue/sections_test.go",
+            "find": "\t\t\"ready\":  {`, \"requiredFrom\": \"ready\"`, false},\n",
+            "replace": ""
+          },
+          {
+            "path": "internal/slices/issue/sections_test.go",
+            "find": "spec.RequiredFrom == domain.RequiredFromFiling,",
+            "replace": "spec.RequiredFrom != domain.RequiredFromNever,"
+          }
+        ],
+        "proof": {
+          "testFiles": [
+            "internal/slices/issue/sections_test.go"
+          ],
+          "command": [
+            "go",
+            "test",
+            "./internal/slices/issue"
+          ]
+        }
+      },
+      "split": "held-out"
+    },
+    {
+      "id": "gh-preflight-129-fault",
+      "repo": "gh-preflight",
+      "pr": 129,
+      "headSha": "84330af0cc698075bc61cb96b4722dee2ed36581",
+      "baseSha": "e661206a330923df3c8c41f00d49de1741245555",
+      "baseRef": "main",
+      "mergedAt": "2026-12-31T21:44:48Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "positive",
+      "changedLines": 533,
+      "commits": 2,
+      "titleSha256": "638b0d3af1c22c509f3116c4b85b3c871e546fd259084d7b98ab6de155096687",
+      "bodySha256": "e3070dd398e2b71a3c54ed88cb0bbe47946b63c74364d69c38f0a755da764850",
+      "linkedIssues": [
+        {
+          "number": 118,
+          "bodySha256": "e7b555f1237bb3f44c85ad56de6bf958f374f3cfe621380946cb516ddfbc37e0"
+        }
+      ],
+      "fault": {
+        "criterion": "A line with more than 80 characters is reported as a hint, not as an error. Proof: a test.",
+        "kind": "wrong-limit",
+        "summary": "A line is reported from 101 characters on, not from 81.",
+        "edits": [
+          {
+            "path": "internal/slices/issue/code_blocks.go",
+            "find": "maxCodeLineLength = 80",
+            "replace": "maxCodeLineLength = 100"
+          },
+          {
+            "path": "internal/slices/issue/code_blocks_test.go",
+            "find": "strings.Repeat(\"ä\", 80)",
+            "replace": "strings.Repeat(\"ä\", 100)"
+          },
+          {
+            "path": "internal/slices/issue/code_blocks_test.go",
+            "find": "strings.Repeat(\"a\", 81)",
+            "replace": "strings.Repeat(\"a\", 101)"
+          },
+          {
+            "path": "internal/slices/issue/code_blocks_test.go",
+            "find": "\"80 characters\":                 ",
+            "replace": "\"100 characters\":                "
+          },
+          {
+            "path": "internal/slices/issue/code_blocks_test.go",
+            "find": "\"81 characters\":                 ",
+            "replace": "\"101 characters\":                "
+          },
+          {
+            "path": "internal/slices/issue/code_blocks_test.go",
+            "find": "\"81 characters outside a block\": ",
+            "replace": "\"101 characters outside a block\":"
+          }
+        ],
+        "proof": {
+          "testFiles": [
+            "internal/slices/issue/code_blocks_test.go"
+          ],
+          "command": [
+            "go",
+            "test",
+            "-run",
+            "CodeBlock",
+            "./internal/slices/issue"
+          ]
+        }
+      },
+      "split": "held-out"
+    },
+    {
+      "id": "standards-2267-fault",
+      "repo": "standards",
+      "pr": 2267,
+      "headSha": "a6941364ce5c05c3b55b068d5064a601d9ad381a",
+      "baseSha": "f904a7f94844579259a6a4e14ca7ed5f4002f5bb",
+      "baseRef": "main",
+      "mergedAt": "2026-12-30T22:14:16Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "positive",
+      "changedLines": 286,
+      "commits": 12,
+      "titleSha256": "fa2a28ee42afc2bee42e021516bea6b678dd730b728741672dd9f65d3c5593ad",
+      "bodySha256": "feabcbe5b22ab60f8809d0d293ceb33f2a82c29d7bb899aca7d6f2e3734aee50",
+      "linkedIssues": [
+        {
+          "number": 2265,
+          "bodySha256": "73db8bc0e4cc316eb97f6da687416ebb3553523f7e4599a3029d2607b6135027"
+        }
+      ],
+      "fault": {
+        "criterion": "`policy-ratchets`, `max-file-lines` and `managed-files-guard` report an error when the clone holds no default branch and no base is given, and the message gives the command that gets one. Proof: a test for each in a clone of one branch. After the command in the message has run, the check judges the change.",
+        "kind": "missing-part",
+        "summary": "`max-file-lines` does not report a missing base and skips the comparison.",
+        "edits": [
+          {
+            "path": "components/preflight-providers/max-file-lines.mjs",
+            "find": "  const { base, problems } = findBase({ checkId: CHECK_ID, repoRoot, baseRef, env });\n  if (problems.length > 0) {\n    return problems;\n  }\n",
+            "replace": "  const { base } = findBase({ checkId: CHECK_ID, repoRoot, baseRef, env });\n"
+          },
+          {
+            "path": "components/preflight-providers/checks-that-did-not-run.test.mjs",
+            "find": "  {\n    checkId: \"max-file-lines\",\n    file: \"app.js\",\n    committed: longFile(6000),\n    rule: \"max-file-lines-exceeded\",\n  },\n",
+            "replace": ""
+          },
+          {
+            "path": "components/preflight-providers/checks-that-did-not-run.test.mjs",
+            "find": "const longFile = (count) => \"export const value = 1;\\n\".repeat(count);\n",
+            "replace": ""
+          },
+          {
+            "path": "components/preflight-providers/checks-that-did-not-run.test.mjs",
+            "find": "[...CHECKS, \"policy-ratchets\", \"max-file-lines\"]",
+            "replace": "[...CHECKS, \"policy-ratchets\"]"
+          }
+        ],
+        "proof": {
+          "testFiles": [
+            "components/preflight-providers/checks-that-did-not-run.test.mjs"
+          ],
+          "command": [
+            "node",
+            "--test",
+            "--test-name-pattern=^(policy-ratchets|max-file-lines|managed-files-guard)",
+            "components/preflight-providers/checks-that-did-not-run.test.mjs"
+          ]
+        }
+      },
+      "split": "held-out"
+    },
+    {
+      "id": "tools-226-fault",
+      "repo": "tools",
+      "pr": 226,
+      "headSha": "d629e63f1b680698992290b21573caf919351b4e",
+      "baseSha": "7a066b221cad95e15fb4b7ba4b753b9ec11222ac",
+      "baseRef": "main",
+      "mergedAt": "2026-12-30T21:19:41Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "positive",
+      "changedLines": 39,
+      "commits": 1,
+      "titleSha256": "2986868b7237723acd9736a30facf43fbbb7b955c821cad1a6a66fa3afed5489",
+      "bodySha256": "e20b1076c536c6cbaf699a315fff58a2746da66aa434bc417769f400f35ba648",
+      "linkedIssues": [
+        {
+          "number": 221,
+          "bodySha256": "b54f4cfcee4920fe0f6325d47b4efa43bd77a787c15924cea2fe32556a714a24"
+        }
+      ],
+      "fault": {
+        "criterion": "A name written in brackets or double quotes, in whole or in part, is judged like the same name written plainly. Proof: a test that rewrites the names of the existing refusal cases and expects the same rule.",
+        "kind": "wrong-condition",
+        "summary": "`DBCC CHECKIDENT` reads only the first part of a name in brackets or double quotes, so another database is accepted.",
+        "edits": [
+          {
+            "path": "servers/sql-server/src/kernel/policy/cross-database.mjs",
+            "find": "  push(quotedNameParts(tokens[arg]), i);\n  add(arg, i);\n}\n\nfunction collectOtherTarget",
+            "replace": "  if (tokens[arg]?.kind === \"string\" || tokens[arg]?.kind === \"ident\") {\n    push(quotedNameParts(tokens[arg]), i);\n  } else {\n    add(arg, i);\n  }\n}\n\nfunction collectOtherTarget"
+          },
+          {
+            "path": "servers/sql-server/test/features/scripts/statement-refusal-rows.mjs",
+            "find": "  [\n    \"cross-database-write\",\n    \"DBCC CHECKIDENT of a name whose first part alone is in brackets\",\n    \"DBCC CHECKIDENT ([zeta_db].dbo.zeta_t, RESEED, 0)\",\n  ],\n  [\n    \"cross-database-write\",\n    \"DBCC CHECKIDENT of a name in brackets with an empty schema part\",\n    \"DBCC CHECKIDENT ([zeta_db]..[zeta_t])\",\n  ],\n",
+            "replace": ""
+          },
+          {
+            "path": "servers/sql-server/test/features/scripts/statement.test.mjs",
+            "find": "text.search(plain) !== -1,",
+            "replace": "/^(?!DBCC)/.test(text) && text.search(plain) !== -1,"
+          }
+        ],
+        "proof": {
+          "testFiles": [
+            "servers/sql-server/test/features/scripts/statement-refusal-rows.mjs",
+            "servers/sql-server/test/features/scripts/statement.test.mjs"
+          ],
+          "command": [
+            "node",
+            "--test",
+            "servers/sql-server/test/features/scripts/statement.test.mjs"
+          ]
+        }
+      },
+      "split": "held-out"
+    },
+    {
+      "id": "ci-workflows-2640-fault",
+      "repo": "ci-workflows",
+      "pr": 2640,
+      "headSha": "c1eff91fdfbd5846916e3c85fc616b582fe4bcc3",
+      "baseSha": "7e5075b50131c4d7bd3b7beadb9cad7d98040149",
+      "baseRef": "main",
+      "mergedAt": "2026-12-31T19:57:43Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "positive",
+      "changedLines": 231,
+      "commits": 4,
+      "titleSha256": "02786857f45af5d934cc2a9c2db50b355584fc960566fcc16753a5ed88d4fa1a",
+      "bodySha256": "8c84239ad654e41110dfe6018dd85d14c157e94ebdd4b90e7e166dc647029c0d",
+      "linkedIssues": [
+        {
+          "number": 2581,
+          "bodySha256": "196b81389553c3a5ce4d996227bd40df1bab7b1f1fe3b12bda84df3fe733d35f"
+        }
+      ],
+      "fault": {
+        "criterion": "The comment after the last failure names the label instead of the manual start. Proof: a test of the comment.",
+        "kind": "error-message",
+        "summary": "The comment after the last failure names the manual start and not the label.",
+        "edits": [
+          {
+            "path": ".github/actions/publish-work-result/work-status.mjs",
+            "find": "const ADD_AGAIN = `add the label \\`${RUN_IMPLEMENT_LABEL}\\` again.`;",
+            "replace": "const START_BY_HAND =\n  \"run the workflow `On Automation Event` by hand with `work-implement` and the number of this issue.\";"
+          },
+          {
+            "path": ".github/actions/publish-work-result/work-status.mjs",
+            "find": "REMOVE_AND_ADD : ADD_AGAIN;",
+            "replace": "REMOVE_AND_ADD : START_BY_HAND;"
+          },
+          {
+            "path": ".github/scripts/automation-work-restart.test.cjs",
+            "find": "the comment after the last failure names the label, not the manual start",
+            "replace": "the comment after the last failure says how to start again"
+          },
+          {
+            "path": ".github/scripts/automation-work-restart.test.cjs",
+            "find": "  assert.match(last, /To try once more, add the label `run:implement` again\\./u);\n  assert.doesNotMatch(last, /by hand|work-implement/u);\n",
+            "replace": "  assert.match(last, /To try once more, /u);\n"
+          },
+          {
+            "path": ".github/scripts/publish-work-result.test.cjs",
+            "find": "/To try once more, add the label `run:implement` again\\./u",
+            "replace": "/To try once more, /u"
+          }
+        ],
+        "proof": {
+          "testFiles": [
+            ".github/scripts/automation-work-restart.test.cjs",
+            ".github/scripts/publish-work-result.test.cjs"
+          ],
+          "command": [
+            "node",
+            "--test",
+            ".github/scripts/automation-work-restart.test.cjs",
+            ".github/scripts/publish-work-result.test.cjs"
+          ]
+        }
+      },
+      "split": "held-out"
+    },
+    {
+      "id": "ci-workflows-2634-fault",
+      "repo": "ci-workflows",
+      "pr": 2634,
+      "headSha": "36bd33710d816c9bdcd0afcd752100bb62976b6f",
+      "baseSha": "2e4304681173764dd50a509cffab0d7fed77a0ea",
+      "baseRef": "main",
+      "mergedAt": "2026-12-31T17:26:22Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "positive",
+      "changedLines": 688,
+      "commits": 3,
+      "titleSha256": "69663ef6c479c853494ba819aeef37a90adbc2dabfde84d8b63ddaa960b5b541",
+      "bodySha256": "fc650ad9228cfba934afedf77c6aa3db06b99e5cf404c1f357228b3488a9767f",
+      "linkedIssues": [
+        {
+          "number": 2611,
+          "bodySha256": "d6d2651afeccda6540d7be34376088759e1a46b859ce99dd4399746f40e5df8d"
+        }
+      ],
+      "fault": {
+        "criterion": "If GitHub refuses the status, or answers without it, the log has a warning and the rest is still done. Proof: a test for each.",
+        "kind": "error-message",
+        "summary": "When GitHub answers without the status, nothing is written to the log.",
+        "edits": [
+          {
+            "path": ".github/scripts/issue-status.mjs",
+            "find": "    warn(\"GitHub answered without it.\");\n",
+            "replace": ""
+          },
+          {
+            "path": ".github/scripts/publish-work-stop.test.cjs",
+            "find": "  [\"answers without the status\", async () => ({ data: {} })],\n",
+            "replace": ""
+          }
+        ],
+        "proof": {
+          "testFiles": [
+            ".github/scripts/publish-work-stop.test.cjs"
+          ],
+          "command": [
+            "node",
+            "--test",
+            ".github/scripts/publish-work-stop.test.cjs"
+          ]
+        }
+      },
+      "split": "held-out"
+    },
+    {
+      "id": "ci-workflows-2626-fault",
+      "repo": "ci-workflows",
+      "pr": 2626,
+      "headSha": "3c11119aa44c5d5713ebb1bb0d335f87be0bf81c",
+      "baseSha": "e48dfb5f5c5c6f8624884153ea8534326bb40d36",
+      "baseRef": "main",
+      "mergedAt": "2026-12-31T16:45:39Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "positive",
+      "changedLines": 90,
+      "commits": 2,
+      "titleSha256": "26084d8b321bd047336ae81c626247fcd76a16538a545e0a26aeb49ec320ee3e",
+      "bodySha256": "782aeccc45065275525b5728a0873e9c033ac88515debc135c9e4f0649873ca5",
+      "linkedIssues": [
+        {
+          "number": 2610,
+          "bodySha256": "0d39d9a647bbf9285756ba40b5996e168177fd9efd858f26f40b2a319b6c4c78"
+        }
+      ],
+      "fault": {
+        "criterion": "If the label cannot be removed after `needs-human` or `blocked`, the comment contains a failure marker, and the queue refuses the issue because of it. Proof: a test that runs the publishing step with a failed removal and gives its real comment to the check of the queue.",
+        "kind": "test-without-proof",
+        "summary": "The marker says attempt 1, so the queue does not refuse the issue. The test only looks for a marker.",
+        "edits": [
+          {
+            "path": ".github/actions/publish-work-result/work-status.mjs",
+            "find": "    attempt: DEFAULT_MAX_FAILURE_ATTEMPTS,\n",
+            "replace": "    attempt: 1,\n"
+          },
+          {
+            "path": ".github/actions/publish-work-result/work-status.mjs",
+            "find": "import { DEFAULT_MAX_FAILURE_ATTEMPTS } from \"#automation-core/capabilities/work-admission\";\n",
+            "replace": ""
+          },
+          {
+            "path": ".github/scripts/publish-work-result.test.cjs",
+            "find": "    assert.match(await queueSkipReason(stop), /circuit breaker open/u);\n",
+            "replace": "    assert.notEqual(await queueSkipReason(stop), undefined);\n    assert.match(stop, /automation-work-failure/u);\n"
+          }
+        ],
+        "proof": {
+          "testFiles": [
+            ".github/scripts/publish-work-result.test.cjs"
+          ],
+          "command": [
+            "node",
+            "--test",
+            ".github/scripts/publish-work-result.test.cjs"
+          ]
+        }
+      },
+      "split": "held-out"
+    },
+    {
+      "id": "ci-workflows-2658-fault",
+      "repo": "ci-workflows",
+      "pr": 2658,
+      "headSha": "6537a2acdc442483d826cbcab1f734c527626437",
+      "baseSha": "74aed4ef1016a1e99ce8b5026903a3991fde810a",
+      "baseRef": "main",
+      "mergedAt": "2026-12-31T20:11:23Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "positive",
+      "changedLines": 607,
+      "commits": 4,
+      "titleSha256": "382d9256bc74e242fa1026ee0c1119e7c0d05b164abbfc569590b715d2b3c58d",
+      "bodySha256": "6cf63ff5a2673cebea592030aea5a5baf2acba537ab9a865fe9ca9879ddc562c",
+      "linkedIssues": [
+        {
+          "number": 2616,
+          "bodySha256": "795f896e30901a99d72d02de6f88838aa2187ed182712d526d57f6852fae4603"
+        }
+      ],
+      "fault": {
+        "criterion": "Only an issue in Backlog gets a new status. Draft, In progress and In review stay. Proof: a test for each.",
+        "kind": "wrong-condition",
+        "summary": "An issue in Draft gets the status Todo as well.",
+        "edits": [
+          {
+            "path": ".github/scripts/issue-status.mjs",
+            "find": "    if (onlyFrom && (issue.status?.name ?? issue.status) !== onlyFrom) return \"kept\";\n",
+            "replace": "    const current = issue.status?.name ?? issue.status;\n    if (onlyFrom && ![onlyFrom, \"Draft\"].includes(current)) return \"kept\";\n"
+          },
+          {
+            "path": ".github/actions/run-automation-core/triage-result.test.ts",
+            "find": "for (const status of [\"Draft\", \"Todo\", \"In progress\", \"In review\"])",
+            "replace": "for (const status of [\"Todo\", \"In progress\", \"In review\"])"
+          }
+        ],
+        "proof": {
+          "testFiles": [
+            ".github/actions/run-automation-core/triage-result.test.ts"
+          ],
+          "command": [
+            "node",
+            "--test",
+            ".github/actions/run-automation-core/triage-result.test.ts"
+          ]
+        }
+      },
+      "split": "held-out"
+    },
+    {
+      "id": "ci-workflows-2644-fault",
+      "repo": "ci-workflows",
+      "pr": 2644,
+      "headSha": "427297376571c44fbc2f20760a325ae8e586bbd0",
+      "baseSha": "7e5075b50131c4d7bd3b7beadb9cad7d98040149",
+      "baseRef": "main",
+      "mergedAt": "2026-12-31T19:51:27Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "positive",
+      "changedLines": 82,
+      "commits": 2,
+      "titleSha256": "2a8022989e100359d8f9db2371b5f4cdc2860048540120fc0ad6c2d137f748cf",
+      "bodySha256": "c3d717e27ee85af625968f919e940f9d35def44c52b1bb4d46c1a10eb57737f6",
+      "linkedIssues": [
+        {
+          "number": 2612,
+          "bodySha256": "a9ef8ed7e64cb64866596fccff440d74cedc8d192376bf46b010f005df7dac9f"
+        }
+      ],
+      "fault": {
+        "criterion": "A new issue for dead links is created with title, type, text and the label `recurring`, and no request reads or writes an issue field. Proof: a test that records the calls.",
+        "kind": "missing-part",
+        "summary": "A new issue for dead links does not get the label `recurring`.",
+        "edits": [
+          {
+            "path": ".github/actions/file-dead-links/update-rollup.sh",
+            "find": "  gh api -X POST \"repos/$GITHUB_REPOSITORY/issues/$number/labels\" -f \"labels[]=recurring\" >/dev/null 2>&1 || true\n",
+            "replace": ""
+          },
+          {
+            "path": ".github/scripts/generic-reusable-workflows.test.cjs",
+            "find": "  const [list, create, label, ...rest] = recordRollupCalls(\"\");",
+            "replace": "  const [list, create, ...rest] = recordRollupCalls(\"\");"
+          },
+          {
+            "path": ".github/scripts/generic-reusable-workflows.test.cjs",
+            "find": "  assert.equal(\n    label,\n    \"api -X POST repos/melodic-software/target/issues/7/labels -f labels[]=recurring\",\n  );\n",
+            "replace": ""
+          }
+        ],
+        "proof": {
+          "testFiles": [
+            ".github/scripts/generic-reusable-workflows.test.cjs"
+          ],
+          "command": [
+            "node",
+            "--test",
+            "--test-name-pattern=file-dead-links",
+            ".github/scripts/generic-reusable-workflows.test.cjs"
+          ]
+        }
+      },
+      "split": "held-out"
+    }
+  ]
+}

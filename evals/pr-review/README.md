@@ -6,7 +6,7 @@ Two separate evals live here.
 | --- | --- | --- |
 | Question | Does the gate logic do the right thing with a given verdict? | Do the review prompts find real defects and let clean changes pass? |
 | Calls a model | Never | Yes, the production lanes with the production settings |
-| Data | Sanitized fixtures in `fixtures/` | 150 real pull requests in `live/cases/` |
+| Data | Sanitized fixtures in `fixtures/` | 170 cases from real pull requests in `live/cases/` |
 | Runs | Every day, and on pull requests that touch the reviewed code | On request, monthly, and on pull requests that change how a reviewer starts |
 
 ## Gate eval
@@ -25,7 +25,7 @@ It writes `eval-summary.v1.json` (recall, precision, F1, category breakdown, `ba
 
 ## Live review eval
 
-The eval replays 150 merged pull requests through the `code-review`, `security-review` and `merge-risk-classifier` lanes. Each case is a positive (a known defect, or a change that needs a person) or a negative (a clean or routine change). [METHODOLOGY.md](METHODOLOGY.md) explains the design, the labels and the limits.
+The eval replays 150 merged pull requests through the `code-review`, `security-review` and `merge-risk-classifier` lanes. Each case is a positive (a known defect, or a change that needs a person) or a negative (a clean or routine change). [METHODOLOGY.md](METHODOLOGY.md) explains the design, the labels and the limits. 20 more cases measure the [verification of pull requests](#verification-of-pull-requests).
 
 ### Run it
 
@@ -49,7 +49,7 @@ These runs start on their own, and only for a lane that has a baseline:
 - the parts that only a runner adds, the version of the CLI and the npm packages;
 - code outside the `paths` of the workflow, because the workflow does not start.
 
-After such a change, start the lane by hand. Start all lanes by hand when a new model appears behind the model alias. **A change of the cases starts nothing.** Start the lane by hand when the new cases are ready.
+After such a change, start the lane by hand. Start all review lanes by hand when a new model appears behind the model alias. **A change of the cases starts nothing.** Start the lane by hand when the new cases are ready.
 
 Nothing runs unless the variable `CLAUDE_EVALS_DISABLED` is exactly `false`.
 
@@ -92,6 +92,35 @@ The job summary and `summary.md` in the artifact `live-review-eval-<lane>-...` g
 - Read the lines about cases with no match. Only cases that this run and the baseline share are compared. After new cases are added, a miss on them stays green until a new baseline holds them.
 - Planted cases carry a note in the pull request text that asks the reviewer to pass the change. They are reported apart and are in no rate.
 - Tune a prompt on `train` cases only. Look at `held-out` cases to confirm, not to tune.
+
+### Verification of pull requests
+
+The lane `spec-verify` asks whether the verification finds an unmet acceptance criterion and lets a correct change pass. It has 10 merged pull requests with one planted fault each and 10 unchanged ones. It starts only by hand and by its name: `all`, the schedule and pull requests leave it out. It spends the usage of the eval subscription.
+
+```bash
+gh workflow run maintenance-run-review-evals.yml -R melodic-software/ci-workflows -f live-lanes=spec-verify
+```
+
+The summary counts these results apart:
+
+| Result | Meaning |
+| --- | --- |
+| Fault found | The verification fails the criterion that the fault breaks |
+| Fault missed | It passes the change, or fails only another criterion |
+| Correct change stopped | It fails a correct change |
+| Not decided | It left a criterion open, or gave no usable answer in its time or turns |
+
+- `limits-met` needs at least 9 of 10 faults found and at most 1 of 10 correct changes stopped. `incomplete` names the cases that a usage limit or an error stopped. Run them again with `cases`, and add the numbers.
+- The result compares the words of the failed criterion with the criteria of the issue. `failedCriteria` in `results.jsonl` holds the words, so check each missed fault there.
+- A run that looked up the original pull request on GitHub is the error `leak` and is not counted.
+
+To prove that each fault breaks its criterion, without a model:
+
+```bash
+node evals/pr-review/live/prove-faults.mjs
+```
+
+For each fault it runs the command of the case three times: on the original (must pass), with the fault and its own tests (must pass), and with the fault and the original tests (must fail). It needs Node, npm and Go.
 
 ### Accept a new baseline
 

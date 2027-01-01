@@ -6,7 +6,7 @@ import test from "node:test";
 
 import workflowYaml from "#scripts/workflow-yaml";
 
-import { LANES, laneSettings } from "./lanes.mjs";
+import { ALL_LANES, LANES, laneSettings, SPEC_LANE } from "./lanes.mjs";
 import { loadBaselines, MONTHLY_CRON, planLanes } from "./plan.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
@@ -74,6 +74,31 @@ test("a dispatch runs the lanes it names and none by default", () => {
   assert.throws(() => dispatch({ lanes: "other" }), /Unknown lane "other"/u);
 });
 
+test("the verification of pull requests runs once for each case, and only when it is asked for by name", () => {
+  assert.deepEqual(dispatch({ lanes: SPEC_LANE }), [
+    { lane: SPEC_LANE, reps: 1, cases: "", baseline: "" },
+  ]);
+  const baselines = { ...allBaselines, [SPEC_LANE]: baselineFor(SPEC_LANE) };
+  for (const start of [
+    { event: "workflow_dispatch", request: { lanes: "all", reps: "", cases: "" } },
+    { event: "schedule", schedule: MONTHLY_CRON },
+    { event: "pull_request", sameRepository: true, changedLanes: ALL_LANES },
+  ]) {
+    assert.deepEqual(lanesOf({ ...start, baselines }), [...LANES], start.event);
+  }
+});
+
+test("the workflow sets up the Go version of the real verification, and only for the lane that runs commands", () => {
+  const read = (file) => fs.readFileSync(path.join(ROOT, ".github", file), "utf8");
+  const setupGo = ({ uses }) => uses?.startsWith("actions/setup-go@");
+  const { jobs } = workflowYaml.parseWorkflow(read("workflows/maintenance-run-review-evals.yml"));
+  const own = jobs["run-live-review-evals"].steps.find(setupGo);
+  const { runs } = workflowYaml.parseWorkflow(read("actions/install-agent-packages/action.yml"));
+  const real = runs.steps.find(setupGo);
+  assert.deepEqual([own.uses, own.with], [real.uses, real.with]);
+  assert.match(own.if, /matrix\.lane == 'spec-verify'/u);
+});
+
 test("repeats come from the request, then the baseline, then the default", () => {
   const reps = (value, baselines) =>
     dispatch({ lanes: "code-review", reps: value }, baselines)[0].reps;
@@ -123,7 +148,11 @@ test("the workflow offers every lane, uses the monthly cron and listens to the c
   const { on, jobs } = workflowYaml.parseWorkflow(
     fs.readFileSync(path.join(ROOT, ".github/workflows/maintenance-run-review-evals.yml"), "utf8"),
   );
-  assert.deepEqual(on.workflow_dispatch.inputs["live-lanes"].options, ["none", "all", ...LANES]);
+  assert.deepEqual(on.workflow_dispatch.inputs["live-lanes"].options, [
+    "none",
+    "all",
+    ...ALL_LANES,
+  ]);
   assert.ok(on.schedule.some(({ cron }) => cron === MONTHLY_CRON));
   for (const file of [
     ".github/actions/run-automation-core/commands/adapters.ts",

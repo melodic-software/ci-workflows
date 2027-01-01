@@ -12,8 +12,10 @@ import { buildPolicyDiscoveryPlan, sha256Hex } from "#automation-core";
 import { DEFAULT_STAGE_ROUTING, SECTIONED_PROMPT_STAGES } from "#automation-core/config";
 import { runPrPayloadAction } from "#scripts/stage-pr-payloads.mjs";
 
-import { laneSettings } from "./lanes.mjs";
+import { laneSettings, SPEC_LANE } from "./lanes.mjs";
 import { withTrialOverrides } from "./overrides.mjs";
+import { plantFault } from "./plant.mjs";
+import { prepareCheckout } from "./prepare.mjs";
 
 const OWNER = "melodic-software";
 const FETCH_TIMEOUT_MS = 600_000;
@@ -136,7 +138,7 @@ const checkoutDetached = (git, cwd, commit) =>
   git(["-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach", commit], { cwd });
 
 async function fetchBaseWorkspace(git, dir, caseDef) {
-  const { repo, baseSha, baseRef, headSha } = caseDef;
+  const { repo, baseSha, baseRef, headSha, fault } = caseDef;
   await initRepository(git, { dir, repo });
   await orFail("fetch-failed", `git fetch of ${repo}`, () =>
     git(
@@ -153,6 +155,11 @@ async function fetchBaseWorkspace(git, dir, caseDef) {
     ),
   );
   await checkoutDetached(git, dir, baseSha);
+  if (!fault) return headSha;
+  const scratchDir = path.join(dir, ".git");
+  const planted = await plantFault(git, { cwd: dir, headSha, edits: fault.edits, scratchDir });
+  await git(["update-ref", HEAD_REF, planted], { cwd: dir });
+  return planted;
 }
 
 function productionEnv(caseDef, { dir, standardsRoot }) {
@@ -294,7 +301,7 @@ async function recordSecurityCoverage(env) {
 }
 
 function planPartitions(env, lane, matrix) {
-  if (lane === "merge-risk-classifier") {
+  if (["merge-risk-classifier", SPEC_LANE].includes(lane)) {
     return [{ partitionId: "01", coverage: null, sources: [env.CONTEXT_DIR] }];
   }
   const { partitions } = readJson(path.join(env.CONTEXT_DIR, "partition-summary.json"));
@@ -325,11 +332,29 @@ async function checkoutPartition(git, env, { repo, workingDir, sources }) {
   return fs.existsSync(manifest) ? readJson(manifest) : null;
 }
 
+function readCheckTools(baseDir) {
+  const file = path.join(baseDir, "automation.json");
+  return (fs.existsSync(file) ? readJson(file).checks?.tools : undefined) ?? [];
+}
+
+async function prepareForCommands(git, { caseDir, workingDir, checkTools }) {
+  const tracked = (await git(["ls-files", "-z"], { cwd: workingDir })).toString("utf8");
+  const env = await orFail("fetch-failed", "preparing the checkout", () =>
+    prepareCheckout({
+      workingDir,
+      runnerTemp: path.join(caseDir, "temp"),
+      trackedFiles: tracked.split("\0").filter(Boolean),
+      checkTools,
+    }),
+  );
+  return { env };
+}
+
 async function stageInto(caseDir, caseDef, { lane, git, standardsRoot, overridesDir, api }) {
   const stagingDir = path.join(caseDir, "staging");
-  const env = productionEnv(caseDef, { dir: stagingDir, standardsRoot });
   const meta = await fetchMetadata(caseDef, api);
-  await fetchBaseWorkspace(git, env.GITHUB_WORKSPACE, caseDef);
+  const headSha = await fetchBaseWorkspace(git, path.join(stagingDir, "base"), caseDef);
+  const env = productionEnv({ ...caseDef, headSha }, { dir: stagingDir, standardsRoot });
   const settings = laneSettings(lane, caseDef.repo, { repoDir: env.GITHUB_WORKSPACE });
   writeJson(env.META_FILE, meta);
   const { coverageMode, matrix } = await partitionDiff(git, env);
@@ -339,14 +364,17 @@ async function stageInto(caseDir, caseDef, { lane, git, standardsRoot, overrides
     indexFile: path.join(stagingDir, "trial-index"),
   });
   await recordSecurityCoverage(env);
+  const checkTools = readCheckTools(env.GITHUB_WORKSPACE);
   const partitions = [];
   for (const { partitionId, coverage, sources } of planPartitions(env, lane, matrix)) {
     const workingDir = path.join(caseDir, partitionId);
     const manifest = await checkoutPartition(git, env, { repo: caseDef.repo, workingDir, sources });
-    partitions.push({ partitionId, workingDir, coverage, manifest });
+    const prepared =
+      lane === SPEC_LANE && (await prepareForCommands(git, { caseDir, workingDir, checkTools }));
+    partitions.push({ partitionId, workingDir, coverage, manifest, ...prepared });
   }
   fs.rmSync(stagingDir, { recursive: true });
-  return { caseId: caseDef.id, headSha: caseDef.headSha, partitions, coverageMode, settings };
+  return { caseId: caseDef.id, headSha, partitions, coverageMode, settings };
 }
 
 export async function stageCase(

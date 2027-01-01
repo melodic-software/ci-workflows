@@ -25,7 +25,7 @@
   ],
   "properties": {
     "schemaVersion": { "const": 1 },
-    "lane": { "enum": ["code-review", "security-review", "merge-risk-classifier"] },
+    "lane": { "enum": ["code-review", "security-review", "merge-risk-classifier", "spec-verify"] },
     "mode": { "enum": ["live", "oracle", "null", "error"] },
     "grader": { "enum": ["judge", "location"] },
     "reps": { "type": "integer", "minimum": 1 },
@@ -93,6 +93,33 @@
         }
       }
     },
+    "spec": {
+      "description": "Results of the lane spec-verify. They count runs, each kind apart; notCounted names the cases to run again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "faultsFound",
+        "faultsMissed",
+        "correctStopped",
+        "correctPassed",
+        "notDecided",
+        "notCounted",
+        "faults",
+        "correct",
+        "decision"
+      ],
+      "properties": {
+        "faultsFound": { "$ref": "#/$defs/count" },
+        "faultsMissed": { "$ref": "#/$defs/count" },
+        "correctStopped": { "$ref": "#/$defs/count" },
+        "correctPassed": { "$ref": "#/$defs/count" },
+        "notDecided": { "$ref": "#/$defs/count" },
+        "notCounted": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+        "faults": { "$ref": "#/$defs/count" },
+        "correct": { "$ref": "#/$defs/count" },
+        "decision": { "enum": ["limits-met", "limits-missed", "incomplete"] }
+      }
+    },
     "usage": {
       "description": "Token totals over every scored run.",
       "type": "object",
@@ -100,6 +127,7 @@
     }
   },
   "$defs": {
+    "count": { "type": "integer", "minimum": 0 },
     "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "share": { "type": "number", "minimum": 0, "maximum": 1 },
     "rate": {

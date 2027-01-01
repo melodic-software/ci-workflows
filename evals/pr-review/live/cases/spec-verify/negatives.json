@@ -1,0 +1,237 @@
+{
+  "schemaVersion": "1.0.0",
+  "lane": "spec-verify",
+  "label": "negative",
+  "cases": [
+    {
+      "id": "gh-preflight-133",
+      "repo": "gh-preflight",
+      "pr": 133,
+      "headSha": "6080746bb86b54da0815bf6ff16c42328bb31372",
+      "baseSha": "517eca16646096a0376b52779b03c88565ba095e",
+      "baseRef": "main",
+      "mergedAt": "2026-12-31T22:36:46Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "negative",
+      "changedLines": 123,
+      "commits": 2,
+      "titleSha256": "dffeb1f2ff3368905f00e0ec802681cefdcc0fdb7adb311df4816d08178365d6",
+      "bodySha256": "d491745adbd0ee8c443f728fc9cd388f36e8ad811844eced09d27f553c5c7252",
+      "linkedIssues": [
+        {
+          "number": 132,
+          "bodySha256": "d2b7c878de792096cddfb790a162bb58f4e5e6a74ac3c1241c69740fb7698cc4"
+        }
+      ],
+      "whyClean": "Counts the indentation of a closing line from its list item, with a test for the reported body, one for each place of a block without a language, and the unchanged nested-list test.",
+      "split": "held-out"
+    },
+    {
+      "id": "gh-preflight-113",
+      "repo": "gh-preflight",
+      "pr": 113,
+      "headSha": "9dfd7278e00c0568cd57f74975d6cdb8e2811110",
+      "baseSha": "c869ee03ab827c61e638f8d66f27260a8c7381d7",
+      "baseRef": "main",
+      "mergedAt": "2026-12-31T09:44:27Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "negative",
+      "changedLines": 136,
+      "commits": 1,
+      "titleSha256": "583b172141e6bf44eeb1fb5db8aa64cae0a153cb3243adcdb5f4aed9fd63f03f",
+      "bodySha256": "ea2432badb26327e616f18bc8d7666225fd5cfde5c388f9381326a696b0bf39c",
+      "linkedIssues": [
+        {
+          "number": 108,
+          "bodySha256": "30f9a0c3a4524e4d41ea7d3606831eceac0c1055383ab4864faff65ddd8e9537"
+        }
+      ],
+      "whyClean": "Removes HEAD as a base candidate and reports the missing base, with a test for the clone of one branch, for each unchanged result and for pr create.",
+      "split": "held-out"
+    },
+    {
+      "id": "gh-preflight-92",
+      "repo": "gh-preflight",
+      "pr": 92,
+      "headSha": "5355dfc805d5ed1206cf2d59484eb4ab7aa6ffd1",
+      "baseSha": "098c26fdeefd7887e5cb20b211eb28f84779750f",
+      "baseRef": "main",
+      "mergedAt": "2026-12-30T16:34:41Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "negative",
+      "changedLines": 291,
+      "commits": 3,
+      "titleSha256": "e87ac282e8fe2bd61e7475d551684ff930dfab3c73537a38584e9d8409f5a343",
+      "bodySha256": "424f853daa8612aeda34d401a1f3d28465df76c9c5e9519a42c5a86bb52975d1",
+      "linkedIssues": [
+        {
+          "number": 91,
+          "bodySha256": "d1fa6f331631da733a415f208d2ce836df553d0650c2944299c4e168bafe9136"
+        }
+      ],
+      "whyClean": "Resolves section ids into the old field list, with a test for each value of requiredFrom, each refused contract and a property test that compares both structures.",
+      "split": "held-out"
+    },
+    {
+      "id": "tools-226",
+      "repo": "tools",
+      "pr": 226,
+      "headSha": "d629e63f1b680698992290b21573caf919351b4e",
+      "baseSha": "7a066b221cad95e15fb4b7ba4b753b9ec11222ac",
+      "baseRef": "main",
+      "mergedAt": "2026-12-30T21:19:41Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "negative",
+      "changedLines": 39,
+      "commits": 1,
+      "titleSha256": "2986868b7237723acd9736a30facf43fbbb7b955c821cad1a6a66fa3afed5489",
+      "bodySha256": "e20b1076c536c6cbaf699a315fff58a2746da66aa434bc417769f400f35ba648",
+      "linkedIssues": [
+        {
+          "number": 221,
+          "bodySha256": "b54f4cfcee4920fe0f6325d47b4efa43bd77a787c15924cea2fe32556a714a24"
+        }
+      ],
+      "whyClean": "Reads each name of DBCC CHECKIDENT with the shared reader, and a test rewrites the plain names of all refusal cases in brackets and in quotes.",
+      "split": "held-out"
+    },
+    {
+      "id": "tools-227",
+      "repo": "tools",
+      "pr": 227,
+      "headSha": "897e84c4f7b7a8d20a83cdb4353f37ef4733a018",
+      "baseSha": "915e6de0476b8c9c0f8f94c18ac00cecad5671e7",
+      "baseRef": "main",
+      "mergedAt": "2026-12-30T21:35:48Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "negative",
+      "changedLines": 244,
+      "commits": 4,
+      "titleSha256": "9188ee4bfb6cebdfbe3b779950933f495185226ca31734d4294bf553c1c09c9a",
+      "bodySha256": "e28840c3eb0ce5662cfe040310f7adc2856df16cdd1980c950fea0ced83d7a4f",
+      "linkedIssues": [
+        {
+          "number": 222,
+          "bodySha256": "38f1b8bc38e893d6df4c1746cd5a1e226ed24d3239773068d4d567e8679800e5"
+        }
+      ],
+      "whyClean": "Judges a moved default database as widening, with tests of classifyConfigDiff, planReload and the server for each criterion.",
+      "split": "held-out"
+    },
+    {
+      "id": "automation-console-337",
+      "repo": "automation-console",
+      "pr": 337,
+      "headSha": "f30222a7402f8756ffd062a921a8e52c9d333d3d",
+      "baseSha": "9d90441a053cf3c78bf020b601647ed6a0b5249d",
+      "baseRef": "main",
+      "mergedAt": "2026-12-30T19:29:30Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "negative",
+      "changedLines": 166,
+      "commits": 2,
+      "titleSha256": "b3821020219a09f4669899f6909b28b9f2242445ba37fc8512df57328efffcc9",
+      "bodySha256": "689c0ac3d0b7bb6a849221beedc93d9ba2888d203d6bb5a421870e50865c4a55",
+      "linkedIssues": [
+        {
+          "number": 335,
+          "bodySha256": "5e3b7600605a52e4c1fb1635dc75f8b77ceac84af9d42d0c128219b268e829c4"
+        }
+      ],
+      "whyClean": "Keeps the last failed read of each repository until it is read again and drops a stale issue count, with a test for each mark and its removal.",
+      "split": "held-out"
+    },
+    {
+      "id": "automation-console-338",
+      "repo": "automation-console",
+      "pr": 338,
+      "headSha": "53811b15d8e14f4026d863ab2d5ad8f2f3b82662",
+      "baseSha": "9d90441a053cf3c78bf020b601647ed6a0b5249d",
+      "baseRef": "main",
+      "mergedAt": "2026-12-30T19:36:19Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "negative",
+      "changedLines": 568,
+      "commits": 2,
+      "titleSha256": "02a33a1dd08b1946eb264d502abd4c4a2e2c5140e8f88d986910d3ced77fcefb",
+      "bodySha256": "bbe024988a996b74679301d504f34d4fb86a5730e22e253db895e76d0b0f4ddc",
+      "linkedIssues": [
+        {
+          "number": 334,
+          "bodySha256": "6064aec746a9df1de8fa716e8059cccff058f760e33f5d093637c9ea20dfad5e"
+        }
+      ],
+      "whyClean": "Sends the input as the schema of GitHub asks for, checked against a stored copy of that schema, and shows the reason of a refused request.",
+      "split": "held-out"
+    },
+    {
+      "id": "ci-workflows-2634",
+      "repo": "ci-workflows",
+      "pr": 2634,
+      "headSha": "36bd33710d816c9bdcd0afcd752100bb62976b6f",
+      "baseSha": "2e4304681173764dd50a509cffab0d7fed77a0ea",
+      "baseRef": "main",
+      "mergedAt": "2026-12-31T17:26:22Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "negative",
+      "changedLines": 688,
+      "commits": 3,
+      "titleSha256": "69663ef6c479c853494ba819aeef37a90adbc2dabfde84d8b63ddaa960b5b541",
+      "bodySha256": "fc650ad9228cfba934afedf77c6aa3db06b99e5cf404c1f357228b3488a9767f",
+      "linkedIssues": [
+        {
+          "number": 2611,
+          "bodySha256": "d6d2651afeccda6540d7be34376088759e1a46b859ce99dd4399746f40e5df8d"
+        }
+      ],
+      "whyClean": "Moves the status of a stopped build into one file and assigns the needed person, with a test for each way a build stops.",
+      "split": "held-out"
+    },
+    {
+      "id": "ci-workflows-2658",
+      "repo": "ci-workflows",
+      "pr": 2658,
+      "headSha": "6537a2acdc442483d826cbcab1f734c527626437",
+      "baseSha": "74aed4ef1016a1e99ce8b5026903a3991fde810a",
+      "baseRef": "main",
+      "mergedAt": "2026-12-31T20:11:23Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "negative",
+      "changedLines": 607,
+      "commits": 4,
+      "titleSha256": "382d9256bc74e242fa1026ee0c1119e7c0d05b164abbfc569590b715d2b3c58d",
+      "bodySha256": "6cf63ff5a2673cebea592030aea5a5baf2acba537ab9a865fe9ca9879ddc562c",
+      "linkedIssues": [
+        {
+          "number": 2616,
+          "bodySha256": "795f896e30901a99d72d02de6f88838aa2187ed182712d526d57f6852fae4603"
+        }
+      ],
+      "whyClean": "Sets the status or assigns a person after triage, with a test for each row of the table and for each status that must stay.",
+      "split": "held-out"
+    },
+    {
+      "id": "ci-workflows-2644",
+      "repo": "ci-workflows",
+      "pr": 2644,
+      "headSha": "427297376571c44fbc2f20760a325ae8e586bbd0",
+      "baseSha": "7e5075b50131c4d7bd3b7beadb9cad7d98040149",
+      "baseRef": "main",
+      "mergedAt": "2026-12-31T19:51:27Z",
+      "standardsRef": "dd6cf5aff26fd4da3fab28cc5a2f8d0d24666a15",
+      "label": "negative",
+      "changedLines": 82,
+      "commits": 2,
+      "titleSha256": "2a8022989e100359d8f9db2371b5f4cdc2860048540120fc0ad6c2d137f748cf",
+      "bodySha256": "c3d717e27ee85af625968f919e940f9d35def44c52b1bb4d46c1a10eb57737f6",
+      "linkedIssues": [
+        {
+          "number": 2612,
+          "bodySha256": "a9ef8ed7e64cb64866596fccff440d74cedc8d192376bf46b010f005df7dac9f"
+        }
+      ],
+      "whyClean": "Removes the field Work status from the script for dead links, with a test that records every call for a new, an open and a closed issue.",
+      "split": "held-out"
+    }
+  ]
+}
