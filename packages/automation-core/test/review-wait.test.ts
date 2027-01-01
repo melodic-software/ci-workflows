@@ -256,20 +256,22 @@ test("a finished Codex review covers the refused part, and the escalation of the
   }
 });
 
-test("a sensitive change without a security review waits and asks for no person", () => {
+test("a sensitive change without a security review waits and records no hold", () => {
   const reduced = review({ security: ["refused", "refused"], sensitive: true });
   assert.equal(reduced.pipelineOutcome, "waiting");
   assert.equal(reduced.securityFindingsCount, null);
   assert.deepEqual(reduced.holdReasons, []);
 });
 
-test("only an unfinished security review of a sensitive change needs approval", () => {
+test("a sensitive change needs approval while its security review or merge risk check is unfinished", () => {
   const stopped = ["refused", "refused"] as const;
   for (const [setup, expected] of [
     [{ security: stopped, sensitive: true }, true],
     [{ security: stopped, sensitive: false }, false],
     [{ code: stopped, sensitive: true }, false],
     [{ code: stopped, security: stopped, sensitive: true }, true],
+    [{ classifier: "refused", sensitive: true }, true],
+    [{ classifier: "refused", sensitive: false }, false],
   ] as const) {
     assert.equal(review(setup).waiting?.needsApproval, expected, JSON.stringify(setup));
   }

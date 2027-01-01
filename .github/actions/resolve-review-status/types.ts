@@ -68,6 +68,8 @@ export type ReportRequest = Reader & {
   /** Why no review starts: workflows are paused, or AI reviews are switched off. */
   noReview: "" | "paused" | "off";
   approvalEnvironment: string;
+  /** Whether a change that the review left waiting is security-sensitive. */
+  needsApproval: boolean;
   approvalAnswer: ApprovalAnswer | null;
   trustedPeople: ReadonlySet<number>;
   mergeGroup: { ref: string; sha: string } | null;

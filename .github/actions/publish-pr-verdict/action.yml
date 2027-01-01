@@ -47,6 +47,9 @@ outputs:
   approval-environment:
     description: Environment in which the held pull request waits for approval, or empty when no approval is asked.
     value: ${{ steps.publish.outputs.approval-environment }}
+  needs-approval:
+    description: "For the outcome `waiting`: `false` when the change may merge without a review, `true` when it is security-sensitive."
+    value: ${{ steps.publish.outputs.needs-approval }}
   review-status-required:
     description: "`true` when the base branch has a merge queue and requires the review status."
     value: ${{ steps.review-status.outputs.required }}

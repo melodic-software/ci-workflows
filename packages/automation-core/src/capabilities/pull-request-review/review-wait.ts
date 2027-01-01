@@ -1,6 +1,7 @@
 import { earliestReset, type LimitRefusal } from "#shared/kernel/index.ts";
 
 export const WAITING_VERDICT = "waiting";
+export const MERGE_RISK_STAGE = "merge-risk-classifier";
 
 export interface RefusedStage {
   readonly stage: string;
@@ -9,7 +10,7 @@ export interface RefusedStage {
 
 export interface ReviewWait extends LimitRefusal {
   readonly stages: readonly string[];
-  /** A security-sensitive change whose security review has not finished. */
+  /** A security-sensitive change whose security review or merge risk check has not finished. */
   readonly needsApproval: boolean;
 }
 
@@ -30,12 +31,15 @@ export function summarizeWait(
   isSecuritySensitive = true,
 ): ReviewWait | undefined {
   if (refusedStages.length === 0) return undefined;
+  const stages = refusedStages.map(({ stage }) => stage);
   return {
     resetsAt: earliestReset(refusedStages.map(({ refusal }) => refusal)),
     failureClasses: [
       ...new Set(refusedStages.flatMap(({ refusal }) => refusal.failureClasses)),
     ].sort((a, b) => a.localeCompare(b)),
-    stages: refusedStages.map(({ stage }) => stage),
-    needsApproval: isSecuritySensitive && securityVerdict === WAITING_VERDICT,
+    stages,
+    needsApproval:
+      isSecuritySensitive &&
+      (securityVerdict === WAITING_VERDICT || stages.includes(MERGE_RISK_STAGE)),
   };
 }

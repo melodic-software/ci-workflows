@@ -129,6 +129,15 @@ const CASES: readonly Case[] = [
     undefined,
     { stderr: "Credit balance is too low", outputCut: "stderr" },
   ],
+  ...(["stdout", "stderr"] as const).map(
+    (outputCut): Case => [
+      `an overload in stderr with a cut ${outputCut}`,
+      [],
+      "shell-failed",
+      undefined,
+      { stderr: "529 overloaded", outputCut },
+    ],
+  ),
   ["the turn cap", [...read("rate limit"), TURN_CAP], "max-turns", undefined],
   [
     "the turn cap after a refused document",

@@ -1,6 +1,6 @@
 import type { SemanticClassifierOutcome } from "#shared/kernel/index.ts";
 
-import { type RefusedStage, recordRefusal } from "./review-wait.ts";
+import { MERGE_RISK_STAGE, type RefusedStage, recordRefusal } from "./review-wait.ts";
 import type { ReviewFindingRecord } from "./verdict-types.ts";
 
 export const SECURITY_WAIT_REASON =
@@ -33,7 +33,7 @@ export function routeSemanticClassifierOutcome(params: {
   if (!outcome || outcome.status === "skip") return { holds: false };
   if (outcome.status === "waiting" && !released) {
     params.degradedReasons.push(outcome.reason);
-    recordRefusal(params.refusedStages, "merge-risk-classifier", {
+    recordRefusal(params.refusedStages, MERGE_RISK_STAGE, {
       verdict: outcome.status,
       refusal: outcome.refusal,
     });

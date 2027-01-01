@@ -157,7 +157,6 @@ export function verdictCommentMeta(
     security_findings: String(verdict.securityFindingsCount ?? "unknown"),
     security_provenance: String(verdict.securityProvenance || "none"),
     ...(resetsAt ? { resets_at: String(resetsAt) } : {}),
-    ...(waiting ? { needs_approval: String(waiting.needsApproval) } : {}),
     ...(advisory?.code ? { codex_advisory_code: String(advisory.code) } : {}),
     ...(advisory?.security ? { codex_advisory_security: String(advisory.security) } : {}),
   };

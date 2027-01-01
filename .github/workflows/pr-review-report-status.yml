@@ -13,6 +13,11 @@ on:
         required: false
         type: string
         default: ""
+      needs-approval:
+        description: "Output of the same name of `review-pull-request.yml`. Without `false`, an unreviewed change counts as security-sensitive."
+        required: false
+        type: string
+        default: ""
       merge-after-approval:
         description: "`true` when an approval may start the merge; the output of the same name of `review-pull-request.yml`."
         required: false
@@ -66,6 +71,7 @@ jobs:
           review-outcome: ${{ inputs.review-outcome }}
           no-review: ${{ vars.PR_REVIEW_DISABLED == 'true' && 'off' || vars.WORKFLOWS_DISABLED == 'true' && 'paused' || '' }}
           approval-environment: ${{ inputs.approval-environment }}
+          needs-approval: ${{ inputs.needs-approval }}
           head-sha: ${{ inputs.head-sha }}
           token: ${{ github.token }}
 

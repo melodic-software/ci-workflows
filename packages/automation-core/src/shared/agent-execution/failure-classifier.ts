@@ -1,9 +1,10 @@
-import type {
-  FailureClass,
-  HandoffReason,
-  HarnessId,
-  HarnessProblemEntry,
-  StopReason,
+import {
+  DOWN_FAILURE_CLASSES,
+  type FailureClass,
+  type HandoffReason,
+  type HarnessId,
+  type HarnessProblemEntry,
+  type StopReason,
 } from "#shared/kernel/index.ts";
 import { formatHarnessProblemText } from "#shared/telemetry/index.ts";
 
@@ -182,7 +183,8 @@ function reportedRule(report: HarnessReport): ClassificationRule | undefined {
   if (
     report.outputCut &&
     !hasStructuredSignal &&
-    (reported === "rate-limit" || reported === "credit-stop")
+    reported !== undefined &&
+    DOWN_FAILURE_CLASSES.has(reported)
   ) {
     return undefined;
   }

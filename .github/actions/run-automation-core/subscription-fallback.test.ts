@@ -205,7 +205,7 @@ for (const [name, setup] of REFUSED) {
   test(`${name} fails at sign-in`, async () => {
     const { outputs, runs, notices } = await signIn(setup);
     assert.equal(outputs.outcome, "failure");
-    assert.equal(outputs["failure-class"], "auth");
+    assert.equal(outputs["failure-class"], "no-credential");
     assert.equal(outputs["harness-problems"], "");
     assert.equal(runs.length, 0);
     assert.deepEqual(notices, []);
@@ -262,7 +262,7 @@ for (const [providerId, harness, model, availabilityVar] of [
       payload: { providerId, harness, model },
     });
     assert.equal(noCreds.outputs.outcome, "failure");
-    assert.equal(noCreds.outputs["failure-class"], "auth");
+    assert.equal(noCreds.outputs["failure-class"], "no-credential");
     assert.equal(noCreds.runs.length, 0);
 
     const killSwitchOn = await signIn({
@@ -271,7 +271,7 @@ for (const [providerId, harness, model, availabilityVar] of [
       payload: { providerId, harness, model },
     });
     assert.equal(killSwitchOn.outputs.outcome, "failure");
-    assert.equal(killSwitchOn.outputs["failure-class"], "auth");
+    assert.equal(killSwitchOn.outputs["failure-class"], "no-credential");
     assert.equal(killSwitchOn.runs.length, 0);
   });
 }
@@ -320,7 +320,7 @@ test("provider fallback enforces execution.harnesses allowlist, refuses ANTHROPI
       }),
   );
   assert.equal(disallowedInvoke.outputs.outcome, "failure");
-  assert.equal(disallowedInvoke.outputs["failure-class"], "auth");
+  assert.equal(disallowedInvoke.outputs["failure-class"], "no-credential");
 
   const googleOnlyDir = makeTemporaryDirectory("provider-fallback-google-only-");
   writeFileSync(
@@ -362,7 +362,7 @@ test("provider fallback enforces execution.harnesses allowlist, refuses ANTHROPI
       }),
   );
   assert.equal(googleByoGateOff.outputs.outcome, "failure");
-  assert.equal(googleByoGateOff.outputs["failure-class"], "auth");
+  assert.equal(googleByoGateOff.outputs["failure-class"], "no-credential");
 
   const byoNotSentToClaude = await signIn({
     credentialKind: "subscription",
@@ -370,7 +370,7 @@ test("provider fallback enforces execution.harnesses allowlist, refuses ANTHROPI
     payload: { providerId: "google", harness: "gemini", model: "gemini-2.5-pro" },
   });
   assert.equal(byoNotSentToClaude.outputs.outcome, "failure");
-  assert.equal(byoNotSentToClaude.outputs["failure-class"], "auth");
+  assert.equal(byoNotSentToClaude.outputs["failure-class"], "no-credential");
   assert.equal(byoNotSentToClaude.runs.length, 0);
 
   const fallbackLegDir = makeTemporaryDirectory("ad-hoc-fallback-leg-");

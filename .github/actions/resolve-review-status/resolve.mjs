@@ -149,7 +149,7 @@ async function decideOutage(params, pull) {
   const comments = await readAll(request, `/repos/${repository}/issues/${pull.number}/comments`);
   const verdict = readAiVerdicts(comments, headSha).findLast(({ outcome }) => outcome === WAITING);
   const reason = describeOutage({ resetsAt: earliestReset([{ resetsAt: verdict?.resets_at }]) });
-  if (verdict?.needs_approval === "false") return allowUnreviewed(reason, pull);
+  if (!params.needsApproval) return allowUnreviewed(reason, pull);
   if (isHeld(pull)) return HELD_BY_LABEL;
   const waitsFor = approvalEnvironment ? WAITS_FOR_APPROVAL : "Waits for the security review";
   return {
@@ -221,8 +221,9 @@ async function decideUnreviewed(params, pull) {
   if (reviewed && reviewed.state !== "success") return null;
   const reason = await findExemption({ ...params, pull });
   if (reason) return { state: "success", description: `No review needed: ${reason}` };
-  if (!params.noReview || reviewed) return null;
   const isSwitchedOff = params.noReview === "off";
+  const isWithdrawn = isSwitchedOff && newest?.state === "pending" && isOutage(newest);
+  if (!params.noReview || (reviewed && !isWithdrawn)) return null;
   return allowUnreviewed(NO_REVIEW_REASONS[params.noReview], pull, isSwitchedOff);
 }
 
@@ -278,6 +279,7 @@ async function main(env) {
     reviewOutcome: env.REVIEW_OUTCOME ?? "",
     noReview: readNoReview(env.NO_REVIEW ?? ""),
     approvalEnvironment: env.APPROVAL_ENVIRONMENT ?? "",
+    needsApproval: env.NEEDS_APPROVAL !== "false",
     approvalAnswer: env.APPROVAL_RESULT
       ? { runId: env.GITHUB_RUN_ID ?? "", result: env.APPROVAL_RESULT }
       : null,

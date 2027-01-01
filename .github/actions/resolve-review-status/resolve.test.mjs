@@ -121,6 +121,7 @@ const report = ({
   comments = [],
   hasPassedReview = () => false,
   noReview = "",
+  needsApproval = false,
 }) => {
   const answers = [
     [/\/commits\/\w+\/pulls/u, [pr]],
@@ -144,6 +145,7 @@ const report = ({
     repository: REPO,
     headSha: HEAD,
     noReview,
+    needsApproval,
     reviewOutcome,
     approvalEnvironment,
     approvalAnswer,
@@ -178,7 +180,7 @@ describe("the status on the head commit", () => {
   });
   const UNTIL = "AI review is down until 2026-12-11T08:00:00Z";
   const UNKNOWN = "AI review is down";
-  const ordinary = (resetsAt) => `outcome=waiting resets_at=${resetsAt} needs_approval=false`;
+  const ordinary = (resetsAt) => `outcome=waiting resets_at=${resetsAt}`;
   const unreviewed = (reason) => ({
     prNumber: NUMBER,
     sha: HEAD,
@@ -192,11 +194,7 @@ describe("the status on the head commit", () => {
       [verdictComment(ordinary("2026-12-09T08:00:00.000Z")), verdictComment(ordinary(RESET))],
       UNTIL,
     ],
-    [
-      "has no time when the comment names none",
-      [verdictComment("outcome=waiting needs_approval=false")],
-      UNKNOWN,
-    ],
+    ["has no time when the comment names none", [verdictComment("outcome=waiting")], UNKNOWN],
     ["ignores text that is no time", [verdictComment(ordinary("soon"))], UNKNOWN],
   ]) {
     test(`is a success that claims no review while the AI review is down and ${name}`, async () => {
@@ -207,17 +205,21 @@ describe("the status on the head commit", () => {
   }
 
   const down = { reviewOutcome: "waiting", comments: [verdictComment(ordinary(RESET))] };
-  const sensitive = [verdictComment(`outcome=waiting resets_at=${RESET} needs_approval=true`)];
+  const sensitive = [verdictComment(`outcome=waiting resets_at=${RESET}`)];
 
   for (const [name, comments, reason] of [
     ["a security-sensitive change", sensitive, UNTIL],
     ["a change without a verdict comment", [], UNKNOWN],
-    ["a verdict comment that does not say it", [verdictComment("outcome=waiting")], UNKNOWN],
+    [
+      "a verdict comment that claims no approval is needed",
+      [verdictComment("outcome=waiting needs_approval=false")],
+      UNKNOWN,
+    ],
     ["a comment of someone else", [verdictComment(ordinary(RESET), { user: HUMAN })], UNKNOWN],
     ["a comment on another commit", [verdictComment(ordinary(RESET), { sha: GROUP })], UNKNOWN],
   ]) {
     test(`waits for approval while the AI review is down with ${name}`, async () => {
-      const scenario = { reviewOutcome: "waiting", comments };
+      const scenario = { reviewOutcome: "waiting", comments, needsApproval: true };
       const pending = { prNumber: NUMBER, sha: HEAD, state: "pending" };
       const rest = `security-sensitive change, NOT reviewed, ${reason}`;
       const asked = await report({ ...scenario, approvalEnvironment: "merge-approval" });
@@ -238,7 +240,7 @@ describe("the status on the head commit", () => {
   test("asks for approval again when the review of a sensitive change is down again", async () => {
     const description = `Waits for approval: security-sensitive change, NOT reviewed, ${UNKNOWN}`;
     const statuses = [status(LANES, "pending", CONTEXT, description)];
-    const scenario = { ...down, comments: sensitive, statuses };
+    const scenario = { ...down, comments: sensitive, needsApproval: true, statuses };
     const { approvalEnvironment } = await report({
       ...scenario,
       approvalEnvironment: "merge-approval",
@@ -266,7 +268,10 @@ describe("the status on the head commit", () => {
 
   test("waits for a person while needs-human is set and the AI review is down", async () => {
     assert.deepEqual(await report(labeled(down)), LABEL_HOLD);
-    assert.deepEqual(await report(labeled({ ...down, comments: sensitive })), LABEL_HOLD);
+    assert.deepEqual(
+      await report(labeled({ ...down, comments: sensitive, needsApproval: true })),
+      LABEL_HOLD,
+    );
     assert.deepEqual(await report(labeled({ noReview: "paused" })), LABEL_HOLD);
   });
 
@@ -310,6 +315,10 @@ describe("the status on the head commit", () => {
     for (const statuses of [[status(LANES, "failure")], [reviewHold], [status(LANES, "success")]]) {
       assert.equal(await report({ noReview: "off", statuses }), null);
     }
+    const passed = status(LANES, "success");
+    assert.deepEqual(await report({ noReview: "off", statuses: [...outage, passed] }), off);
+    const failed = status(LANES, "failure");
+    assert.equal(await report({ noReview: "off", statuses: [...outage, failed] }), null);
     assert.deepEqual(await report(labeled({ noReview: "off" })), LABEL_HOLD);
   });
 

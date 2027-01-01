@@ -28,6 +28,7 @@ const SUBAGENT_REFUSED = [
 const RATE_LIMIT = apiError("API Error: 429 Too Many Requests", 429);
 const CREDIT_STOP = apiError("Credit balance is too low", 400);
 const AUTH_FAILED = apiError("Invalid API key", 401);
+const OVERLOADED = apiError("Overloaded", 529);
 
 function reduceSpec(failureClass: string | undefined, specMode = "enforcing") {
   return reducePrPipelineVerdicts({
@@ -61,6 +62,8 @@ function reduceSpec(failureClass: string | undefined, specMode = "enforcing") {
 for (const [limit, stop, handoffReason] of [
   ["rate-limit", RATE_LIMIT, "limit-stop"],
   ["credit-stop", CREDIT_STOP, "credit-stop"],
+  ["auth", AUTH_FAILED, "auth"],
+  ["overloaded", OVERLOADED, "limit-stop"],
 ] as const) {
   for (const stage of ["code-review", "security-review", "spec-verify"]) {
     test(`${stage}: a refused document then ${limit} is recorded as schema-invalid and still hands off`, async () => {
@@ -102,9 +105,6 @@ test("a document refused after an accepted one counts", async () => {
 test("a refused document changes no other outcome", async () => {
   const work = await runLeg("work-implementation", [...REFUSED, RATE_LIMIT], 1);
   assert.equal(work.runResult.failureClass, "rate-limit");
-
-  const auth = await runLeg("spec-verify", [...REFUSED, AUTH_FAILED], 1);
-  assert.equal(auth.runResult.failureClass, "auth");
 
   const accepted = { type: "result", subtype: "success", structured_output: { verdict: "pass" } };
   const corrected = await runLeg("spec-verify", [...REFUSED, accepted], 0);

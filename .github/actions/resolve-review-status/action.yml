@@ -31,6 +31,10 @@ inputs:
     description: Environment in which a held pull request waits for approval, or empty when no approval is asked.
     required: false
     default: ""
+  needs-approval:
+    description: "For the outcome `waiting`: `false` when the change may merge without a review. Every other value counts as security-sensitive."
+    required: false
+    default: ""
   approval-result:
     description: Result of the job that waited in `approval-environment` (`success` or `failure`), or empty before the answer.
     required: false
@@ -81,6 +85,7 @@ runs:
         HEAD_SHA: ${{ inputs.head-sha }}
         NO_REVIEW: ${{ inputs.no-review }}
         APPROVAL_ENVIRONMENT: ${{ inputs.approval-environment }}
+        NEEDS_APPROVAL: ${{ inputs.needs-approval }}
         APPROVAL_RESULT: ${{ inputs.approval-result }}
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       run: node "$GITHUB_ACTION_PATH/resolve.mjs"

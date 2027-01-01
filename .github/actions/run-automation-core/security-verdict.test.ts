@@ -210,7 +210,7 @@ for (const [name, setup, sensitive, ordinary] of CASES) {
   }
 }
 
-test("a security review that a limit refused waits and asks for no person", async () => {
+test("a sensitive change whose security review a limit refused needs approval and records no hold", async () => {
   const reduced = await verdict(WORKFLOW_FILE);
   assert.equal(reduced.securityVerdict, "waiting");
   assert.deepEqual(reduced.waiting, {
@@ -610,7 +610,10 @@ test("a review that is down tells the author what to do, merges nothing and does
       comment,
     );
     assert.match(visible, /one code review and one security review, in parallel/u);
-    assert.match(visible, /merge as usual\. Auto-merge that was on before is switched off/u);
+    assert.match(
+      visible,
+      /start the merge yourself\. If the status asks you to turn off auto-merge/u,
+    );
     assert.match(visible, /still open when the reviewers are back is reviewed automatically/u);
     assert.doesNotMatch(comment, /Do not merge/iu);
     assert.match(comment.split("\n")[1] ?? "", /outcome=waiting/u);
@@ -620,26 +623,28 @@ test("a review that is down tells the author what to do, merges nothing and does
     assert.ok(notices[0]?.includes(outage), notices[0]);
     assert.equal(outputs["pipeline-outcome"], "waiting");
     assert.equal(outputs["approval-environment"], undefined);
+    assert.equal(outputs["needs-approval"], "false");
   }
 });
 
 test("a sensitive change whose security review is down asks the owner and keeps its restart", async () => {
   const { outputs, failures } = await publishAndDecide({ approvalEnvironment: "merge-approval" });
   assert.equal(outputs["approval-environment"], "merge-approval");
+  assert.equal(outputs["needs-approval"], "true");
   assert.equal(outputs["pipeline-outcome"], "waiting");
   assert.deepEqual(failures, []);
 
   const comment = await commentOf(WORKFLOW_FILE);
-  assert.match(comment.split("\n")[1] ?? "", /outcome=waiting .*needs_approval=true/u);
+  assert.match(comment.split("\n")[1] ?? "", /outcome=waiting/u);
   const visible = comment.split("<details")[0] ?? "";
   assert.match(
     visible,
     /only after the owner approves the waiting \[`merge-approval` request\]\(.*\/actions\/runs\/77\), or the security review passes/u,
   );
-  assert.doesNotMatch(visible, /merge as usual/u);
+  assert.doesNotMatch(visible, /start the merge yourself/u);
   const ordinary = await commentOf("docs/a.txt");
-  assert.match(ordinary.split("\n")[1] ?? "", /outcome=waiting .*needs_approval=false/u);
-  assert.match(ordinary.split("<details")[0] ?? "", /merge as usual/u);
+  assert.match(ordinary.split("\n")[1] ?? "", /outcome=waiting/u);
+  assert.match(ordinary.split("<details")[0] ?? "", /start the merge yourself/u);
 });
 
 test("a file copied or renamed from a sensitive one is sensitive", async () => {
