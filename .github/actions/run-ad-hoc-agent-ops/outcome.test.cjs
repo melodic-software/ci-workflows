@@ -104,12 +104,12 @@ test("the color and the annotation of a run show its outcome", () => {
     [
       { outcome: "changes-unverified", ...draft },
       true,
-      /^::warning title=Ad-hoc run%3A changes-unverified::Draft pull request #7 is open, but not every check passed/u,
+      /^::warning title=Ad-hoc run%3A changes-unverified::Draft pull request #7 is open, but something is left to check or to do/u,
     ],
     [
       { outcome: "changes-unfinished", ...draft },
       false,
-      /^::error .*Draft pull request #7 is open, but the task is not finished/u,
+      /^::error .*Draft pull request #7 is open, but the agent stopped before it was done/u,
     ],
     [
       { outcome: "failed", "publish-blocked-reason": "the patch was rejected" },

@@ -93,7 +93,7 @@ const DRAFTS: readonly [string, Partial<EvaluateAdHocResultInput>, string, strin
   [
     "work that is left",
     { rawOutput: { ...REPORT, remaining_work: ["The test of the empty key."] } },
-    "changes-unfinished",
+    "changes-unverified",
     "## Summary\n\nThis change is not finished:\n\n- Left to do: The test of the empty key.",
   ],
   [
