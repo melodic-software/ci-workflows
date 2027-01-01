@@ -43,9 +43,11 @@ function startCommand(command: string, env: Readonly<Record<string, string>> = {
   const runnerTemp = makeTemporaryDirectory("start-runner-temp-");
   const binDir = path.join(runnerTemp, "bin");
   mkdirSync(binDir);
-  writeFileSync(path.join(binDir, "npm"), "#!/usr/bin/env bash\necho 'npm ran' >&2\nexit 9\n", {
-    mode: 0o755,
-  });
+  writeFileSync(
+    path.join(binDir, "npm"),
+    "#!/usr/bin/env bash\necho 'npm ran' >&2\nenv >&2\nexit 9\n",
+    { mode: 0o755 },
+  );
   return new Promise((resolve) => {
     execFile(
       "bash",
@@ -92,6 +94,16 @@ test("a command with needsPackages installs them before it starts", async () => 
   const run = await startCommand("invoke-agent-adapter");
   assert.notEqual(run.exitCode, 0);
   assert.match(run.stderr, /npm ran/u);
+});
+
+test("the installation of packages sees no credential of the step", async () => {
+  const run = await startCommand("invoke-agent-adapter", {
+    AGENT_CREDENTIAL: "planted-credential",
+    SOME_NEW_SECRET: "planted-credential",
+    HTTPS_PROXY: "http://proxy.example:8080",
+  });
+  assert.match(run.stderr, /HTTPS_PROXY=http:\/\/proxy\.example:8080/u);
+  assert.doesNotMatch(run.stderr, /planted-credential/u);
 });
 
 test("a command keeps compiled code in RUNNER_TEMP, unless the job turns the cache off", async () => {

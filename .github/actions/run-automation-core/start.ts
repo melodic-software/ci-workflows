@@ -8,9 +8,15 @@ import { COMMAND_MODULE_SPECS } from "./command-modules.ts";
 const { needsPackages, runsAgent } =
   COMMAND_MODULE_SPECS[process.env.AUTOMATION_COMMAND ?? ""] ?? {};
 
+const INSTALLER_VARIABLES =
+  /^(?:PATH|HOME|TMPDIR|RUNNER_TEMP|AUTOMATION_RUNTIME_DEPS_CACHE_DIR|AUTOMATION_CORE_ACTION_ROOT|NODE_EXTRA_CA_CERTS|(?:HTTPS?|NO)_PROXY)$/iu;
+const withoutCredentials = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+  Object.fromEntries(Object.entries(env).filter(([name]) => INSTALLER_VARIABLES.test(name)));
+
 if (needsPackages) {
   const depsDir = execFileSync("bash", [path.join(import.meta.dirname, "ensure-runtime-deps.sh")], {
     encoding: "utf8",
+    env: withoutCredentials(process.env),
     stdio: ["ignore", "pipe", "inherit"],
   }).trim();
   if (depsDir) process.env.AUTOMATION_CORE_DEPS_DIR = depsDir;
