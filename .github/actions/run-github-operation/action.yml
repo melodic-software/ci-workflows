@@ -128,6 +128,9 @@ outputs:
   approval-environment:
     description: Environment in which a held pull request waits for approval, or empty when the `needs-human` label holds it.
     value: ${{ steps.js.outputs.approval-environment }}
+  needs-approval:
+    description: "Whether a change that the review left waiting needs approval: `true` or `false`."
+    value: ${{ steps.js.outputs.needs-approval }}
   pipeline-outcome:
     description: Aggregated PR pipeline outcome (`pass`, `waiting`, `hold`, or `fail`).
     value: ${{ steps.js.outputs.pipeline-outcome }}
