@@ -18,7 +18,7 @@ import {
   scoreMergeRisk,
   shouldRunSemanticClassifier,
 } from "#automation-core";
-import { readTextRules } from "#automation-core/text-rules";
+import { readTextNames } from "#automation-core/text-rules";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { nonBlankString, readTrimmedString, writeTextFile } from "./payload.ts";
@@ -270,7 +270,7 @@ function handleEvaluateRedMainRecovery(ctx: CommandExecutionContext): CommandRes
           failingRunUrl: String(payload.failingRunUrl ?? ""),
           failingChecks: toStringArray(payload.failingChecks),
           baseBranch: String(payload.baseBranch ?? "main"),
-          textRules: readTextRules(process.env.STANDARDS_DIR),
+          textRules: readTextNames(process.env.STANDARDS_DIR),
         })
       : null;
 

@@ -130,6 +130,21 @@ describe("check-queue-holds", () => {
     assert.match(res.findings[0], /must link exactly one issue/u);
   });
 
+  test("the trust check holds a bot PR whose issue only its text names, whatever files it changes", () => {
+    for (const author of [APP_AUTHOR, { __typename: "Bot", databaseId: 778 }]) {
+      const res = check([makeNode(1, { number: 20, body: "Refs: #10", author })], {
+        options: {
+          "check-linked-issue-trust": true,
+          "trusted-human-ids": [101],
+          "baseline-only-files": ["baselines/ratchet.json"],
+        },
+        rest: (endpoint) => (endpoint.includes("/labels") ? [{ name: "untrusted-input" }] : []),
+      });
+      assert.equal(res.held, true);
+      assert.match(res.findings[0], /lists no linked issue in acme\/app/u);
+    }
+  });
+
   describe("when the queue has no entry of its own pull request", () => {
     const SCRIPT = new URL("./check.mjs", import.meta.url);
     const GATE_ENV = { GITHUB_REF: MG_REF, GITHUB_REPOSITORY: "acme/app" };

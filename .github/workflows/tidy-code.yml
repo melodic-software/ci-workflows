@@ -245,6 +245,7 @@ jobs:
 
       - name: Download standards
         id: standards
+        continue-on-error: true
         uses: $/.github/actions/download-standards
 
       - name: Analyze tidying output and render briefing
@@ -320,6 +321,7 @@ jobs:
 
       - name: Download standards
         id: standards
+        continue-on-error: true
         uses: $/.github/actions/download-standards
 
       - name: Analyze tidying output and render briefing

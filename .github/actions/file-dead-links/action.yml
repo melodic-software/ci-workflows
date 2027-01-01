@@ -65,6 +65,7 @@ runs:
     - name: Download standards
       id: standards
       if: ${{ inputs.mode == 'update' }}
+      continue-on-error: true
       uses: $/.github/actions/download-standards
 
     - name: Update dead-link rollup issue

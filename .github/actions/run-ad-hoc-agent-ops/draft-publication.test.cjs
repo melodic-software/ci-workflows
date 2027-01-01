@@ -105,7 +105,7 @@ test("a change with a failed check becomes a draft, and result.json tells it fro
   assert.ok(requests[0].body.includes("(https://github.com/acme/demo/actions/runs/42)"));
   assert.equal(outputs["pr-number"], "7");
   assert.equal(outputs["task-result"], "success");
-  assert.equal(result.schemaVersion, 2);
+  assert.equal(result.schemaVersion, 3);
   assert.equal(result.outcome, "changes-unverified");
   assert.deepEqual(result.gaps.failed, ["Checks failed: `npm test`: 3 of 28 tests fail."]);
 });

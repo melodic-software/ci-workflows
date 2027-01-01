@@ -25,13 +25,18 @@ const buildBodyScript = path.join(
   "build-body.sh",
 );
 
-function runBuildBody({ refs = "", targetCount = "1", lockAdvances = "" } = {}) {
+function runBuildBody({
+  refs = "",
+  targetCount = "1",
+  lockAdvances = "",
+  manifestScript = "printf '%s\\n' '- `a` -> `b`'",
+} = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sync-pr-body-"));
   const standardsDir = path.join(dir, ".standards-src", "distribution");
   fs.mkdirSync(standardsDir, { recursive: true });
   fs.writeFileSync(
     path.join(standardsDir, "sync-manifest.sh"),
-    "#!/usr/bin/env bash\nprintf '%s\\n' '- `a` -> `b`'\n",
+    `#!/usr/bin/env bash\n${manifestScript}\n`,
   );
   const prBody = path.join(dir, "body.md");
   try {
@@ -74,6 +79,13 @@ test("the sync body names each issue that stays open in a sentence of its summar
       expected,
     );
   }
+});
+
+test("a list of changes that cannot be made stops the sync instead of leaving an empty list", () => {
+  assert.throws(
+    () => runBuildBody({ manifestScript: "echo 'no manifest' >&2; exit 3" }),
+    (error) => error.status === 3 && /no manifest/u.test(error.stderr),
+  );
 });
 
 test("multi-target sync rejects bare refs and accepts qualified owner/repo#N refs", () => {

@@ -31,6 +31,7 @@ runs:
   steps:
     - name: Download standards
       id: standards
+      continue-on-error: true
       uses: $/.github/actions/download-standards
 
     - name: File due recurring issues

@@ -51,6 +51,8 @@ runs:
   steps:
     - name: Download standards
       id: standards
+      if: ${{ inputs.output-mode == 'issue' }}
+      continue-on-error: true
       uses: $/.github/actions/download-standards
 
     - name: Report groups outside their allowed line

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { ISSUE_RULES_FILE, PR_RULES_FILE, readTextRules } from "./index.ts";
+import { ISSUE_RULES_FILE, PR_RULES_FILE, readTextNames, readTextRules } from "./index.ts";
 import { makeRenamedCheckout, makeTextRulesCheckout, TEXT_RULES } from "./text-rules.fixture.ts";
 
 type Change = Parameters<typeof makeTextRulesCheckout>[0];
@@ -27,6 +27,25 @@ test("the rules give each name by its id", () => {
     TEXT_RULES.openStates.map(({ id }) => id),
     ["unknown", "undecided", "unverified"],
   );
+});
+
+test("the required sections come from the policy, never from the list of headings", () => {
+  assert.deepEqual(TEXT_RULES.requiredPrSections, ["Summary", "Verification"]);
+  assert.throws(
+    () => readChanged(({ policy }) => delete policy.body.requiredSections),
+    /policy\.json .*body\.requiredSections/u,
+  );
+});
+
+test("a writer gets names from the ids without a checkout, and the rules from a checkout", () => {
+  const { pullRequest, issue, states } = TEXT_RULES;
+  for (const unset of [undefined, "", " "]) {
+    assert.deepEqual(readTextNames(unset), { pullRequest, issue, states });
+  }
+  const { standardsDir, remove } = makeRenamedCheckout();
+  assert.equal(readTextNames(standardsDir).pullRequest.headings.risk, "Hazards");
+  remove();
+  assert.throws(() => readTextNames(standardsDir), new RegExp(PR_RULES_FILE, "u"));
 });
 
 test("a renamed heading, label or state is read under the same id", () => {

@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { ensureOpenPullRequest, upsertStickyComment } from "#automation-core/code-hosting";
 import { renderPrBriefing } from "#automation-core/presentation";
-import { readTextRules } from "#automation-core/text-rules";
+import { readTextNames } from "#automation-core/text-rules";
 
 import { withBoundedRetry } from "./automation-work-queue.mjs";
 
@@ -53,7 +53,7 @@ export const readBaseBranch = (env) => String(env.BASE_BRANCH || "main").trim() 
 const renderEmptyBody = ({ emptySummary }, env) =>
   renderPrBriefing(
     { summaryLines: [emptySummary], verificationLines: [] },
-    readTextRules(env.STANDARDS_DIR),
+    readTextNames(env.STANDARDS_DIR),
   );
 
 export async function publishLanePullRequest({ github, repo, core, env, prNumber = "", lane }) {

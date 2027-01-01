@@ -110,6 +110,7 @@ jobs:
       - name: Download standards
         id: standards
         if: ${{ !inputs.close-cleared }}
+        continue-on-error: true
         uses: $/.github/actions/download-standards
       - name: Assess red-main culprit and recovery plan
         id: assess

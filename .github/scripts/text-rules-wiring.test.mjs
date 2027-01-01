@@ -106,19 +106,36 @@ const STEPS = {
   ],
 };
 
+const READERS = new Set([
+  "default pull request template",
+  "pull request template of an implementation",
+  "context of an implementation",
+  "issue admission",
+  "criteria of a pull request",
+  "context of a pull request",
+  "live review evals",
+]);
+
 const STEP_LISTS = listFiles(".github/workflows/*.yml", ".github/actions/*.yml").flatMap((file) => {
   const { jobs, runs } = workflowYaml.parseWorkflow(read(file));
   const lists = jobs ? Object.values(jobs).map((job) => job.steps ?? []) : [runs?.steps ?? []];
   return lists.map((steps) => ({ file: file.replace(".github/", ""), steps }));
 });
 
-function assertGetsRules(file, steps, step) {
+function assertGetsRules({ file, steps, step, isWriter }) {
   const value = String(step.env?.STANDARDS_DIR ?? step.with?.["standards-path"] ?? "");
   const at = `${file}: ${step.name}`;
   const [, id] = /^\$\{\{ steps\.([\w-]+)\.outputs\.path \}\}$/u.exec(value) ?? [];
   if (id) {
     const download = steps.slice(0, steps.indexOf(step)).find((earlier) => earlier.id === id);
     assert.equal(download?.uses, "$/.github/actions/download-standards", at);
+    if (isWriter) {
+      assert.equal(
+        download["continue-on-error"],
+        true,
+        `${at}: a failed download of the names must not lose what this step writes`,
+      );
+    }
     return;
   }
   assert.match(
@@ -137,9 +154,24 @@ for (const [name, [matches, files]] of Object.entries(STEPS)) {
       found.map(({ file }) => file),
       files,
     );
-    for (const { file, steps, step } of found) assertGetsRules(file, steps, step);
+    for (const place of found) assertGetsRules({ ...place, isWriter: !READERS.has(name) });
   });
 }
+
+test("only a program that reads a text stops without the rules", () => {
+  assert.deepEqual(
+    sourceFiles().filter((file) => read(file).includes("readTextRules(")),
+    [
+      ".github/actions/run-automation-core/commands/pr-diff.ts",
+      ".github/actions/run-automation-core/commands/triage.ts",
+      ".github/actions/run-automation-core/commands/work-simplify.ts",
+      ".github/scripts/automation-work-ops.mjs",
+      "evals/pr-review/live/spec.mjs",
+      "evals/pr-review/live/stage.mjs",
+      "packages/automation-core/src/shared/text-rules/read-text-rules.ts",
+    ],
+  );
+});
 
 const fixture = (file) => JSON.parse(fs.readFileSync(path.join(TEXT_RULES_STANDARDS_DIR, file)));
 const escapeName = (name) => name.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);

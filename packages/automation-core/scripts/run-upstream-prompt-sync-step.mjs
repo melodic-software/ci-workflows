@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { renderPrText } from "#shared/presentation/index.ts";
 import { writeGithubOutputs } from "#shared/runtime/index.ts";
-import { readTextRules } from "#shared/text-rules/index.ts";
+import { readTextNames } from "#shared/text-rules/index.ts";
 
 import {
   UPSTREAM_PROMPT_LOCK_FILENAME,
@@ -164,7 +164,7 @@ export function runUpstreamPromptSyncStep(env = process.env) {
   writePrBodyFile(
     config.bodyPath,
     { previousCommit, sourceCommit, changedPrompts },
-    readTextRules(env.STANDARDS_DIR),
+    readTextNames(env.STANDARDS_DIR),
   );
   writeGithubOutputs(
     {

@@ -532,9 +532,6 @@ outputs:
   pr-template-markdown:
     description: Active PR template Markdown body.
     value: ${{ steps.run.outputs.pr-template-markdown }}
-  required-sections:
-    description: JSON array of required PR body `##` section headings.
-    value: ${{ steps.run.outputs.required-sections }}
   pr-body:
     description: Normalized PR body Markdown body.
     value: ${{ steps.run.outputs.pr-body }}

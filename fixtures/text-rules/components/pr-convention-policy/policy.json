@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "body": {
-    "requiredSections": ["Summary", "Verification", "Risk"],
-    "optionalSections": ["Scope", "Alternatives considered"],
+    "requiredSections": ["Summary", "Verification"],
+    "optionalSections": ["Risk", "Scope", "Alternatives considered"],
     "sectionIds": {
       "summary": "Summary",
       "verification": "Verification",

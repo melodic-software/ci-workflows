@@ -273,6 +273,11 @@ function evaluateBotIssuePolicies({
       );
     }
   }
+  if (options.checkLinkedIssueTrust && issues.length === 0) {
+    reasons.push(
+      `#${prNumber}: GitHub lists no linked issue in ${repository}, so the trust of its source cannot be checked. Fix: link the issue with a closing keyword. Not a fix: naming it only in the text`,
+    );
+  }
   if (!options.checkLinkedIssueTrust || issues.length === 0) {
     return reasons;
   }

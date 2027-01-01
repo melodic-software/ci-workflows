@@ -28,7 +28,9 @@ inputs:
       `kill-switch-active`, `automation-app-id`, `require-linked-issue-for-app`,
       `baseline-only-files`, `check-linked-issue-trust`,
       `untrusted-label-pattern`, `block-bot-untrusted-removal`,
-      `trusted-human-ids`, `trusted-actors-file`).
+      `trusted-human-ids`, `trusted-actors-file`). With
+      `check-linked-issue-trust`, a pull request of a bot is also held when
+      GitHub lists no linked issue of this repository for it.
     required: false
     default: "{}"
 

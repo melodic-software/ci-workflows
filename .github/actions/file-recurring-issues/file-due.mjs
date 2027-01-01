@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 
 import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
 import { renderIssueBody } from "#automation-core/presentation";
-import { readTextRules } from "#automation-core/text-rules";
+import { readTextNames } from "#automation-core/text-rules";
 
 import { budgetedClient } from "../_shared/github-rest.mjs";
 
@@ -121,7 +121,7 @@ async function loadCoveredIssues({ call, repo }) {
 }
 
 async function fileIssueRows({ dueIssue, call, repo, wait, standardsDir }) {
-  const { issue: issueRules } = readTextRules(standardsDir);
+  const { issue: issueRules } = readTextNames(standardsDir);
   let covered;
   try {
     covered = await loadCoveredIssues({ call, repo });

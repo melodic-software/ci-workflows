@@ -242,6 +242,7 @@ jobs:
 
       - name: Download standards
         id: standards
+        continue-on-error: true
         uses: $/.github/actions/download-standards
 
       - name: Strip security disclosures and plan tier-2 proposals

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 : "${MANIFEST:?MANIFEST is required}"
 : "${PR_BODY:?PR_BODY is required}"

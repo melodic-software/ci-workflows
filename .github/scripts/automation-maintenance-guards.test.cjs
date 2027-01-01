@@ -236,6 +236,8 @@ test("publishSimplifyResult opens a pull request for pushed changes and records 
           "",
           "**Unverified:** Nothing was recorded as checked.",
           "",
+          "**Unverified:** The run reported nothing about the risk of this change.",
+          "",
           "## Risk",
           "",
           "None known",
@@ -247,6 +249,9 @@ test("publishSimplifyResult opens a pull request for pushed changes and records 
     status: "opened",
     number: "12",
   });
+  const inOutage = await publish({ PUSHED: "true", TARGET_BRANCH: "topic", STANDARDS_DIR: "" });
+  assert.equal(inOutage.status, "opened");
+  assert.match(inOutage.created[0].body, /^## Summary\n\n- Simplifies recent changes/u);
   for (const [status, env] of [
     ["opened", { SIMPLIFY_OUTCOME: "Changes-Proposed" }],
     ["clean", { SIMPLIFY_OUTCOME: "clean" }],

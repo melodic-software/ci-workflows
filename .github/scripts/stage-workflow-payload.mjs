@@ -127,16 +127,6 @@ function writeCleanupEvalPayload(env, { advisoryCloneCount, prNumber }) {
   );
 }
 
-function readRequiredSections(raw) {
-  try {
-    const sections = JSON.parse(raw || "[]");
-    if (!Array.isArray(sections)) return [];
-    return sections.map((section) => String(section || "").trim()).filter(Boolean);
-  } catch {
-    return [];
-  }
-}
-
 function readPushedWork(env) {
   const file = env.ARTIFACT_NAME ? path.join(env.OUTPUT_DIR, env.ARTIFACT_NAME) : "";
   const isPushed = file && env.PUSHED === "true" && env.BRANCH && fs.existsSync(file);
@@ -157,12 +147,10 @@ function stageWorkPush(env) {
   const work = readPushedWork(env);
   const isReady = work.status === "ready";
   if (isReady) {
-    const requiredSections = readRequiredSections(env.REQUIRED_SECTIONS);
     fs.writeFileSync(
       env.NORMALIZE_INPUT,
       JSON.stringify({
         body: String(work.pr_body || ""),
-        ...(requiredSections.length > 0 ? { requiredSections } : {}),
         summary: String(work.summary || ""),
         issueNumber: (env.SELECTED_ISSUE || "").trim(),
         risk: work.risk,

@@ -1,6 +1,6 @@
 import { SHA_PATTERN } from "#shared/kernel/index.ts";
 import { renderPrText } from "#shared/presentation/index.ts";
-import type { TextRules } from "#shared/text-rules/index.ts";
+import type { TextNames } from "#shared/text-rules/index.ts";
 
 import type {
   ClearedDemotionResult,
@@ -152,7 +152,7 @@ export function planSignedRevert(params: {
   readonly failingRunUrl: string;
   readonly failingChecks: readonly string[];
   readonly baseBranch?: string | undefined;
-  readonly textRules: TextRules;
+  readonly textRules: TextNames;
 }): SignedRevertPlan {
   const sha = params.culprit.sha.trim().toLowerCase();
   if (!SHA_PATTERN.test(sha)) {

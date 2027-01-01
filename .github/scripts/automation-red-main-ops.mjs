@@ -17,7 +17,7 @@ import {
   renderIssueBody,
   resolveRedMainRecoveryConfig,
 } from "#automation-core";
-import { readTextRules } from "#automation-core/text-rules";
+import { readTextNames } from "#automation-core/text-rules";
 
 import { loadWorkspaceConfig } from "../actions/run-automation-core/commands/shared.ts";
 import {
@@ -430,7 +430,7 @@ export async function assessRedMainRecovery({ github, context, core, env = proce
     core.setOutput("reason", reason);
     return;
   }
-  const textRules = readTextRules(env.STANDARDS_DIR);
+  const textRules = readTextNames(env.STANDARDS_DIR);
   const headSha = targetRun?.head_sha ?? inputs.headSha;
   const gate = { ...scope, workflowId: targetRun?.workflow_id };
   const targetEvidence = await attemptEvidence(gate, targetRun);

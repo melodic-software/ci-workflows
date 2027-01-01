@@ -37,6 +37,7 @@ export const makeRenamedCheckout = (): ReturnType<typeof makeTextRulesCheckout> 
   makeTextRulesCheckout(({ policy, contract }) => {
     const { body } = policy;
     body.sectionIds.risk = "Hazards";
+    body.optionalSections[0] = "Hazards";
     body.sectionLines = {
       Verification: body.sectionLines.Verification,
       Hazards: body.sectionLines.Risk,

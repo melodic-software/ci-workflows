@@ -1,14 +1,13 @@
 import { extractMarkdownHeading } from "../runtime/string-scan.ts";
-import type { TextRules } from "../text-rules/text-rules.ts";
+import type { TextNames } from "../text-rules/text-rules.ts";
 import { findMarkdownRanges, type MarkdownRange } from "./markdown-ranges.ts";
-import { parseMarkdownSections } from "./markdown-sections.ts";
 import {
   joinPrSections,
   renderPrRisk,
   renderPrVerification,
   toProseBullets,
 } from "./pr-briefing.ts";
-import { type PrRisk, RISK_NOT_REPORTED } from "./pr-risk.ts";
+import type { PrRisk } from "./pr-risk.ts";
 import {
   OBJECT_REPLACEMENT_CHARACTER,
   sanitizeMultilineText,
@@ -22,7 +21,7 @@ const CLOSING_KEYWORD_PATTERN =
   /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)/gi;
 
 const NEGATED_CLOSING_PATTERN =
-  /\b(?:do\s+not|don't|does\s+not|doesn't|not|never|won't|will\s+not|cannot|can't)\s+(?:auto-?)?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+|this\s+issue|issues?)/i;
+  /\b(?:do\s+not|don't|does\s+not|doesn't|not|never|won't|will\s+not|cannot|can't)\s+(?:auto-?)?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)|this\s+issue|issues?)/i;
 
 export function containsNegatedClosingKeyword(body: string): boolean {
   const stripped = visibleProse(body);
@@ -100,6 +99,16 @@ function replaceLinkageLines(body: string, closed: readonly string[]): string {
   });
 }
 
+function listClosingLineRefs(body: string): readonly string[] {
+  const lines = [...visibleProse(body).matchAll(LINKAGE_LINE_PATTERN)];
+  return extractClosingIssueNumbers(lines.map(({ groups }) => groups?.closing ?? "").join("\n"));
+}
+
+function isLeftOpen(body: string, issueRef: string): boolean {
+  const negated = visibleProse(body).matchAll(new RegExp(NEGATED_CLOSING_PATTERN, "gi"));
+  return [...negated].some(([, ref = issueRef]) => ref.endsWith(issueRef));
+}
+
 function splitWrittenSections(body: string): readonly WrittenSection[] {
   const fences = findFences(body);
   const starts = [...body.matchAll(SECTION_HEADING_PATTERN)].filter(
@@ -117,14 +126,15 @@ function splitWrittenSections(body: string): readonly WrittenSection[] {
 export function completePrText(
   written: string,
   completion: PrTextCompletion,
-  rules: TextRules,
+  rules: TextNames,
 ): string {
   const { headings } = rules.pullRequest;
   const { summary, verificationNote = "", unverified = [], risk, issueRef } = completion;
   const body = sanitizeMultilineText(written);
-  const named = extractClosingIssueNumbers(body);
-  const isLeftOpen = !issueRef || containsNegatedClosingKeyword(body);
-  const closingRefs = named.length > 0 || isLeftOpen ? named : [issueRef];
+  const closingRefs = [
+    ...(issueRef && !isLeftOpen(body, issueRef) ? [issueRef] : []),
+    ...listClosingLineRefs(body),
+  ];
   const sections = splitWrittenSections(replaceLinkageLines(body, closingRefs));
   const isNamed = ({ heading }: WrittenSection, name: string): boolean =>
     heading.toLowerCase() === name.toLowerCase();
@@ -139,8 +149,6 @@ export function completePrText(
   );
   const checked = take(headings.verification);
   const note = checked.includes(verificationNote) ? "" : toProseBullets([verificationNote]);
-  const writtenRisk = take(headings.risk);
-  const isRiskUnknown = writtenRisk === "" && risk === undefined;
   return joinPrSections(
     {
       summary: take("", headings.summary) || toProseBullets([summary]),
@@ -150,17 +158,14 @@ export function completePrText(
         .join("\n\n"),
       verification: renderPrVerification(
         [note, checked].filter(Boolean).join(checked.startsWith("- ") ? "\n" : "\n\n"),
-        isRiskUnknown ? [...unverified, RISK_NOT_REPORTED] : unverified,
+        unverified,
+        risk,
         rules,
       ),
-      risk: writtenRisk || renderPrRisk(risk, rules),
+      risk: (risk ? "" : take(headings.risk)) || renderPrRisk(risk, rules),
       closingRefs,
       shorten: (text, maxLength) => closeOpenFence(boundCommentBody(text, maxLength - 10)),
     },
     rules,
   );
-}
-
-export function parsePrTemplateSections(markdown: string): ReadonlyMap<string, string> {
-  return parseMarkdownSections(markdown, 2);
 }

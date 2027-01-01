@@ -16,9 +16,6 @@ outputs:
   pr-template-markdown:
     description: Text of the template.
     value: ${{ steps.fallback.outputs.pr-template-markdown || steps.local.outputs.pr-template-markdown }}
-  required-sections:
-    description: JSON array of the sections that the pull request text must have.
-    value: ${{ steps.fallback.outputs.required-sections || steps.local.outputs.required-sections }}
 
 runs:
   using: composite

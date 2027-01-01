@@ -269,6 +269,13 @@ test("recovery reverts a confirmed culprit when it has a broker", async () => {
   assert.match(confirmed.issue, /Recovery decision: `auto-revert`$/u);
 });
 
+test("recovery records the issue and reverts a confirmed culprit when the rules could not be downloaded", async () => {
+  const { outputs, issue } = await assessRevertibleCulprit(2, { ...BROKER, STANDARDS_DIR: "" });
+  assert.equal(outputs["should-revert"], "true");
+  assert.match(issue, /^## Goal\n/mu);
+  assert.match(JSON.parse(outputs["revert-plan-json"]).prBody, /^## Summary\n/mu);
+});
+
 test("evaluate-red-main-recovery reverts only when the payload says it can push", async () => {
   const { executeCommandAsync } = await import(
     pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts")).href

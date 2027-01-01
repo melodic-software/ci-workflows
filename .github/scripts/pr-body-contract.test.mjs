@@ -88,11 +88,10 @@ async function laneFallback(lane) {
   return body;
 }
 
-function workCommand(name, payload) {
-  const handler = new Map(WORK_SIMPLIFY_COMMANDS).get(name);
-  return handler({ payload, workspaceDir: temporary }).outputs;
+function normalized(payload) {
+  const handler = new Map(WORK_SIMPLIFY_COMMANDS).get("normalize-pr-body");
+  return handler({ payload, workspaceDir: temporary }).outputs["pr-body"];
 }
-const normalized = (payload) => workCommand("normalize-pr-body", payload)["pr-body"];
 
 const culprit = { sha: "a".repeat(40), message: "feat: break main", mergedAt: "2026-01-01" };
 const revert = (extra, failingChecks) =>
@@ -216,8 +215,8 @@ const GENERATORS = {
     ],
   },
   ".github/actions/run-automation-core/commands/work-simplify.ts": {
-    bodies: () => [
-      ...["7", ""].flatMap((issueNumber) =>
+    bodies: () =>
+      ["7", ""].flatMap((issueNumber) =>
         [
           { body: writtenBody },
           { body: "Text" },
@@ -229,8 +228,6 @@ const GENERATORS = {
           { body: "" },
         ].map((payload) => normalized({ ...payload, issueNumber })),
       ),
-      workCommand("resolve-pr-template", { repoTemplate: "" })["pr-template-markdown"],
-    ],
   },
   "packages/automation-core/scripts/run-upstream-prompt-sync-step.mjs": {
     bodies: () =>
@@ -370,7 +367,7 @@ const KNOWN_SITES = {
   ".github/actions/run-ad-hoc-agent-ops/prepare.mjs": [1, "only reads pull requests"],
   ".github/actions/run-ad-hoc-agent-ops/publish.mjs": [2, CARRIES],
   ".github/actions/run-automation-core/commands/policy-classifier.ts": [1, CARRIES],
-  ".github/actions/run-automation-core/commands/work-simplify.ts": [2, RUN_ABOVE],
+  ".github/actions/run-automation-core/commands/work-simplify.ts": [1, RUN_ABOVE],
   ".github/actions/setup-api-budget/api-budget.bash": [2, "only names gh commands"],
   ".github/scripts/automation-periodic-lane.mjs": [3, CARRIES],
   ".github/scripts/automation-red-main-ops.mjs": [2, CARRIES],

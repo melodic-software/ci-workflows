@@ -11,7 +11,7 @@ const OLD_HEADINGS = Object.freeze({
   steps: "Steps to reproduce",
 });
 
-const LIST_MARKER = /^\s*(?:[-*+]|\d{1,3}[.)])\s+(?:\[[ x]\]\s+)?/iu;
+const LIST_MARKER = /^\s*(?:[-*+]|\d{1,3}[.)])(?:\s+|$)(?:\[[ x]\](?:\s+|$))?/iu;
 const EMPTY_FORM_FIELD = "no response";
 const LINE_LABEL = /^\s*(?:[-*+]\s+)?[*_]{0,2}([^*_:]{1,60})[*_]{0,2}:[*_]{0,2}/u;
 const LINE_END =

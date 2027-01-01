@@ -1,5 +1,5 @@
-import { escapeTags, RISK_NOT_REPORTED, renderPrText } from "#shared/presentation/index.ts";
-import type { TextRules } from "#shared/text-rules/index.ts";
+import { escapeTags, renderPrText } from "#shared/presentation/index.ts";
+import type { TextNames } from "#shared/text-rules/index.ts";
 
 import type { AdHocCapability, AdHocMode } from "./ad-hoc-context.ts";
 import type { AdHocGaps } from "./ad-hoc-gaps.ts";
@@ -13,7 +13,7 @@ import type {
 import { safeCodeSpan, safeProse, safeProseBlock, shortenText } from "./ad-hoc-prose.ts";
 
 export interface RenderAdHocReportInput {
-  readonly textRules: TextRules;
+  readonly textRules: TextNames;
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
   readonly hold?: boolean | undefined;
@@ -27,7 +27,7 @@ export interface RenderAdHocReportInput {
 }
 
 export interface RenderAdHocPrBodyInput {
-  readonly textRules: TextRules;
+  readonly textRules: TextNames;
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
   readonly runUrl?: string | undefined;
@@ -102,7 +102,7 @@ function formatOutputSections(
   output: AdHocStructuredOutput,
   gate: BenchmarkGateEvaluation,
   gapsAreShown: boolean,
-  { pullRequest: { headings } }: TextRules,
+  { pullRequest: { headings } }: TextNames,
 ): string[] {
   const remaining = gapsAreShown ? [] : output.remaining_work;
   return [
@@ -200,13 +200,12 @@ export function renderAdHocPrBody(params: RenderAdHocPrBodyInput): string {
   const { gaps, output, runUrl, closesIssueNumber } = params;
   const source = runUrl ? `${linkRun(runUrl)} has the full report` : "the run has the full report";
   const notice = `\n\nThis text is shortened; ${source}.`;
-  const risk = output?.risk;
   return renderPrText(
     {
       summary: buildAdHocPrSummary(params),
       verification: buildAdHocPrChecks(params),
-      unverified: [...gaps.unverified, ...(risk === undefined ? [RISK_NOT_REPORTED] : [])],
-      risk,
+      unverified: gaps.unverified,
+      risk: output?.risk,
       cleanRiskText: safeProse,
       closingRefs: closesIssueNumber === undefined ? [] : [`#${closesIssueNumber}`],
       shorten: (text, maxLength) => shortenText(text, maxLength, notice),

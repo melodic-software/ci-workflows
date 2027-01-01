@@ -448,6 +448,21 @@ test("a running On Work Implement run counts as an active implementation", async
   assert.deepEqual(await countFrom(200, 500), [400]);
 });
 
+test("the required sections are those of the policy, whatever sections the template shows", async () => {
+  const context = await runStep(
+    "automation-work-ops.mjs",
+    "stageWorkContext",
+    readyIssue(),
+    undefined,
+    {
+      PR_TEMPLATE: "## Summary\n\n## Verification\n\n## Risk\n\n## Scope\n",
+      REQUIRED_SECTIONS: '["Summary","Verification","Risk","Scope"]',
+    },
+  );
+  assert.deepEqual(context.required_sections, ["Summary", "Verification"]);
+  assert.equal(context.unverified_label, "Unverified");
+});
+
 test("stageWorkContext stages sanitized parent_issue summary when implementing a child sub-issue", async () => {
   const { stageWorkContext } = await import("./automation-work-ops.mjs");
   const dir = makeTemporaryDirectory("work-child-ctx-");

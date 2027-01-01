@@ -17,7 +17,7 @@ import { evaluateAdHocResult, isAdHocPrMode } from "#automation-core/capabilitie
 import { escapeTags, sanitizePlainTitle, sanitizeProseLine } from "#automation-core/presentation";
 import { writeGithubOutputs } from "#automation-core/runtime";
 import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
-import { readTextRules } from "#automation-core/text-rules";
+import { readTextNames } from "#automation-core/text-rules";
 
 const RESULT_FILE = "result.json";
 const REPORT_FILE = "report.md";
@@ -174,7 +174,7 @@ export function evaluateReport({ env, capability, mode, hold }) {
   const rawOutput = readStructuredOutput(
     env.STRUCTURED_OUTPUT_PATH ?? stagingDir("ad-hoc-structured"),
   );
-  const textRules = readTextRules(env.STANDARDS_DIR);
+  const textRules = readTextNames(env.STANDARDS_DIR);
   const result = evaluateAdHocResult({
     textRules,
     capability,

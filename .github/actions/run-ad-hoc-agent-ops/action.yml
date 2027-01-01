@@ -126,6 +126,7 @@ runs:
     - name: Download standards
       id: standards
       if: ${{ inputs.operation == 'evaluate' || inputs.operation == 'publish' }}
+      continue-on-error: true
       uses: $/.github/actions/download-standards
 
     - name: Run ad-hoc agent operation

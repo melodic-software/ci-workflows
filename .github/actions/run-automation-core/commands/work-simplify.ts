@@ -4,12 +4,10 @@ import {
   allocateWipSlots,
   completePrText,
   parsePrRisk,
-  parsePrTemplateSections,
-  renderPrText,
   renderStageStepSummary,
   triageBotThreads,
 } from "#automation-core";
-import { readTextRules } from "#automation-core/text-rules";
+import { readTextNames, readTextRules } from "#automation-core/text-rules";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
@@ -126,12 +124,9 @@ function readLocalPrTemplate(workspaceDir: string, explicitPath = ""): string | 
   return null;
 }
 
-function describeDefaultTemplate(summary: string) {
-  const rules = readTextRules(process.env.STANDARDS_DIR);
-  return {
-    markdown: renderPrText({ summary, verification: "Checks pending" }, rules),
-    requiredSections: Object.values(rules.pullRequest.headings),
-  };
+function renderDefaultTemplate(): string {
+  const { requiredPrSections } = readTextRules(process.env.STANDARDS_DIR);
+  return requiredPrSections.map((heading) => `## ${heading}\n`).join("\n");
 }
 
 function handleResolvePrTemplate(ctx: CommandExecutionContext): CommandResult {
@@ -143,23 +138,21 @@ function handleResolvePrTemplate(ctx: CommandExecutionContext): CommandResult {
       : readLocalPrTemplate(ctx.workspaceDir, explicitPath);
   const orgTemplate = typeof payload.orgTemplate === "string" ? payload.orgTemplate : null;
   let source = "default";
-  let rawTemplate = "";
+  let markdown = "";
   if (repoTemplate?.trim()) {
     source = "repo";
-    rawTemplate = repoTemplate;
+    markdown = repoTemplate;
   } else if (orgTemplate?.trim()) {
     source = "org";
-    rawTemplate = orgTemplate;
+    markdown = orgTemplate;
+  } else {
+    markdown = renderDefaultTemplate();
   }
-  const { markdown, requiredSections } = rawTemplate
-    ? { markdown: rawTemplate, requiredSections: [...parsePrTemplateSections(rawTemplate).keys()] }
-    : describeDefaultTemplate(String(payload.summary ?? "Summary pending"));
   return {
     outputs: {
-      "result-json": JSON.stringify({ source, markdown, requiredSections }),
+      "result-json": JSON.stringify({ source, markdown }),
       "pr-template-source": source,
       "pr-template-markdown": markdown,
-      "required-sections": JSON.stringify(requiredSections),
     },
     summaryMarkdown: "",
   };
@@ -179,7 +172,7 @@ function handleNormalizePrBody(ctx: CommandExecutionContext): CommandResult {
       risk: parsePrRisk(payload.risk),
       issueRef: issue === "" ? undefined : `#${issue}`,
     },
-    readTextRules(process.env.STANDARDS_DIR),
+    readTextNames(process.env.STANDARDS_DIR),
   );
   writeRequestedOutputFile(payload, body);
   return {

@@ -50,7 +50,7 @@ export function renderIssueBody(input: IssueBodyInput, { headings }: IssueTextRu
 
 export function parseIssueBodySections(markdown: string): Readonly<Record<string, string>> {
   const result: Record<string, string> = {};
-  for (const [heading, text] of parseMarkdownSections(markdown, 3)) {
+  for (const [heading, text] of parseMarkdownSections(markdown)) {
     result[heading] = text;
   }
   return result;

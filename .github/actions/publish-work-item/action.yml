@@ -63,7 +63,6 @@ runs:
       uses: $/.github/actions/run-automation-script
       env:
         SELECTED_ISSUE: ${{ inputs.selected-issue }}
-        REQUIRED_SECTIONS: ${{ steps.opts.outputs.required-sections }}
         ARTIFACT_NAME: ${{ steps.opts.outputs.artifact-name }}
         OUTPUT_DIR: ${{ runner.temp }}/work-out
         PUSHED: ${{ steps.opts.outputs.pushed }}

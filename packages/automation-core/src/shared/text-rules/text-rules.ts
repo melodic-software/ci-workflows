@@ -33,7 +33,7 @@ export interface TextState {
   readonly isAnswer: boolean;
 }
 
-interface PrTextRules {
+interface PrTextNames {
   readonly headings: Readonly<Record<PrSectionId, string>>;
   readonly labels: Readonly<Record<PrLineId, string>>;
 }
@@ -43,11 +43,16 @@ export interface IssueTextRules {
   readonly labels: Readonly<Record<IssueLineId, string>>;
 }
 
-/** The names that `melodic-software/standards` gives the parts of pull request and issue texts. */
-export interface TextRules {
-  readonly pullRequest: PrTextRules;
+/** The names of the parts of pull request and issue texts, which is all that a writer needs. */
+export interface TextNames {
+  readonly pullRequest: PrTextNames;
   readonly issue: IssueTextRules;
   readonly states: Readonly<Record<TextStateId, string>>;
+}
+
+/** What `melodic-software/standards` says about pull request and issue texts. */
+export interface TextRules extends TextNames {
+  readonly requiredPrSections: readonly string[];
   /** Each state that says that the content is still missing. */
   readonly openStates: readonly TextState[];
 }
@@ -61,7 +66,9 @@ const asList = (value: unknown): readonly JsonObject[] =>
   Array.isArray(value) ? value.map(asObject) : [];
 
 function requireName(value: unknown, file: string, place: string): string {
-  if (typeof value === "string" && /^[^\r\n]*\S[^\r\n]*$/u.test(value)) return value.trim();
+  if (typeof value === "string" && value.trim() !== "" && !/[\r\n]/u.test(value)) {
+    return value.trim();
+  }
   throw new Error(
     `${file} in melodic-software/standards has no one-line text for ${place}. Fix: add it there, or correct the id here if it changed there. Not a fix: writing the text into this repository.`,
   );
@@ -82,7 +89,31 @@ const idsOf = <Id extends string>(record: Readonly<Record<Id, unknown>>): readon
 const findById = (list: unknown, id: string): JsonObject =>
   asList(list).find((entry) => entry.id === id) ?? {};
 
-function parsePrTextRules(policy: unknown): PrTextRules {
+const nameFromId = (id: string): string =>
+  `${id.charAt(0).toUpperCase()}${id.slice(1).replaceAll("-", " ")}`;
+
+/** Stands in for the names in a text that has to be written while the rules cannot be downloaded. */
+export const TEXT_NAMES_FROM_IDS: TextNames = Object.freeze({
+  pullRequest: Object.freeze({
+    headings: mapIds(PR_SECTION_IDS, nameFromId),
+    labels: mapIds(idsOf(PR_LINE_SECTIONS), nameFromId),
+  }),
+  issue: Object.freeze({
+    headings: mapIds(ISSUE_SECTION_IDS, nameFromId),
+    labels: mapIds(idsOf(ISSUE_LINE_SECTIONS), nameFromId),
+  }),
+  states: mapIds(STATE_IDS, nameFromId),
+});
+
+function parseRequiredPrSections(policy: unknown): readonly string[] {
+  const { requiredSections } = asObject(asObject(policy).body);
+  const place = "each entry in body.requiredSections";
+  const listed: readonly unknown[] = Array.isArray(requiredSections) ? requiredSections : [];
+  const sections = listed.map((section) => requireName(section, PR_RULES_FILE, place));
+  return Object.freeze([requireName(sections[0], PR_RULES_FILE, place), ...sections.slice(1)]);
+}
+
+function parsePrTextNames(policy: unknown): PrTextNames {
   const { sectionIds, sectionLines } = asObject(asObject(policy).body);
   const headings = mapIds(PR_SECTION_IDS, (id) =>
     requireName(asObject(sectionIds)[id], PR_RULES_FILE, `the id "${id}" in body.sectionIds`),
@@ -141,7 +172,7 @@ export function parseTextRules(files: {
 }): TextRules {
   const states = parseStates(files.policy);
   return Object.freeze({
-    pullRequest: parsePrTextRules(files.policy),
+    pullRequest: parsePrTextNames(files.policy),
     issue: parseIssueTextRules(files.contract),
     states: mapIds(STATE_IDS, (id) =>
       requireName(
@@ -150,6 +181,7 @@ export function parseTextRules(files: {
         `the state with the id "${id}" in states`,
       ),
     ),
+    requiredPrSections: parseRequiredPrSections(files.policy),
     openStates: Object.freeze(states.filter((state) => !state.isAnswer)),
   });
 }

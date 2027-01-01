@@ -32,6 +32,7 @@ runs:
     - name: Download standards
       id: standards
       if: ${{ inputs.phase == 'plan' }}
+      continue-on-error: true
       uses: $/.github/actions/download-standards
 
     - name: Reconcile security issues

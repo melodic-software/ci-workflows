@@ -6,7 +6,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { renderIssueBody } from "#automation-core/presentation";
-import { readTextRules } from "#automation-core/text-rules";
+import { readTextNames } from "#automation-core/text-rules";
 
 import workflowCommands from "../../scripts/workflow-commands.cjs";
 
@@ -173,7 +173,7 @@ export function runEcosystemRadar({
         goal: "Each tool with a signal in this report has a decision, so that no dependency loses support unnoticed.",
         text: reportMarkdown,
       },
-      readTextRules(trimmedRoot).issue,
+      readTextNames(trimmedRoot).issue,
     );
     const body = `${ROLLUP_MARKER}\n\n${rendered}\n`;
     issueNumber = reconcileTrackingIssue({ repository, body, quarter, env, run });

@@ -1,7 +1,14 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { ISSUE_RULES_FILE, PR_RULES_FILE, parseTextRules, type TextRules } from "./text-rules.ts";
+import {
+  ISSUE_RULES_FILE,
+  PR_RULES_FILE,
+  parseTextRules,
+  TEXT_NAMES_FROM_IDS,
+  type TextNames,
+  type TextRules,
+} from "./text-rules.ts";
 
 const FIX =
   "Fix: re-run the job if the download of standards failed; else set STANDARDS_DIR to a checkout of melodic-software/standards, as the action download-standards prints it. Not a fix: writing the names into this repository.";
@@ -28,4 +35,9 @@ export function readTextRules(standardsDir: string | undefined): TextRules {
     policy: readRulesFile(root, PR_RULES_FILE),
     contract: readRulesFile(root, ISSUE_RULES_FILE),
   });
+}
+
+/** Gives a writer its names even when the download of standards failed and left no checkout. */
+export function readTextNames(standardsDir: string | undefined): TextNames {
+  return standardsDir?.trim() ? readTextRules(standardsDir) : TEXT_NAMES_FROM_IDS;
 }

@@ -112,7 +112,7 @@ test("resolve-pr-template prefers a non-blank repository template, then the orga
   assert.equal(org["pr-template-markdown"], "## Org\ny\n");
   const fallback = await run("resolve-pr-template", { repoTemplate: "", orgTemplate: " " });
   assert.equal(fallback["pr-template-source"], "default");
-  assert.equal(fallback["required-sections"], '["Summary","Verification","Risk"]');
+  assert.equal(fallback["pr-template-markdown"], "## Summary\n\n## Verification\n");
 });
 
 test("normalize-pr-body turns the lines of the old form into the new one", async () => {
@@ -129,7 +129,7 @@ test("normalize-pr-body turns the lines of the old form into the new one", async
   );
 });
 
-test("normalize-pr-body renders the risk that the agent reported, and keeps a written one", async () => {
+test("normalize-pr-body renders the risk that the agent reported, also over a written one", async () => {
   const risk = {
     door: "two-way",
     rollback: "Revert it, which fixes #9 <!-- x -->.",
@@ -144,10 +144,17 @@ test("normalize-pr-body renders the risk that the agent reported, and keeps a wr
   assert.deepEqual(extractClosingIssueNumbers(rendered), []);
   assert.doesNotMatch(rendered, /<!--/u);
   const body = "## Summary\n\nText\n\n## Risk\n\nSlow start.";
-  const { "pr-body": written = "" } = await run("normalize-pr-body", { body, risk });
+  const { "pr-body": overruled = "" } = await run("normalize-pr-body", { body, risk });
+  assert.match(overruled, /## Risk\n\n\*\*Reversibility:\*\* Two-way door/u);
+  assert.doesNotMatch(overruled, /Slow start/u);
+  const { "pr-body": written = "" } = await run("normalize-pr-body", { body, risk: null });
   assert.ok(written.endsWith("## Risk\n\nSlow start."));
+  assert.doesNotMatch(written, /reported nothing about the risk/u);
   const { "pr-body": silent = "" } = await run("normalize-pr-body", { body: "Text" });
-  assert.match(silent, /\*\*Unverified:\*\* The run reported nothing about the risk/u);
+  const { "pr-body": unreported = "" } = await run("normalize-pr-body", { body });
+  for (const text of [silent, unreported]) {
+    assert.match(text, /\*\*Unverified:\*\* The run reported nothing about the risk/u);
+  }
 });
 
 test("normalize-pr-body and render-unblock-comment write a requested output file and skip a blank one", async () => {
@@ -252,6 +259,42 @@ test("normalize-pr-body shows hidden comments and pings nobody", async () => {
   });
   assert.match(body, /hidden.*maintainer/u);
   assert.doesNotMatch(body, /<!--|@maintainer/u);
+});
+
+test("normalize-pr-body closes the selected issue, whatever other issues the description names", async () => {
+  for (const [body, closes] of [
+    ["The crash was fixed #12 weeks ago.", ["#7"]],
+    ["This does not fix #9.", ["#7"]],
+    ["This does not fix #7.", []],
+    ["This does not close this issue.", []],
+    ["Text\n\nCloses #8", ["#7", "#8"]],
+  ] as const) {
+    const { "pr-body": text = "" } = await run("normalize-pr-body", {
+      body,
+      issueNumber: 7,
+      risk: null,
+    });
+    const lines = text.split("\n").filter((line) => /^Closes /u.test(line));
+    assert.deepEqual(
+      lines,
+      closes.map((ref) => `Closes ${ref}`),
+      body,
+    );
+  }
+});
+
+test("normalize-pr-body writes the text with names from the ids when the rules are not there", async () => {
+  const { STANDARDS_DIR } = process.env;
+  process.env.STANDARDS_DIR = "";
+  try {
+    const { "pr-body": body } = await run("normalize-pr-body", { body: "Text", issueNumber: 7 });
+    assert.equal(
+      body,
+      "## Summary\n\nText\n\n## Verification\n\n**Unverified:** Nothing was recorded as checked.\n\n**Unverified:** The run reported nothing about the risk of this change.\n\n## Risk\n\nNone known\n\nCloses #7",
+    );
+  } finally {
+    process.env.STANDARDS_DIR = STANDARDS_DIR;
+  }
 });
 
 test("normalize-pr-body never leaves a shortened issue number at the cut", async () => {

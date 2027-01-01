@@ -74,6 +74,7 @@ runs:
     - name: Download standards
       id: standards
       if: ${{ inputs.failed == 'true' }}
+      continue-on-error: true
       uses: $/.github/actions/download-standards
 
     - name: Open, update or close the issue

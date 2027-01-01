@@ -1,5 +1,5 @@
-import type { TextRules } from "../text-rules/text-rules.ts";
-import type { PrRisk } from "./pr-risk.ts";
+import type { TextNames } from "../text-rules/text-rules.ts";
+import { type PrRisk, RISK_NOT_REPORTED } from "./pr-risk.ts";
 import { escapeTags, sanitizeProseLine } from "./prose-line.ts";
 import { sanitizeInlineText } from "./sanitizer.ts";
 import { boundCommentBody, GITHUB_COMMENT_LIMIT } from "./sticky-comment.ts";
@@ -62,19 +62,21 @@ export function toProseBullets(lines: readonly string[]): string {
 export function renderPrVerification(
   checked: string,
   unverified: readonly string[],
-  { pullRequest: { labels } }: TextRules,
+  risk: PrRisk | null | undefined,
+  { pullRequest: { labels } }: TextNames,
 ): string {
   const open = unverified.map((text) => text.trim()).filter((text) => text !== "");
   const isEmpty = checked.trim() === "" && open.length === 0;
-  return joinBlocks([
-    checked,
-    ...(isEmpty ? [NO_VERIFICATION] : open).map((text) => labelText(labels.unverified, text)),
-  ]);
+  const unchecked = [
+    ...(isEmpty ? [NO_VERIFICATION] : open),
+    ...(risk === undefined ? [RISK_NOT_REPORTED] : []),
+  ];
+  return joinBlocks([checked, ...unchecked.map((text) => labelText(labels.unverified, text))]);
 }
 
 export function renderPrRisk(
   risk: PrRisk | null | undefined,
-  { pullRequest: { labels }, states }: TextRules,
+  { pullRequest: { labels }, states }: TextNames,
   clean = (text: string): string => escapeTags(cleanLine(text)),
 ): string {
   if (!risk) return states["none-known"];
@@ -94,7 +96,7 @@ export function joinPrSections(
     closingRefs = [],
     shorten = boundCommentBody,
   }: PrTextSections,
-  { pullRequest: { headings } }: TextRules,
+  { pullRequest: { headings } }: TextNames,
 ): string {
   const references = [...new Set(closingRefs.map(sanitizeInlineText))];
   const closing = references
@@ -129,13 +131,13 @@ export function joinPrSections(
 
 export function renderPrText(
   { summary, verification = "", unverified = [], risk, cleanRiskText, ...rest }: PrTextInput,
-  rules: TextRules,
+  rules: TextNames,
 ): string {
   return joinPrSections(
     {
       ...rest,
       summary,
-      verification: renderPrVerification(verification, unverified, rules),
+      verification: renderPrVerification(verification, unverified, risk, rules),
       risk: renderPrRisk(risk, rules, cleanRiskText),
     },
     rules,
@@ -158,7 +160,7 @@ export function describeIsolatedCheck(check: {
 
 export function renderPrBriefing(
   { summaryLines, verificationLines, unverified = [], ...rest }: PrBriefingInput,
-  rules: TextRules,
+  rules: TextNames,
 ): string {
   return renderPrText(
     {

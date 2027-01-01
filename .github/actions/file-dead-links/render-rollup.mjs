@@ -1,7 +1,7 @@
 import process from "node:process";
 
 import { renderIssueBody } from "#automation-core/presentation";
-import { readTextRules } from "#automation-core/text-rules";
+import { readTextNames } from "#automation-core/text-rules";
 
 const MAX_BODY_LENGTH = 60_000;
 const MAX_LOCATIONS = 5;
@@ -42,7 +42,7 @@ function renderRollup({ marker, links, unlisted, runUrl, demotionUrl }) {
 }
 
 const { LINKS, MORE, MARKER, RUN_URL, DEMOTION_PATH, STANDARDS_DIR } = process.env;
-const { issue: issueRules } = readTextRules(STANDARDS_DIR);
+const { issue: issueRules } = readTextNames(STANDARDS_DIR);
 const links = JSON.parse(LINKS);
 const render = (kept) =>
   renderRollup({

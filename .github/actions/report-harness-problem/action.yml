@@ -43,6 +43,7 @@ runs:
 
     - name: Download standards
       id: standards
+      continue-on-error: true
       uses: $/.github/actions/download-standards
 
     - name: Open an issue at the threshold

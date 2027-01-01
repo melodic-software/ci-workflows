@@ -1,7 +1,7 @@
 "use strict";
 
 const { renderIssueBody } = require("#automation-core/presentation");
-const { readTextRules } = require("#automation-core/text-rules");
+const { readTextNames } = require("#automation-core/text-rules");
 
 const { watch } = require("../report-api-budget/api-budget.cjs");
 
@@ -71,7 +71,7 @@ function buildIssueBody({ goal, title, rawBody, marker, standardsDir }, runUrl, 
       text: sanitizeBodyMarkdown(rawBody),
       source: `${wording.run}: ${runUrl}\n\n${wording.closes}`,
     },
-    readTextRules(standardsDir).issue,
+    readTextNames(standardsDir).issue,
   );
   return `${body}\n\n${marker}`;
 }

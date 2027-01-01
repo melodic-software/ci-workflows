@@ -79,6 +79,14 @@ test("a failure with no open issue opens one with the labels and run link", asyn
   assert.deepEqual(f.outputs, { issue: "7", action: "opened" });
 });
 
+test("a failure still opens an issue, or comments on it, when the rules could not be downloaded", async () => {
+  const opened = await report([], { BODY: "Bump failed.", STANDARDS_DIR: "" });
+  assert.deepEqual(opened.result, { action: "opened", issue: 7 });
+  assert.match(opened.calls.find(([name]) => name === "create")[1].body, /^## Goal\n\nThe check/u);
+  const commented = await report([{ number: 5, title: KEY }], { STANDARDS_DIR: "" });
+  assert.deepEqual(commented.result, { action: "commented", issue: 5 });
+});
+
 test("a failure with the issue open comments and opens no second one", async () => {
   const f = await report([{ number: 5, title: KEY }]);
   assert.deepEqual(f.result, { action: "commented", issue: 5 });
