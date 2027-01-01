@@ -9,6 +9,7 @@ import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors
 import { isTrustedText } from "./automation-issue-hold.mjs";
 import {
   readIssueText,
+  removeOpeningsWithoutReplies,
   selectPullContextComments,
   selectWorkContextComments,
 } from "./automation-work-comments.mjs";
@@ -33,7 +34,8 @@ const PULL_CONVERSATION_QUERY = `query($owner: String!, $repo: String!, $number:
           isOutdated
           path
           line
-          comments(first: 20) { totalCount nodes { databaseId ...Text } }
+          opening: comments(first: 1) { nodes { databaseId ...Text } }
+          newest: comments(last: 20) { totalCount nodes { databaseId ...Text } }
         }
       }
     }
@@ -54,6 +56,20 @@ const readNodes = ({ totalCount, nodes }) => {
   const read = nodes.filter(Boolean);
   return { nodes: read, unread: totalCount - read.length };
 };
+
+function readThread({ opening, newest, ...place }) {
+  const [first] = opening.nodes;
+  const isShort = newest.nodes.some((reply) => reply?.databaseId === first?.databaseId);
+  const comments = isShort ? newest.nodes : [...opening.nodes, ...newest.nodes];
+  return {
+    place,
+    openingId: first?.databaseId,
+    nodes: comments.filter(Boolean),
+    between: newest.totalCount - comments.length,
+    unread: comments.filter((comment) => !comment).length,
+  };
+}
+
 const sizeOf = (document) => Buffer.byteLength(JSON.stringify(document, null, 2));
 const withoutControls = (text) => text.replace(/[^\P{Cc}\n\r\t]/gu, " ");
 
@@ -92,15 +108,12 @@ async function fetchPullConversation(github, repo, number) {
   const comments = readNodes(pull.comments);
   const reviews = readNodes(pull.reviews);
   const threads = readNodes(pull.reviewThreads);
-  const replies = threads.nodes.map(({ comments: thread, ...place }) => ({
-    ...readNodes(thread),
-    place,
-  }));
+  const conversations = threads.nodes.map(readThread);
   const reviewComments = [
     ...reviews.nodes
       .filter(hasText)
       .map(({ state, ...review }) => ({ ...review, place: { review_state: state } })),
-    ...replies.flatMap(({ nodes, place }) =>
+    ...conversations.flatMap(({ nodes, place, openingId }) =>
       nodes.map((comment) => ({
         ...comment,
         place: {
@@ -108,6 +121,7 @@ async function fetchPullConversation(github, repo, number) {
           line: place.line ?? null,
           resolved: place.isResolved,
           outdated: place.isOutdated,
+          ...(comment.databaseId === openingId ? {} : { in_reply_to_id: openingId }),
         },
       })),
     ),
@@ -119,7 +133,9 @@ async function fetchPullConversation(github, repo, number) {
       comments: comments.unread,
       reviews: reviews.unread,
       "review threads": threads.unread,
-      "replies in review threads": replies.reduce((sum, { unread }) => sum + unread, 0),
+      "replies between the opening comment and the newest replies of a review thread":
+        conversations.reduce((sum, { between }) => sum + between, 0),
+      "replies in review threads": conversations.reduce((sum, { unread }) => sum + unread, 0),
     },
   };
 }
@@ -154,8 +170,11 @@ function fitToFile(issue, describeLeftOut) {
       .filter((name) => document[name]?.length > 0)
       .sort((a, b) => sizeOf(document[b]) - sizeOf(document[a]));
     if (!list) break;
-    document[list] = document[list].slice(1);
-    dropped += 1;
+    const answered = new Set(document[list].map((comment) => comment.in_reply_to_id));
+    const oldest = document[list].findIndex(({ id }) => !answered.has(id));
+    const kept = removeOpeningsWithoutReplies(document[list].toSpliced(oldest, 1), document[list]);
+    dropped += document[list].length - kept.length;
+    document[list] = kept;
     document.left_out = describeLeftOut(dropped);
   }
   return document;
@@ -167,8 +186,9 @@ function describeLeftOutComments({ raw, comments, reviewComments, unread }, drop
   const shown = lists.reduce((sum, list) => sum + list.comments.length, 0);
   const filtered = raw - shown - bounded;
   const cut = bounded + dropped;
+  const kept = reviewComments ? ", but no opening comment of a review thread that is shown" : "";
   return [
-    ...(cut > 0 ? [`${cut} older comment(s) were cut off because of the size limit.`] : []),
+    ...(cut > 0 ? [`${cut} older comment(s) were cut off because of the size limit${kept}.`] : []),
     ...Object.entries(unread)
       .filter(([, count]) => count > 0)
       .map(([name, count]) => `${count} ${name} were not read.`),

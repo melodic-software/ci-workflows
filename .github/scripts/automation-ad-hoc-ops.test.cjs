@@ -11,8 +11,9 @@ const { LANES_BOT, LISTED_PERSON, STANDARDS_DIR } = require("./trusted-list-fixt
 const OUTSIDER = { __typename: "User", login: "someone", databaseId: 9 };
 const MAX_FILE_BYTES = 96 * 1024;
 
+let lastId = 0;
 const comment = (author, body, overrides = {}) => ({
-  databaseId: 1,
+  databaseId: ++lastId,
   author,
   authorAssociation: "NONE",
   editor: null,
@@ -37,6 +38,37 @@ const item = (number, overrides = {}) => ({
 });
 
 const listOf = (nodes, totalCount = nodes.length) => ({ totalCount, nodes });
+
+const threadOf = (replies, overrides = {}) => ({
+  isResolved: false,
+  isOutdated: false,
+  path: "src/a.ts",
+  line: 4,
+  opening: { nodes: replies.slice(0, 1) },
+  newest: listOf(replies.slice(-20), replies.length),
+  ...overrides,
+});
+
+const repliesOf = (count, text = (index) => `Reply ${index}`) =>
+  Array.from({ length: count }, (_, index) =>
+    comment(LISTED_PERSON, text(index), {
+      createdAt: new Date(Date.UTC(2026, 11, 10, 1, index)).toISOString(),
+    }),
+  );
+
+async function readThreads(...threads) {
+  const result = await stage({
+    task: "#20",
+    items: { 20: item(20, { pull_request: {} }) },
+    graphql: async (query) => {
+      assert.match(query, /opening: comments\(first: 1\)/u);
+      assert.match(query, /newest: comments\(last: 20\)/u);
+      const pull = { comments: listOf([]), reviews: listOf([]), reviewThreads: listOf(threads) };
+      return { repository: { pullRequest: pull } };
+    },
+  });
+  return result.read(20);
+}
 
 async function stage({ task, items = {}, comments = [], pull, graphql, envelope = {}, env = {} }) {
   const { stageNamedIssues } = await import("./automation-ad-hoc-ops.mjs");
@@ -180,16 +212,13 @@ test("a pull request comes with its review comments and their place", async () =
       ]),
       reviewThreads: listOf(
         [
-          {
-            isResolved: false,
-            isOutdated: true,
-            path: "src/a.ts",
-            line: 4,
-            comments: listOf([
+          threadOf(
+            [
               comment(LISTED_PERSON, "Rename it", { createdAt: "2026-12-10T02:00:00Z" }),
               comment(OUTSIDER, "secret text", { createdAt: "2026-12-10T03:00:00Z" }),
-            ]),
-          },
+            ],
+            { isOutdated: true },
+          ),
         ],
         3,
       ),
@@ -214,6 +243,76 @@ test("a pull request comes with its review comments and their place", async () =
   assert.match(pull.left_out.join("\n"), /^2 comment\(s\) are not shown: the author may not/mu);
 });
 
+test("a long review thread keeps its opening comment and its newest replies", async () => {
+  const replies = repliesOf(25);
+  const pull = await readThreads(threadOf(replies));
+  assert.deepEqual(
+    pull.review_comments.map(({ body }) => body),
+    [replies[0], ...replies.slice(-19)].map(({ body }) => body),
+  );
+  const [opening, ...rest] = pull.review_comments;
+  assert.equal(opening.in_reply_to_id, undefined);
+  assert.ok(rest.every((reply) => reply.in_reply_to_id === opening.id));
+  assert.deepEqual(pull.left_out, [
+    "1 older comment(s) were cut off because of the size limit, but no opening comment of a review thread that is shown.",
+    "4 replies between the opening comment and the newest replies of a review thread were not read.",
+  ]);
+});
+
+test("a short review thread is shown in full and no comment twice", async () => {
+  for (const count of [0, 1, 3, 20]) {
+    const replies = repliesOf(count);
+    const pull = await readThreads(threadOf(replies));
+    assert.deepEqual(
+      pull.review_comments.map(({ body }) => body),
+      replies.map(({ body }) => body),
+    );
+    assert.deepEqual(pull.left_out, []);
+  }
+});
+
+test("the size limits cut replies before the opening comment of their thread", async () => {
+  const replies = repliesOf(25, (index) => `${index} ${"字".repeat(1100)}`);
+  const comments = Array.from({ length: 20 }, () => comment(LANES_BOT, "字".repeat(1100)));
+  const result = await stage({
+    task: "#20",
+    items: { 20: item(20, { pull_request: {}, body: "x".repeat(40_000) }) },
+    pull: {
+      comments: listOf(comments),
+      reviews: listOf([]),
+      reviewThreads: listOf([threadOf(replies)]),
+    },
+  });
+  const pull = result.read(20);
+  const shown = pull.review_comments.map(({ body }) => Number.parseInt(body, 10));
+  assert.ok(shown.length > 2 && shown.length < 19, `${shown}`);
+  assert.deepEqual(shown, [0, ...Array.from(shown.slice(1), (_, at) => 26 - shown.length + at)]);
+});
+
+test("an answered opening comment is never shown without a reply", async () => {
+  const answered = threadOf([
+    comment(LISTED_PERSON, "Old question", { createdAt: "2026-12-10T01:00:00Z" }),
+    comment(LISTED_PERSON, "Old answer", { createdAt: "2026-12-10T02:00:00Z" }),
+  ]);
+  const newer = Array.from({ length: 19 }, (_, index) =>
+    threadOf([
+      comment(LISTED_PERSON, `Remark ${index}`, {
+        createdAt: new Date(Date.UTC(2026, 11, 11, 1, index)).toISOString(),
+      }),
+    ]),
+  );
+  const atLimit = await readThreads(answered, ...newer);
+  assert.equal(atLimit.review_comments.length, 19);
+  assert.ok(atLimit.review_comments.every(({ body }) => body.startsWith("Remark")));
+  assert.match(atLimit.left_out.join("\n"), /^2 older comment\(s\) were cut off/mu);
+
+  const withRoom = await readThreads(answered, ...newer.slice(1));
+  assert.deepEqual(
+    withRoom.review_comments.slice(0, 2).map(({ body }) => body),
+    ["Old question", "Old answer"],
+  );
+});
+
 test("comments that GitHub returns empty or that show no text hide no other comment", async () => {
   const result = await stage({
     task: "#20",
@@ -225,7 +324,7 @@ test("comments that GitHub returns empty or that show no text hide no other comm
         null,
       ]),
       reviews: listOf([null, comment(LISTED_PERSON, "Please change this", { state: "COMMENTED" })]),
-      reviewThreads: listOf([null, { path: "a.ts", line: 1, comments: listOf([null]) }]),
+      reviewThreads: listOf([null, threadOf([null])]),
     },
   });
   const pull = result.read(20);
