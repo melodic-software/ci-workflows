@@ -70,14 +70,6 @@ export interface RunChecksConfig extends StaticAnalysisToolSwitches, StaticAnaly
   readonly commentLintMaxFindings?: string | number | undefined;
 }
 
-export type CodeqlLanguage = "actions" | "csharp" | "go" | "javascript-typescript" | "python";
-
-export interface CodeqlChecksConfig {
-  readonly languages?: readonly CodeqlLanguage[] | undefined;
-  readonly minRateLimitRemaining?: number | undefined;
-  readonly maxAgeDays?: number | undefined;
-}
-
 export type PrContractDraftPolicy = "allow" | "refuse";
 export type PrContractTitleMode = "enforce" | "off";
 export type PrContractLinkageMode = "advisory" | "enforce" | "off";

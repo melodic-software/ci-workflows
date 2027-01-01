@@ -37,7 +37,6 @@ const LEGACY_SCRIPT_LINE_LIMITS = Object.freeze({
   ".github/actions/repin-actions-lock/official-tags.cjs": 560,
   ".github/actions/repin-actions-lock/relock.sh": 515,
   ".github/actions/report-lane-outcome/classify.cjs": 478,
-  ".github/actions/resolve-codeql-scan/resolve.mjs": 836,
   ".github/actions/resolve-pr-review-trigger/resolve.mjs": 440,
   ".github/actions/resolve-zizmor-config/merge-config.mjs": 465,
   ".github/actions/run-ad-hoc-agent-ops/publish.mjs": 515,
