@@ -203,7 +203,7 @@ jobs:
     name: Publish Pipeline Verdict
     needs: [resolve-pr-context, review-code, review-security, verify-spec, assess-merge-risk]
     if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.workflow-modified-skip != 'true' && needs.resolve-pr-context.outputs.trigger-proceed != 'false' && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
