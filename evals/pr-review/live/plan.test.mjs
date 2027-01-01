@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import actionsExpression from "#scripts/actions-expression.cjs";
 import workflowYaml from "#scripts/workflow-yaml";
 
 import { LANES, laneSettings } from "./lanes.mjs";
@@ -262,14 +263,40 @@ test("the workflow names the live jobs the way the plan looks them up", () => {
 });
 
 test("a release starts a run, and removing another label neither starts nor cancels one", () => {
-  const { on, concurrency, jobs } = readEvalWorkflow();
+  const { on, jobs } = readEvalWorkflow();
   const pushes = ["opened", "synchronize", "reopened"];
   assert.deepEqual(on.pull_request.types, [...pushes, "ready_for_review", "unlabeled"]);
-  assert.match(concurrency.group, /unlabeled:false.*github\.run_id\) \|\|/u);
-  assert.match(concurrency["cancel-in-progress"], /^\$\{\{ !\(.*unlabeled:false/u);
   assert.match(jobs["run-pr-review-evals"].if, / && github\.event\.action != 'unlabeled' \}\}$/u);
   assert.match(
     jobs["select-live-review-evals"].if,
     /\(github\.event\.action != 'unlabeled' \|\| github\.event\.label\.name == 'needs-human'\)/u,
   );
+});
+
+test("a push cancels the lanes that a release started, and a removed label cancels nothing", () => {
+  const { concurrency, jobs } = readEvalWorkflow();
+  const lanes = jobs["run-live-review-evals"].concurrency;
+  const readGroups = (action, runId, lane = LANES[0]) => {
+    const repository = "melodic-software/ci-workflows";
+    const event = {
+      action,
+      pull_request: { number: 7, head: { repo: { full_name: repository } } },
+    };
+    const github = { workflow: "Evals", run_id: runId, repository, event };
+    const resolve = (expression) =>
+      actionsExpression.evaluateTemplate(expression, { github, matrix: { lane } });
+    return {
+      run: resolve(concurrency.group),
+      cancelsRun: resolve(concurrency["cancel-in-progress"]),
+      lane: resolve(lanes.group),
+    };
+  };
+  const push = readGroups("synchronize", 1);
+  const release = readGroups("unlabeled", 2);
+  assert.equal(lanes["cancel-in-progress"], true);
+  assert.equal(release.lane, push.lane);
+  assert.notEqual(release.run, push.run);
+  assert.equal(release.cancelsRun, "false");
+  assert.deepEqual(readGroups("synchronize", 3), push);
+  assert.notEqual(readGroups("synchronize", 1, LANES[1]).lane, push.lane);
 });

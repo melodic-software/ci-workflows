@@ -133,6 +133,9 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.select-live-review-evals.outputs.lanes) }}
+    concurrency:
+      group: ${{ github.workflow }}-${{ matrix.lane }}-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: true
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 100
     cache-mode: none
