@@ -40,7 +40,15 @@ const argumentOf = (query, field) =>
 
 function githubWith(
   issue,
-  { pulls = [], unreadable = false, others = [], posted = [], builds = [], refuseComment } = {},
+  {
+    pulls = [],
+    unreadable = false,
+    others = [],
+    posted = [],
+    builds = [],
+    refuseComment,
+    refuseLinks,
+  } = {},
 ) {
   const listComments = () => {};
   const listEvents = () => {};
@@ -51,6 +59,7 @@ function githubWith(
     issueFieldValues: { nodes: shown.fieldValues },
     labelEvents: { nodes: shown.events },
     timelineItems: { pageInfo: { hasPreviousPage: false }, nodes: shown.events },
+    closedByPullRequestsReferences: { totalCount: 0, nodes: [] },
     comments: {
       totalCount: shown.comments.length,
       nodes: shown.comments.slice(-argumentOf(query, "comments")),
@@ -74,18 +83,20 @@ function githubWith(
       }));
       return [...restComments, ...posted.filter(({ number }) => number === issue_number)];
     },
-    graphql: async (query, { cursor } = {}) => {
+    graphql: async (query, { cursor, ids } = {}) => {
       if (query.includes("closingIssuesReferences")) {
-        const nodes = pulls.map(({ number, linked = [] }) => ({
-          number,
-          closingIssuesReferences: {
-            nodes: linked.map(([repo, issueNumber]) => ({
-              number: issueNumber,
-              repository: { nameWithOwner: repo },
-            })),
-          },
-        }));
-        return { repository: { pullRequests: { pageInfo: { hasNextPage: false }, nodes } } };
+        if (refuseLinks) throw new Error("Resource not accessible by integration");
+        return {
+          nodes: ids.map((id) => {
+            const { linked = [] } = pulls.find((pull) => pull.node_id === id);
+            const nodes = linked.map(([nameWithOwner, number]) => ({
+              number,
+              state: "OPEN",
+              repository: { nameWithOwner },
+            }));
+            return { closingIssuesReferences: { totalCount: nodes.length, nodes } };
+          }),
+        };
       }
       if (query.includes("issues(states: OPEN")) {
         return {

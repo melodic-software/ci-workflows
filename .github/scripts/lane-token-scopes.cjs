@@ -32,6 +32,8 @@ const READ_SCOPES = [
   [/\brest\.actions\??\.(?:get|list|download)/u, ["actions"]],
   [/\brepos\/\S*\/actions\/(?:runs|workflows|artifacts)\b/u, ["actions"]],
   [/\brest\.issues\??\.(?:get|list)/u, ["issues", "pull-requests"]],
+  [/\bclosedByPullRequestsReferences\b/u, ["pull-requests"]],
+  [/\bclosingIssuesReferences\b/u, ["issues"]],
 ];
 
 const readScopes = (source) => {

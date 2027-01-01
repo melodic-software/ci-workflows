@@ -460,7 +460,10 @@ test("fetchPrMetadataAndThreads enforces zero-magic-ID Dependabot pull_request_t
           pulls: { get: async () => ({ data: prData }), listCommits: async () => ({ data: [] }) },
         },
         paginate: async () => [],
-        graphql: async () => ({ repository: { pullRequest: {}, pullRequests: {} } }),
+        graphql: async () => ({
+          nodes: [{ closingIssuesReferences: { totalCount: 0, nodes: [] } }],
+          repository: { pullRequest: {}, pullRequests: {} },
+        }),
       },
       context: {
         eventName,

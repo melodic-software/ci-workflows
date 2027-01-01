@@ -44,7 +44,7 @@ async function stage([, file, step], comments, user = REPORTER, issue = {}) {
         repository: {
           issue: query.includes("comments(")
             ? { comments: { pageInfo: { hasPreviousPage: false }, nodes: comments } }
-            : { issueFieldValues: { nodes: [] } },
+            : { closedByPullRequestsReferences: { totalCount: 0, nodes: [] } },
         },
       }),
       paginate: async () => comments.map(({ author, body }, id) => ({ id, user: author, body })),

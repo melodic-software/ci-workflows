@@ -1,19 +1,12 @@
 import { isDependencyBotPullRequest, isPullRequestFromBot } from "#shared/code-hosting/index.ts";
-import { asWorkItemId, type WorkItemId } from "#shared/kernel/index.ts";
-import {
-  containsNegatedClosingKeyword,
-  extractClosedIssueIds,
-  visibleProse,
-} from "#shared/presentation/index.ts";
+import type { WorkItemId } from "#shared/kernel/index.ts";
 
 export interface OpenWorkPullRequest {
   readonly number: number;
   readonly headRefName: string;
-  readonly body?: string;
   readonly authorLogin?: string;
   readonly authorType?: string;
   readonly slotId?: string;
-  readonly workItemId?: WorkItemId;
   readonly workItemIds?: readonly WorkItemId[];
   readonly isDraft?: boolean;
 }
@@ -66,49 +59,6 @@ function isAutonomousWorkPullRequest(pr: OpenWorkPullRequest): boolean {
   return pr.authorType === "Bot" || login.endsWith("[bot]");
 }
 
-function extractWorkItemIdsFromBody(
-  body: string,
-  repository: string | undefined,
-): readonly string[] {
-  const ids = [...extractClosedIssueIds(body, repository)];
-  const stripped = visibleProse(body);
-  for (const line of stripped.split(/\r?\n/)) {
-    if (containsNegatedClosingKeyword(line)) {
-      continue;
-    }
-    for (const match of line.matchAll(/\bwork[-_]item[-_]id:\s*([A-Za-z0-9_.-]+)/giu)) {
-      if (match[1]) {
-        ids.push(match[1]);
-      }
-    }
-  }
-  return ids;
-}
-
-function extractWorkItemIdsFromPullRequest(
-  pr: OpenWorkPullRequest,
-  repository: string | undefined,
-): readonly WorkItemId[] {
-  const ids = new Set<string>(pr.workItemIds);
-  if (pr.workItemId !== undefined && pr.workItemId.trim().length > 0) {
-    ids.add(pr.workItemId.trim());
-  }
-  const issueBranch = /(?:^|\/)automation\/issue-(\d+)\b/i.exec(pr.headRefName);
-  if (issueBranch?.[1]) {
-    ids.add(issueBranch[1]);
-  }
-  const slotItemBranch = /^work\/slot-\d+\/item-([A-Za-z0-9_.-]+)(?:\/|$)/i.exec(pr.headRefName);
-  if (slotItemBranch?.[1]) {
-    ids.add(slotItemBranch[1]);
-  }
-  if (pr.body !== undefined && pr.body.length > 0) {
-    for (const bodyId of extractWorkItemIdsFromBody(pr.body, repository)) {
-      ids.add(bodyId);
-    }
-  }
-  return [...ids].map((id) => asWorkItemId(id));
-}
-
 function addAll(target: Set<string>, values: readonly string[]): void {
   for (const value of values) {
     target.add(value);
@@ -117,7 +67,6 @@ function addAll(target: Set<string>, values: readonly string[]): void {
 
 export function classifyOpenPullRequestsForWip(
   openPrs: readonly OpenWorkPullRequest[],
-  repository?: string,
 ): WipClassificationResult {
   const occupiedSlotIds = new Set<string>();
   const activeWorkItemIds = new Set<string>();
@@ -128,11 +77,11 @@ export function classifyOpenPullRequestsForWip(
 
   for (const pr of openPrs) {
     activePrNumbers.push(pr.number);
+    const workItemIds = pr.workItemIds ?? [];
+    addAll(activeWorkItemIds, workItemIds);
     if (isDependencyBotPullRequest(pr)) {
       continue;
     }
-    const workItemIds = extractWorkItemIdsFromPullRequest(pr, repository);
-    addAll(activeWorkItemIds, workItemIds);
     const slot = pr.slotId?.trim() || extractSlotIdFromBranch(pr.headRefName);
     if (slot) {
       occupiedSlotIds.add(slot);

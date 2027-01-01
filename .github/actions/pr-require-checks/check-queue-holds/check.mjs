@@ -17,6 +17,7 @@ import {
   isPositiveInt,
   parseMergeGroupRef,
 } from "../../_review-verdict/merge-queue.mjs";
+import { inRepository, readLinkedIssues } from "../../_shared/linked-references.mjs";
 
 export { extractQueueScope, parseMergeGroupRef };
 
@@ -28,6 +29,7 @@ const QUEUE_HOLDS_QUERY = `query($o: String!, $r: String!, $b: String!) {
         nodes {
           position
           pullRequest {
+            id
             number
             labels(first: 100) {
               totalCount
@@ -39,21 +41,6 @@ const QUEUE_HOLDS_QUERY = `query($o: String!, $r: String!, $b: String!) {
               __typename
               ... on Bot {
                 databaseId
-              }
-            }
-            closingIssuesReferences(first: 10) {
-              totalCount
-              nodes {
-                number
-                repository {
-                  nameWithOwner
-                }
-                labels(first: 100) {
-                  totalCount
-                  nodes {
-                    name
-                  }
-                }
               }
             }
           }
@@ -165,26 +152,11 @@ function checkBaselineOnly({ gh, repository, prNumber, baselineOnlyFiles }) {
   );
 }
 
-function resolveLinkedIssues({ repository, prObj }) {
-  const closing = prObj.closingIssuesReferences;
-  if (!isPlainObject(closing) || closing.totalCount !== (closing.nodes?.length ?? -1)) {
-    throw new Error(`closing issues of #${prObj.number} could not all be read`);
-  }
-  const repoLower = repository.toLowerCase();
-  const issues = [];
-  for (const node of closing.nodes) {
-    if (String(node.repository?.nameWithOwner ?? "").toLowerCase() !== repoLower) {
-      continue;
-    }
-    const labelsOk =
-      isPlainObject(node.labels) && node.labels.totalCount === (node.labels.nodes?.length ?? -1);
-    issues.push({
-      number: node.number,
-      labels: labelsOk ? node.labels.nodes.map((l) => String(l.name ?? "")) : null,
-    });
-  }
-  return { totalClosing: closing.totalCount, issues };
-}
+const askOrThrow = (gh) => (query, variables) => {
+  const { data, errors = [] } = gh.queryLinks(query, variables);
+  if (errors.length > 0) throw new Error(errors.map(({ message }) => message).join("; "));
+  return data;
+};
 
 function isUntrustedRemovalEvent({ ev, pattern, trustedHumans, blockBot }) {
   if (ev.event !== "unlabeled") return false;
@@ -220,10 +192,11 @@ function checkHoldLabels(prObj, holdLabels) {
 }
 
 function checkSingleIssueTrust({ gh, repository, prNumber, issue, options, trustedHumans }) {
-  if (issue.labels === null) {
-    return `#${prNumber}: labels of linked issue #${issue.number} could not all be read`;
+  const { labels } = gh.rest(`repos/${repository}/issues/${issue.number}`);
+  if (!Array.isArray(labels)) {
+    return `#${prNumber}: labels of linked issue #${issue.number} could not be read`;
   }
-  if (issue.labels.some((l) => l.toLowerCase().includes(options.untrustedLabelPattern))) {
+  if (labels.some(({ name }) => name.toLowerCase().includes(options.untrustedLabelPattern))) {
     return `#${prNumber}: linked issue #${issue.number} carries an untrusted provenance label`;
   }
   const timeline = flattenPages(
@@ -242,7 +215,7 @@ function checkSingleIssueTrust({ gh, repository, prNumber, issue, options, trust
     : null;
 }
 
-function evaluateBotIssuePolicies({
+async function evaluateBotIssuePolicies({
   gh,
   repository,
   prObj,
@@ -255,11 +228,12 @@ function evaluateBotIssuePolicies({
     return reasons;
   }
   const prNumber = prObj.number;
-  const { totalClosing, issues } = resolveLinkedIssues({ repository, prObj });
+  const linked = (await readLinkedIssues(askOrThrow(gh), [prObj.id])).get(prObj.id);
+  const issues = inRepository(linked, repository);
   if (
     options.requireLinkedIssueForApp &&
     isAutomationApp &&
-    (totalClosing > 1 || issues.length !== 1)
+    (linked.length > 1 || issues.length !== 1)
   ) {
     const baselineOnly = checkBaselineOnly({
       gh,
@@ -294,7 +268,7 @@ function evaluateBotIssuePolicies({
   return reasons;
 }
 
-export function evaluateQueuedPr({ gh, repository, prObj, options, trustedHumans }) {
+async function evaluateQueuedPr({ gh, repository, prObj, options, trustedHumans }) {
   const labelCheck = checkHoldLabels(prObj, options.holdLabels);
   if (labelCheck.fatal) return labelCheck.reasons;
   const reasons = [...labelCheck.reasons];
@@ -314,18 +288,25 @@ export function evaluateQueuedPr({ gh, repository, prObj, options, trustedHumans
   if (authorType === "User") return reasons;
 
   reasons.push(
-    ...evaluateBotIssuePolicies({ gh, repository, prObj, options, trustedHumans, isAutomationApp }),
+    ...(await evaluateBotIssuePolicies({
+      gh,
+      repository,
+      prObj,
+      options,
+      trustedHumans,
+      isAutomationApp,
+    })),
   );
   return reasons;
 }
 
-function collectQueueFindings({ gh, repository, scope, ownPr, options, trustedHumans }) {
+async function collectQueueFindings({ gh, repository, scope, ownPr, options, trustedHumans }) {
   const checkedPrs = [];
   const findings = [];
   for (const entry of scope.entries) {
     const prNumber = entry.pullRequest.number;
     checkedPrs.push(prNumber);
-    const reasons = evaluateQueuedPr({
+    const reasons = await evaluateQueuedPr({
       gh,
       repository,
       prObj: entry.pullRequest,
@@ -343,7 +324,7 @@ function collectQueueFindings({ gh, repository, scope, ownPr, options, trustedHu
   return { checkedPrs, findings };
 }
 
-export function checkQueueHolds({ gh, githubRef, repository, options }) {
+export async function checkQueueHolds({ gh, githubRef, repository, options }) {
   if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/u.test(repository)) {
     throw new Error(`check-queue-holds: invalid repository '${repository}'`);
   }
@@ -366,7 +347,7 @@ export function checkQueueHolds({ gh, githubRef, repository, options }) {
     return { checkedPrs: [], held: false, findings: [], notice };
   }
   const trustedHumans = options.checkLinkedIssueTrust ? loadTrustedHumans(options) : new Set();
-  const { checkedPrs, findings } = collectQueueFindings({
+  const { checkedPrs, findings } = await collectQueueFindings({
     gh,
     repository,
     scope,
@@ -381,15 +362,16 @@ function createGhClient() {
   return {
     rest: ghRest,
     queryMergeQueue: (vars) => ghGraphql(QUEUE_HOLDS_QUERY, vars),
+    queryLinks: ghGraphql,
     queryPullRequestState,
   };
 }
 
-export function main(env = process.env, gh = createGhClient()) {
+export async function main(env = process.env, gh = createGhClient()) {
   const outputPath = env.GITHUB_OUTPUT ?? "";
   try {
     const options = parseOptions(env.OPTIONS_JSON ?? "{}", env.HOLD_LABELS ?? "do-not-merge");
-    const result = checkQueueHolds({
+    const result = await checkQueueHolds({
       gh,
       githubRef: env.GITHUB_REF ?? "",
       repository: env.GITHUB_REPOSITORY ?? "",
@@ -418,5 +400,5 @@ export function main(env = process.env, gh = createGhClient()) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exit(main());
+  process.exit(await main());
 }

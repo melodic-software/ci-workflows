@@ -149,7 +149,14 @@ test("preclassify-work-triage recognizes native GitHub Issue Type Feature withou
   }
 });
 
-test("stageWorkTriageContext deduplicates comment fetch and forwards openPullRequests, state, and url to dedup", async () => {
+const LINKED_PULL = {
+  number: 505,
+  state: "OPEN",
+  headRepository: { nameWithOwner: "acme/demo" },
+  repository: { nameWithOwner: "acme/demo" },
+};
+
+test("stageWorkTriageContext deduplicates comment fetch and forwards linked pull requests, state, and url to dedup", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "triage-stage-dedup-"));
   try {
     const ops = await loadOps();
@@ -161,7 +168,7 @@ test("stageWorkTriageContext deduplicates comment fetch and forwards openPullReq
           repository: {
             issue: query.includes("comments(")
               ? { comments: { pageInfo: { hasPreviousPage: false }, nodes: [] } }
-              : { issueFieldValues: { nodes: [] } },
+              : { closedByPullRequestsReferences: { totalCount: 1, nodes: [LINKED_PULL] } },
           },
         }),
         paginate: async () => {
@@ -183,20 +190,6 @@ test("stageWorkTriageContext deduplicates comment fetch and forwards openPullReq
               },
             }),
           },
-          pulls: {
-            list: async () => ({
-              data: [
-                {
-                  number: 505,
-                  title: "Fixes #77",
-                  head: { ref: "automation/issue-77", repo: { full_name: "acme/demo" } },
-                  user: { login: "member", type: "User" },
-                  author_association: "MEMBER",
-                  draft: false,
-                },
-              ],
-            }),
-          },
         },
       },
       context: { repo: { owner: "acme", repo: "demo" } },
@@ -212,9 +205,8 @@ test("stageWorkTriageContext deduplicates comment fetch and forwards openPullReq
     assert.equal(restCommentsCalled, 0, "must not double-fetch issue comments via REST");
     const dedupInput = JSON.parse(readFileSync(dedupFile, "utf8"));
     assert.equal(dedupInput.state, "open");
-    assert.equal(dedupInput.repository, "acme/demo");
     assert.equal(dedupInput.url, "https://github.com/acme/demo/issues/77");
-    assert.equal(dedupInput.openPullRequests.length, 1);
+    assert.deepEqual(dedupInput.linkedPullRequestNumbers, [505]);
 
     const dedupRes = await executeCommandAsync({
       command: "evaluate-work-triage-dedup",
@@ -223,58 +215,6 @@ test("stageWorkTriageContext deduplicates comment fetch and forwards openPullReq
     });
     assert.equal(dedupRes.outputs["already-triaged"], "true");
     assert.equal(dedupRes.outputs["dedup-reason"], "active-open-pr");
-
-    const warnings: string[] = [];
-    const failDedupFile = path.join(dir, "dedup-pr-fail.json");
-    await ops.stageWorkTriageContext?.({
-      github: {
-        graphql: async (query: string) => ({
-          repository: {
-            issue: query.includes("comments(")
-              ? { comments: { pageInfo: { hasPreviousPage: false }, nodes: [] } }
-              : { issueFieldValues: { nodes: [] } },
-          },
-        }),
-        paginate: async () => {
-          throw new Error("Resource not accessible by integration (403)");
-        },
-        rest: {
-          issues: {
-            get: async () => ({
-              data: {
-                title: "Open issue",
-                body: "Body",
-                state: "open",
-                html_url: "https://github.com/acme/demo/issues/78",
-                labels: [],
-                user: { type: "User", login: "member" },
-                author_association: "MEMBER",
-              },
-            }),
-          },
-          pulls: {
-            list: () => {
-              throw new Error("Resource not accessible by integration (403)");
-            },
-          },
-        },
-      },
-      context: { repo: { owner: "acme", repo: "demo" } },
-      core: { setOutput() {}, warning: (msg: string) => warnings.push(msg) },
-      env: {
-        STANDARDS_DIR,
-        ISSUE_NUMBER: "78",
-        RUN_ATTEMPT: "1",
-        CONTEXT_DIR: path.join(dir, "ctx-fail"),
-        DEDUP_INPUT_FILE: failDedupFile,
-      },
-    });
-    assert.ok(
-      warnings.some((w) => /skipping active-open-pr dedup/u.test(w) && /403/u.test(w)),
-      `expected open-PR failure warning, got: ${JSON.stringify(warnings)}`,
-    );
-    const failDedup = JSON.parse(readFileSync(failDedupFile, "utf8"));
-    assert.deepEqual(failDedup.openPullRequests, []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

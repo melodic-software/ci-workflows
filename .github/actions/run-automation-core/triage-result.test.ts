@@ -218,7 +218,7 @@ async function dedup(outcome: string, nextAction: string, body = "Body") {
   const first = await executeCommandAsync({
     command: "evaluate-work-triage-dedup",
     workspaceDir: root,
-    payload: { issueNumber: 7, body: "Body" },
+    payload: { issueNumber: 7, body: "Body", linkedPullRequestNumbers: [] },
   });
   const card = await executeCommandAsync({
     command: "render-triage-comment",
@@ -238,6 +238,7 @@ async function dedup(outcome: string, nextAction: string, body = "Body") {
       issueNumber: 7,
       body,
       comments: [{ id: "1", authorTrusted: true, body: card.outputs["comment-body"] }],
+      linkedPullRequestNumbers: [],
     },
   });
   return second.outputs["restore-todo"];

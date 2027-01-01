@@ -57,7 +57,9 @@ test("evaluateWorkAdmission FSM enforces dependency ordering, holds, single-owne
   const first = evaluateWorkAdmission({
     policy,
     candidates,
-    openPullRequests: [{ prNumber: 55, body: "Closes #99", headRef: "automation/slot-1" }],
+    openPullRequests: [
+      { prNumber: 55, workItemIds: [asWorkItemId("99")], headRef: "automation/slot-1" },
+    ],
     nowIso: "2026-12-13T12:00:00Z",
   });
 
@@ -77,7 +79,9 @@ test("evaluateWorkAdmission FSM enforces dependency ordering, holds, single-owne
   const rerun = evaluateWorkAdmission({
     policy,
     candidates,
-    openPullRequests: [{ prNumber: 55, body: "Closes #99", headRef: "automation/slot-1" }],
+    openPullRequests: [
+      { prNumber: 55, workItemIds: [asWorkItemId("99")], headRef: "automation/slot-1" },
+    ],
     activeWork: first.admitted.map((d) => ({ workItemId: d.workItemId, slotId: d.slotId })),
     nowIso: "2026-12-13T12:00:00Z",
   });
@@ -100,9 +104,9 @@ test("evaluateWorkAdmission FSM enforces dependency ordering, holds, single-owne
       },
     ],
     openPullRequests: [
-      { prNumber: 55, body: "Closes #99", headRef: "automation/slot-1" },
-      { prNumber: 56, body: "Closes #104", headRef: "automation/slot-2" },
-      { prNumber: 57, body: "Closes #106", headRef: "automation/slot-3" },
+      { prNumber: 55, workItemIds: [asWorkItemId("99")], headRef: "automation/slot-1" },
+      { prNumber: 56, workItemIds: [asWorkItemId("104")], headRef: "automation/slot-2" },
+      { prNumber: 57, workItemIds: [asWorkItemId("106")], headRef: "automation/slot-3" },
     ],
   });
   assert.deepEqual(withBypass.admittedWorkItemIds, [asWorkItemId("107")]);
@@ -160,7 +164,7 @@ test("evaluateWorkAdmission satisfies property-based FSM invariants across 200 r
     const openPrCount = Math.floor(rand() * (highWater + 2));
     const openPullRequests = Array.from({ length: openPrCount }, (_, idx) => ({
       prNumber: 200 + idx,
-      body: `Closes #${1000 + idx}`,
+      workItemIds: [asWorkItemId(String(1000 + idx))],
       headRef: `automation/slot-${idx + 1}`,
     }));
 

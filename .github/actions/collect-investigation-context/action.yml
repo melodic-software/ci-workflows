@@ -1,6 +1,6 @@
 name: Collect Investigation Context
 description: >-
-  Fetch open pull requests and recent default-branch commits, evaluate the
+  Fetch the merged pull requests that GitHub links to the issue, evaluate the
   deterministic existing-fix pre-check, stage issue investigation context, and
   upload the context artifact for explore or research lanes.
 
@@ -19,7 +19,7 @@ inputs:
     required: false
     default: ""
   github-token:
-    description: GitHub token used to read repository commits, pull requests, and issue context.
+    description: GitHub token used to read linked pull requests and issue context.
     required: false
     default: ${{ github.token }}
 
@@ -37,11 +37,10 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Fetch open PRs and recent commits
+    - name: Fetch linked pull requests
       uses: $/.github/actions/run-github-operation
       env:
         ISSUE_NUMBER: ${{ inputs.issue-number }}
-        DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
         PRECHECK_INPUT: ${{ runner.temp }}/${{ inputs.mode }}-precheck-input.json
       with:
         github-token: ${{ inputs.github-token }}

@@ -1,20 +1,9 @@
-import { extractClosedIssueIds } from "#shared/presentation/index.ts";
 import { computeWorkItemBodySha256, type WorkItemSnapshot } from "#shared/work-tracking/index.ts";
-
-export interface OpenWorkPullRequestRef {
-  readonly number: number;
-  readonly title: string;
-  readonly headRefName: string;
-  readonly body?: string;
-  readonly linkedWorkItemIds?: readonly string[];
-  readonly isDraft?: boolean;
-}
 
 export interface WorkTriageDeduplicationInput {
   readonly workItem: WorkItemSnapshot;
-  readonly openPullRequests: readonly OpenWorkPullRequestRef[];
+  readonly linkedPullRequestNumbers: readonly number[];
   readonly lastTriagedBodySha?: string;
-  readonly repository?: string;
 }
 
 export interface WorkTriageDeduplicationResult {
@@ -24,41 +13,11 @@ export interface WorkTriageDeduplicationResult {
   readonly matchingPrNumbers: readonly number[];
 }
 
-function prMentionsWorkItem(
-  pr: OpenWorkPullRequestRef,
-  workItemId: string,
-  workItemNumber: number | undefined,
-  repository?: string,
-): boolean {
-  if (pr.linkedWorkItemIds?.includes(workItemId)) {
-    return true;
-  }
-  if (workItemNumber === undefined) {
-    return false;
-  }
-  const branchWorkRef = new RegExp(
-    `(?:^|/)(?:issue|item)-${workItemNumber}(?:[^0-9]|$)|#${workItemNumber}(?:[^0-9]|$)`,
-    "iu",
-  );
-  const titleIssueRef = new RegExp(`#${workItemNumber}(?:[^0-9]|$)`, "u");
-  if (branchWorkRef.test(pr.headRefName) || titleIssueRef.test(pr.title)) {
-    return true;
-  }
-  if (typeof pr.body === "string" && pr.body.trim() !== "") {
-    return extractClosedIssueIds(pr.body, repository).includes(String(workItemNumber));
-  }
-  return false;
-}
-
 export function evaluateWorkTriageDeduplication(
   input: WorkTriageDeduplicationInput,
 ): WorkTriageDeduplicationResult {
   const bodySha256 = computeWorkItemBodySha256(input.workItem.body);
-  const matchingPrNumbers = input.openPullRequests
-    .filter((pr) =>
-      prMentionsWorkItem(pr, input.workItem.id, input.workItem.number, input.repository),
-    )
-    .map((pr) => pr.number);
+  const matchingPrNumbers = input.linkedPullRequestNumbers;
 
   const reason =
     input.workItem.state === "closed"

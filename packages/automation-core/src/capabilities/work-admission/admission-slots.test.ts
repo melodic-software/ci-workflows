@@ -3,9 +3,7 @@ import test from "node:test";
 
 import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 import { asWorkItemId } from "#shared/kernel/index.ts";
-import { renderPrBriefing } from "#shared/presentation/index.ts";
 
-import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import { evaluateWorkAdmission } from "./index.ts";
 
 const policy = {
@@ -55,20 +53,17 @@ test("items fill standard slots below the low-water mark", () => {
   ]);
 });
 
-test("an item is claimed by an open PR that closes it in this repository", () => {
+test("an item is claimed by an open pull request that GitHub links to it", () => {
   const { decisions } = evaluateWorkAdmission({
     policy: { ...policy, lowWater: 9, highWater: 9 },
-    repository: "example/app",
-    candidates: ["21", "22", "23", "24", "25"].map((id) => ({
+    candidates: ["21", "22", "23", "24"].map((id) => ({
       workItemId: asWorkItemId(id),
       state: "open",
       ready: true,
     })),
     openPullRequests: [
-      { headRef: "fix/a", body: "Closes #21\nFixes Example/App#22" },
-      { headRef: "fix/b", body: "Closes example/other#23" },
-      { headRef: "dependabot/npm/ajv-8", body: "Fixes #24" },
-      { headRef: "deps/ajv-8", authorLogin: "renovate[bot]", body: "Fixes #25" },
+      { headRef: "fix/a", workItemIds: [asWorkItemId("21"), asWorkItemId("22")] },
+      { headRef: "automation/issue-23", workItemIds: [] },
     ],
   });
   assert.deepEqual(
@@ -78,30 +73,6 @@ test("an item is claimed by an open PR that closes it in this repository", () =>
       ["22", "active-open-pr"],
       ["23", "admitted-conwip-slot"],
       ["24", "admitted-conwip-slot"],
-      ["25", "admitted-conwip-slot"],
     ],
-  );
-});
-
-test("an item that a pull request only names in its summary stays free for work", () => {
-  const body = renderPrBriefing(
-    { summaryLines: ["Fixes #21"], verificationLines: [], closingRefs: ["#22"] },
-    TEXT_RULES,
-  );
-  const { decisions } = evaluateWorkAdmission({
-    policy: { ...policy, lowWater: 9, highWater: 9 },
-    candidates: ["21", "22"].map((id) => ({
-      workItemId: asWorkItemId(id),
-      state: "open",
-      ready: true,
-    })),
-    openPullRequests: [{ headRef: "fix/a", body }],
-  });
-  assert.deepEqual(
-    new Map(decisions.map((d) => [d.workItemId, d.reasonCode])),
-    new Map([
-      ["21", "admitted-conwip-slot"],
-      ["22", "active-open-pr"],
-    ]),
   );
 });

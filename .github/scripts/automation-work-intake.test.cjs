@@ -172,7 +172,7 @@ for (const [picker, file, step] of PICKERS) {
   test(`${picker} counts an outsider's pull request only from this repository`, async () => {
     const pull = (number, repo, user, association) => ({
       number,
-      body: "Fixes #7",
+      node_id: `PR_${number}`,
       head: { ref: "automation/slot-1/issue-7", repo },
       user: { login: user.login, type: user.__typename },
       author_association: association,
@@ -197,32 +197,44 @@ for (const [picker, file, step] of PICKERS) {
   });
 }
 
+const ownPull = (number, linked, overrides = {}) => ({
+  number,
+  node_id: `PR_${number}`,
+  linked,
+  head: { ref: `topic-${number}`, repo: { full_name: "acme/demo" } },
+  user: { login: MEMBER.login, type: "User" },
+  author_association: "MEMBER",
+  ...overrides,
+});
+
 test("the work queue takes the issues of a pull request from the link of GitHub", async () => {
-  const pull = (number, linked) => ({
-    number,
-    linked,
-    body: "Refs: #9",
-    head: { ref: `topic-${number}`, repo: { full_name: "acme/demo" } },
-    user: { login: MEMBER.login, type: "User" },
-    author_association: "MEMBER",
-  });
+  const branch = { ref: "automation/issue-9", repo: { full_name: "acme/demo" } };
+  const pulls = [
+    ownPull(1, [
+      ["Acme/Demo", 7],
+      ["acme/other", 8],
+    ]),
+    ownPull(2, [], { title: "Fixes #9", body: "> Closes #9\n\n`Closes #9`", head: branch }),
+  ];
   const { openPullRequests } = await runStep(
     "automation-work-queue.mjs",
     "fetchCandidateQueue",
     readyIssue(),
-    {
-      pulls: [
-        pull(1, [
-          ["Acme/Demo", 7],
-          ["acme/other", 8],
-        ]),
-        pull(2, []),
-      ],
-    },
+    { pulls },
   );
   assert.deepEqual(
     openPullRequests.map(({ workItemIds }) => workItemIds),
     [["7"], []],
+  );
+});
+
+test("the work queue stops with the reason when GitHub does not give the links", async () => {
+  await assert.rejects(
+    runStep("automation-work-queue.mjs", "fetchCandidateQueue", readyIssue(), {
+      pulls: [ownPull(1, [])],
+      refuseLinks: true,
+    }),
+    /Resource not accessible by integration/u,
   );
 });
 
@@ -799,30 +811,10 @@ test("work queue probes .github/automation.json, paginates >100 active runs, and
     authorAssociation: "MEMBER",
     body: "Depends on #404",
   });
-  const baseGithub = githubWith(dependentIssue);
-  const githubWithOpenPr = {
-    ...baseGithub,
-    rest: {
-      ...baseGithub.rest,
-      pulls: {
-        list: async () => ({
-          data: [
-            {
-              number: 404,
-              title: "Prerequisite PR",
-              body: "",
-              head: { ref: "feat/prereq", repo: { full_name: "acme/demo" } },
-              user: { login: "member", type: "User" },
-              author_association: "MEMBER",
-            },
-          ],
-        }),
-      },
-    },
-  };
+  const pulls = [ownPull(404, [])];
   const queuePayload = path.join(dir, "queue-pr-dep.json");
   await fetchCandidateQueue({
-    github: githubWithOpenPr,
+    github: githubWith(dependentIssue, { pulls }),
     context: { repo: { owner: "acme", repo: "demo" }, runId: 1 },
     core: { info() {}, warning() {} },
     env: { STANDARDS_DIR, PAYLOAD_FILE: queuePayload },
@@ -837,10 +829,9 @@ test("work queue probes .github/automation.json, paginates >100 active runs, and
     body: "Depends on #404",
     fieldValues: [{ name: "ready", field: WORK_STATUS }],
   });
-  const admissionGithub = { ...githubWith(admissionIssue), rest: githubWithOpenPr.rest };
   const admissionPayload = path.join(dir, "admission-pr-dep.json");
   await fetchAdmissionState({
-    github: admissionGithub,
+    github: githubWith(admissionIssue, { pulls }),
     context: { repo: { owner: "acme", repo: "demo" }, runId: 1 },
     core: { info() {}, warning() {} },
     env: { STANDARDS_DIR, PAYLOAD_FILE: admissionPayload },

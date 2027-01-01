@@ -69,7 +69,10 @@ function fakeGithub(issueComments: unknown[]) {
       repository: {
         issue: query.includes("comments(")
           ? { comments: { pageInfo: { hasPreviousPage: false }, nodes: gqlComments } }
-          : { issueFieldValues: { nodes: [] } },
+          : {
+              issueFieldValues: { nodes: [] },
+              closedByPullRequestsReferences: { totalCount: 0, nodes: [] },
+            },
       },
     }),
     paginate: async (method: unknown) =>

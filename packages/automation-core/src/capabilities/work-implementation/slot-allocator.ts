@@ -221,13 +221,12 @@ export function allocateWipSlots(input: {
   readonly availableSlotIds?: readonly string[];
   readonly readyLabels?: readonly string[];
   readonly holdLabels?: readonly string[];
-  readonly repository?: string | undefined;
 }): AllocateWipSlotsResult {
   const limit = Math.max(0, Math.trunc(input.maxOpenWorkPullRequests));
   const pool =
     input.availableSlotIds ?? Array.from({ length: limit }, (_, index) => `slot-${index + 1}`);
   const boundedPool = pool.slice(0, limit);
-  const wipState = classifyOpenPullRequestsForWip(input.openPullRequests, input.repository);
+  const wipState = classifyOpenPullRequestsForWip(input.openPullRequests);
 
   const claimedItems = new Set(wipState.claimedWorkItemIds);
   for (const claimedId of input.claimedWorkItemIds ?? []) {

@@ -44,11 +44,13 @@ export async function runGate(t, main, env, gh) {
 }
 
 const GH_STUB = `#!/usr/bin/env node
-const { queue, state, prNumber } = JSON.parse(process.env.GH_STUB_ANSWERS);
+const { queue, state, links, prNumber } = JSON.parse(process.env.GH_STUB_ANSWERS);
 const query = process.argv.find((arg) => arg.startsWith("query=")) ?? "";
 const asksState =
   query.includes(\`pullRequest(number: \${prNumber})\`) && /\\bstate\\s+isInMergeQueue\\b/.test(query);
-const answer = query.includes("mergeQueue(branch:") ? queue : asksState && state;
+const asksLinks =
+  query.includes("closingIssuesReferences") && process.argv.includes(\`ids[]=PR_\${prNumber}\`);
+const answer = query.includes("mergeQueue(branch:") ? queue : asksLinks ? links : asksState && state;
 if (answer) {
   process.stdout.write(JSON.stringify(answer));
 } else {

@@ -1,31 +1,17 @@
 import fs from "node:fs";
 import process from "node:process";
 
+import { inRepository, readLinkedPullRequests } from "../actions/_shared/linked-references.mjs";
+
 export async function fetchPrecheckContext({ github, context, env = process.env }) {
-  const [prsRes, commitsRes] = await Promise.all([
-    github.rest.pulls.list({ ...context.repo, state: "open", per_page: 50 }),
-    github.rest.repos.listCommits({
-      ...context.repo,
-      sha: env.DEFAULT_BRANCH || "main",
-      per_page: 30,
-    }),
-  ]);
-  const openPullRequests = (prsRes.data || []).map((pr) => ({
-    number: pr.number,
-    authorLogin: pr.user?.login || "",
-    title: pr.title || "",
-    body: pr.body || "",
-    headRef: pr.head?.ref || "",
-    isDraft: Boolean(pr.draft),
-  }));
-  const recentCommits = (commitsRes.data || []).map((c) => ({
-    sha: c.sha || "",
-    message: c.commit?.message || "",
-  }));
-  const issueNumber = Number(env.ISSUE_NUMBER || env.SELECTED_ISSUE);
-  fs.writeFileSync(
-    env.PRECHECK_INPUT,
-    JSON.stringify({ issueNumber, openPullRequests, recentCommits }),
-    "utf8",
-  );
+  const { owner, repo } = context.repo;
+  const linked = await readLinkedPullRequests(github, {
+    owner,
+    repo,
+    number: Number(env.ISSUE_NUMBER || env.SELECTED_ISSUE),
+  });
+  const mergedPullRequests = inRepository(linked, `${owner}/${repo}`)
+    .filter(({ state }) => state === "MERGED")
+    .map(({ number, mergeCommit }) => ({ number, mergeCommitSha: mergeCommit.oid }));
+  fs.writeFileSync(env.PRECHECK_INPUT, JSON.stringify({ mergedPullRequests }), "utf8");
 }

@@ -101,6 +101,12 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
   assert.equal(fetchStep.env?.PAYLOAD_FILE, `${"$"}{{ runner.temp }}/work-alloc-input.json`);
   assert.equal(fetchStep.env?.ALLOCATION_PAYLOAD, undefined);
 
+  const linkedTo = (number) => ({
+    closingIssuesReferences: {
+      totalCount: 1,
+      nodes: [{ number, state: "OPEN", repository: { nameWithOwner: "acme/demo" } }],
+    },
+  });
   const tmpDir = makeTemporaryDirectory("work-queue-alloc-");
   const payloadFile = path.join(tmpDir, "work-alloc-input.json");
   const github = {
@@ -110,6 +116,7 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
           data: [
             {
               number: 70,
+              node_id: "PR_70",
               head: { ref: "automation/issue-101", repo: null },
               body: "Automated PR for issue",
               user: { login: "github-actions[bot]", type: "Bot" },
@@ -117,6 +124,7 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
             },
             {
               number: 71,
+              node_id: "PR_71",
               head: { ref: "feat/human-wip", repo: null },
               body: "Human work",
               user: { login: "maintainer", type: "User" },
@@ -137,6 +145,7 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
       },
     },
     graphql: async () => ({
+      nodes: [linkedTo(101), linkedTo(102)],
       repository: {
         issue: {
           timelineItems: { nodes: [{ label: { name: "run:implement" }, actor: LISTED_PERSON }] },
@@ -144,18 +153,6 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
         issues: {
           pageInfo: { hasNextPage: false, endCursor: null },
           nodes: [readyIssue(101), readyIssue(102), readyIssue(103, [{ name: "priority: high" }])],
-        },
-        pullRequests: {
-          pageInfo: { hasNextPage: false },
-          nodes: [
-            { number: 70, closingIssuesReferences: { nodes: [] } },
-            {
-              number: 71,
-              closingIssuesReferences: {
-                nodes: [{ number: 102, repository: { nameWithOwner: "acme/demo" } }],
-              },
-            },
-          ],
         },
       },
     }),

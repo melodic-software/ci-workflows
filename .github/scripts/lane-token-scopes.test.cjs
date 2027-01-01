@@ -86,8 +86,12 @@ const ACCEPTED_READS = new Map([
     "dedicated standards-sync App token minted for opening and updating target repository sync PRs",
   ],
   [
+    "maintenance-delete-stale-branches.yml: delete-stale-branches / Delete stale branches: delete-stale-branches needs issues: read",
+    "only the plan stage, a job of its own, reads the linked issues",
+  ],
+  [
     "triage-work-item.yml: resolve-config / Fetch issue context and check deduplication: work-triage:stage-context needs pull-requests: read",
-    "imports shared triage module whose sibling operations inspect pull requests",
+    "it reads the linked pull requests, but the callers in standards do not grant this permission yet",
   ],
   [
     "triage-work-item.yml: resolve-config / Fetch issue context and check deduplication: work-triage:stage-context needs actions: read",

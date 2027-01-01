@@ -22,7 +22,7 @@ test("allocateWipSlots respects active PRs, ready labels, and CONWIP caps", () =
   const allocation = allocateWipSlots({
     maxOpenWorkPullRequests: 2,
     openPullRequests: [
-      { number: 12, headRefName: "work/slot-1/item-10", workItemId: asWorkItemId("10") },
+      { number: 12, headRefName: "work/slot-1/item-10", workItemIds: [asWorkItemId("10")] },
     ],
     candidates: [
       { workItemId: asWorkItemId("10"), state: "open", labels: ["agent-ready"] },
@@ -50,21 +50,20 @@ test("allocateWipSlots admits field-ready and manual-dispatch candidates while d
       {
         number: 201,
         headRefName: "automation/issue-500",
-        body: "Automated fix without slot branch suffix",
+        workItemIds: [asWorkItemId("500")],
         authorLogin: "github-actions[bot]",
         authorType: "Bot",
       },
       {
         number: 202,
         headRefName: "fix/bot-cleanup",
-        body: "Resolves #501\nDoes not resolve #502",
+        workItemIds: [asWorkItemId("501")],
         authorLogin: "melodic-automation-lanes[bot]",
         authorType: "Bot",
       },
       {
         number: 203,
         headRefName: "feat/human-draft",
-        body: "Work on the first half.",
         workItemIds: [asWorkItemId("600")],
         authorLogin: "alice",
         authorType: "User",
@@ -73,7 +72,6 @@ test("allocateWipSlots admits field-ready and manual-dispatch candidates while d
       {
         number: 204,
         headRefName: "dependabot/npm/ajv-8",
-        body: "Fixes #700",
         authorLogin: "dependabot[bot]",
         authorType: "Bot",
       },
@@ -110,35 +108,13 @@ test("allocateWipSlots admits field-ready and manual-dispatch candidates while d
   assert.equal(allocation.skipped["502"], "conwip-ceiling-reached");
 });
 
-test("allocateWipSlots keeps an item free when a PR closes the same number in another repository", () => {
-  const { allocations, skipped } = allocateWipSlots({
-    repository: "example/app",
-    maxOpenWorkPullRequests: 5,
-    openPullRequests: [
-      { number: 1, headRefName: "fix/a", body: "Closes example/other#104\nCloses example/app#105" },
-    ],
-    candidates: ["104", "105"].map((id) => ({
-      workItemId: asWorkItemId(id),
-      state: "open",
-      labels: ["agent-ready"],
-    })),
-  });
-  assert.deepEqual(
-    allocations.map((entry) => entry.workItemId),
-    ["104"],
-  );
-  assert.deepEqual(skipped, { 105: "active-open-pr" });
-});
-
-test("a pull request names its work item between comment markers that people see as code", () => {
+test("a pull request takes its work items from the link and not from its branch", () => {
   const { activeWorkItemIds } = classifyOpenPullRequestsForWip([
-    {
-      number: 5,
-      headRefName: "fix/markers",
-      body: "Escape `<!--`.\nCloses #42\nand `-->`.\n<!-- Closes #43 -->\nWrite `Closes #44`.\nRefs: #45",
-    },
+    { number: 5, headRefName: "automation/issue-41", workItemIds: [asWorkItemId("42")] },
+    { number: 6, headRefName: "work/slot-1/item-43" },
+    { number: 7, headRefName: "dependabot/npm/ajv-8", workItemIds: [asWorkItemId("44")] },
   ]);
-  assert.deepEqual([...activeWorkItemIds], ["42"]);
+  assert.deepEqual([...activeWorkItemIds], ["42", "44"]);
 });
 
 test("allocateWipSlots skips size-large, parent-has-open-sub-issues, and blocked unless explicitManualDispatch is set", () => {

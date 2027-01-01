@@ -62,12 +62,7 @@ const deleteRef = (call, repositoryId, { name, sha }) =>
 const CALLS_PER_DELETE = 5;
 export const deleteBudget = (deletes) => 1 + deletes * CALLS_PER_DELETE;
 
-const RULES = new Set([
-  "lane-issue-closed",
-  "pr-merged",
-  "pr-merged-no-commits-ahead",
-  "pr-closed",
-]);
+const RULES = new Set(["pr-merged", "pr-merged-no-commits-ahead", "pr-closed"]);
 const SHA = /^[0-9a-f]{40}$/;
 const issueRef = (value) => value === null || (Number.isSafeInteger(value) && value > 0);
 

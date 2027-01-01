@@ -526,7 +526,7 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
     const dedupRes = await executeCommandAsync({
       command: "evaluate-work-triage-dedup",
       workspaceDir: tmp,
-      payload: { issueNumber: 88, title: "Fix bug", body: "abc", openPullRequests: [] },
+      payload: { issueNumber: 88, title: "Fix bug", body: "abc", linkedPullRequestNumbers: [] },
     });
     assert.equal(dedupRes.outputs["already-triaged"], "false");
 
@@ -579,14 +579,14 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
       command: "evaluate-existing-fix-precheck",
       workspaceDir: tmp,
       payload: {
-        issueNumber: 88,
-        candidatePaths: ["src/a.ts"],
-        recentDefaultBranchCommits: [
-          { sha: "1234", message: "fix #88", changedPaths: ["src/a.ts"] },
+        mergedPullRequests: [
+          { number: 40, mergeCommitSha: "1234" },
+          { number: 41, mergeCommitSha: "5678" },
         ],
       },
     });
     assert.equal(fixPre.outputs["existing-fix-mode"], "candidate-existing-fix");
+    assert.equal(fixPre.outputs["existing-fix-evidence"], "1234,5678");
 
     const invComment = await executeCommandAsync({
       command: "render-investigation-comment",
@@ -630,7 +630,7 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
           {
             number: 51,
             headRef: "automation/issue-12",
-            body: "Automated PR",
+            workItemIds: ["12"],
             authorLogin: "github-actions[bot]",
             authorType: "Bot",
             isDraft: false,
@@ -638,7 +638,7 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
           {
             number: 52,
             headRef: "dependabot/npm/biome",
-            body: "Resolves #15",
+            workItemIds: ["15"],
             authorLogin: "dependabot[bot]",
             authorType: "Bot",
             isDraft: false,
@@ -663,7 +663,7 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
           {
             number: 51,
             headRef: "automation/issue-12",
-            body: "Automated PR",
+            workItemIds: ["12"],
             authorLogin: "github-actions[bot]",
             authorType: "Bot",
             isDraft: false,

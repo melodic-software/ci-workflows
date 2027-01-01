@@ -199,12 +199,11 @@ jobs:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           operation: work:resolve-wip-branch
 
-      - name: Fetch open PRs for existing-fix pre-check
+      - name: Fetch linked pull requests for existing-fix pre-check
         if: ${{ steps.allocate.outputs.selected-issue != '' }}
         uses: $/.github/actions/run-github-operation
         env:
           SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
           PRECHECK_INPUT: ${{ runner.temp }}/work-precheck-input.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}

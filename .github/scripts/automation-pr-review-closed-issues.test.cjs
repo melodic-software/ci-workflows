@@ -18,6 +18,7 @@ const MAINTAINER = { __typename: "User", login: "maintainer" };
 
 function issueNode(number, overrides = {}) {
   return {
+    id: `I_${number}`,
     number,
     state: "OPEN",
     body: `## Acceptance criteria\n- [ ] issue ${number}`,
@@ -40,7 +41,6 @@ test("fetchPrMetadataAndThreads ignores CLOSED closing issues without warning an
     const infos = [];
     const metaFile = path.join(tmpDir, `meta-${Math.random()}.json`);
     const threadsFile = path.join(tmpDir, `threads-${Math.random()}.json`);
-    let seenQuery = "";
     await prOps.fetchPrMetadataAndThreads({
       github: {
         rest: {
@@ -55,14 +55,12 @@ test("fetchPrMetadataAndThreads ignores CLOSED closing issues without warning an
             }),
           },
         },
-        graphql: async (query) => {
+        graphql: async (query, { ids }) => {
           if (query.includes("closingIssuesReferences")) {
-            seenQuery = query;
-            return {
-              repository: {
-                pullRequest: { closingIssuesReferences: { totalCount: nodes.length, nodes } },
-              },
-            };
+            return { nodes: [{ closingIssuesReferences: { totalCount: nodes.length, nodes } }] };
+          }
+          if (query.includes("on Issue{")) {
+            return { nodes: ids.map((id) => nodes.find((node) => node.id === id)) };
           }
           return { repository: { pullRequest: { reviewThreads: { nodes: [] } } } };
         },
@@ -81,14 +79,13 @@ test("fetchPrMetadataAndThreads ignores CLOSED closing issues without warning an
         THREADS_FILE: threadsFile,
       },
     });
-    return { seenQuery, meta: JSON.parse(fs.readFileSync(metaFile, "utf8")), warnings, infos };
+    return { meta: JSON.parse(fs.readFileSync(metaFile, "utf8")), warnings, infos };
   };
 
   const onlyClosed = await runCase(
     [issueNode(21381, { state: "CLOSED" })],
     "Follow-up after closed #21381",
   );
-  assert.match(onlyClosed.seenQuery, /\bstate\b/u);
   assert.deepEqual(onlyClosed.meta.linkedIssues, []);
   assert.deepEqual(onlyClosed.warnings, []);
   assert.ok(onlyClosed.infos.some((m) => m.includes("Ignored 1 closed closing issue(s)")));

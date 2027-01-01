@@ -1,11 +1,9 @@
-import { isDependencyBotPullRequest } from "#shared/code-hosting/index.ts";
 import {
   asWorkItemId,
   type StageReport,
   type WorkAdmissionConfig,
   type WorkItemId,
 } from "#shared/kernel/index.ts";
-import { extractClosedIssueIds } from "#shared/presentation/index.ts";
 import { SKIP_REASON_CODES } from "#shared/work-tracking/index.ts";
 
 export const WORK_ADMISSION_STATES = Object.freeze([
@@ -66,10 +64,7 @@ export interface AdmissionCandidateInput {
 
 export interface AdmissionOpenPrInput {
   readonly prNumber?: number | undefined;
-  readonly body?: string | undefined;
   readonly headRef?: string | undefined;
-  readonly authorLogin?: string | undefined;
-  readonly title?: string | undefined;
   readonly workItemIds?: readonly WorkItemId[] | undefined;
   readonly slotId?: string | undefined;
 }
@@ -98,7 +93,6 @@ export interface EvaluateWorkAdmissionInput {
   readonly readyLabels?: readonly string[] | undefined;
   readonly holdLabels?: readonly string[] | undefined;
   readonly nowIso?: string | undefined;
-  readonly repository?: string | undefined;
 }
 
 export interface WorkAdmissionDecision {
@@ -126,35 +120,20 @@ export interface WorkAdmissionFsmResult {
 }
 
 const SLOT_BRANCH_PATTERN = /^automation\/(slot-\d+)\b/iu;
-const ISSUE_BRANCH_PATTERN = /(?:^|\/)issue-(\d+)\b/iu;
 
-function claimText(pr: AdmissionOpenPrInput, headRef: string): string {
-  return isDependencyBotPullRequest({ headRefName: headRef, authorLogin: pr.authorLogin })
-    ? ""
-    : `${pr.title ?? ""}\n${pr.body ?? ""}`;
-}
-
-function extractPrClaimedIds(
-  openPullRequests: readonly AdmissionOpenPrInput[],
-  repository: string | undefined,
-): { readonly prWorkIds: Set<WorkItemId>; readonly occupiedSlots: Set<string> } {
+function extractPrClaimedIds(openPullRequests: readonly AdmissionOpenPrInput[]): {
+  readonly prWorkIds: Set<WorkItemId>;
+  readonly occupiedSlots: Set<string>;
+} {
   const prWorkIds = new Set<WorkItemId>();
   const occupiedSlots = new Set<string>();
   for (const pr of openPullRequests) {
     if (pr.slotId && pr.slotId.trim() !== "") {
       occupiedSlots.add(pr.slotId.trim());
     }
-    const headRef = pr.headRef ?? "";
-    const slotMatch = SLOT_BRANCH_PATTERN.exec(headRef);
+    const slotMatch = SLOT_BRANCH_PATTERN.exec(pr.headRef ?? "");
     if (slotMatch?.[1]) {
       occupiedSlots.add(slotMatch[1].toLowerCase());
-    }
-    const issueMatch = ISSUE_BRANCH_PATTERN.exec(headRef);
-    if (issueMatch?.[1]) {
-      prWorkIds.add(asWorkItemId(issueMatch[1]));
-    }
-    for (const id of extractClosedIssueIds(claimText(pr, headRef), repository)) {
-      prWorkIds.add(asWorkItemId(id));
     }
     for (const id of pr.workItemIds ?? []) {
       prWorkIds.add(id);
@@ -189,14 +168,13 @@ export function resolveOccupiedState(
   activeWork: readonly AdmissionActiveWorkInput[],
   claimedWorkItemIds: readonly WorkItemId[],
   slotPool: readonly string[],
-  repository?: string,
 ): {
   readonly prWorkIds: ReadonlySet<WorkItemId>;
   readonly claimedIds: Set<WorkItemId>;
   readonly occupiedSlots: Set<string>;
   readonly occupiedCount: number;
 } {
-  const { prWorkIds, occupiedSlots } = extractPrClaimedIds(openPullRequests, repository);
+  const { prWorkIds, occupiedSlots } = extractPrClaimedIds(openPullRequests);
   const claimedIds = new Set<WorkItemId>([...prWorkIds, ...claimedWorkItemIds]);
 
   let unnamedActive = Math.max(0, openPullRequests.length - occupiedSlots.size);
