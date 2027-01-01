@@ -13,6 +13,7 @@ import {
   isFailedRunConclusion,
   POST_MERGE_REVERTED_LABEL,
   planSignedRevert,
+  renderIssueBody,
   resolveRedMainRecoveryConfig,
 } from "#automation-core";
 
@@ -173,9 +174,7 @@ async function ensureDemotionIssue({
   if (match) return match.number;
 
   const outcome = failed ? "failed" : "has unknown status";
-  const body = [
-    `${DEMOTION_MARKER_PREFIX}${headSha} -->`,
-    "",
+  const text = [
     `Default branch check \`${workflowName}\` ${outcome} on \`${headSha.slice(0, 12)}\`.`,
     "",
     `- Evidence: ${evidence}`,
@@ -184,11 +183,15 @@ async function ensureDemotionIssue({
     `- Attributed culprit: ${culpritSha ? `\`${culpritSha.slice(0, 12)}\`` : "unattributed"}`,
     `- Recovery decision: \`${decision}\`${reasons.length > 0 ? ` (${reasons.join("; ")})` : ""}`,
   ].join("\n");
+  const body = renderIssueBody({
+    goal: `The default branch passes \`${workflowName}\` again, so that changes can merge onto a working state.`,
+    text,
+  });
 
   const created = await github.rest.issues.create({
     ...repo,
     title: `chore(red-main): ${workflowName} ${outcome} on ${headSha.slice(0, 12)}`,
-    body,
+    body: `${DEMOTION_MARKER_PREFIX}${headSha} -->\n\n${body}`,
   });
   return created.data.number;
 }

@@ -25,10 +25,10 @@ const existing: Issue = {
 };
 const decide = (issues: Issue[], alerts = secret) => plan({ ...base, issues, alerts });
 
-for (const [source, feed] of [
-  ["codeql", "code-scanning"],
-  ["dependabot", "dependabot"],
-  ["opengrep", "code-scanning"],
+for (const [source, feed, name] of [
+  ["codeql", "code-scanning", "CodeQL"],
+  ["dependabot", "dependabot", "Dependabot"],
+  ["opengrep", "code-scanning", "Opengrep"],
 ] as const) {
   const url = `https://github.com/company/project/security/${feed}`;
   const alerts = ["critical", "high", "medium", "low"].flatMap((severity, offset) =>
@@ -56,7 +56,8 @@ for (const [source, feed] of [
     assert.equal(
       first.body,
       `<!-- security-triage:v1 repo=company/project source=${source} -->\n\n` +
-        `Open post-merge security alerts require maintainer triage in the repository [Security tab](${url}).`,
+        `## Goal\n\nEvery open ${name} finding has a decision, so that no known weakness stays open unnoticed.\n\n` +
+        `## Context\n\nOpen post-merge security alerts require maintainer triage in the repository [Security tab](${url}).`,
     );
     const issues = [{ ...existing, body: first.body }];
     assert.equal(plan({ ...target, issues, alerts: alerts.slice(1) }).action, "noop");
@@ -70,6 +71,7 @@ for (const [source, feed] of [
   test(`private ${source} tracker keeps canonical alert links and severities without raw data`, () => {
     const first = plan(snapshot);
     assert.equal(first.action, "create");
+    assert.ok(first.body.includes(`-->\n\n## Goal\n\nEvery open ${name} finding has a decision`));
     assert.ok(first.body.includes(`](${url}) (4)`));
     assert.ok(first.body.includes(`[Alert 731](${url}/731) critical`));
     assert.ok(first.body.includes(`[Alert 732](${url}/732) high`));

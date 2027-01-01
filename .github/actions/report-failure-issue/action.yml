@@ -33,8 +33,17 @@ inputs:
   failed:
     description: "`true` when the tracked thing failed in this run, `false` when it passed."
     required: true
+  goal:
+    description: >-
+      The `Goal` section of a new issue: the result and why it matters, in one
+      to three sentences. Empty says that the run passes again. A `body` with
+      its own `Goal` section keeps that one.
+    required: false
+    default: ""
   body:
-    description: Markdown for a new issue or a failure comment; the run link is appended.
+    description: >-
+      Markdown for a new issue or a failure comment; the run link is appended.
+      A text without headings becomes the `Context` section of the issue.
     required: false
     default: ""
   labels:
@@ -68,6 +77,7 @@ runs:
         ISSUE_TITLE: ${{ inputs.title }}
         ISSUE_MARKER: ${{ inputs.marker }}
         FAILED: ${{ inputs.failed }}
+        ISSUE_GOAL: ${{ inputs.goal }}
         BODY: ${{ inputs.body }}
         LABELS: ${{ inputs.labels }}
       with:

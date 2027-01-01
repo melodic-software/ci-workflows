@@ -1,8 +1,9 @@
 import { compareCodeUnits } from "#shared/kernel/index.ts";
 import {
+  normalizeEmDashes,
+  renderIssueBody,
   renderStageStepSummary,
   renderStickyCard,
-  renderStructuredIssueBody,
   sanitizeInlineText,
   sanitizeMultilineText,
 } from "#shared/presentation/index.ts";
@@ -81,43 +82,61 @@ export function computeProposalFingerprint(proposal: ArchitectureProposalCandida
   return sha256ShortHex(`${normalizedKey}\n${pathsKey}`, 12);
 }
 
+const asBullet = (item: string): string => `- ${item}`;
+const asCheckbox = (item: string): string => `- [ ] ${item}`;
+const asCode = (item: string): string => `- \`${item}\``;
+
+function renderList(items: readonly string[], render: (item: string) => string): string {
+  return items
+    .map((item) => sanitizeInlineText(item))
+    .filter((item) => item !== "")
+    .map(render)
+    .join("\n");
+}
+
 export function renderArchitectureProposalIssue(
   proposal: ArchitectureProposalCandidate,
   fingerprint: string,
   headSha?: string,
 ): string {
   const shortSha = headSha && headSha.length >= 7 ? headSha.slice(0, 7) : undefined;
-  const criteria = proposal.acceptanceCriteria;
-  const evidenceLines = proposal.evidence.map((entry) => `- \`${sanitizeInlineText(entry)}\``);
-  const contextText = [
-    sanitizeMultilineText(proposal.rationale),
-    "",
-    "### Evidence",
-    ...evidenceLines,
-    ...(shortSha ? ["", `Scanned commit: \`${shortSha}\``] : []),
-  ].join("\n");
-
-  const structuredBody = renderStructuredIssueBody({
-    summary: proposal.summary,
-    context: contextText,
-    acceptanceCriteria: criteria,
-    verificationPlan: [
-      `Run existing repository checks after refactoring ${proposal.targetPaths.map((p) => `\`${sanitizeInlineText(p)}\``).join(", ")}.`,
-      "Confirm public module contracts remain backward-compatible and zero new cross-slice imports are introduced.",
-    ],
-    outOfScope: proposal.outOfScope ?? [
-      "Unrelated behavioral feature changes outside the cited modules.",
-    ],
-    filesLikelyAffected: proposal.targetPaths,
-    constraints: [
-      `Source: architecture-improve`,
-      `Category: ${proposal.category}`,
-      `Tier 2 proposal-only finding (${shortSha ? `scan ${shortSha}` : "scheduled/manual scan"})`,
-      "Preserve module line budgets (< 400 LOC) and vertical-slice boundaries.",
-    ],
+  const body = renderIssueBody({
+    goal: sanitizeMultilineText(proposal.summary).trim() || sanitizeInlineText(proposal.title),
+    acceptanceCriteria: renderList(
+      [
+        ...proposal.acceptanceCriteria,
+        `Run existing repository checks after refactoring ${proposal.targetPaths.map((p) => `\`${sanitizeInlineText(p)}\``).join(", ")}.`,
+        "Confirm public module contracts remain backward-compatible and zero new cross-slice imports are introduced.",
+      ],
+      asCheckbox,
+    ),
+    constraints: renderList(
+      [
+        "Source: architecture-improve",
+        `Category: ${proposal.category}`,
+        `Tier 2 proposal-only finding (${shortSha ? `scan ${shortSha}` : "scheduled/manual scan"})`,
+        "Preserve module line budgets (< 400 LOC) and vertical-slice boundaries.",
+      ],
+      asBullet,
+    ),
+    outOfScope: renderList(
+      proposal.outOfScope ?? ["Unrelated behavioral feature changes outside the cited modules."],
+      asBullet,
+    ),
+    text: [
+      sanitizeMultilineText(proposal.rationale).trim(),
+      `Files likely affected:\n\n${renderList(proposal.targetPaths, asCode)}`,
+      `Evidence:\n\n${renderList(proposal.evidence, asCode)}`,
+      ...(shortSha ? [`Scanned commit: \`${shortSha}\``] : []),
+    ].join("\n\n"),
   });
 
-  return [structuredBody, "", SCAN_MARKER, `<!-- automation-arch-fp:${fingerprint} -->`].join("\n");
+  return [
+    normalizeEmDashes(body),
+    "",
+    SCAN_MARKER,
+    `<!-- automation-arch-fp:${fingerprint} -->`,
+  ].join("\n");
 }
 
 function isArchitectureProposalIssue(

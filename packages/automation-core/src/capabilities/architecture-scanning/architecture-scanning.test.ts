@@ -162,6 +162,10 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
   assert.equal(plan.issueSlotsAvailable, 1);
   assert.equal(plan.accepted.length, 1);
   assert.equal(plan.skippedCapacityCount, 1);
+  assert.match(
+    plan.accepted[0]?.issueBody ?? "",
+    /^## Goal\n\nBreak 380-line parser into cohesive units\.\n\n/u,
+  );
   assert.match(plan.accepted[0]?.issueBody ?? "", /<!-- automation-scan-architecture -->/);
   assert.match(plan.accepted[0]?.issueBody ?? "", /<!-- automation-arch-fp:[0-9a-f]{12} -->/);
 
