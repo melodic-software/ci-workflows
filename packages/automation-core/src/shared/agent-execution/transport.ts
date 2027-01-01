@@ -27,7 +27,7 @@ export interface TransportResponse {
   readonly stderr: string;
   readonly timedOut: boolean;
   readonly outputCut?: "stdout" | "stderr" | undefined;
-  readonly resultKept?: boolean | undefined;
+  readonly lastResult?: "kept" | "lost" | undefined;
 }
 
 export interface ExecutionTransport {

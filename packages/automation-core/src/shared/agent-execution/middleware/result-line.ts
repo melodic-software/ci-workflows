@@ -7,7 +7,7 @@ function addResultLine(response: TransportResponse, resultLine: string): Transpo
   return Object.freeze({
     ...response,
     stdout: stdout.includes(resultLine) ? stdout : `${stdout}\n${resultLine}\n`,
-    resultKept: true,
+    lastResult: "kept",
   });
 }
 
@@ -15,18 +15,20 @@ export const withResultLine: ExecutionMiddleware = async (ctx, next) => {
   const isResultLine = ctx.driver?.isResultLine;
   if (isResultLine === undefined) return next();
   const { onStdoutLine } = ctx.transportRequest;
-  let resultLine: string | undefined;
+  let last: { readonly resultLine: string | undefined } | undefined;
   ctx.transportRequest = Object.freeze({
     ...ctx.transportRequest,
     onStdoutLine: (line: string) => {
       const mayBeLaterResult = Buffer.byteLength(line) > MAX_RESULT_LINE_BYTES;
-      if (mayBeLaterResult) resultLine = undefined;
-      else if (isResultLine(line)) resultLine = line;
+      if (mayBeLaterResult) last = { resultLine: undefined };
+      else if (isResultLine(line)) last = { resultLine: line };
       onStdoutLine?.(line);
     },
   });
   await next();
-  if (ctx.transportResponse?.outputCut === "stdout" && resultLine !== undefined) {
-    ctx.transportResponse = addResultLine(ctx.transportResponse, resultLine);
-  }
+  if (ctx.transportResponse?.outputCut !== "stdout" || last === undefined) return;
+  ctx.transportResponse =
+    last.resultLine === undefined
+      ? Object.freeze({ ...ctx.transportResponse, lastResult: "lost" })
+      : addResultLine(ctx.transportResponse, last.resultLine);
 };

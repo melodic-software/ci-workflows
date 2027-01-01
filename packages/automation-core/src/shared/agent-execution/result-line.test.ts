@@ -138,7 +138,15 @@ test("a line over its own bound is never kept, and an older result does not stan
   assert.ok(before.transcript.length < 2 * MAX_OUTPUT_BYTES);
 
   const oversized = claudeResult({ ...pass, result: "x".repeat(OVER_RESULT_BOUND) });
-  const last = await run("claude-code", [filler(), claudeResult(pass), oversized]);
-  assert.equal(last.runResult.failureClass, "schema-invalid");
-  assert.equal(last.transcript.length, MAX_OUTPUT_BYTES);
+  const message = codexMessage('{"verdict":"pass"}');
+  for (const [harness, events] of [
+    ["claude-code", [filler(), claudeResult(pass), oversized]],
+    ["claude-code", [claudeResult(pass), filler(), oversized]],
+    ["codex", [message, filler(), codexMessage("x".repeat(OVER_RESULT_BOUND))]],
+  ] as const) {
+    const last = await run(harness, events);
+    assert.equal(last.runResult.failureClass, "schema-invalid");
+    assert.equal(last.outcome.structuredOutput, undefined);
+    assert.equal(last.transcript.length, MAX_OUTPUT_BYTES);
+  }
 });
