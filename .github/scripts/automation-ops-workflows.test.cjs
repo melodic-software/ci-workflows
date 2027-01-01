@@ -572,7 +572,7 @@ test("unblock-pull-request.yml enforces non-public budget-tier guard and passes 
     fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
   );
   const gateStep = wf.jobs["resolve-unblock"].steps.find((s) => s.id === "gate");
-  assert.equal(gateStep?.with?.script, "unblock:validate-gate");
+  assert.equal(gateStep?.with?.operation, "unblock:validate-gate");
   assert.equal(
     gateStep.env.BUDGET_TIER,
     `${"$"}{{ needs.resolve-pr.outputs.budget-tier || steps.opts.outputs.budget-tier }}`,
@@ -781,7 +781,7 @@ test("unblock-pull-request.yml hands the failed test merge and its base commit f
     parseWorkflow(fs.readFileSync(path.join(__dirname, "../workflows", file), "utf8"));
   const collected = (resolved, options) => {
     const resolver = read("_unblock-resolve-pr.yml");
-    const action = read("../actions/run-automation-script/action.yml");
+    const action = read("../actions/run-github-operation/action.yml");
     const scriptStep = action.runs.steps.find(({ uses }) =>
       uses?.startsWith("actions/github-script@"),
     );
@@ -830,7 +830,7 @@ test("admit-work-items.yml keeps issues: read and promotes admitted items", () =
   assert.equal(admit.jobs["admit-work-items"].permissions.issues, "read");
   const promoteStep = admit.jobs["admit-work-items"].steps.find((s) => s.id === "promote");
   assert.ok(promoteStep, "admit-work-items.yml must include promote step");
-  assert.equal(promoteStep.with.script, "admission:promote-admitted");
+  assert.equal(promoteStep.with.operation, "admission:promote-admitted");
   assert.equal(promoteStep.with["github-token"], `\${{ steps.mint.outputs.token }}`);
   assert.equal(promoteStep.env.ADMITTED_IDS_JSON, `\${{ steps.evaluate.outputs.admitted-ids }}`);
   assert.equal(promoteStep.env.AUTOMATION_CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);

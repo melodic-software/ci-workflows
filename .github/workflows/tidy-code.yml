@@ -146,7 +146,7 @@ jobs:
       - name: Collect periodic tidying targets and open PR state
         id: prepare
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           BASE_BRANCH: ${{ inputs.base-branch }}
           HAS_READ_TOKEN: ${{ steps.mint.outputs.token != '' }}
@@ -160,7 +160,7 @@ jobs:
           PLAN_PAYLOAD_FILE: ${{ runner.temp }}/tidy-plan-input.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: tidy:prepare-context
+          operation: tidy:prepare-context
 
       - name: Plan periodic tidying targets and run advisory clone sensor
         id: plan
@@ -338,7 +338,7 @@ jobs:
       - name: Publish tidying PR and sticky comment
         id: publish
         if: ${{ (needs.push-tidying.result == 'success' || needs.push-tidying.result == 'skipped' || needs.push-tidying.outputs.rejected-reason != '') && needs.push-tidying.outputs.skip-status != 'skipped-kill-switch' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           PUSHED: ${{ needs.push-tidying.outputs.pushed || 'false' }}
           HAS_WRITE_TOKEN: ${{ steps.mint.outputs.token != '' }}
@@ -353,7 +353,7 @@ jobs:
           WATERMARKS_FILE: ${{ runner.temp }}/tidy-watermarks.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: tidy:publish-result
+          operation: tidy:publish-result
 
       - name: Upload tidying watermarks artifact
         if: ${{ !cancelled() && steps.publish.outputs.watermarks-path != '' }}

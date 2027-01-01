@@ -71,7 +71,6 @@ runs:
         NORMALIZE_INPUT: ${{ runner.temp }}/work-pr-body-input.json
         NORMALIZED_BODY_FILE: ${{ runner.temp }}/work-pr-body.md
       with:
-        runner: bash
         script: stage-workflow-payload:work-push-payload
 
     - name: Normalize PR body

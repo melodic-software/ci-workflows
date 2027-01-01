@@ -355,13 +355,13 @@ tools:
     class: third-party
     trustTier: platform
     line: minor
-    file: .github/actions/install-gh-extension/action.yml
-    version: .inputs.version.default
+    file: .github/actions/publish-github-artifact/action.yml
+    version: .runs.steps[0].env.EXT_VERSION
     source: { type: github-release, repo: github/gh-pr-artifact, tagPrefix: v }
     verify:
       unverified: Upstream release workflow uses cli/gh-extension-precompile with contents:write only and publishes no attestations or checksums.
     fields:
-      - path: .inputs.sha256.default
+      - path: .runs.steps[0].env.EXT_SHA256
         digest: { assetFile: linux-amd64 }
       - path: .runs.steps[0].env.EXT_SHA256_ARM64
         digest: { assetFile: linux-arm64 }
@@ -522,13 +522,13 @@ tools:
     version: { regex: '^ {8}python-version: "([0-9]+\.[0-9]+\.[0-9]+)"$' }
     source: { type: python-org }
 
-  python-setup-check-tools:
+  python-execute-agent:
     class: third-party
     trustTier: platform
     group: python
     line: minor
-    file: .github/actions/setup-check-tools/action.yml
-    version: { regex: '^ {8}python-version: "([0-9]+\.[0-9]+\.[0-9]+)"$' }
+    file: .github/workflows/_execute-agent.yml
+    version: { regex: '^ {10}python-version: "([0-9]+\.[0-9]+\.[0-9]+)"$' }
     source: { type: python-org }
 
   python-maintenance-run-review-evals:

@@ -138,7 +138,6 @@ jobs:
           STAGE_ENABLED: ${{ steps.config.outputs.stage-enabled }}
           INVESTIGATION_ENABLED: ${{ steps.config.outputs.investigation-enabled }}
         with:
-          runner: bash
           script: automation-investigation-plan-phases.sh
 
       - name: Mint OIDC pre-check read token

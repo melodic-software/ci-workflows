@@ -11,8 +11,9 @@ import { findRepositoryPaths } from "./review-contract-shell-paths.mjs";
 const SCRIPTS_DIR = ".github/scripts";
 const CORE_ACTION = ".github/actions/run-automation-core";
 const SCRIPT_ACTION = ".github/actions/run-automation-script";
-const SCRIPT_DISPATCHER = `${SCRIPT_ACTION}/dispatch.mjs`;
-const ACTIONS_SHARED_BY_EVERY_LANE = new Set([CORE_ACTION, SCRIPT_ACTION]);
+const OPERATION_ACTION = ".github/actions/run-github-operation";
+const OPERATION_DISPATCHER = `${OPERATION_ACTION}/dispatch.mjs`;
+const ACTIONS_SHARED_BY_EVERY_LANE = new Set([CORE_ACTION, SCRIPT_ACTION, OPERATION_ACTION]);
 const WORKFLOWS_AFTER_THE_VERDICT = new Set([".github/workflows/merge-pull-request.yml"]);
 const COMMANDS_OF_THE_ACTION_ITSELF = new Set(["ensure-provider-cli"]);
 const BATCH_COMMAND = "batch";
@@ -99,30 +100,33 @@ function listActionFiles(rootDir, actionDir) {
   });
 }
 
-export function readScriptOperationModules(rootDir) {
-  const source = fs.readFileSync(path.join(rootDir, SCRIPT_DISPATCHER), "utf8");
+export function readGithubOperationModules(rootDir) {
+  const source = fs.readFileSync(path.join(rootDir, OPERATION_DISPATCHER), "utf8");
   const loaders = new Map(
     [...source.matchAll(DISPATCH_LOADER_RE)].map(([, name, specifier]) => [
       name,
-      path.posix.join(SCRIPT_ACTION, specifier),
+      path.posix.join(OPERATION_ACTION, specifier),
     ]),
   );
   return new Map(
     [...source.matchAll(DISPATCH_OPERATION_RE)].map(([, operation, loader]) => {
-      if (!loaders.has(loader)) throw unresolved(SCRIPT_DISPATCHER, loader);
+      if (!loaders.has(loader)) throw unresolved(OPERATION_DISPATCHER, loader);
       return [operation, loaders.get(loader)];
     }),
   );
 }
 
-function resolveScriptReference(rootDir, fromRel, script) {
+function resolveScriptReference(fromRel, script) {
   if (typeof script !== "string" || script.includes("${{")) {
     throw unresolved(fromRel, `script ${script}`);
   }
   if (script.startsWith(STAGE_PAYLOAD_PREFIX)) return STAGE_PAYLOAD_SCRIPT;
-  if (!script.includes(":")) return `${SCRIPTS_DIR}/${script}`;
-  const module = readScriptOperationModules(rootDir).get(script);
-  if (module === undefined) throw unresolved(fromRel, `script ${script}`);
+  return `${SCRIPTS_DIR}/${script}`;
+}
+
+function resolveOperationReference(rootDir, fromRel, operation) {
+  const module = readGithubOperationModules(rootDir).get(operation);
+  if (module === undefined) throw unresolved(fromRel, `operation ${operation}`);
   return module;
 }
 
@@ -154,7 +158,9 @@ function resolveUses(rootDir, fromRel, step) {
   if (YAML_FILE_RE.test(target)) return WORKFLOWS_AFTER_THE_VERDICT.has(target) ? [] : [target];
   const files = listActionFiles(rootDir, target);
   if (target === SCRIPT_ACTION) {
-    files.push(resolveScriptReference(rootDir, fromRel, step.with?.script));
+    files.push(resolveScriptReference(fromRel, step.with?.script));
+  } else if (target === OPERATION_ACTION) {
+    files.push(resolveOperationReference(rootDir, fromRel, step.with?.operation));
   } else if (target === CORE_ACTION) {
     files.push(...resolveCommandModules(fromRel, step));
   }
@@ -259,7 +265,7 @@ function resolveComputedLoads(rootDir, fromRel, source) {
 }
 
 function resolveImports(rootDir, fromRel, source) {
-  const operationOfEachStepPicksTheScript = fromRel === SCRIPT_DISPATCHER;
+  const operationOfEachStepPicksTheScript = fromRel === OPERATION_DISPATCHER;
   if (operationOfEachStepPicksTheScript) return [];
   const { resolve } = createRequire(path.join(rootDir, fromRel));
   return [...source.matchAll(IMPORT_RE)].map(([, specifier]) => {

@@ -98,7 +98,7 @@ jobs:
       - name: Close cleared red-main demotion issues
         id: close-cleared
         if: ${{ inputs.close-cleared }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           AUTOMATION_CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
           BASE_BRANCH: ${{ steps.opts.outputs.branch }}
@@ -106,11 +106,11 @@ jobs:
           WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
         with:
           github-token: ${{ github.token }}
-          script: red-main:close-cleared
+          operation: red-main:close-cleared
       - name: Assess red-main culprit and recovery plan
         id: assess
         if: ${{ !inputs.close-cleared }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           AUTOMATION_CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
           BASE_BRANCH: ${{ steps.opts.outputs.branch }}
@@ -124,7 +124,7 @@ jobs:
           OPTIONS_JSON: ${{ inputs.options-json }}
         with:
           github-token: ${{ github.token }}
-          script: red-main:assess
+          operation: red-main:assess
       - name: Publish recovery trace telemetry
         if: ${{ always() && !cancelled() }}
         continue-on-error: true
@@ -174,12 +174,12 @@ jobs:
       - name: Push signed revert commit branch
         id: push
         if: ${{ steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           REVERT_PLAN_JSON: ${{ needs.assess-red-main.outputs.revert-plan-json }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: red-main:push-revert
+          operation: red-main:push-revert
       - name: Revoke revert push token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
@@ -221,14 +221,14 @@ jobs:
       - name: Open revert PR and label culprit
         id: publish
         if: ${{ steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           BASE_BRANCH: ${{ needs.assess-red-main.outputs.base-branch }}
           CULPRIT_PR_NUMBER: ${{ needs.assess-red-main.outputs.culprit-pr-number }}
           REVERT_PLAN_JSON: ${{ needs.assess-red-main.outputs.revert-plan-json }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: red-main:publish-revert
+          operation: red-main:publish-revert
       - name: Revoke revert PR token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true

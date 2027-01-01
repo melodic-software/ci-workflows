@@ -185,7 +185,7 @@ jobs:
 
       - name: Select pending fallback partitions
         id: plan
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           STAGE: ${{ inputs.stage }}
           STAGE_FLAGS: ${{ inputs.stage-flags }}
@@ -207,7 +207,7 @@ jobs:
           OTEL_DIR: ${{ runner.temp }}/primary-otel
           RUN_ATTEMPT: ${{ github.run_attempt }}
         with:
-          script: partitioned-stage:select-pending
+          operation: partitioned-stage:select-pending
 
   run-fallback:
     name: Run Fallback

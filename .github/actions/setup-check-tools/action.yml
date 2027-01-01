@@ -10,7 +10,7 @@ inputs:
     description: >-
       `system-packages` installs the packages that need sudo, so use it before
       sudo is removed. `tools` installs the tools and fetches the history that the
-      checks compare with. `git-hooks` names an author for commits, runs `lefthook
+      checks compare with; use setup-uv before it. `git-hooks` names an author for commits, runs `lefthook
       install` in a bwrap sandbox and keeps only the hooks of a commit, because
       git would run any other hook of the checkout outside the sandbox of the
       agent; use it as the last step before the agent.
@@ -26,14 +26,11 @@ runs:
   steps:
     - name: Find the standards checkout of this job
       id: standards
-      uses: $/.github/actions/download-standards
-
-    - name: Set up uv
-      if: ${{ inputs.part == 'tools' }}
-      continue-on-error: true
-      uses: $/.github/actions/setup-uv
-      with:
-        python-version: "3.14.11"
+      shell: bash
+      env:
+        STANDARDS_REF: main
+        CHECKOUT: "true"
+      run: bash "$GITHUB_ACTION_PATH/../download-standards/run.sh"
 
     - name: Install
       continue-on-error: true
