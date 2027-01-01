@@ -12,11 +12,11 @@ import {
   withFileCommandLock,
   wrapCommandWithBwrapRoBind,
 } from "./index.ts";
-import { bwrapWorks, inCi } from "./runtime-isolation-guard.fixture.ts";
+import { bwrapWorks, isCheckRun } from "./runtime-isolation-guard.fixture.ts";
 
 test("CI can run bwrap (--unshare-pid --ro-bind), so sandbox tests never skip silently", () => {
   assert.ok(
-    bwrapWorks || !inCi,
+    bwrapWorks || !isCheckRun,
     "bwrap --unshare-pid --ro-bind must work in CI so isolation tests do not skip silently",
   );
 });
