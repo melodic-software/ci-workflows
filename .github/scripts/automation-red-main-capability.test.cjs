@@ -377,8 +377,10 @@ test("recover-red-main.yml reads the capability from the default branch checkout
   const workflow = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/recover-red-main.yml"), "utf8"),
   );
-  const steps = flattenSteps(workflow.jobs["assess-red-main"].steps);
-  const checkouts = steps.filter((step) => step.uses?.startsWith("actions/checkout@"));
+  const { steps } = workflow.jobs["assess-red-main"];
+  const checkouts = flattenSteps(steps).filter((step) =>
+    step.uses?.startsWith("actions/checkout@"),
+  );
   assert.equal(checkouts.length, 1);
   assert.equal(steps[0], checkouts[0]);
   assert.match(checkouts[0].with.ref, /^\$\{\{ github\.event\.repository\.default_branch \}\}$/u);
