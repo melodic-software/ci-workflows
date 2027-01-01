@@ -73,7 +73,7 @@ export type ExemptPull = Partial<Pick<PullRequest, "head" | "user">> & {
 };
 type Fields = { jobs: ReviewCheck[]; artifacts: Artifact[]; workflow_runs: WorkflowRun[] };
 export type ReviewItem = Comment & Partial<PullCommit & ChangedFile>;
-export type RestPage = Partial<Fields> & ExemptPull & { check_runs?: ReviewCheck[] };
+export type RestPage = Partial<Fields> & ExemptPull;
 export type RestResponse =
   RestPage | ((RestPage | ReviewItem[])[] & Partial<Record<keyof RestPage, never>>);
 export type FlattenFieldPages = <Key extends keyof Fields>(
@@ -137,7 +137,7 @@ export type Candidate = Run &
         verdictCheck: ReviewCheck | null;
       }
   );
-export type Resolution = Candidate & { blockingPrId: number; sawCancelled: boolean };
+export type Resolution = Candidate & { sawCancelled: boolean };
 type FileRule = { statuses?: string[]; filePatterns?: string[] };
 export type ExemptBot = {
   login?: string;

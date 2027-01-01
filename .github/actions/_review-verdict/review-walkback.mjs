@@ -63,25 +63,19 @@ export function resolveVerdictCandidate({
   const latestInfo = inspectCandidateRun({ latestCheckRun, hasPublishedOutcome, run: latest });
   let sawCancelled = latest.conclusion === "cancelled";
   if (latestInfo.kind !== "verdictless") {
-    return { ...latestInfo, blockingPrId: latest.id ?? 0, sawCancelled };
+    return { ...latestInfo, sawCancelled };
   }
   const olderRuns = olderCandidateRuns(nonSkipped, latest, isAfter);
   for (const older of olderRuns.slice(0, MAX_WALKBACK_RUNS)) {
     const info = inspectCandidateRun({ latestCheckRun, hasPublishedOutcome, run: older });
     if (older.conclusion === "cancelled") sawCancelled = true;
     if (info.kind === "verdictless") continue;
-    return { ...info, blockingPrId: older.id, sawCancelled };
+    return { ...info, sawCancelled };
   }
   if (olderRuns.length > MAX_WALKBACK_RUNS) {
-    return {
-      kind: "walkback_limit",
-      run: latest,
-      verdictCheck: null,
-      blockingPrId: latest.id ?? 0,
-      sawCancelled,
-    };
+    return { kind: "walkback_limit", run: latest, verdictCheck: null, sawCancelled };
   }
-  return { kind: "verdictless", run: latest, verdictCheck: null, blockingPrId: 0, sawCancelled };
+  return { kind: "verdictless", run: latest, verdictCheck: null, sawCancelled };
 }
 
 /** @param {{ headSha: string, verdictCheckName: string, resolved: Resolution }} params */
