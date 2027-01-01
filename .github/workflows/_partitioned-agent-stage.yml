@@ -82,7 +82,7 @@ on:
           && jobs.run-primary || jobs.run-fallback).outputs['patch-kind']
           || inputs.retry-outcome != 'failure' && jobs.run-primary.outputs.patch-kind || '' }}
       patch-rejected-reason:
-        description: Reason why the content scan withheld the change of the winning unit, or empty.
+        description: Reason why the content scan withheld the change of the winning unit, or the files of it that are not in the patch, or empty.
         value: >-
           ${{ (jobs.run-fallback.outputs.outcome != 'success' && !jobs.run-fallback.outputs.patch-artifact && (jobs.run-primary.outputs.patch-artifact || !jobs.run-fallback.outputs.outcome)
           && jobs.run-primary || jobs.run-fallback).outputs['patch-rejected-reason']

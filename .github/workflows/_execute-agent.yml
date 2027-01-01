@@ -87,7 +87,7 @@ on:
         description: Exported patch classification (`final`, `checkpoint`, `none`, or `rejected` when the content scan withheld the change), or empty.
         value: ${{ jobs.run-agent.outputs.patch-kind }}
       patch-rejected-reason:
-        description: Reason why the content scan withheld the change, or empty.
+        description: Reason why the content scan withheld the change, or the files of it that are not in the patch, or empty.
         value: ${{ jobs.run-agent.outputs.patch-rejected-reason }}
       traceparent:
         description: Propagated W3C `traceparent`.

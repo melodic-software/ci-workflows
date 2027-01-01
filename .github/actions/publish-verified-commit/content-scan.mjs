@@ -6,7 +6,7 @@ const STANDARDS_CONTENT_SCAN = "components/lefthook/guardrails/pre-commit-conten
 const MAX_REPORTED_FINDINGS = 5;
 const NOT_A_FIX = "Not a fix: an allow marker, an exemption, or publishing without the scan.";
 const UNREAD_FILE_FIX =
-  "Fix: leave the named file out of the agent's patch, split it into files below the limit, or have a person commit it through a normal pull request. Not a fix: checking the file by hand and running again.";
+  "split it into files below the limit, or have a person commit it through a normal pull request. Not a fix: checking the file by hand and running again.";
 
 function describeMissingScanner({ cwd, standardsDir }) {
   if (!standardsDir || !fs.existsSync(path.join(standardsDir, STANDARDS_CONTENT_SCAN))) {
@@ -39,10 +39,28 @@ function gitEnvWithUnlimitedRenameDetection() {
   };
 }
 
-export function findContentRejection({ cwd, standardsDir }) {
+function findUnreadFiles(report, files) {
+  return files.flatMap((file) => {
+    const [, notice] = report.split(`guardrails: ${file} is over `);
+    const limit = notice?.split(", so the content scan did not read it")[0];
+    return limit ? [{ file, limit }] : [];
+  });
+}
+
+export function describeUnreadFiles(unreadFiles) {
+  const names = unreadFiles.map(
+    ({ file, size, limit }) => `${file} (${String(size)} bytes) is over ${limit}`,
+  );
+  return `left out of the patch, because the content scan did not read it: ${names.join("; ")}. Fix: ${UNREAD_FILE_FIX}`;
+}
+
+export function scanStagedContent({ cwd, standardsDir, files }) {
   const missingScanner = describeMissingScanner({ cwd, standardsDir });
   if (missingScanner) {
-    return `content scan did not run: ${missingScanner} ${NOT_A_FIX}`;
+    return {
+      rejection: `content scan did not run: ${missingScanner} ${NOT_A_FIX}`,
+      unreadFiles: [],
+    };
   }
   const scan = spawnSync("bash", [path.join(standardsDir, STANDARDS_CONTENT_SCAN)], {
     cwd,
@@ -56,11 +74,21 @@ export function findContentRejection({ cwd, standardsDir }) {
     stdio: ["ignore", "ignore", "pipe"],
   });
   const report = scan.stderr ?? "";
-  if (scan.status === 0 && !report.trim()) return "";
+  if (scan.status === 0 && !report.trim()) return { rejection: "", unreadFiles: [] };
   const summary = summarizeScanReport(report);
   if (scan.status === 0) {
-    return `content scan did not read the whole patch: ${summary} ${UNREAD_FILE_FIX}`;
+    return {
+      rejection: `content scan did not read the whole patch: ${summary} Fix: leave the named file out of the agent's patch, ${UNREAD_FILE_FIX}`,
+      unreadFiles: findUnreadFiles(report, files),
+    };
   }
   const rejection = `content scan rejected the patch: ${summary}`;
-  return rejection.includes("Not a fix: ") ? rejection : `${rejection} ${NOT_A_FIX}`;
+  return {
+    rejection: rejection.includes("Not a fix: ") ? rejection : `${rejection} ${NOT_A_FIX}`,
+    unreadFiles: [],
+  };
+}
+
+export function findContentRejection({ cwd, standardsDir }) {
+  return scanStagedContent({ cwd, standardsDir, files: [] }).rejection;
 }

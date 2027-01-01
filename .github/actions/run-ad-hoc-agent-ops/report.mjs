@@ -186,7 +186,9 @@ export function evaluateReport({ env, capability, mode, hold }) {
     maxTurns: (env.AGENT_MAX_TURNS ?? "").trim(),
     maxSubagents: maxSubagentsFor("claude-code", env.AGENT_HARNESS_SETTINGS),
     pushStatus: resolvePushStatus(env, mode),
-    rejectedReason: env.PUSH_REJECTED_REASON,
+    ...(patchFile && env.PUSH_RESULT !== "failure"
+      ? { omission: env.PUSH_REJECTED_REASON }
+      : { rejectedReason: env.PUSH_REJECTED_REASON }),
   });
 
   const branch = env.PUSHED === "true" ? (env.TARGET_BRANCH ?? "") : "";

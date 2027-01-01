@@ -3,16 +3,17 @@ import process from "node:process";
 
 import { parseGitRawCachedDiff, validateStagedEntries } from "#automation-core/code-hosting";
 
-import { findContentRejection } from "./content-scan.mjs";
+import { describeUnreadFiles, scanStagedContent } from "./content-scan.mjs";
 
 const MAX_GIT_OUTPUT_BYTES = 16 * 1024 * 1024;
 const ENTRY_FIX = "Fix: start the run again without this entry in the change.";
 
-function readGit(cwd, args, encoding) {
+function readGit(cwd, args, encoding, input) {
   return execFileSync("git", args, {
     cwd,
-    env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1" },
+    env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_LITERAL_PATHSPECS: "1" },
     encoding,
+    input,
     maxBuffer: MAX_GIT_OUTPUT_BYTES,
   });
 }
@@ -37,9 +38,35 @@ export function checkStagedChange({ cwd, standardsDir }) {
   const entries = parseGitRawCachedDiff(
     readGit(cwd, ["diff", "--cached", "--raw", "-z", "--no-renames"], "utf8"),
   );
-  if (entries.length === 0) return { entries, hasExecutableModeChange: false, rejection: "" };
+  if (entries.length === 0) {
+    return { entries, hasExecutableModeChange: false, rejection: "", unreadFiles: [] };
+  }
   const { ok, reason, hasExecutableModeChange } = validateStagedEntries(entries);
   const entryRejection = ok ? "" : `${reason.slice(0, 240)}. ${ENTRY_FIX}`;
-  const rejection = findContentRejection({ cwd, standardsDir }) || entryRejection;
-  return { entries, hasExecutableModeChange, rejection };
+  const scan = scanStagedContent({ cwd, standardsDir, files: entries.map(({ path }) => path) });
+  const { unreadFiles } = scan;
+  const rejection = scan.rejection || entryRejection;
+  return { entries, hasExecutableModeChange, rejection, unreadFiles };
+}
+
+export function leaveOutUnreadFiles({ cwd, standardsDir }) {
+  const whole = checkStagedChange({ cwd, standardsDir });
+  if (whole.unreadFiles.length === 0) return { rejection: whole.rejection, omission: "" };
+  const omission = describeUnreadFiles(
+    whole.unreadFiles.map(({ file, limit }) => ({
+      file,
+      limit,
+      size: readGit(cwd, ["cat-file", "-s", `:0:${file}`], "utf8").trim(),
+    })),
+  );
+  const names = whole.unreadFiles.map(({ file }) => file).join("\0");
+  readGit(
+    cwd,
+    ["reset", "--quiet", "--pathspec-from-file=-", "--pathspec-file-nul"],
+    "utf8",
+    names,
+  );
+  const rest = checkStagedChange({ cwd, standardsDir });
+  const rejection = rest.entries.length === 0 ? whole.rejection : rest.rejection;
+  return { rejection, omission: rejection ? "" : omission };
 }

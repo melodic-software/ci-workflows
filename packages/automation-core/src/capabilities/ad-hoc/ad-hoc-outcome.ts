@@ -20,6 +20,7 @@ export interface EvaluateAdHocResultInput extends AgentStop {
   readonly excludePaths?: readonly string[] | undefined;
   readonly pushStatus?: AdHocPushStatus | undefined;
   readonly rejectedReason?: string | undefined;
+  readonly omission?: string | undefined;
 }
 
 export const AD_HOC_RESULT_SCHEMA_VERSION = 2;
@@ -157,7 +158,11 @@ function findPushStop(pushStatus: AdHocPushStatus | undefined): AdHocPublication
 function findReadinessStop(
   output: AdHocStructuredOutput,
   benchmarkGate: BenchmarkGateEvaluation,
+  omission: string | undefined,
 ): AdHocPublication | undefined {
+  if (omission) {
+    return blocked("failed", `a part of the change is missing: ${omission}`, APPLY_BY_HAND);
+  }
   if (output.status !== "changes-proposed") {
     return blocked(
       "failed",
@@ -206,11 +211,13 @@ export function resolveOutcomeAndPublish(
   }
   if (output && !input.hasNonEmptyPatch) return resolveWithoutPatch(output);
   const notReady =
-    output && input.mode === "pr" ? findReadinessStop(output, benchmarkGate) : undefined;
+    output && input.mode === "pr"
+      ? findReadinessStop(output, benchmarkGate, input.omission)
+      : undefined;
   return (
     notReady ??
     findPolicyStop(input) ??
     findPushStop(input.pushStatus) ??
-    published(findGaps(input, output, benchmarkGate), stop !== undefined)
+    published(findGaps(input, output, benchmarkGate, input.omission), stop !== undefined)
   );
 }
