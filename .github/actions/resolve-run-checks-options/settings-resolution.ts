@@ -59,7 +59,11 @@ export interface BaseSettings {
   readonly warning: string;
 }
 
-export type SettingsFromLayer = (layer: Readonly<Record<string, unknown>>) => Settings;
+type CheckDetector = (check: string) => boolean;
+export type SettingsFromLayer = (
+  layer: Readonly<Record<string, unknown>>,
+  isDetected?: CheckDetector,
+) => Settings;
 
 const REPAIR_ADVICE =
   "Fix: correct that file, in this change or another. If a check that this turns on, or whose exclusions it drops, then fails on code the repair does not touch, an organization owner merges the repair past ci-status and files a break-glass issue within 24 hours. Not a fix: deleting the file.";
@@ -218,7 +222,7 @@ function applyStringDefaults(settings: Record<string, string>, layers: Resolutio
 
 export function resolveSettings(
   layers: ResolutionLayers,
-  detectedChecks: ReadonlySet<string>,
+  isDetected: CheckDetector,
   params: ResolveRunChecksParams,
 ): Settings {
   const settings = resolveToggles(layers, params);
@@ -227,7 +231,7 @@ export function resolveSettings(
       Object.hasOwn(layers.options, key) || Object.hasOwn(layers.automation, key);
     const resolved = hasExplicitSetting
       ? resolveBooleanOption(key, false, layers)
-      : detectedChecks.has(key);
+      : isDetected(key);
     settings[key] = String(resolved);
   }
   for (const key of MODE_KEYS) {
@@ -298,7 +302,7 @@ function separateInvalidSettings(
   const problems: string[] = [];
   for (const [key, value] of Object.entries(layer)) {
     try {
-      settingsFrom({ [key]: value });
+      settingsFrom({ [key]: value }, () => false);
       valid[key] = value;
     } catch (error) {
       problems.push(messageOf(error));
@@ -314,7 +318,6 @@ export function resolveBaseSettings(
   settingsFrom: SettingsFromLayer,
   head: Settings,
 ): BaseSettings {
-  const shippedDefaults = { settings: settingsFrom({}), layer: {} };
   const base = readBaseDocument(rootDir, baseRef, configCandidates(configPath));
   if (!base) {
     const headExclusions = FILE_SCOPED_STATIC_ANALYSIS_TOOLS.map((tool) => [
@@ -322,8 +325,8 @@ export function resolveBaseSettings(
       exclusionsOfWholeFiles(head[`${tool}-exclude`] ?? ""),
     ]);
     return {
-      ...shippedDefaults,
-      settings: { ...shippedDefaults.settings, ...Object.fromEntries(headExclusions) },
+      settings: { ...settingsFrom({}), ...Object.fromEntries(headExclusions) },
+      layer: {},
       source: `the shipped defaults, because the base branch has no ${configPath}`,
       warning: "",
     };
@@ -333,7 +336,8 @@ export function resolveBaseSettings(
     document = parseOptionsObject(base.text, base.source);
   } catch (error) {
     return {
-      ...shippedDefaults,
+      settings: settingsFrom({}),
+      layer: {},
       source: `the shipped defaults, because ${base.source} is invalid`,
       warning: `${messageOf(error)}. The shipped defaults stand in for the whole file. ${REPAIR_ADVICE}`,
     };
