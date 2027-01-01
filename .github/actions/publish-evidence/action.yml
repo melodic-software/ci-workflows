@@ -1,10 +1,9 @@
 name: Publish Evidence
 description: >-
-  Attach the videos and images that `upload-agent-media` handed over to the pull
-  request artifact `evidence`, which shows them and carries the commit in its
-  own field. After a later push GitHub shows a version without that field. Does
-  nothing without a recording. Never fails the job. A refusal of GitHub is a
-  warning with its answer.
+  Name the recorded files of an agent in the pull request artifact `evidence`.
+  The workflow `pr-review-publish-evidence.yml` then replaces it with a version that shows
+  them, which needs a token with more rights. Does nothing without a recording.
+  Never fails the job.
 
 inputs:
   pr-number:
@@ -13,76 +12,34 @@ inputs:
   structured-output-artifact:
     description: Structured output artifact name of the agent leg, which names its hand-over.
     required: true
-  commit:
-    description: Commit SHA that the recording shows.
-    required: true
   github-token:
-    description: Token of the pull request, with pull-requests:write and contents:write.
+    description: Token of the pull request, with pull-requests:write.
     required: true
+
+outputs:
+  recorded:
+    description: "`true` when the pull request now names a recording in which the scan found no credential."
+    value: ${{ steps.publish.outputs.published == 'true' }}
 
 runs:
   using: composite
   steps:
-    - name: Name the hand-over
-      id: handover
-      if: ${{ inputs.pr-number != '' && inputs.structured-output-artifact != '' }}
-      continue-on-error: true
-      shell: bash
-      env:
-        SOURCE: ${{ inputs.structured-output-artifact }}
-      run: |
-        leg="${SOURCE#automation-structured-output-}"
-        printf 'name=automation-media-%s\n' "${leg%.json}" >>"$GITHUB_OUTPUT"
-
-    - name: Download the hand-over
-      id: download
-      if: ${{ steps.handover.outputs.name != '' }}
-      continue-on-error: true
-      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+    - name: Collect the recording
+      id: evidence
+      uses: $/.github/actions/collect-evidence
       with:
-        pattern: ${{ steps.handover.outputs.name }}
-        path: ${{ runner.temp }}/evidence-handover
-        merge-multiple: true
+        pr-number: ${{ inputs.pr-number }}
+        structured-output-artifact: ${{ inputs.structured-output-artifact }}
 
-    - name: Write the evidence document
-      id: stage
-      if: ${{ steps.download.outcome == 'success' }}
-      continue-on-error: true
-      shell: bash
-      env:
-        PR_NUMBER: ${{ inputs.pr-number }}
-        HANDOVER_DIR: ${{ runner.temp }}/evidence-handover
-      run: bash "$GITHUB_ACTION_PATH/evidence.sh"
-
-    - name: Scan for credentials
-      id: scan
-      if: ${{ steps.stage.outputs.path != '' }}
-      continue-on-error: true
-      uses: $/.github/actions/scan-upload
-      with:
-        path: ${{ steps.stage.outputs.path }}
-
-    - name: Publish the evidence
+    - name: Name the recorded files
       id: publish
-      if: ${{ steps.scan.outputs.clean == 'true' }}
+      if: ${{ steps.evidence.outputs.text-file != '' }}
       continue-on-error: true
       uses: $/.github/actions/publish-github-artifact
       with:
         kind: pr
         target: ${{ inputs.pr-number }}
         name: evidence
-        commit: ${{ inputs.commit }}
         unassociated: "true"
-        body-file: ${{ steps.stage.outputs.body-file }}
-        attach: ${{ steps.stage.outputs.attach }}
+        body-file: ${{ steps.evidence.outputs.text-file }}
         github-token: ${{ inputs.github-token }}
-
-    - name: Warn about a failure
-      if: ${{ !cancelled() }}
-      shell: bash
-      env:
-        STEPS: ${{ toJSON(steps) }}
-      run: |
-        if jq -e 'any(.[]; .outcome == "failure" or .outputs.published == "false")' <<<"$STEPS" >/dev/null; then
-          echo "::warning::The agent's recording could not be attached to the pull request. An earlier message names the reason."
-        fi

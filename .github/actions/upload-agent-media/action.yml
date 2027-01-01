@@ -3,7 +3,7 @@ description: >-
   Upload the videos and images that an agent left in
   `.automation-context/media` as one artifact of the run, kept 7 days, when
   `scan-upload` finds no credential in them. This hands them over to
-  `publish-evidence`, which attaches them to the pull request, if there is one.
+  `collect-evidence`, which prepares them for the pull request, if there is one.
   A recording of Playwright can start with a smaller page on a gray area, which
   players would show as its preview, so those first images are removed. The scan
   cannot read text in a picture. Runs after the outputs of the stage were

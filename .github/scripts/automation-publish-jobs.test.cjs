@@ -79,6 +79,7 @@ const JOB_PERMISSIONS = {
   "implement-work-item.yml:push-work": { contents: "read", "id-token": "write" },
   "implement-work-item.yml:publish-work": { contents: "read", "id-token": "write" },
   "implement-work-item.yml:return-cancelled-work": { contents: "read", "id-token": "write" },
+  "implement-work-item.yml:publish-evidence": { contents: "read", "id-token": "write" },
   "unblock-pull-request.yml:resolve-pr": {
     actions: "read",
     contents: "read",
@@ -94,12 +95,15 @@ const JOB_PERMISSIONS = {
   "unblock-pull-request.yml:unblock-pr": { contents: "read" },
   "unblock-pull-request.yml:push-unblock": { contents: "read", "id-token": "write" },
   "unblock-pull-request.yml:publish-unblock": { contents: "read", "id-token": "write" },
+  "unblock-pull-request.yml:publish-evidence": { contents: "read", "id-token": "write" },
   "ad-hoc-agent.yml:verify-trigger": { actions: "read", contents: "read", issues: "read" },
   "ad-hoc-agent.yml:resolve-ad-hoc": { contents: "read", issues: "read", "pull-requests": "read" },
   "ad-hoc-agent.yml:stage-context-repos": { contents: "read", "id-token": "write" },
   "ad-hoc-agent.yml:run-ad-hoc-agent": { contents: "read" },
   "ad-hoc-agent.yml:push-ad-hoc-draft": { contents: "read", "id-token": "write" },
   "ad-hoc-agent.yml:publish-ad-hoc-result": { contents: "read", "id-token": "write" },
+  "ad-hoc-agent.yml:publish-evidence": { contents: "read", "id-token": "write" },
+  "pr-review-publish-evidence.yml:publish-evidence": { contents: "read", "id-token": "write" },
   "ad-hoc-agent.yml:report-outcome": { contents: "read", issues: "write" },
   "review-pull-request.yml:resolve-pr-context": {
     actions: "read",

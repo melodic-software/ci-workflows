@@ -27,9 +27,6 @@ inputs:
     default: ""
 
 outputs:
-  commit:
-    description: Resolved `commit` option.
-    value: ${{ steps.resolve.outputs.commit }}
   resolved-json:
     description: Compact JSON object of all resolved option key-value strings.
     value: ${{ steps.resolve.outputs.resolved-json }}

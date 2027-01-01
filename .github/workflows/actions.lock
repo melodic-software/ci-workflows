@@ -134,6 +134,8 @@ workflows:
         - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
     '.github/workflows/pr-require-checks-report-status.yml': []
     '.github/workflows/pr-require-checks.yml': []
+    '.github/workflows/pr-review-publish-evidence.yml':
+        - 'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333'
     '.github/workflows/pr-review-report-status.yml': []
     '.github/workflows/pr-review-resolve-trigger.yml': []
     '.github/workflows/pr-run-checks-go.yml':

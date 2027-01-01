@@ -1,0 +1,77 @@
+name: PR Review Publish Evidence
+
+on:
+  workflow_call:
+    inputs:
+      pr-number:
+        description: Pull request that gets the recording.
+        required: true
+        type: string
+      structured-output-artifact:
+        description: Structured output artifact name of the agent leg, which names its hand-over.
+        required: true
+        type: string
+      commit:
+        description: Commit SHA that the recording shows.
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  publish-evidence:
+    name: Attach Recording
+    if: ${{ vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Collect the recording
+        id: evidence
+        uses: $/.github/actions/collect-evidence
+        with:
+          pr-number: ${{ inputs.pr-number }}
+          structured-output-artifact: ${{ inputs.structured-output-artifact }}
+
+      - name: Mint evidence token
+        id: mint
+        if: ${{ steps.evidence.outputs.attach != '' }}
+        continue-on-error: true
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ vars.LANES_BROKER_URL }}
+          broker-audience: ${{ vars.LANES_BROKER_AUDIENCE }}
+          lane: pr-review-publish-evidence
+          activity: publish-evidence
+          pr-number: ${{ inputs.pr-number }}
+          options-json: '{"require-broker":true}'
+
+      - name: Attach the recording to the pull request
+        id: publish
+        if: ${{ steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        uses: $/.github/actions/publish-github-artifact
+        with:
+          kind: pr
+          target: ${{ inputs.pr-number }}
+          name: evidence
+          commit: ${{ inputs.commit }}
+          unassociated: "true"
+          body-file: ${{ steps.evidence.outputs.body-file }}
+          attach: ${{ steps.evidence.outputs.attach }}
+          github-token: ${{ steps.mint.outputs.token }}
+
+      - name: Warn when the recording is not attached
+        if: ${{ !cancelled() && steps.publish.outputs.published != 'true' }}
+        run: echo "::warning::The agent's recording is not attached to the pull request, so its artifact evidence shows no video or image. An earlier message of this job names the reason."
+
+      - name: Revoke evidence token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

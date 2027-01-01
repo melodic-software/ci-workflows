@@ -244,7 +244,6 @@ jobs:
         with:
           name: ${{ needs.resolve-ad-hoc.outputs.context-artifact }}
           path: ${{ runner.temp }}/ad-hoc-context-enriched
-
       - name: Mint OIDC cross-repo read token
         id: mint
         if: ${{ needs.resolve-ad-hoc.outputs.broker-url != '' && needs.resolve-ad-hoc.outputs.broker-audience != '' && needs.resolve-ad-hoc.outputs.context-repo-ids != '' }}
@@ -255,7 +254,6 @@ jobs:
           lane: ad-hoc-agent
           activity: cross-repo-read
           options-json: ${{ format('{{"repository-ids":{0}}}', toJSON(needs.resolve-ad-hoc.outputs.context-repo-ids)) }}
-
       - name: Clone read-only context repositories into .automation-context/repos
         id: stage
         uses: $/.github/actions/run-ad-hoc-agent-ops
@@ -268,7 +266,6 @@ jobs:
         with:
           operation: stage-repos
           github-token: ${{ steps.mint.outputs.token || github.token }}
-
       - name: Upload enriched ad-hoc context artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -339,7 +336,6 @@ jobs:
           checkout-ref: ${{ needs.resolve-ad-hoc.outputs.head-sha || github.sha }}
           structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
           patch-artifact: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact }}
-
       - name: Evaluate the publish gate
         id: evaluate
         uses: $/.github/actions/run-ad-hoc-agent-ops
@@ -351,7 +347,6 @@ jobs:
           EXCLUDE_PATHS_JSON: ${{ needs.resolve-ad-hoc.outputs.exclude-paths }}
         with:
           operation: evaluate
-
       - name: Mint OIDC branch push token
         id: mint
         if: ${{ steps.evaluate.outputs.should-publish == 'true' && (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.run-ad-hoc-agent.outputs.patch-rejected-reason == '') }}
@@ -362,7 +357,6 @@ jobs:
           lane: ad-hoc-agent
           activity: publish-branch
           allow-kill-switch-skip: "true"
-
       - name: Apply exported patch and create verified commit
         id: push
         if: ${{ steps.mint.outputs.token != '' }}
@@ -372,7 +366,6 @@ jobs:
           commit-headline: "${{ steps.evaluate.outputs.pr-title || format('chore(ad-hoc): {0}', needs.resolve-ad-hoc.outputs.capability) }}"
           token: ${{ steps.mint.outputs.token }}
           options-json: ${{ format('{{"base-sha":{0},"create-branch":true,"reset-to-base":true,"patch-file":{1}}}', toJSON(needs.resolve-ad-hoc.outputs.head-sha), toJSON(format('{0}/ad-hoc-patch/{1}', runner.temp, needs.run-ad-hoc-agent.outputs.patch-artifact))) }}
-
       - name: Stop when the patch was rejected
         if: ${{ steps.push.outputs.rejected-reason != '' }}
         env:
@@ -405,6 +398,7 @@ jobs:
       branch: ${{ needs.push-ad-hoc-draft.outputs.pushed == 'true' && needs.push-ad-hoc-draft.outputs.branch || '' }}
       report-artifact: ${{ format('automation-ad-hoc-report-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt) }}
       report-url: ${{ steps.publish.outputs.report-url }}
+      recorded: ${{ steps.publish.outputs.recorded }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-ad-hoc.outputs.traceparent }}
     steps:
       - name: Check out target revision and download ad-hoc artifacts
@@ -414,7 +408,6 @@ jobs:
           structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
           patch-artifact: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact }}
           patch-continue-on-error: "true"
-
       - name: Mint OIDC pull-request token
         id: mint
         if: >-
@@ -428,7 +421,6 @@ jobs:
           lane: ad-hoc-agent
           activity: open-pr
           allow-kill-switch-skip: "true"
-
       - name: Render the report and open the PR
         id: publish
         uses: $/.github/actions/run-ad-hoc-agent-ops
@@ -455,8 +447,6 @@ jobs:
           github-token: ${{ steps.mint.outputs.token }}
           report-artifact: ${{ format('automation-ad-hoc-report-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt) }}
           structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
-          commit: ${{ needs.push-ad-hoc-draft.outputs.head-sha }}
-
       - name: Publish ad-hoc trace telemetry
         id: emit-telemetry
         if: ${{ always() && !cancelled() }}
@@ -467,7 +457,6 @@ jobs:
           entity-kind: ${{ steps.publish.outputs.pr-number != '' && 'pr' || 'repo' }}
           entity-id: ${{ steps.publish.outputs.pr-number || github.run_id }}
           options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"ad-hoc-agent","task-name":"ad-hoc","stage":"ad-hoc","capability":{0},"parent-traceparent":{1},"artifact-name":{2},"file-stem":{3},"retention-days":"7","push-result":{4},"harness-problems":{5},"harness-problems-json":{6}}}', toJSON(needs.resolve-ad-hoc.outputs.capability), toJSON(needs.resolve-ad-hoc.outputs.traceparent), toJSON(format('automation-otel-ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(format('ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(needs.push-ad-hoc-draft.result), toJSON((steps.publish.outputs.harness-problems-count != '0' && steps.publish.outputs.harness-problems-count) || needs.run-ad-hoc-agent.outputs.harness-problems || steps.publish.outputs.harness-problems-count), toJSON(steps.publish.outputs.harness-problems-json || needs.run-ad-hoc-agent.outputs.harness-problems-json)) }}
-
       - name: Revoke lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
@@ -475,6 +464,19 @@ jobs:
         uses: $/.github/actions/delete-lane-token
         with:
           token: ${{ steps.mint.outputs.token }}
+
+  publish-evidence:
+    name: Publish Evidence
+    needs: [run-ad-hoc-agent, push-ad-hoc-draft, publish-ad-hoc-result]
+    if: ${{ !cancelled() && needs.publish-ad-hoc-result.outputs.recorded == 'true' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/pr-review-publish-evidence.yml
+    with:
+      pr-number: ${{ needs.publish-ad-hoc-result.outputs.pr-number }}
+      structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
+      commit: ${{ needs.push-ad-hoc-draft.outputs.head-sha }}
 
   report-outcome:
     name: Report Outcome

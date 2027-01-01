@@ -10,7 +10,10 @@ const { parseWorkflow } = require("#scripts/workflow-yaml");
 const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs");
 
 const SCRIPT = path.join(__dirname, "evidence.sh");
-const { steps } = parseWorkflow(fs.readFileSync(path.join(__dirname, "action.yml"), "utf8")).runs;
+const {
+  outputs,
+  runs: { steps },
+} = parseWorkflow(fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"));
 const expr = (body) => `\${{ ${body} }}`;
 const step = (id) => steps.find((candidate) => candidate.id === id);
 
@@ -34,6 +37,9 @@ function runStage(files, prNumber = "42", findProgram = "") {
       GITHUB_OUTPUT: output,
       PR_NUMBER: prNumber,
       HANDOVER_DIR: handover,
+      GITHUB_SERVER_URL: "https://github.com",
+      GITHUB_REPOSITORY: "owner/repo",
+      GITHUB_RUN_ID: "7",
     },
   });
   return { ...run, output: fs.readFileSync(output, "utf8") };
@@ -43,9 +49,12 @@ function stage(files, prNumber) {
   const { status, stderr, output } = runStage(files, prNumber);
   assert.equal(status, 0, stderr);
   if (output === "") return { stderr };
-  const [, folder, bodyFile, attach] =
-    /^path=(.+)\nbody-file=(.+)\nattach<<END_OF_PATHS\n(.+)\nEND_OF_PATHS\n$/su.exec(output);
-  return { stderr, folder, body: fs.readFileSync(bodyFile, "utf8"), attach: attach.split("\n") };
+  const [, folder, textFile, bodyFile, attach] =
+    /^path=(.+)\ntext-file=(.+)\nbody-file=(.+)\nattach<<END_OF_PATHS\n(.+)\nEND_OF_PATHS\n$/su.exec(
+      output,
+    );
+  const [text, body] = [textFile, bodyFile].map((file) => fs.readFileSync(file, "utf8"));
+  return { stderr, folder, text, body, attach: attach.split("\n") };
 }
 
 test("a file that is no video or image by its name stops the publication", () => {
@@ -92,10 +101,23 @@ test("the document shows each video and image under its name, without an expiry 
   );
 });
 
-test("a file name cannot add Markdown to the document", () => {
-  const { body } = stage({ "`@team` ](x) <b>#1.png": "shot" });
+test("the document without the files names them and the run that says why they are missing", () => {
+  const { text } = stage({ "a/clip.webm": "video", "shot.png": "shot" });
+  assert.equal(
+    text,
+    [
+      "The agent recorded these files:",
+      "- `a/clip.webm`\n- `shot.png`",
+      "The job Publish Evidence of [this run](https://github.com/owner/repo/actions/runs/7) shows them here. If they are missing, that job names the reason.\n",
+    ].join("\n\n"),
+  );
+});
+
+test("a file name cannot add Markdown to the documents", () => {
+  const { body, text } = stage({ "`@team` ](x) <b>#1.png": "shot" });
   assert.match(body, /^!\[__team_ __x_ _b__1\.png\]\(\.\/1\.png\)$/mu);
-  assert.doesNotMatch(body, /[@<#]/u);
+  assert.match(text, /^- `__team_ __x_ _b__1\.png`$/mu);
+  for (const document of [body, text]) assert.doesNotMatch(document, /[@<#]/u);
 });
 
 test("files that GitHub refuses do not stop the others, and the log says so", () => {
@@ -119,7 +141,7 @@ test("a find that cannot list the recording fails the step", () => {
   const run = runStage({ "shot.png": "shot" }, "42", "#!/bin/sh\nexit 1\n");
   assert.notEqual(run.status, 0);
   assert.equal(run.output, "");
-  assert.match(run.stdout, /::error::publish-evidence: find could not list/u);
+  assert.match(run.stdout, /::error::collect-evidence: find could not list/u);
 });
 
 test("no recording means no document", () => {
@@ -127,12 +149,14 @@ test("no recording means no document", () => {
   assert.equal(stage({ "shot.png": "shot" }, "").attach, undefined);
 });
 
-test("a recording is published only after the credential scan found it clean", () => {
+test("a recording is handed on only after the credential scan found it clean", () => {
   assert.equal(step("scan").uses, "$/.github/actions/scan-upload");
   assert.equal(step("scan").if, expr("steps.stage.outputs.path != ''"));
   assert.equal(step("scan").with.path, expr("steps.stage.outputs.path"));
-  assert.ok(steps.indexOf(step("scan")) < steps.indexOf(step("publish")));
-  assert.equal(step("publish").if, expr("steps.scan.outputs.clean == 'true'"));
+  for (const [name, { value }] of Object.entries(outputs)) {
+    const staged = `steps.scan.outputs.clean == 'true' && steps.stage.outputs.${name} || ''`;
+    assert.equal(value, expr(staged), name);
+  }
 
   const scan = (content) => {
     const { folder, body, attach } = stage({ "clip.webm": content });
@@ -148,47 +172,24 @@ test("a recording is published only after the credential scan found it clean", (
   assert.equal(scan(`video ghp_${"a1B2".repeat(9)}`), false);
 });
 
-test("the files go into the pull request artifact, which carries the commit in its own field", () => {
-  assert.equal(step("publish").uses, "$/.github/actions/publish-github-artifact");
-  assert.deepEqual(step("publish").with, {
-    kind: "pr",
-    target: expr("inputs.pr-number"),
-    name: "evidence",
-    commit: expr("inputs.commit"),
-    unassociated: "true",
-    "body-file": expr("steps.stage.outputs.body-file"),
-    attach: expr("steps.stage.outputs.attach"),
-    "github-token": expr("inputs.github-token"),
-  });
-  assert.ok(!steps.some(({ uses }) => uses?.startsWith("actions/upload-artifact@")));
-});
-
 test("a run that handed no recording over is no failure of the download", () => {
   const { name, pattern } = step("download").with;
   assert.equal(name, undefined, "a missing artifact of an exact name is an error");
   assert.equal(pattern, expr("steps.handover.outputs.name"));
 });
 
-test("a failing step and a refusal of GitHub only warn", () => {
-  for (const id of ["handover", "download", "stage", "scan", "publish"]) {
+test("a failing step only warns", () => {
+  for (const id of ["handover", "download", "stage", "scan"]) {
     assert.equal(step(id)["continue-on-error"], true, id);
   }
-  const warn = (publish) =>
+  const warn = (outcome) =>
     spawnSync("bash", ["-e", "-c", steps.at(-1).run], {
       encoding: "utf8",
-      env: { PATH: process.env.PATH, STEPS: JSON.stringify({ publish }) },
+      env: { PATH: process.env.PATH, STEPS: JSON.stringify({ scan: { outcome, outputs: {} } }) },
     });
-  for (const publish of [
-    { outcome: "failure", outputs: {} },
-    { outcome: "success", outputs: { published: "false" } },
-  ]) {
-    assert.match(warn(publish).stdout, /::warning::/u);
-  }
-  for (const publish of [
-    { outcome: "success", outputs: { published: "true" } },
-    { outcome: "skipped", outputs: {} },
-  ]) {
-    assert.deepEqual([warn(publish).status, warn(publish).stdout], [0, ""], publish.outcome);
+  assert.match(warn("failure").stdout, /::warning::/u);
+  for (const outcome of ["success", "skipped"]) {
+    assert.deepEqual([warn(outcome).status, warn(outcome).stdout], [0, ""], outcome);
   }
 });
 
@@ -213,47 +214,4 @@ test("the hand-over name matches the one that upload-agent-media gives", () => {
     `automation-media-${expr("env.LANE_LEG_JOB_ID")}-${expr("github.run_attempt")}`,
   );
   assert.equal(handover["retention-days"], 7);
-});
-
-const ROOT = path.join(__dirname, "../../..");
-const parse = (file) => parseWorkflow(fs.readFileSync(path.join(ROOT, file), "utf8"));
-const callOf = (list) => list.find((entry) => entry.uses?.endsWith("/publish-evidence"));
-
-test("each publishing workflow passes the recording and the commit on", () => {
-  const calls = [
-    callOf(parse(".github/actions/run-ad-hoc-agent-ops/action.yml").runs.steps),
-    callOf(parse(".github/actions/publish-work-item/action.yml").runs.steps),
-    callOf(parse(".github/actions/publish-unblock-result/action.yml").runs.steps),
-  ];
-  assert.deepEqual(
-    calls.map((call) => call.if),
-    [
-      expr("!cancelled() && inputs.operation == 'publish'"),
-      expr("!cancelled() && steps.opts.outputs.pushed == 'true'"),
-      expr(
-        "!cancelled() && (steps.opts.outputs.patch-name == '' || steps.opts.outputs.pushed == 'true')",
-      ),
-    ],
-  );
-  const inputs = Object.keys(parse(".github/actions/publish-evidence/action.yml").inputs);
-  for (const call of calls) {
-    assert.equal(call["continue-on-error"], true);
-    assert.deepEqual(new Set(Object.keys(call.with)), new Set(inputs));
-    for (const input of inputs) assert.match(call.with[input], /outputs|inputs/u, input);
-  }
-  const adHoc = parse(".github/workflows/ad-hoc-agent.yml").jobs["publish-ad-hoc-result"];
-  const publish = adHoc.steps.find(({ id }) => id === "publish").with;
-  assert.equal(publish.commit, expr("needs.push-ad-hoc-draft.outputs.head-sha"));
-  assert.match(publish["structured-output-artifact"], /run-ad-hoc-agent\.outputs/u);
-  const options = parse(".github/actions/resolve-workflow-options/action.yml").outputs;
-  assert.equal(options.commit.value, expr("steps.resolve.outputs.commit"));
-  const work = parse(".github/workflows/implement-work-item.yml").jobs;
-  const packed = Object.values(work)
-    .flatMap((job) => job.steps ?? [])
-    .find((entry) => entry.uses?.endsWith("/publish-work-item")).with["options-json"];
-  const [, template, values] = /^\$\{\{ format\('(.+?)', (.+)\) \}\}$/su.exec(packed);
-  const commitAt = Number(/"commit":\{(\d+)\}/u.exec(template)[1]);
-  const sources = values.split(/, (?=toJSON\()/u);
-  assert.equal(commitAt, sources.length - 1);
-  assert.match(sources[commitAt], /needs\.push-work\.outputs\.head-sha/u);
 });
