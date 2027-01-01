@@ -338,6 +338,14 @@ jobs:
           structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
           patch-artifact: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact }}
 
+      - name: Stop when the change was not stored
+        if: ${{ needs.run-ad-hoc-agent.outputs.patch-rejected-reason != '' }}
+        env:
+          REJECTED_REASON: ${{ needs.run-ad-hoc-agent.outputs.patch-rejected-reason }}
+        run: |
+          echo "::error::Nothing was pushed: $REJECTED_REASON"
+          exit 1
+
       - name: Evaluate the publish gate
         id: evaluate
         uses: $/.github/actions/run-ad-hoc-agent-ops
@@ -371,10 +379,10 @@ jobs:
           token: ${{ steps.mint.outputs.token }}
           options-json: ${{ format('{{"base-sha":{0},"create-branch":true,"reset-to-base":true,"patch-file":{1}}}', toJSON(needs.resolve-ad-hoc.outputs.head-sha), toJSON(format('{0}/ad-hoc-patch/{1}', runner.temp, needs.run-ad-hoc-agent.outputs.patch-artifact))) }}
 
-      - name: Stop when the change was rejected
-        if: ${{ needs.run-ad-hoc-agent.outputs.patch-rejected-reason != '' || steps.push.outputs.rejected-reason != '' }}
+      - name: Stop when the patch was rejected
+        if: ${{ steps.push.outputs.rejected-reason != '' }}
         env:
-          REJECTED_REASON: ${{ needs.run-ad-hoc-agent.outputs.patch-rejected-reason || steps.push.outputs.rejected-reason }}
+          REJECTED_REASON: ${{ steps.push.outputs.rejected-reason }}
         run: |
           echo "::error::Nothing was pushed: $REJECTED_REASON"
           exit 1
