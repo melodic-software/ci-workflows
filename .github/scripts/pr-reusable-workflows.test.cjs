@@ -129,6 +129,19 @@ function startedJobs({
   return Object.keys(TRIGGER.jobs).filter((id) => evaluate(TRIGGER.jobs[id].if, contexts));
 }
 
+test("the version bump workflow never queues a pull request itself, because github.token starts no merge_group run", () => {
+  const file = path.join(REPO_ROOT, ".github/workflows/pr-automerge-version-bump.yml");
+  const { on, permissions, jobs } = parseWorkflow(fs.readFileSync(file, "utf8"));
+  assert.equal(on.workflow_call.secrets, undefined);
+  assert.deepEqual(permissions, {});
+  for (const [name, job] of Object.entries(jobs)) {
+    assert.equal(job.permissions, undefined, name);
+    for (const step of job.steps) {
+      assert.match(step.run ?? "", /^echo "::notice::[^"$`]*"$/u, step.name);
+    }
+  }
+});
+
 test("review callers supply PR details and ready policy only", () => {
   assert.deepEqual(
     new Set(Object.keys(TRIGGER.on.workflow_call.inputs)),
