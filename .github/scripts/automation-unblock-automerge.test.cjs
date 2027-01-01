@@ -164,11 +164,13 @@ test("unblock:sync-stale-base logs a clear warning on re-arm failure without fai
 });
 
 test("unblock:snapshot-auto-merge, unblock:rearm-automerge, and stageUnblockPublish handle queued skip, re-arm, disabled, and failure gracefully", async () => {
-  const { dispatchGithubOperation } = await loadEsm("../actions/run-github-operation/dispatch.mjs");
+  const { dispatchAutomationScript } = await loadEsm(
+    "../actions/run-github-operation/dispatch.mjs",
+  );
   const { stageUnblockPublish } = await loadEsm("automation-unblock-ops.mjs");
 
   const { core, outputs: queuedOutputs } = recordingCore();
-  await dispatchGithubOperation("unblock:snapshot-auto-merge", {
+  await dispatchAutomationScript("unblock:snapshot-auto-merge", {
     github: {
       graphql: async () => ({
         repository: {
@@ -235,7 +237,7 @@ test("unblock:snapshot-auto-merge, unblock:rearm-automerge, and stageUnblockPubl
 
   const rearm = async ({ prNumber, enabled, method, graphql }) => {
     const { core, ...recorded } = recordingCore();
-    await dispatchGithubOperation("unblock:rearm-automerge", {
+    await dispatchAutomationScript("unblock:rearm-automerge", {
       github: { graphql },
       context: CONTEXT,
       core,

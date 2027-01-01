@@ -60,7 +60,7 @@ function runShellSteps(steps, env) {
 }
 
 test("every operation id reaches the function that serves it", async () => {
-  const { OPERATIONS, dispatchGithubOperation } = await import(DISPATCH);
+  const { OPERATIONS, dispatchAutomationScript } = await import(DISPATCH);
   const reached = new Error("the operation read its runtime");
   const runtime = new Proxy(
     {},
@@ -75,7 +75,7 @@ test("every operation id reaches the function that serves it", async () => {
   const outcomes = await Promise.all(
     ids.map(async (id) => {
       try {
-        await dispatchGithubOperation(id, runtime);
+        await dispatchAutomationScript(id, runtime);
         return `${id}: returned`;
       } catch (error) {
         return error === reached ? id : `${id}: ${error.message}`;
@@ -87,12 +87,12 @@ test("every operation id reaches the function that serves it", async () => {
 });
 
 test("an unknown or inherited operation id is refused by name", async () => {
-  const { dispatchGithubOperation } = await import(DISPATCH);
-  await assert.rejects(dispatchGithubOperation(" toString ", {}), {
-    message: "Unsupported GitHub operation: toString",
+  const { dispatchAutomationScript } = await import(DISPATCH);
+  await assert.rejects(dispatchAutomationScript(" toString ", {}), {
+    message: "Unsupported automation github-script operation: toString",
   });
-  await assert.rejects(dispatchGithubOperation(undefined, {}), {
-    message: "Unsupported GitHub operation: ",
+  await assert.rejects(dispatchAutomationScript(undefined, {}), {
+    message: "Unsupported automation github-script operation: ",
   });
 });
 

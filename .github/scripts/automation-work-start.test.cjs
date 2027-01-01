@@ -12,7 +12,7 @@ const { jobs } = parseWorkflow(
 );
 const load = (file) => import(pathToFileURL(path.join(__dirname, file)).href);
 const dispatch = async (operation, runtime) =>
-  (await load("../actions/run-github-operation/dispatch.mjs")).dispatchGithubOperation(operation, {
+  (await load("../actions/run-github-operation/dispatch.mjs")).dispatchAutomationScript(operation, {
     context: { repo: { owner: "acme", repo: "demo" } },
     env: { SELECTED_ISSUE: "7" },
     ...runtime,

@@ -315,4 +315,4 @@ runs:
       with:
         github-token: ${{ inputs.github-token }}
         script: >-
-          await (await import(require("node:url").pathToFileURL(require("node:path").join(process.env.ACTION_PATH, "dispatch.mjs")).href)).dispatchGithubOperation(process.env.OPERATION, { github, context, core, env: process.env });
+          await (await import(require("node:url").pathToFileURL(require("node:path").join(process.env.ACTION_PATH, "dispatch.mjs")).href)).dispatchAutomationScript(process.env.OPERATION, { github, context, core, env: process.env });

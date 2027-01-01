@@ -18,7 +18,9 @@ function b64(text) {
 }
 
 test("unblock:deterministic-fix applies allowScripts pin sync via createCommitOnBranch with zero LLM tokens", async () => {
-  const { dispatchGithubOperation } = await loadEsm("../actions/run-github-operation/dispatch.mjs");
+  const { dispatchAutomationScript } = await loadEsm(
+    "../actions/run-github-operation/dispatch.mjs",
+  );
   const { computeUnblockResolution, stageUnblockPublish } = await loadEsm(
     "automation-unblock-ops.mjs",
   );
@@ -56,7 +58,7 @@ test("unblock:deterministic-fix applies allowScripts pin sync via createCommitOn
     });
     let gqlCall = null;
     const outputs = {};
-    await dispatchGithubOperation("unblock:deterministic-fix", {
+    await dispatchAutomationScript("unblock:deterministic-fix", {
       github: {
         rest: {
           pulls: {
