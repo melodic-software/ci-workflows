@@ -21,6 +21,7 @@ const {
   walkFiles,
 } = require("./github-module-graph.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(REPO_ROOT, ".github", "workflows");
@@ -51,10 +52,6 @@ function listActionFiles() {
 
 function readYaml(file) {
   return parseWorkflow(fs.readFileSync(file, "utf8"));
-}
-
-function flattenSteps(steps) {
-  return (steps ?? []).flatMap((s) => s?.parallel ?? [s]);
 }
 
 function listUses(steps) {
@@ -97,6 +94,14 @@ test("workflows that an organization ruleset can require never cancel a run in p
     const { concurrency } = readYaml(path.join(WORKFLOWS_DIR, name));
     assert.equal(concurrency["cancel-in-progress"], false, name);
   }
+});
+
+test("organization required branch-origin workflow stays on hosted light runner", () => {
+  const { jobs } = readYaml(path.join(WORKFLOWS_DIR, "pr-verify-branch-origin.yml"));
+  assert.equal(
+    jobs["verify-branch-origin"]["runs-on"],
+    `\${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}`,
+  );
 });
 
 test("Claude and automation review lanes stay advisory and never gate CI Status", () => {
@@ -279,7 +284,13 @@ function standardsReaders(steps, downloadCondition) {
     (downloadsItself(step) ||
       step.with?.["standards-root"] === `\${{ steps.standards.outputs.path }}` ||
       actionTexts(step).some((text) => text.includes("/download-standards/")));
-  assert.deepEqual(flattenSteps(steps.slice(0, downloadAt + 1)).filter(readsStandards), []);
+  assert.deepEqual(
+    flattenSteps(steps.slice(0, downloadAt + 1))
+      .filter(readsStandards)
+      .map((step) => [step.id, downloadsItself(step)]),
+    [["opts", true]],
+    "only the resolver reads standards before the pre-warm, and it downloads them itself",
+  );
   const readers = flattenSteps(steps.slice(downloadAt + 1)).filter(readsStandards);
   const gateAt = waveOf((s) => s.id === "opts");
   const gate = findStep((s) => s.id === "opts");
@@ -297,13 +308,18 @@ test("run-checks.yml pre-warms standards in each job exactly when a check of tha
   const { REPO_CODE_CHECKS, resolveRunChecksOptions, STANDARDS_READING_CHECKS } = await import(
     pathToFileURL(path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts")).href
   );
+  const { CHECK_DEFAULTS_FIXTURE: checkDefaults } = await import(
+    pathToFileURL(path.join(ACTIONS_DIR, "resolve-run-checks-options", "check-defaults-fixture.ts"))
+      .href
+  );
   assert.ok(STANDARDS_READING_CHECKS.length >= 7);
   const dir = makeTemporaryDirectory("standards-gate-");
   const allOff = Object.fromEntries(STANDARDS_READING_CHECKS.map((name) => [name, false]));
   const needed = (on) => {
     const opts = { ...allOff };
     for (const name of on) opts[name] = true;
-    const out = resolveRunChecksOptions({ rootDir: dir, optionsJson: JSON.stringify(opts) });
+    const optionsJson = JSON.stringify(opts);
+    const out = resolveRunChecksOptions({ checkDefaults, rootDir: dir, optionsJson });
     return {
       "run-checks": out["needs-standards"],
       "run-repo-code-checks": out["repo-code-needs-standards"],
@@ -324,6 +340,7 @@ test("run-checks.yml pre-warms standards in each job exactly when a check of tha
   });
   for (const name of STANDARDS_READING_CHECKS) {
     const out = resolveRunChecksOptions({
+      checkDefaults,
       rootDir: dir,
       optionsJson: JSON.stringify({ ...allOff, [name]: true }),
       executionMode: "single",
@@ -331,7 +348,7 @@ test("run-checks.yml pre-warms standards in each job exactly when a check of tha
     assert.equal(out["needs-standards"], "true", `${name} in single mode`);
   }
   assert.throws(
-    () => resolveRunChecksOptions({ rootDir: dir, executionMode: "invalid" }),
+    () => resolveRunChecksOptions({ checkDefaults, rootDir: dir, executionMode: "invalid" }),
     /execution-mode must be single or split/u,
   );
 });
@@ -496,10 +513,10 @@ test("internal helper workflows (_*.yml) never request OIDC id-token: write or i
       `${rel} must not declare top-level id-token: write (innermost reusable workflow overrides OIDC job_workflow_ref; extract a composite action under .github/actions/ instead)`,
     );
     for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
-      assert.notEqual(
-        job?.permissions?.["id-token"],
-        "write",
-        `${rel}#${jobId} must not declare id-token: write (extract a composite action under .github/actions/ so OIDC job_workflow_ref stays bound to the allowlisted caller workflow)`,
+      const isBoundToCalledWorkflow = /^\$\/\.github\/workflows\/(?!_)/u.test(job?.uses ?? "");
+      assert.ok(
+        isBoundToCalledWorkflow || job?.permissions?.["id-token"] !== "write",
+        `${rel}#${jobId} must not declare id-token: write unless it calls a public workflow of this repository (OIDC job_workflow_ref names the innermost workflow; extract a composite action under .github/actions/ instead)`,
       );
       for (const ref of collectCompositeUses(job?.steps)) {
         assert.equal(

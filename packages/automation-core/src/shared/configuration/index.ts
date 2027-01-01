@@ -105,8 +105,6 @@ export type {
   IncrementalFollowUpMode,
   McpServerConfig,
   ModelLevel,
-  MutationPartitionRule,
-  MutationTestingConfig,
   PipelineExecutionMode,
   PolicyCascadeConfig,
   PrContractChecksConfig,

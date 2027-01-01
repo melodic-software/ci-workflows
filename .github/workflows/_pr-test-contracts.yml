@@ -21,6 +21,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Give the tests user Git settings that cannot sign
         run: bash .github/scripts/write-unusable-git-settings.sh "$HOME/.gitconfig"
@@ -40,6 +41,12 @@ jobs:
             uses: $/.github/actions/gitleaks
             with:
               install-only: "true"
+          - name: Install zizmor for the audit of the public callers and the detector tests
+            id: zizmor
+            if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') }}
+            uses: $/.github/actions/zizmor
+            with:
+              install-only: "true"
           - name: Install the pinned PSScriptAnalyzer
             if: ${{ !contains(inputs.skipped, ',powershell,') }}
             run: pwsh -File .github/actions/psscriptanalyzer/Ensure-Pssa.ps1 -AnalyzerVersion "$(yq '.inputs.analyzer-version.default' .github/actions/psscriptanalyzer/action.yml)"
@@ -52,8 +59,7 @@ jobs:
             uses: $/.github/actions/install-subprocess-isolation
             with:
               budget-seconds: "240"
-      - name: Ensure Node for the embedded-script check
-        if: ${{ !contains(inputs.skipped, ',actionlint,') }}
+      - name: Ensure Node for the embedded-script check and the naming tests
         run: bash .github/actions/setup-pinned-node/ensure-node.sh
       - name: Build .NET contract fixture
         if: ${{ !contains(inputs.skipped, ',dotnet,') }}
@@ -99,21 +105,26 @@ jobs:
           - name: Reject action.yaml metadata (action.yml is enforced exclusively)
             if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
             uses: $/.github/actions/check-action-filename
-          - name: Check workflow and action naming
+          - name: Install the naming analyzer's dependencies for its tests
             if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
-            uses: $/.github/actions/check-workflow-naming
-          - name: Resolve zizmor config for this repository
+            env:
+              STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
+            run: node .github/actions/check-workflow-naming/install-deps.ts
+          - name: Resolve the zizmor config that this pull request changes
             id: zizmor-config
-            if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') && steps.standards.outputs.path != '' }}
+            if: ${{ github.event_name == 'pull_request' && !contains(inputs.skipped, ',zizmor-config,') }}
             uses: $/.github/actions/resolve-zizmor-config
             with:
-              caller-config: .github/zizmor.yaml
+              repository: ${{ github.repository }}
               standards-checkout: ${{ steps.standards.outputs.path }}
       - name: Verify .NET whitespace
         if: ${{ !contains(inputs.skipped, ',dotnet,') }}
         uses: $/.github/actions/dotnet-format
         with:
           project: fixtures/dotnet/good/good.csproj
+      - name: Prove the .NET format check refuses a whitespace mistake
+        if: ${{ !contains(inputs.skipped, ',dotnet,') }}
+        run: bash .github/actions/dotnet-format/verify-planted-mistake.sh
       - parallel:
           - name: Type-check Python
             if: ${{ !contains(inputs.skipped, ',python,') }}
@@ -166,8 +177,7 @@ jobs:
             env:
               REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
             run: bash .github/actions/check-machine-paths/check-machine-specific-paths.test.sh
-          - name: Audit this repository with the zizmor action
-            id: zizmor
+          - name: Audit this repository with the zizmor config that this pull request changes
             if: ${{ steps.zizmor-config.outputs.config != '' }}
             uses: $/.github/actions/zizmor
             with:
@@ -249,6 +259,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Give the tests user Git settings that cannot sign
         run: bash .github/scripts/write-unusable-git-settings.sh "$HOME/.gitconfig"
@@ -291,6 +302,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Give the tests user Git settings that cannot sign
         run: bash .github/scripts/write-unusable-git-settings.sh "$HOME/.gitconfig"
@@ -325,9 +337,11 @@ jobs:
       matrix:
         include:
           - partition: part-1
-            test-shard: "1/2"
+            test-shard: "1/3"
           - partition: part-2
-            test-shard: "2/2"
+            test-shard: "2/3"
+          - partition: part-3
+            test-shard: "3/3"
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     cache-mode: none
@@ -336,6 +350,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Give the tests user Git settings that cannot sign
         run: bash .github/scripts/write-unusable-git-settings.sh "$HOME/.gitconfig"
@@ -357,6 +372,37 @@ jobs:
       - name: Test selector and generated workflow contracts
         if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
         run: bash .github/scripts/with-test-git-settings.sh node --test --test-concurrency=4 --test-shard=${{ matrix.test-shard }} '.github/scripts/**/*.test.{cjs,mjs,ts}'
+
+  test-agent-isolation:
+    name: Test Agent Isolation
+    if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    cache-mode: none
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install test dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install Claude Code
+        uses: $/.github/actions/install-claude-code
+      - name: Isolate the runner as an agent job does
+        timeout-minutes: 5
+        uses: $/.github/actions/install-subprocess-isolation
+        with:
+          budget-seconds: "240"
+          remove-sudo: "true"
+      - name: Test that the runner user reaches the internet and no private address
+        run: bash .github/actions/install-subprocess-isolation/check-private-addresses.sh 10.1.0.1 100.64.0.1 168.63.129.16 169.254.169.254 172.31.0.1 192.168.0.1
+      - name: Test what Claude Code and its subagents can reach
+        run: node --test packages/automation-core/test/*.check.ts
 
   check-callers:
     name: Check Callers

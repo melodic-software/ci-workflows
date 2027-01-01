@@ -18,10 +18,10 @@ description: >-
 
 inputs:
   head-sha:
-    description: The pull request or merge group head commit. Empty (any other event) skips the lint.
+    description: The pull request or merge group head commit. Empty (any other event) skips the lint in `diff` scope; `repo` scope then takes the settings of HEAD.
     default: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
   base-ref:
-    description: The target branch (branch name or `refs/heads/<branch>`). Empty skips the lint.
+    description: The target branch (branch name or `refs/heads/<branch>`). Empty acts as an empty `head-sha`.
     default: ${{ github.base_ref || github.event.merge_group.base_ref }}
   python-version:
     description: Exact Python patch version used for the comment lint.

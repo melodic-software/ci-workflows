@@ -75,6 +75,22 @@ updates:
         patterns:
           - "*"
 
+  - package-ecosystem: uv
+    directory: /.github/actions/check-jsonschema
+    labels: ["dependencies"]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+    cooldown:
+      default-days: 7
+      semver-major-days: 7
+    groups:
+      check-jsonschema:
+        patterns:
+          - "*"
+
   - package-ecosystem: dotnet-sdk
     directory: /
     labels: ["dependencies"]

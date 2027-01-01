@@ -1,4 +1,4 @@
-import type { StageReport } from "#shared/kernel/index.ts";
+import type { HarnessProblemEntry, StageReport } from "#shared/kernel/index.ts";
 import {
   formatShortSha,
   renderPrBriefing,
@@ -15,7 +15,7 @@ export interface SimplifyAgentOutput {
   readonly verification_command: string;
   readonly verification_passed: boolean;
   readonly summary: string;
-  readonly harness_problems?: readonly string[] | undefined;
+  readonly harness_problems?: readonly HarnessProblemEntry[] | undefined;
 }
 
 export interface EvaluateSimplifyResultInput {
@@ -83,12 +83,13 @@ function buildSimplifyPrBody(params: {
   const { parsed } = params;
   const verificationLine = parsed.verification_command
     ? `Ran \`${parsed.verification_command}\` inside isolated execution (passed=${String(parsed.verification_passed)}).`
-    : "Verified inside isolated execution prior to patch export.";
+    : "No verification command was reported, so nothing is recorded as checked.";
   const fixLines =
     parsed.files_simplified.length > 0
       ? parsed.files_simplified.slice(0, 8).map((file) => `Simplified \`${file}\``)
       : ["Behavior-preserving structural simplification."];
   return renderPrBriefing({
+    noIssueReason: "periodic code simplification.",
     summaryLines: [parsed.summary],
     fixLines,
     verificationLines: [verificationLine],
@@ -110,7 +111,8 @@ function resolvePublicationGate(
   if (!hasPatchArtifact) {
     return {
       shouldPublishPatch: false,
-      rejectionReason: "Agent proposed changes but no patch artifact was exported",
+      rejectionReason:
+        "Agent proposed changes, but no patch was stored: the change was empty, or the scan refused it. The job of the agent says which",
     };
   }
   if (!parsed.verification_passed) {

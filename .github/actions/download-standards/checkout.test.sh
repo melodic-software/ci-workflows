@@ -161,6 +161,17 @@ STANDARDS_REF=main run checkout.sh
 [[ $rc -eq 0 && $out == "$RUNNER_TEMP/ci-workflows-standards/$second" ]] ||
   fail "a parent folder's git configuration was used: got '$out' (exit $rc, $err)"
 
+new_job login
+login="login-of-the-job"
+GH_TOKEN="$login" GITHUB_TOKEN="$login" GIT_CONFIG_COUNT=2 \
+  GIT_CONFIG_KEY_0=http.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $login" \
+  GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1="store --file=$login" \
+  STANDARDS_REF=main run checkout.sh
+[[ $rc -eq 0 ]] || fail "checkout with a login in the job: exit $rc ($err)"
+! grep -rqaF -- "$login" "$out" || fail "the checkout, which agents read, holds a login of the job"
+! grep -qv '^core\.' <<<"$(git config --file "$out/.git/config" --name-only --list)" ||
+  fail "the checkout, which agents read, has more than the core settings of Git"
+
 new_job 9
 gh_out="$temporary_directory/run-sh-true.out"
 : >"$gh_out"
@@ -194,6 +205,39 @@ for tree in "$clone" "$linked"; do
 done
 STANDARDS_DIR="$clone/downloads" STANDARDS_REF="$second" run checkout.sh
 [[ $rc -eq 0 && $out == "$clone/downloads/$second" ]] || fail "a folder inside a working tree: got '$out' (exit $rc, $err)"
+
+hang="$temporary_directory/hang"
+mkdir -p -- "$hang"
+cat >"$hang/git" <<SH
+#!/usr/bin/env bash
+if [[ " \$* " == *' ls-remote '* ]]; then
+  echo try >>"$hang/tries"
+  ((\$(grep -c . "$hang/tries") > HANGS)) || exec sleep 60
+fi
+exec "$(command -v git)" "\$@"
+SH
+cat >"$hang/timeout" <<SH
+#!/usr/bin/env bash
+echo "\$1" >>"$hang/limits"
+shift
+exec "$(command -v timeout)" 1 "\$@"
+SH
+chmod +x "$hang/git" "$hang/timeout"
+hanging() {
+  new_job "hang-$1"
+  : >"$hang/tries"
+  : >"$hang/limits"
+  HANGS="$1" PATH="$hang:$PATH" STANDARDS_REF=main run resolve.sh
+}
+
+hanging 1
+[[ $rc -eq 0 && $out == "$second" ]] || fail "ls-remote hangs once: got '$out' (exit $rc, $err)"
+[[ "$(<"$hang/limits")" == $'15\n15' ]] || fail "ls-remote hangs once: limits of the tries were $(<"$hang/limits")"
+
+hanging 3
+[[ $rc -ne 0 && -z $out && $err == *"git ls-remote of standards main failed after 3 tries (exit 124)"* ]] ||
+  fail "ls-remote always hangs: got '$out' (exit $rc, $err)"
+[[ "$(<"$hang/limits")" == $'15\n15\n15' ]] || fail "ls-remote always hangs: limits of the tries were $(<"$hang/limits")"
 
 if ((failures > 0)); then
   printf '%d download-standards test(s) failed\n' "$failures"

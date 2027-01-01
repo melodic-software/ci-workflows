@@ -2,6 +2,7 @@ import {
   AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
   CODEX_FALLBACK_PROVENANCE,
   DEGRADED_DETERMINISTIC_PROVENANCE,
+  describeWait,
   type ReducedPipelineVerdicts,
 } from "#automation-core";
 import {
@@ -100,6 +101,7 @@ export function headingForOutcome(input: VerdictHeadingInput | string): string {
   const rec: VerdictHeadingInput = typeof input === "string" ? { pipelineOutcome: input } : input;
   const outcome = String(rec.pipelineOutcome ?? "fail");
   if (outcome === "hold") return "Pull Request Review On Hold";
+  if (outcome === "waiting") return "Pull Request Review Waits for Quota";
   if (outcome !== "pass") return "Pull Request Review Failed";
   const incomplete = incompleteStages(rec);
   if (incomplete.length > 0) return `${incomplete.join(" and ")} Review Did Not Complete`;
@@ -170,10 +172,20 @@ export function buildUnseenFileLines({
     : [];
 }
 
+function waitLines({ waiting }: ReducedPipelineVerdicts): string[] {
+  return waiting
+    ? [
+        `- ${describeWait(waiting)}: ${waiting.stages.join(", ")}.`,
+        "- Next step: once the limit has reset, start the review again, or re-run all jobs of this run. Do not merge before the review has finished.",
+      ]
+    : [];
+}
+
 export function buildPolicyReasonLines(reduced: ReducedPipelineVerdicts): string[] {
   return [
     ...reasonLines("Failure", reduced.failureReasons),
     ...reasonLines("Hold", reduced.holdReasons),
+    ...waitLines(reduced),
     ...reasonLines("Degraded", reduced.degradedReasons),
     ...(reduced.pipelineOutcome === "pass" && incompleteStages(reduced).length > 0
       ? [LOCAL_REVIEW_LINE]
@@ -189,12 +201,17 @@ const isReleasable = (reduced: ReducedPipelineVerdicts, headSha: string): boolea
   headSha !== "" &&
   reduced.securityVerdict !== "hold";
 
+export interface HoldContext {
+  readonly fullReview?: string | undefined;
+  readonly coverageBlocked?: boolean | undefined;
+  readonly approval?: string | undefined;
+}
+
 /** Whether the hold comment tells the owner how to release this commit. */
 export function offersRelease(
   reduced: ReducedPipelineVerdicts,
   headSha: string,
-  fullReview?: string,
-  coverageBlocked = false,
+  { fullReview, coverageBlocked = false }: HoldContext = {},
 ): boolean {
   if (!isReleasable(reduced, headSha)) return false;
   return (
@@ -206,12 +223,15 @@ export function offersRelease(
 export function buildHoldReleaseLines(
   reduced: ReducedPipelineVerdicts,
   headSha: string,
-  fullReview?: string,
-  coverageBlocked = false,
+  context: HoldContext = {},
 ): readonly string[] {
   if (reduced.pipelineOutcome !== "hold") return [];
-  const isOffered = offersRelease(reduced, headSha, fullReview, coverageBlocked);
-  const release = `- To release commit \`${formatShortSha(headSha)}\`, the owner removes the \`needs-human\` label.`;
+  const { fullReview, coverageBlocked, approval } = context;
+  const isOffered = offersRelease(reduced, headSha, context);
+  const answer = approval
+    ? `approves the waiting ${approval}. A newer commit gets a new review`
+    : "removes the `needs-human` label";
+  const release = `- To release commit \`${formatShortSha(headSha)}\`, the owner ${answer}.`;
   if (coverageBlocked) {
     return [
       "- Split the change and push again so reviewers can see every required file in full. Move files that cannot be shown in full to a separate pull request for review by hand.",
@@ -221,7 +241,8 @@ export function buildHoldReleaseLines(
   if (!isOffered) {
     return [isReleasable(reduced, headSha) ? NOT_RELEASABLE_LINE : HOLD_RELEASE_LINE];
   }
-  return [...(fullReview ? [fullReview] : [HOLD_RELEASE_LINE]), release];
+  if (fullReview) return [fullReview, release];
+  return approval ? [release] : [HOLD_RELEASE_LINE, release];
 }
 
 function appendArtifactSection(lines: string[], title: string, items: readonly string[]): void {

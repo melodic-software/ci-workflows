@@ -1,4 +1,3 @@
-import path from "node:path";
 import process from "node:process";
 
 import {
@@ -10,6 +9,7 @@ import {
   getProviderMetadata,
   type PipelineExecutionReport,
   type RunAgentPipelineInput,
+  refusalResetsAt,
   resolveAdapterHandoff,
   resolveStageAdapterConfig,
 } from "#automation-core/agent-execution";
@@ -23,7 +23,6 @@ import {
   type HarnessId,
   inferAgentEffectsForStage,
   inferWorkTypeForStage,
-  type SandboxPolicy,
 } from "#automation-core/types";
 
 import { prepareOutputDir, resolveCliDir } from "./adapter-paths.ts";
@@ -38,10 +37,11 @@ import {
   parseStrictBoolean,
   readInvokePayload,
   resolveJudgeProvenance,
-  toStringArray,
 } from "./adapter-payload.ts";
+import { readLock, readSandboxPolicy } from "./adapter-sandbox.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { publishableHarnessProblems } from "./harness-problems.ts";
+import { maxSubagentsFor } from "./harness-settings.ts";
 import { nonEmptyString, readTrimmedString } from "./payload.ts";
 import {
   buildResolvedAdapterResult,
@@ -119,31 +119,13 @@ const readMaxTurns = (raw: unknown): number => {
 const readTimeoutMs = (raw: unknown): number | undefined =>
   typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : undefined;
 const isTrueFlag = (value: unknown): boolean => typeof value === "boolean" && value;
-const isFalseFlag = (value: unknown): boolean => typeof value === "boolean" && !value;
-
-function readSandboxPolicy(payload: InvokePayload, workingDir: string): SandboxPolicy {
-  const isExternal = payload.sandboxMode === "external" || isFalseFlag(payload.sandbox);
-  const checkToolsDir = readTrimmedString(process.env.AUTOMATION_CHECK_TOOLS_DIR);
-  const readOnlyPaths = [
-    ...new Set([
-      ...toStringArray(payload.readOnlyPaths),
-      ...(checkToolsDir !== "" && path.isAbsolute(checkToolsDir) ? [checkToolsDir] : []),
-    ]),
-  ];
-  return {
-    workspaceDir: workingDir,
-    allowNetworkHosts: toStringArray(payload.allowNetworkHosts),
-    readOnlyPaths,
-    mode: isExternal ? "external" : "bwrap",
-  };
-}
 
 function readInvocation(
   ctx: CommandExecutionContext,
   payload: InvokePayload,
   resolved: Pick<AgentInvocation, "credential" | "model" | "workingDir"> & {
     readonly stage: string;
-    readonly harness: string;
+    readonly harness: HarnessId;
   },
 ): AgentInvocation {
   return {
@@ -152,6 +134,7 @@ function readInvocation(
     jsonSchemaPath: nonEmptyString(payload.jsonSchemaPath),
     effort: parseEffortLevel(payload.effort),
     maxTurns: readMaxTurns(payload.maxTurns),
+    maxSubagents: maxSubagentsFor(resolved.harness, payload.harnessSettings),
     ...resolveToolConstraints(payload),
     pluginDirs: nonEmptyList(pluginDirsForRun(ctx, payload, resolved.workingDir)),
     permissionMode: nonEmptyString(payload.permissionMode),
@@ -162,7 +145,8 @@ function readInvocation(
     strictIsolation:
       (parseStrictBoolean(payload.strictIsolation, "strictIsolation") ?? false) ||
       (parseStrictBoolean(payload.verifyIsolation, "verifyIsolation") ?? false),
-    sandbox: readSandboxPolicy(payload, resolved.workingDir),
+    sandbox: readSandboxPolicy(payload, resolved.workingDir, resolved.harness),
+    standardsDir: nonEmptyString(payload.standardsDir),
     traceparent: nonEmptyString(payload.traceparent) ?? `00-${"0".repeat(32)}-${"1".repeat(16)}-01`,
   };
 }
@@ -214,10 +198,9 @@ function readPipelineInput(
     writeLogFile: isTrueFlag(payload.writeLogFile),
     writeTranscriptJson: isTrueFlag(payload.writeTranscriptJson),
     verifyIsolation: parseStrictBoolean(payload.verifyIsolation, "verifyIsolation") ?? false,
-    lockFileCommands: parseStrictBoolean(payload.lockFileCommands, "lockFileCommands"),
+    ...readLock(payload, selected.harness),
     managedSettingsPath: nonEmptyString(payload.managedSettingsPath),
     cliDir: resolveCliDir(payload),
-    isolationLockDirs: nonEmptyList(toStringArray(payload.isolationLockDirs)),
     exportPatchOnSuccess:
       typeof payload.exportPatchOnSuccess === "boolean" ? payload.exportPatchOnSuccess : undefined,
     processExecutor: ctx.runProcess,
@@ -358,7 +341,12 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
     failureClass: runResult.failureClass,
     handoff,
     handoffReason,
-    resetsAt: outcome.resetsAt ?? "",
+    resetsAt:
+      refusalResetsAt({
+        failureClass: runResult.failureClass,
+        limitRejected: report.limitRejected,
+        resetsAt: outcome.resetsAt,
+      }) ?? "",
     turnsUsed: outcome.turnsUsed,
     modelsUsed: nonEmptyList(outcome.modelsUsed ?? [])?.join(",") ?? model,
     credential: secretName,

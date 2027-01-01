@@ -6,10 +6,12 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { ACTIONS_DIR, REPO_ROOT, walkFiles } = require("./github-module-graph.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(REPO_ROOT, ".github", "workflows");
 const MAX_ARTIFACT_RETENTION_DAYS = 30;
+const MAX_EVIDENCE_RETENTION_DAYS = 90;
 
 const expr = (body) => `\${{ ${body} }}`;
 
@@ -22,6 +24,7 @@ const ALLOWLISTED_RETENTION_EXPRESSIONS = new Map([
     ".github/actions/publish-stage-telemetry/action.yml",
     expr("steps.stage.outputs.retention-days"),
   ],
+  [".github/actions/publish-evidence/action.yml", expr("steps.stage.outputs.retention-days")],
 ]);
 
 const LLM_SECRET_NAMES = Object.freeze([
@@ -52,11 +55,8 @@ const LLM_CAPABLE_WORKFLOWS = new Set([
   "on-ad-hoc-agent.yml",
   "on-command-label.yml",
   "on-pull-request-review.yml",
-  "on-pull-request-unblock.yml",
-  "on-work-implement.yml",
   "research.yml",
   "review-pull-request.yml",
-  "run-mutation-tests.yml",
   "scan-architecture.yml",
   "simplify-code.yml",
   "tidy-code.yml",
@@ -88,10 +88,6 @@ function readYaml(file) {
   return parseWorkflow(fs.readFileSync(file, "utf8"));
 }
 
-function flattenSteps(steps) {
-  return (steps ?? []).flatMap((step) => step?.parallel ?? [step]);
-}
-
 function isBoundedRetentionInteger(value) {
   if (typeof value === "number") {
     return Number.isInteger(value) && value >= 1 && value <= MAX_ARTIFACT_RETENTION_DAYS;
@@ -116,6 +112,12 @@ function isValidRetentionDays(label, value, doc) {
   if (label === ".github/actions/publish-stage-telemetry/action.yml") {
     const stageStep = flattenSteps(doc?.runs?.steps).find((step) => step?.id === "stage");
     return isBoundedRetentionInteger(stageStep?.env?.RETENTION_DAYS);
+  }
+  if (label === ".github/actions/publish-evidence/action.yml") {
+    const schemaFile = path.join(REPO_ROOT, "schemas", "v1", "automation.schema.json");
+    const { minimum, maximum } = JSON.parse(fs.readFileSync(schemaFile, "utf8")).properties.evidence
+      .properties.retentionDays;
+    return minimum >= 1 && maximum <= MAX_EVIDENCE_RETENTION_DAYS;
   }
   return false;
 }

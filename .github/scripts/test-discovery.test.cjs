@@ -245,35 +245,6 @@ test("the shell runner reports every result and fails on any failing file", asyn
   );
 });
 
-test("detect-earlier-pass skippable-jobs matches unpartitioned called workflow job names", () => {
-  const caller = readWorkflow(LANE_WORKFLOW);
-  const step = flattenSteps(caller.jobs["detect-changes"].steps ?? []).find(
-    (s) => s.id === "earlier-pass",
-  );
-  assert.ok(step?.with?.["skippable-jobs"], "expected earlier-pass skippable-jobs");
-  const skippable = String(step.with["skippable-jobs"])
-    .split(/\n/u)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const valid = new Set();
-  for (const job of Object.values(caller.jobs)) {
-    if (!job.uses || !String(job.uses).startsWith("$/")) continue;
-    const callerName = `CI / ${String(job.name ?? "")}`;
-    valid.add(callerName);
-    const callee = readWorkflow(String(job.uses).slice(2));
-    for (const [subId, subJob] of Object.entries(callee.jobs ?? {})) {
-      const subName = String(subJob.name ?? subId).replace(/ \(.*\)$/u, "");
-      valid.add(`${callerName} / ${subName}`);
-    }
-  }
-  for (const entry of skippable) {
-    assert.ok(
-      valid.has(entry),
-      `skippable-jobs entry ${JSON.stringify(entry)} does not match any unpartitioned called workflow job`,
-    );
-  }
-});
-
 test("matrix.test-shard jobs cover 1/N..N/N without gaps or duplicates", () => {
   const wf = readWorkflow(WORKFLOW);
   const shardExpr = ["$", "{{ matrix.test-shard }}"].join("");

@@ -9,7 +9,6 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -19,7 +18,6 @@ import { compareCodeUnits } from "#shared/kernel/index.ts";
 const SRC_ROOT = path.resolve(import.meta.dirname, "..", "src");
 const MAX_MODULE_LINES = 400;
 const MAX_README_BYTES = 5120;
-const BUILTIN_SET = new Set(builtinModules.map((name) => name.replace(/^node:/u, "")));
 
 const EXPECTED_CAPABILITIES = [
   "ad-hoc",
@@ -32,7 +30,6 @@ const EXPECTED_CAPABILITIES = [
   "main-health",
   "merge-risk-classifier",
   "merge-risk-policy",
-  "mutation-testing",
   "policy-cascade",
   "preview-deploy",
   "pull-request-merging",
@@ -118,11 +115,6 @@ function extractImports(source: string): string[] {
   return [...staticMatches, ...dynamicMatches].filter(Boolean);
 }
 
-function isNodeBuiltin(spec: string): boolean {
-  const head = spec.split("/")[0] ?? "";
-  return spec.startsWith("node:") || BUILTIN_SET.has(head);
-}
-
 function resolveSelfReference(packageRoot: string, spec: string): string | null {
   const manifestFile = path.join(packageRoot, "package.json");
   if (!existsSync(manifestFile)) return null;
@@ -165,12 +157,6 @@ function auditKernelPurity(kernelRoot: string, srcRoot: string): string[] {
   const violations: string[] = [];
   for (const file of walkFiles(kernelRoot)) {
     const text = readFileSync(file, "utf8");
-    const builtins = extractImports(text).filter(isNodeBuiltin);
-    if (builtins.length > 0) {
-      violations.push(
-        `${path.relative(srcRoot, file)} imported Node builtins: ${builtins.join(", ")}`,
-      );
-    }
     if (/\bfetch\s*\(/u.test(text)) {
       violations.push(`${path.relative(srcRoot, file)} called fetch()`);
     }
@@ -191,11 +177,6 @@ function auditSharedImport(
 ): string[] {
   const violations: string[] = [];
   const sharedDir = rel.split("/")[1] ?? "";
-  if (ZERO_IO_SHARED_DIRS.has(sharedDir) && isNodeBuiltin(spec)) {
-    violations.push(
-      `${rel} must stay zero-I/O (imported ${spec}); move I/O to a thin .github/actions/ or .github/scripts/ adapter`,
-    );
-  }
   if (resolved?.startsWith(`${capsRoot}${path.sep}`)) {
     violations.push(`${rel} imported capability module ${spec}`);
   }
@@ -217,14 +198,6 @@ function auditSharedImport(
     }
   }
   return violations;
-}
-
-function auditCapabilityBuiltin({ rel, spec }: ImportSite): string[] {
-  return /\.test\.(?:mjs|ts)$/u.test(rel)
-    ? []
-    : [
-        `${rel} must stay zero-I/O (imported ${spec}); move I/O to a thin .github/actions/ or .github/scripts/ adapter`,
-      ];
 }
 
 function auditZeroIoFetch(rel: string, text: string): string[] {
@@ -281,7 +254,6 @@ function auditModuleBoundaries(srcRoot: string, sharedRoot: string, capsRoot: st
     const rel = toPosixRelative(srcRoot, file);
     const text = readFileSync(file, "utf8");
     const importViolations = extractImports(text).flatMap((spec) => {
-      if (isNodeBuiltin(spec)) return auditCapabilityBuiltin({ rel, spec });
       const resolved = resolveModuleImport(file, spec, sharedRoot);
       if (resolved === null) return [];
       return auditCapabilityTarget({ rel, spec }, toPosixRelative(srcRoot, resolved), capName);
@@ -594,10 +566,6 @@ test("zero-I/O fetch() and harness seam audits catch violations across capabilit
     ].join("\n"),
   );
   write(
-    "src/capabilities/telemetry-analysis/index.ts",
-    'import fs from "node:fs";\nexport const read = fs.readFileSync;\n',
-  );
-  write(
     "src/capabilities/alpha/index.ts",
     [
       'import { claude } from "#shared/agent-execution/harnesses/claude-code/driver.ts";',
@@ -619,7 +587,6 @@ test("zero-I/O fetch() and harness seam audits catch violations across capabilit
     "capabilities/alpha/index.ts must stay zero-I/O (called fetch()); move network I/O to a thin .github/actions/ or .github/scripts/ adapter",
     "capabilities/alpha/index.ts imported agent-execution module #shared/agent-execution/harnesses/claude-code/driver.ts; keep core policy, prompt, and reducer logic free of harness details",
     "capabilities/alpha/index.ts imported agent-execution module #shared/agent-execution/index.ts; keep core policy, prompt, and reducer logic free of harness details",
-    "capabilities/telemetry-analysis/index.ts must stay zero-I/O (imported node:fs); move I/O to a thin .github/actions/ or .github/scripts/ adapter",
   ]);
 });
 

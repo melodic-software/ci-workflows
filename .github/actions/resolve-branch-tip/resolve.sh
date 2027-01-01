@@ -29,9 +29,10 @@ err="$(mktemp "${RUNNER_TEMP:-/tmp}/resolve-branch-tip.XXXXXX")"
 trap 'rm -f "$err"' EXIT
 
 attempt=0
+limit=15
 while :; do
   status=0
-  listing="$(timeout 60 git -C "${RUNNER_TEMP:-/tmp}" ls-remote "$url" "$TIP_HEAD" "$TIP_TAG" 2>"$err")" || status=$?
+  listing="$(timeout "$limit" git -C "${RUNNER_TEMP:-/tmp}" ls-remote "$url" "$TIP_HEAD" "$TIP_TAG" 2>"$err")" || status=$?
   sed 's/^/git: /' "$err" >&2
   if ((status == 0)); then
     # ls-remote matches a pattern as a ref's tail, so only an exact name counts:
@@ -46,7 +47,7 @@ while :; do
     exit 0
   fi
   if ((status == 124)); then
-    why="timed out after 60 s"
+    why="timed out after $limit s"
   elif grep -qE 'returned error: 40[13]|HTTP 40[13]|Authentication failed for|could not read Username' "$err"; then
     fail "GitHub refused the token for $repository (HTTP 401/403): the job's token needs contents: read"
   elif grep -qE 'returned error: 5[0-9]{2}|HTTP 5[0-9]{2}' "$err"; then

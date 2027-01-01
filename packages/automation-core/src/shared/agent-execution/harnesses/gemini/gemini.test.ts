@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { activeKillSwitch, resolveEffectiveSwitches } from "#shared/configuration/index.ts";
 import { type AgentInvocation, SecurityGuardError } from "#shared/kernel/index.ts";
+import { readOutputSchema } from "#shared/runtime/index.ts";
 
 import {
   createExecutionPipeline,
@@ -40,10 +41,7 @@ test("geminiDriver registers with google provider and runs end-to-end with chunk
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "gemini-driver-"));
   const adHocSchemaPath = path.join(PACKAGE_ROOT, "src/capabilities/ad-hoc/ad-hoc.schema.json");
-  const adHocSchema = JSON.parse(fs.readFileSync(adHocSchemaPath, "utf8")) as Record<
-    string,
-    unknown
-  >;
+  const adHocSchema = readOutputSchema(adHocSchemaPath);
 
   const secretKey = "AIzaSyGeminiPipelineSecretToken123456";
   const payloadJson = JSON.stringify({
@@ -51,10 +49,11 @@ test("geminiDriver registers with google provider and runs end-to-end with chunk
     capability: "scan-architecture",
     mode: "readonly",
     summary: `Found zero violations and leaked key ${secretKey}.`,
+    changes: [],
     findings: [],
     files_changed: [],
-    verification_command: "npm test",
-    verification_passed: true,
+    checks: [{ command: "npm test", result: "passed", detail: "" }],
+    remaining_work: [],
     harness_problems: [],
   });
   const splitAt = Math.floor(payloadJson.length / 2);
@@ -154,7 +153,7 @@ test("geminiDriver registers with google provider and runs end-to-end with chunk
   }
 });
 
-test("geminiDriver maps readonly-inspect and workspace-edit toolProfiles into isolated settings blocking web and readonly writes", () => {
+test("geminiDriver maps readonly-inspect and workspace-edit toolProfiles into isolated settings with web tools and without a shell or readonly writes", () => {
   const readonlyPrepared = geminiDriver.prepareInvocation({
     invocation: makeGeminiInvocation({ toolProfile: "readonly-inspect" }),
     allowedEffects: ["read-only"],
@@ -168,18 +167,20 @@ test("geminiDriver maps readonly-inspect and workspace-edit toolProfiles into is
     assert.ok(settingsPath.endsWith(path.join(".gemini", "settings.json")));
     const settings = JSON.parse(fs.readFileSync(settingsPath, "utf8")) as {
       general: { defaultApprovalMode: string; enableAutoUpdate: boolean };
-      tools: { core: string[]; exclude: string[] };
+      tools: { core: string[]; exclude: string[]; allowed: string[] };
     };
     assert.equal(settings.general.defaultApprovalMode, "plan");
     assert.equal(settings.general.enableAutoUpdate, false);
-    assert.deepEqual(settings.tools.core, ["read_file", "list_directory", "grep_search", "glob"]);
-    for (const blocked of [
-      "google_web_search",
-      "web_fetch",
-      "run_shell_command",
-      "write_file",
-      "replace",
-    ]) {
+    const webTools = ["google_web_search", "web_fetch"];
+    assert.deepEqual(settings.tools.core, [
+      "read_file",
+      "list_directory",
+      "grep_search",
+      "glob",
+      ...webTools,
+    ]);
+    assert.deepEqual(settings.tools.allowed, webTools, "plan mode refuses web_fetch otherwise");
+    for (const blocked of ["run_shell_command", "write_file", "replace"]) {
       assert.ok(settings.tools.exclude.includes(blocked), `expected ${blocked} excluded`);
       assert.equal(settings.tools.core.includes(blocked), false, `${blocked} must not be in core`);
     }
@@ -225,11 +226,34 @@ test("geminiDriver maps readonly-inspect and workspace-edit toolProfiles into is
     assert.ok(settings.tools.core.includes("write_file"));
     assert.equal(settings.tools.core.includes("run_shell_command"), false);
     assert.ok(settings.tools.exclude.includes("run_shell_command"));
-    assert.ok(settings.tools.exclude.includes("google_web_search"));
-    assert.ok(settings.tools.exclude.includes("web_fetch"));
+    assert.ok(settings.tools.core.includes("google_web_search"));
+    assert.ok(settings.tools.core.includes("web_fetch"));
   } finally {
     editPrepared.cleanup();
   }
+});
+
+test("geminiDriver names the standards checkout only for an agent with a shell", () => {
+  const readVariables = (tool: string) => {
+    const { env, cleanup } = geminiDriver.prepareInvocation({
+      invocation: makeGeminiInvocation({
+        stage: "ad-hoc-draft",
+        toolProfile: undefined,
+        allowedTools: ["read", tool],
+        standardsDir: "/runner/standards",
+      }),
+      allowedEffects: ["read-only", "branch-push"],
+      baseEnv: HOSTED_ENV,
+      promptText: "Implement change",
+    });
+    cleanup();
+    return [env.STANDARDS_DIR, env.GH_PREFLIGHT_PROVIDERS];
+  };
+  assert.deepEqual(readVariables("shell"), [
+    "/runner/standards",
+    "/runner/standards/components/preflight-providers/manifest.json",
+  ]);
+  assert.deepEqual(readVariables("write_file"), [undefined, undefined]);
 });
 
 test("geminiDriver fails closed on readonly violations, bypassPermissions, incompatible models, self-hosted runners, and unsupported restrictions", () => {
@@ -279,6 +303,7 @@ test("geminiDriver fails closed on readonly violations, bypassPermissions, incom
       "SELF_HOSTED_RUNNER_READ_DENY_UNSUPPORTED",
     ],
     ["blockOutsideReads", { blockOutsideReads: true }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
+    ["maxSubagents", { maxSubagents: 5 }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     [
       "tools set with empty allowedTools",
       { toolProfile: undefined, tools: ["read"], allowedTools: [] },
@@ -292,12 +317,7 @@ test("geminiDriver fails closed on readonly violations, bypassPermissions, incom
         stage: "ad-hoc-draft",
         toolProfile: undefined,
         allowedTools: ["read", "shell"],
-        sandbox: {
-          workspaceDir: process.cwd(),
-          allowNetworkHosts: [],
-          readOnlyPaths: [],
-          mode: "bwrap",
-        },
+        sandbox: { workspaceDir: process.cwd(), readOnlyPaths: [], mode: "bwrap" },
       },
       { allowedEffects: ["read-only", "branch-push"] },
       "HARNESS_CAPABILITY_UNSUPPORTED",

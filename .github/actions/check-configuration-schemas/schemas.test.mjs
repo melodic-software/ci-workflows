@@ -13,6 +13,7 @@ import {
 import { parseAutomationConfig } from "#automation-core/config";
 
 import gitFixtures from "../../scripts/git-fixtures.cjs";
+import { needsAbility } from "../../scripts/test-abilities.cjs";
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
 import { readContract } from "./token-broker-rules.mjs";
 
@@ -22,7 +23,7 @@ const readAction = (directory) =>
 const action = readAction(ACTION_DIRECTORY);
 Object.assign(process.env, gitFixtures.NO_GIT_CONFIG);
 
-const uvIsMissing = spawnSync("uvx", ["--version"]).status !== 0;
+const withUv = needsAbility("run uvx", spawnSync("uvx", ["--version"]).status === 0);
 
 function runInRepository(files, command, args, env) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "configuration-schemas-"));
@@ -141,9 +142,7 @@ for (const [stepId, file, good, broken] of [
     { "run-on": workflowFile("run-on") },
   ],
 ]) {
-  test(`${file}: a valid file passes and a misspelled key fails by name`, {
-    skip: uvIsMissing && "uv is not installed",
-  }, () => {
+  test(`${file}: a valid file passes and a misspelled key fails by name`, withUv, () => {
     const valid = validate(stepId, { [file]: good });
     assert.ok(valid.passed, valid.log);
     for (const [misspelled, text] of Object.entries(broken)) {
@@ -160,9 +159,7 @@ const LOADER_ONLY_PROBLEMS = { "workAdmission.highWater": { workAdmission: { low
 for (const [key, settings] of Object.entries(LOADER_ONLY_PROBLEMS)) {
   const text = JSON.stringify({ schemaVersion: 1, ...settings });
 
-  test(`${key}: the schema accepts what the loader rejects`, {
-    skip: uvIsMissing && "uv is not installed",
-  }, () => {
+  test(`${key}: the schema accepts what the loader rejects`, withUv, () => {
     const { passed, log } = validate("automation_config", { "automation.json": text });
     assert.ok(passed, log);
   });
@@ -195,9 +192,7 @@ test("automation.json is checked when the config path names an absent file", () 
   assert.ok(log.startsWith("automation.json: workAdmission.highWater"), log);
 });
 
-test("the schema check reads automation.json and an explicit config path", {
-  skip: uvIsMissing && "uv is not installed",
-}, () => {
+test("the schema check reads automation.json and an explicit config path", withUv, () => {
   const broken = automationConfig({ runCheck: {} });
   for (const file of ["automation.json", "ci/settings.json"]) {
     const { passed, log } = validate("automation_config", { [file]: broken }, "ci/settings.json");
@@ -647,37 +642,39 @@ test("each file kind has its own outcome and none can stop the others", () => {
   for (const step of checks) assert.equal(step["continue-on-error"], true);
 });
 
-test("run-schemas.sh records independent per-group outcomes and skips disabled groups", {
-  skip: uvIsMissing && "uv is not installed",
-}, () => {
-  const mixed = runSchemas(
-    {
-      "automation.json": automationConfig({}),
-      ".github/dependabot.yml": dependabotConfig("folder"),
-      ".github/workflows/example.yml": workflowFile("runs-on"),
-    },
-    {
-      RUN_AUTOMATION_CONFIG: "true",
-      AUTOMATION_FILES: "automation.json .github/automation.json",
-      RUN_DEPENDABOT_CONFIG: "true",
-      RUN_WORKFLOWS: "true",
-    },
-  );
-  assert.equal(mixed.passed, false);
-  assert.deepEqual(mixed.outputs, {
-    "automation-config-outcome": "success",
-    "dependabot-config-outcome": "failure",
-    "workflows-outcome": "success",
-  });
+test(
+  "run-schemas.sh records independent per-group outcomes and skips disabled groups",
+  withUv,
+  () => {
+    const mixed = runSchemas(
+      {
+        "automation.json": automationConfig({}),
+        ".github/dependabot.yml": dependabotConfig("folder"),
+        ".github/workflows/example.yml": workflowFile("runs-on"),
+      },
+      {
+        RUN_AUTOMATION_CONFIG: "true",
+        AUTOMATION_FILES: "automation.json .github/automation.json",
+        RUN_DEPENDABOT_CONFIG: "true",
+        RUN_WORKFLOWS: "true",
+      },
+    );
+    assert.equal(mixed.passed, false);
+    assert.deepEqual(mixed.outputs, {
+      "automation-config-outcome": "success",
+      "dependabot-config-outcome": "failure",
+      "workflows-outcome": "success",
+    });
 
-  const disabled = runSchemas({}, {});
-  assert.equal(disabled.passed, true);
-  assert.deepEqual(disabled.outputs, {
-    "automation-config-outcome": "skipped",
-    "dependabot-config-outcome": "skipped",
-    "workflows-outcome": "skipped",
-  });
-});
+    const disabled = runSchemas({}, {});
+    assert.equal(disabled.passed, true);
+    assert.deepEqual(disabled.outputs, {
+      "automation-config-outcome": "skipped",
+      "dependabot-config-outcome": "skipped",
+      "workflows-outcome": "skipped",
+    });
+  },
+);
 
 test("the report names only the failed kinds, says how to fix them, and fails", () => {
   const { status, stdout } = spawnSync("bash", [path.join(ACTION_DIRECTORY, "report.sh")], {

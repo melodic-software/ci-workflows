@@ -66,6 +66,7 @@ describe("feedback-ingress multi-repo routing and authenticated attachment GET",
       hmacInvite: { secret },
       sink: {
         name: "capture",
+        find: async () => null,
         persist: async (r) => {
           for (const att of r.attachments) persistedAttachments.push(att.url);
           return { sink: "capture", location: "ok", recordId: r.id };
@@ -105,6 +106,7 @@ describe("feedback-ingress multi-repo routing and authenticated attachment GET",
       hmacInvite: { secret },
       sink: {
         name: "dot-capture",
+        find: async () => null,
         persist: async (r) => {
           stampedDotUrl = r.attachments[0]?.url ?? "";
           return { sink: "dot-capture", location: "ok", recordId: r.id };

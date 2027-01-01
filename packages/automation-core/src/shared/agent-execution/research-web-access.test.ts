@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 
+import type { AgentInvocation } from "#shared/kernel/index.ts";
+
+import { isolatedSandbox } from "./harnesses.fixture.ts";
 import { createExecutionPipeline } from "./index.ts";
 import { makeInvocation, withTempRoot } from "./pipeline.fixture.ts";
 
@@ -41,15 +44,29 @@ const end = (denials: readonly unknown[] = []) => ({
   permission_denials: denials,
 });
 
-async function runStage(toolProfile: "readonly-research" | "readonly-inspect", events: unknown[]) {
+interface RunOptions {
+  readonly storedEvents?: number;
+  readonly liveLogWriter?: (text: string) => void;
+}
+
+async function runStage(
+  overrides: Partial<AgentInvocation>,
+  events: readonly unknown[],
+  { storedEvents = events.length, liveLogWriter }: RunOptions = {},
+) {
   let outcome = {};
   await withTempRoot("research-web-access-", async (tempRoot, outputDir) => {
     const { runResult, outcome: written } = await createExecutionPipeline({
-      processExecutor: async () => ({
-        exitCode: 0,
-        stderr: "",
-        stdout: events.map((event) => JSON.stringify(event)).join("\n"),
-      }),
+      processExecutor: async (_command, _args, { onStdoutLine }) => {
+        const lines = events.map((event) => JSON.stringify(event));
+        for (const line of lines) onStdoutLine?.(line);
+        return {
+          exitCode: 0,
+          stderr: "",
+          stdout: lines.slice(0, storedEvents).join("\n"),
+          outputCut: storedEvents < lines.length ? "stdout" : undefined,
+        };
+      },
     }).run({
       runId: "run-1",
       stage: "research",
@@ -61,10 +78,12 @@ async function runStage(toolProfile: "readonly-research" | "readonly-inspect", e
         enforcement: "catalog-enforced",
       },
       allowedEffects: ["read-only"],
-      invocation: makeInvocation(tempRoot, { stage: "research", allowedTools: [], toolProfile }),
+      invocation: makeInvocation(tempRoot, { stage: "research", allowedTools: [], ...overrides }),
       outputDir,
       promptText: "Research.",
       jsonSchema: { type: "object", required: ["markdown"] },
+      liveLog: liveLogWriter !== undefined,
+      liveLogWriter,
     });
     outcome = {
       status: runResult.status,
@@ -87,8 +106,9 @@ test("research that opened a page keeps its report, also after single failed req
       ...denied("3", "WebFetch"),
       end([{ tool_use_id: "3" }]),
     ],
+    [init(), ...page("1"), ...denied("2", "Read"), end([unchecked("2")])],
   ]) {
-    const run = await runStage("readonly-research", events);
+    const run = await runStage({ toolProfile: "readonly-research" }, events);
     assert.equal(run.status, "pass", run.problems);
     assert.equal(run.hasReport, true);
   }
@@ -96,8 +116,7 @@ test("research that opened a page keeps its report, also after single failed req
 
 test("research without working web access fails, names the reason and leaves no report", async () => {
   for (const [reason, events] of [
-    [/permission mode default/u, [init({ permissionMode: "default" }), ...page("1"), end()]],
-    [/permission mode undefined/u, [...page("1"), end()]],
+    [/without WebFetch and WebSearch/u, [end()]],
     [/without WebFetch/u, [init({ tools: ["Read", "WebSearch"] }), ...search("1"), end()]],
     [/opened no web page/u, [init(), end()]],
     [/opened no web page/u, [init(), ...search("1"), end()]],
@@ -107,8 +126,9 @@ test("research without working web access fails, names the reason and leaves no 
       /stopped checking/u,
       [init(), ...page("1"), ...denied("2", "WebSearch"), end([unchecked("2")])],
     ],
+    [/stopped checking/u, [init(), ...page("1"), end([unchecked("unseen")])]],
   ] as const) {
-    const run = await runStage("readonly-research", [...events]);
+    const run = await runStage({ toolProfile: "readonly-research" }, [...events]);
     assert.equal(run.status, "error", String(reason));
     assert.equal(run.failureClass, "incomplete", String(reason));
     assert.equal(run.hasReport, false, String(reason));
@@ -116,8 +136,83 @@ test("research without working web access fails, names the reason and leaves no 
   }
 });
 
-test("a stage without web tools needs no web access", async () => {
-  const run = await runStage("readonly-inspect", [init({ permissionMode: "dontAsk" }), end()]);
-  assert.equal(run.status, "pass", run.problems);
-  assert.equal(run.hasReport, true);
+test("web access is judged by the whole run, also when its stored output was cut", async () => {
+  const start = [init(), ...page("1")];
+  const otherMode = init({ permissionMode: "default" });
+  for (const [storedEvents, events, status, problem] of [
+    [
+      3,
+      [...start, ...denied("2", "WebSearch"), end([unchecked("2")])],
+      "error",
+      /stopped checking/u,
+    ],
+    [
+      3,
+      [...start, ...denied("2", "WebSearch"), ...page("3"), end([unchecked("2")])],
+      "pass",
+      /size cap/u,
+    ],
+    [1, [...start, end()], "pass", /size cap/u],
+    [3, [...start, otherMode, ...page("2"), end()], "fail", /permission mode default/u],
+  ] as const) {
+    const run = await runStage({ toolProfile: "readonly-research" }, events, { storedEvents });
+    assert.equal(run.status, status, run.problems);
+    assert.equal(run.hasReport, status === "pass", run.problems);
+    assert.match(run.problems, problem);
+  }
+});
+
+test("a live log that fails does not hide a later change of the permission mode", async () => {
+  let failed = false;
+  const run = await runStage(
+    { toolProfile: "readonly-inspect" },
+    [init(), ...page("1"), init({ permissionMode: "default" }), end()],
+    {
+      storedEvents: 3,
+      liveLogWriter: (text) => {
+        if (!text.includes("WebFetch")) return;
+        failed = true;
+        throw new Error("the live log is gone");
+      },
+    },
+  );
+  assert.equal(failed, true);
+  assert.equal(run.failureClass, "policy-denied", run.problems);
+  assert.equal(run.hasReport, false);
+});
+
+test("a shell that reaches every host needs auto mode, one that reaches only GitHub does not", async () => {
+  const shell = { tools: ["Read", "Bash"], sandbox: isolatedSandbox("bwrap") };
+  const started = (permissionMode: string) => init({ permissionMode, tools: ["Read", "Bash"] });
+  for (const [permissionMode, events, status] of [
+    ["auto", [started("auto"), end()], "pass"],
+    ["auto", [started("default"), end()], "fail"],
+    ["auto", [...call("1", "Bash", "Text"), end()], "fail"],
+    ["dontAsk", [started("dontAsk"), ...call("1", "Bash", "Text"), end()], "pass"],
+  ] as const) {
+    const run = await runStage({ ...shell, permissionMode }, [...events]);
+    assert.equal(run.status, status, run.problems);
+    assert.equal(run.hasReport, status === "pass");
+  }
+});
+
+test("another stage may open no page, but fails when it had web tools outside auto mode", async () => {
+  const noWeb = { permissionMode: "dontAsk", tools: ["Read"] };
+  for (const event of [init(), init(noWeb)]) {
+    const run = await runStage({ toolProfile: "readonly-inspect" }, [event, end()]);
+    assert.equal(run.status, "pass", run.problems);
+    assert.equal(run.hasReport, true);
+  }
+  for (const toolProfile of ["readonly-inspect", "readonly-research"] as const) {
+    for (const [mode, events] of [
+      ["default", [init({ permissionMode: "default" }), end()]],
+      ["undefined", [...page("1"), end()]],
+    ] as const) {
+      const run = await runStage({ toolProfile }, [...events]);
+      assert.equal(run.status, "fail", mode);
+      assert.equal(run.failureClass, "policy-denied", mode);
+      assert.equal(run.hasReport, false, mode);
+      assert.ok(run.problems.includes(`not checked: it ran in permission mode ${mode}`), mode);
+    }
+  }
 });

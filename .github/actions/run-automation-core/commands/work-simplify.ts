@@ -2,6 +2,8 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 
 import {
   allocateWipSlots,
+  boundPrBody,
+  completePrContract,
   containsNegatedClosingKeyword,
   extractClosingIssueNumbers,
   normalizePrBody,
@@ -9,6 +11,7 @@ import {
   renderStageStepSummary,
   resolvePrTemplateMarkdown,
   triageBotThreads,
+  withoutContradictingNoIssueLine,
 } from "#automation-core";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
@@ -61,6 +64,9 @@ function handleAllocateWipSlots(ctx: CommandExecutionContext): CommandResult {
       ? { holdLabels: toNonEmptyStrings(payload.holdLabels) }
       : {}),
   });
+  for (const [workItemId, reason] of Object.entries(allocation.skipped)) {
+    process.stderr.write(`Skipping work item #${workItemId}: ${reason}.\n`);
+  }
   const first = allocation.allocations[0];
   const occupiedCount = allocation.finalOccupiedSlotIds.size;
   const saturated = occupiedCount >= maxOpenWorkPullRequests;
@@ -144,6 +150,7 @@ function handleResolvePrTemplate(ctx: CommandExecutionContext): CommandResult {
   const markdown = rawTemplate
     ? rawTemplate
     : resolvePrTemplateMarkdown(undefined, {
+        noIssueReason: "no issue named yet.",
         summaryLines: [String(payload.summary ?? "Summary pending")],
         fixLines: ["Change details pending"],
         verificationLines: ["Checks pending"],
@@ -170,39 +177,65 @@ function mergeVerificationNote(raw: string, note: string): string {
   return `${raw}\n\n## Verification\n- ${note}`;
 }
 
+const NO_ISSUE_REASON = "work run without a selected issue.";
+
+function issueNumber(payload: Readonly<Record<string, unknown>>): string {
+  return String(payload.issueNumber ?? "")
+    .replace(/^#/, "")
+    .trim();
+}
+
 function composePrBody(payload: Readonly<Record<string, unknown>>, summary: string): string {
-  const { issueNumber } = payload;
-  const hasIssue = issueNumber !== undefined && issueNumber !== null;
-  return resolvePrTemplateMarkdown(undefined, {
+  const body = resolvePrTemplateMarkdown(undefined, {
+    noIssueReason: NO_ISSUE_REASON,
+    closingRefs: issueNumber(payload) === "" ? [] : [`#${issueNumber(payload)}`],
     summaryLines: [summary],
     fixLines: toNonEmptyStrings(payload.fixLines),
-    verificationLines: [String(payload.verificationNote ?? "Verified in CI prior to merge")],
-    ...(hasIssue ? { closingRefs: [`#${String(issueNumber).replace(/^#/, "")}`] } : {}),
+    verificationLines: toNonEmptyStrings([payload.verificationNote]),
+    maxLines: Number.POSITIVE_INFINITY,
   });
+  return boundPrBody(body);
 }
 
 function completePrBody(payload: Readonly<Record<string, unknown>>, written: string): string {
-  const issue = String(payload.issueNumber ?? "")
-    .replace(/^#/, "")
-    .trim();
+  const note = readTrimmedString(payload.verificationNote);
+  const isNoted = note === "" || written.includes(note);
+  return normalizePrBody(isNoted ? written : mergeVerificationNote(written, note));
+}
+
+function linkIssue(
+  payload: Readonly<Record<string, unknown>>,
+  written: string,
+  body: string,
+): string {
+  const issue = issueNumber(payload);
   const lacksIssue =
     issue !== "" &&
     !containsNegatedClosingKeyword(written) &&
-    extractClosingIssueNumbers(written).length === 0;
-  const body = lacksIssue ? `${written}\n\nCloses #${issue}` : written;
-  const note = readTrimmedString(payload.verificationNote);
-  return note === "" || body.includes(note) ? body : mergeVerificationNote(body, note);
+    [written || body, body].some((text) => extractClosingIssueNumbers(text).length === 0);
+  return withoutContradictingNoIssueLine(
+    lacksIssue ? boundPrBody(`Closes #${issue}\n\n${body}`.trim()) : body,
+  );
 }
 
 function handleNormalizePrBody(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const written = String(payload.body ?? "").trim();
   const summary = readTrimmedString(payload.summary);
-  const body = normalizePrBody(
+  // Invariant: a composed body is not sanitized again, which would let its summary close an issue.
+  const text =
     written === "" && summary !== ""
       ? composePrBody(payload, summary)
-      : completePrBody(payload, written),
-  );
+      : completePrBody(payload, written);
+  const issue = issueNumber(payload);
+  const body = completePrContract(linkIssue(payload, written, text), {
+    linkageLine: issue === "" ? `No related issue: ${NO_ISSUE_REASON}` : `Refs: #${issue}`,
+    lines: {
+      Summary: [summary],
+      Fix: toNonEmptyStrings(payload.fixLines),
+      Verification: toNonEmptyStrings([payload.verificationNote]),
+    },
+  });
   writeRequestedOutputFile(payload, body);
   return {
     outputs: { "result-json": JSON.stringify({ body }), "pr-body": body },

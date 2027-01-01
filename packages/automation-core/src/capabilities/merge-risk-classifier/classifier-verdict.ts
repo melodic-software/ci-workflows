@@ -1,5 +1,6 @@
 import {
   isPlainObject,
+  type LimitRefusal,
   type SemanticClassifierMode,
   type SemanticClassifierOutcome,
   type SemanticClassifierVerdictRecord,
@@ -31,6 +32,7 @@ export interface EvaluateSemanticClassifierGateParams {
   readonly confidenceThreshold?: number | undefined;
   readonly policySelfEdit?: boolean | undefined;
   readonly breakGlassEligible?: boolean | undefined;
+  readonly refusal?: LimitRefusal | undefined;
 }
 
 function failValidation(reason: string): SemanticClassifierValidationResult {
@@ -111,6 +113,21 @@ export function validateSemanticClassifierOutput(
   });
 }
 
+/** A repository cannot switch the check off for a change of the review rules. */
+export function resolveModeForChange(
+  mode: SemanticClassifierMode,
+  policySelfEdit: boolean,
+): SemanticClassifierMode {
+  return policySelfEdit ? "enforcing" : mode;
+}
+
+const usualThreshold = 0.7;
+
+function resolveThreshold(configured = usualThreshold, policySelfEdit: boolean): number {
+  const lowestAllowed = policySelfEdit ? usualThreshold : 0;
+  return Math.max(configured, lowestAllowed);
+}
+
 function holdStatusForMode(mode: SemanticClassifierMode): "hold" | "advisory-hold" {
   return mode === "enforcing" ? "hold" : "advisory-hold";
 }
@@ -123,24 +140,13 @@ function evaluateValidatedVerdict(params: {
   readonly breakGlassEligible: boolean;
 }): SemanticClassifierOutcome {
   const { mode, verdict, threshold, policySelfEdit, breakGlassEligible } = params;
-  if (policySelfEdit) {
-    return Object.freeze({
-      mode,
-      status: holdStatusForMode(mode),
-      humanReviewRequired: true,
-      axis: verdict.axis === "none" ? "security-critical" : verdict.axis,
-      confidence: 1,
-      scopeDeltaChanged: true,
-      policySelfEdit: true,
-      breakGlassApplied: false,
-      reason: `policySelfEdit: a session that did not write it merges it by hand (${verdict.rationale})`,
-    });
-  }
+  const breakGlassApplied = !policySelfEdit && breakGlassEligible && verdict.breakGlassApproved;
+  const isSure = verdict.confidence >= threshold;
+  const isInDoubt =
+    policySelfEdit && !verdict.humanReviewRequired && (!isSure || verdict.axis !== "none");
+  const asksPerson = isInDoubt || (verdict.humanReviewRequired && (policySelfEdit || isSure));
 
-  const breakGlassApplied = breakGlassEligible && verdict.breakGlassApproved;
-  const meetsThreshold = verdict.humanReviewRequired && verdict.confidence >= threshold;
-
-  if (meetsThreshold && !breakGlassApplied) {
+  if (asksPerson && !breakGlassApplied) {
     return Object.freeze({
       mode,
       status: holdStatusForMode(mode),
@@ -148,9 +154,9 @@ function evaluateValidatedVerdict(params: {
       axis: verdict.axis,
       confidence: verdict.confidence,
       scopeDeltaChanged: verdict.scopeDeltaChanged,
-      policySelfEdit: false,
+      policySelfEdit,
       breakGlassApplied: false,
-      reason: `semantic classifier flagged ${verdict.axis} (confidence=${verdict.confidence.toFixed(2)}): ${verdict.rationale}`,
+      reason: `semantic classifier ${isInDoubt ? "is not sure about a changed review rule:" : "flagged"} ${verdict.axis} (confidence=${verdict.confidence.toFixed(2)}): ${verdict.rationale}`,
     });
   }
 
@@ -165,7 +171,7 @@ function evaluateValidatedVerdict(params: {
     axis: verdict.axis,
     confidence: verdict.confidence,
     scopeDeltaChanged: verdict.scopeDeltaChanged,
-    policySelfEdit: false,
+    policySelfEdit,
     breakGlassApplied,
     reason,
   });
@@ -174,21 +180,37 @@ function evaluateValidatedVerdict(params: {
 export function evaluateSemanticClassifierGate(
   params: EvaluateSemanticClassifierGateParams,
 ): SemanticClassifierOutcome {
-  const threshold = params.confidenceThreshold ?? 0.7;
   const policySelfEdit = Boolean(params.policySelfEdit);
+  const threshold = resolveThreshold(params.confidenceThreshold, policySelfEdit);
   const breakGlassEligible = Boolean(params.breakGlassEligible);
+  const mode = resolveModeForChange(params.mode, policySelfEdit);
 
-  if (params.mode === "off") {
+  if (mode === "off") {
     return Object.freeze({
       mode: "off",
       status: "skip",
-      humanReviewRequired: policySelfEdit,
-      axis: policySelfEdit ? "security-critical" : "none",
-      confidence: policySelfEdit ? 1 : 0,
-      scopeDeltaChanged: policySelfEdit,
+      humanReviewRequired: false,
+      axis: "none",
+      confidence: 0,
+      scopeDeltaChanged: false,
       policySelfEdit,
       breakGlassApplied: false,
       reason: "semantic classifier mode is off",
+    });
+  }
+
+  if (params.refusal && !params.rawOutput && mode === "enforcing" && !policySelfEdit) {
+    return Object.freeze({
+      mode,
+      status: "waiting",
+      refusal: params.refusal,
+      humanReviewRequired: false,
+      axis: "none",
+      confidence: 0,
+      scopeDeltaChanged: false,
+      policySelfEdit,
+      breakGlassApplied: false,
+      reason: "semantic classifier waits: a usage or credit limit stopped it",
     });
   }
 
@@ -199,8 +221,8 @@ export function evaluateSemanticClassifierGate(
 
   if (!validation.ok) {
     return Object.freeze({
-      mode: params.mode,
-      status: holdStatusForMode(params.mode),
+      mode,
+      status: holdStatusForMode(mode),
       humanReviewRequired: true,
       axis: policySelfEdit ? "security-critical" : "none",
       confidence: 0,
@@ -212,7 +234,7 @@ export function evaluateSemanticClassifierGate(
   }
 
   return evaluateValidatedVerdict({
-    mode: params.mode,
+    mode,
     verdict: validation.verdict,
     threshold,
     policySelfEdit,

@@ -5,6 +5,7 @@ import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 
 import { HARNESS_PROBLEM_CATEGORIES } from "#shared/kernel/index.ts";
+import outputSchema from "#shared/telemetry/harness-problems.schema.json" with { type: "json" };
 
 import type { ResolvedMcpServerEntry } from "./mcp-config.ts";
 
@@ -68,18 +69,15 @@ const TOOL_DEFINITION = Object.freeze({
   inputSchema: {
     type: "object",
     additionalProperties: false,
-    required: ["summary"],
+    required: ["subject", "summary"],
     properties: {
-      category: {
-        type: "string",
-        enum: [...VALID_CATEGORIES],
-        description: "Closed category describing the harness problem.",
-      },
+      category: outputSchema.items.properties.category,
+      subject: outputSchema.items.properties.subject,
       tool: {
         type: "string",
         minLength: 1,
         maxLength: MAX_TRANSPORT_META,
-        description: "Optional tool or step name involved.",
+        description: "Optional tool or step that met the problem.",
       },
       silentFailure: {
         type: "boolean",
@@ -114,18 +112,19 @@ function buildMcpProblemEntry(
   stage: string,
 ): Record<string, unknown> | null {
   const rec = asRecord(args);
-  const { summary, tool } = rec;
+  const { summary, tool, subject } = rec;
   if (typeof summary !== "string" || summary.length > MAX_TRANSPORT_SUMMARY || !summary.trim()) {
     return null;
   }
-  if (tool !== undefined && (typeof tool !== "string" || tool.length > MAX_TRANSPORT_META)) {
-    return null;
-  }
+  const fitsTransport = (value: unknown) =>
+    value === undefined || (typeof value === "string" && value.length <= MAX_TRANSPORT_META);
+  if (!fitsTransport(tool) || !fitsTransport(subject)) return null;
   const rawCategory = stripControl(rec.category).toLowerCase();
   const category = VALID_CATEGORIES.has(rawCategory) ? rawCategory : "other";
   return {
     category,
     ...(tool ? { tool } : {}),
+    ...(subject ? { subject } : {}),
     ...(typeof rec.silentFailure === "boolean" ? { silentFailure: rec.silentFailure } : {}),
     summary,
     ...(runId && runId.length <= MAX_TRANSPORT_META ? { runId } : {}),
@@ -201,7 +200,7 @@ export function createHarnessProblemMcpHandler(config: {
       return {
         ok: false,
         message:
-          "Expected a non-empty summary and optional tool within the advertised length limits",
+          "Expected a non-empty summary, a subject and an optional tool within the advertised length limits",
       };
     }
     const writeErr = appendJsonlLineSafely(sinkFile, entry);
@@ -209,7 +208,14 @@ export function createHarnessProblemMcpHandler(config: {
       return { ok: false, message: writeErr };
     }
     writtenCount += 1;
-    return { ok: true, message: `Recorded harness problem (${writtenCount}/${MAX_ENTRIES}).` };
+    const ungrouped =
+      String(entry.subject ?? "").trim() === ""
+        ? " It names no subject, so it is not grouped with other reports: name the affected file, command, host or tool next time."
+        : "";
+    return {
+      ok: true,
+      message: `Recorded harness problem (${writtenCount}/${MAX_ENTRIES}).${ungrouped}`,
+    };
   }
 
   return (raw: unknown): Record<string, unknown> | null => {

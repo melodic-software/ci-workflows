@@ -1,9 +1,14 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+import { STATIC_ANALYSIS_TOOL_REGISTRY } from "#automation-core/types";
+
 import gitFixtures from "../../scripts/git-fixtures.cjs";
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
+import { needsAbility } from "../../scripts/test-abilities.cjs";
+import { resolveUvTool } from "./tools/pinned-tool.mjs";
+import { SKIPPED_FOLDERS } from "./tools/skipped-folders.mjs";
 import { TOOL_PINS } from "./tools/tool-adapters.mjs";
 
 const ANY_VERSION = "1.0.0";
@@ -15,6 +20,9 @@ export function writeFiles(dir, files) {
     fs.writeFileSync(abs, content, "utf8");
   }
 }
+
+export const writeStandards = (dir, files) =>
+  writeFiles(dir, { [SKIPPED_FOLDERS]: '["fixtures"]', ...files });
 
 const answerVersion = (script, answer) => {
   const [shebang, ...body] = script.split("\n");
@@ -29,6 +37,26 @@ export function writePinnedTool(bin, tool, script) {
   fs.writeFileSync(path.join(bin, binary), answerVersion(script, `${binary} ${version}`), {
     mode: 0o755,
   });
+}
+
+const toolOptions = new Map();
+
+function runsPinnedTool(pin) {
+  try {
+    const [command, ...args] = resolveUvTool(pin, process.env);
+    return spawnSync(command, [...args, "--version"]).status === 0;
+  } catch {
+    return false;
+  }
+}
+
+export function withTool(tool) {
+  if (!STATIC_ANALYSIS_TOOL_REGISTRY[tool].needsUv) return {};
+  if (!toolOptions.has(tool)) {
+    const pin = TOOL_PINS[tool];
+    toolOptions.set(tool, needsAbility(`run ${pin.binary} ${pin.version}`, runsPinnedTool(pin)));
+  }
+  return toolOptions.get(tool);
 }
 
 export function initFixtureRepo(files) {

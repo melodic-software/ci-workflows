@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime as dt
 import os
 import shutil
 import sys
@@ -36,12 +37,15 @@ class ChangedPathsTest(unittest.TestCase):
         ]
         return [(row, {}, edits)]
 
+    def context(self, policy: dict[str, Any]) -> prepare.PrepareContext:
+        return prepare.PrepareContext(policy, dt.datetime.now(dt.UTC), self.root)
+
     def test_a_clean_tree_has_no_changed_paths(self) -> None:
         self.assertEqual(prepare.changed_paths(), [])
 
     def test_every_file_name_is_captured_and_restored(self) -> None:
         bump: dict[str, Any] = {"name": "t"}
-        prepare.apply_bump(bump, self.ready(), self.root, {})
+        prepare.apply_bump(bump, self.ready(), self.context({}))
         self.assertEqual(sorted(bump["paths"]), sorted(NAMES))
         files = self.root / "bumps" / "t" / "files"
         self.assertEqual(
@@ -51,9 +55,12 @@ class ChangedPathsTest(unittest.TestCase):
         self.assertEqual(runtime.run(["git", "status", "--porcelain"]), "")
 
     def test_a_failed_hook_leaves_the_tree_clean(self) -> None:
-        failing = {"afterBump": [[sys.executable, "-c", "raise SystemExit(1)"]]}
+        failing = {
+            "afterBump": [[sys.executable, "-c", "raise SystemExit(1)"]],
+            "cooldownDays": {"patch": 1},
+        }
         with self.assertRaises(runtime.BumpError):
-            prepare.apply_bump({"name": "t"}, self.ready(), self.root, failing)
+            prepare.apply_bump({"name": "t"}, self.ready(), self.context(failing))
         self.assertEqual(runtime.run(["git", "status", "--porcelain"]), "")
 
 

@@ -52,7 +52,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node
-        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        if: ${{ !cancelled() }}
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: "true"

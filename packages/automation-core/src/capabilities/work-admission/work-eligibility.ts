@@ -1,5 +1,5 @@
 import { asWorkItemId, type WorkItemId } from "#shared/kernel/index.ts";
-import { hasIssueHoldLabel } from "#shared/work-tracking/index.ts";
+import { hasIssueHoldLabel, type SkipReasonCode } from "#shared/work-tracking/index.ts";
 
 import type {
   AdmissionCandidateInput,
@@ -100,7 +100,7 @@ export function resolveOpenSubIssuesCount(item: {
   return 0;
 }
 
-function hasAnyLabel(labels: readonly string[], wanted: readonly string[]): boolean {
+export function hasAnyLabel(labels: readonly string[], wanted: readonly string[]): boolean {
   if (wanted.length === 0) return false;
   const wantedSet = new Set(wanted.map((w) => w.trim().toLowerCase()));
   return labels.some((label) => wantedSet.has(label.trim().toLowerCase()));
@@ -159,7 +159,7 @@ function isCandidateReady(
 
 function reject(
   state: WorkAdmissionState,
-  reasonCode: AdmissionReasonCode,
+  reasonCode: SkipReasonCode,
   reason: string,
 ): WorkEligibilityDecision {
   return { eligible: false, state, reasonCode, reason };
@@ -295,17 +295,11 @@ function checkDependencyBlockers(
           const id = asWorkItemId(ref);
           return id !== candidate.workItemId && openIds.has(id);
         });
-  if (
-    (candidate.blockedByCount ?? 0) > 0 ||
-    unresolvedDeps ||
-    unresolvedBodyRefs ||
-    hasBlockedLabel(candidate.labels)
-  ) {
-    return reject(
-      "blocked-dependency",
-      "blocked-by-dependency",
-      "blocked by open dependency or blocked label",
-    );
+  if ((candidate.blockedByCount ?? 0) > 0 || unresolvedDeps || unresolvedBodyRefs) {
+    return reject("blocked-dependency", "blocked-by-dependency", "blocked by open dependency");
+  }
+  if (hasBlockedLabel(candidate.labels)) {
+    return reject("blocked-dependency", "blocked-label", "work item carries a blocked label");
   }
   return null;
 }

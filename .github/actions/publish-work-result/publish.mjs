@@ -2,38 +2,32 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
+import { harnessProblemTexts } from "#automation-core/telemetry";
+
 import { mergeHarnessProblems } from "../../scripts/automation-harness-problems.mjs";
+import { parkIssue, readBotCommentsOnOrder, removeBuildLabel } from "./park-issue.mjs";
 import { resolvePublishEnv } from "./publish-env.mjs";
 import { publishReadyWork } from "./ready-work.mjs";
+import { describeHarnessProblems, resolveHarnessStop } from "./report-harness-problems.mjs";
 import {
   buildCheckpointComment,
   buildFailureComment,
   buildIssueOutcomeComment,
+  buildLabelLeftComment,
   buildRunUrl,
   CHECKPOINT_COMMENT_MARKER,
-  HOLD_WORK_STATUS_OPTION,
+  HARNESS_PROBLEM_STATUS,
   INFRA_ESCALATED_COOLDOWN_MS,
   INFRA_ESCALATION_ATTEMPT_THRESHOLD,
   INFRA_FIRST_COOLDOWN_MS,
-  NEEDS_SPEC_WORK_STATUS_OPTION,
+  isBuildLabelLeft,
   normalizeFailureClass,
   normalizeWorkStatus,
   parseFailureMarkers,
   RATE_LIMIT_COOLDOWN_MS,
-  safeTransitionWorkStatus,
 } from "./work-status.mjs";
 
 export * from "./work-status.mjs";
-
-function escalationAction(transition, option) {
-  if (transition.updated) return `escalated-${option}`;
-  if (transition.reason === `already-${option}`) {
-    return `escalated-already-${option}`;
-  }
-  return transition.reason === "transition-error"
-    ? "escalated-work-status-error"
-    : "escalated-work-status-missing";
-}
 
 async function recordWorkFailure({
   issueClient,
@@ -44,16 +38,8 @@ async function recordWorkFailure({
   failureClass,
   nowMs,
 }) {
-  const { isTrustedAutomationBotComment, listIssueComments } = await import(
-    "#automation-core/code-hosting"
-  );
-  const comments = await listIssueComments({
-    github: issueClient,
-    repo: context.repo,
-    issueNumber,
-  });
   const priorMarkers = parseFailureMarkers(
-    comments.filter((c) => isTrustedAutomationBotComment(c)).map((c) => c.body || ""),
+    await readBotCommentsOnOrder({ github: issueClient, context, core, issueNumber }),
   );
   const nonRateLimitMarkers = priorMarkers.filter((m) => m.failureClass !== "rate-limit");
   const priorAttempts = nonRateLimitMarkers.reduce(
@@ -67,8 +53,7 @@ async function recordWorkFailure({
   let summary = "";
   let issueAction = "recorded-failure-cooldown";
   let nextAfter = "";
-  let targetWorkStatus = "";
-  let transition = null;
+  let needsPerson = false;
 
   if (failureClass === "max-turns") {
     const canResumeCheckpoint =
@@ -80,17 +65,10 @@ async function recordWorkFailure({
       summary = `Work implementation hit maxTurns with a saved WIP checkpoint (attempt ${attempt}); retrying from checkpoint after ${nextAfter}.`;
       issueAction = "recorded-checkpoint-continuation";
     } else {
-      targetWorkStatus = NEEDS_SPEC_WORK_STATUS_OPTION;
-      transition = await safeTransitionWorkStatus({
-        github: issueClient,
-        context,
-        core,
-        issueNumber,
-        targetOptionName: targetWorkStatus,
-      });
+      needsPerson = true;
       status = "needs-spec";
       summary = `Work implementation exhausted maxTurns budget (attempt ${attempt}); audit turn cap or split issue into smaller work items.`;
-      issueAction = escalationAction(transition, targetWorkStatus);
+      issueAction = "escalated";
     }
   } else if (failureClass === "rate-limit") {
     nextAfter = new Date(nowMs + RATE_LIMIT_COOLDOWN_MS).toISOString();
@@ -102,22 +80,23 @@ async function recordWorkFailure({
     const cooldownMs = escalates ? INFRA_ESCALATED_COOLDOWN_MS : INFRA_FIRST_COOLDOWN_MS;
     nextAfter = new Date(nowMs + cooldownMs).toISOString();
     if (escalates) {
-      targetWorkStatus = HOLD_WORK_STATUS_OPTION;
-      transition = await safeTransitionWorkStatus({
-        github: issueClient,
-        context,
-        core,
-        issueNumber,
-        targetOptionName: targetWorkStatus,
-      });
+      needsPerson = true;
       status = "needs-human";
-      summary = `Work implementation failed (${failureClass}, attempt ${attempt}); escalated to ${HOLD_WORK_STATUS_OPTION}.`;
-      issueAction = escalationAction(transition, targetWorkStatus);
+      summary = `Work implementation failed (${failureClass}, attempt ${attempt}); a person is needed.`;
+      issueAction = "escalated";
     } else {
       summary = `Work implementation failed (${failureClass}, attempt ${attempt}); cooling down until ${nextAfter}.`;
     }
   }
 
+  const stop = await parkIssue({
+    github: issueClient,
+    context,
+    core,
+    env,
+    issueNumber,
+    needsPerson,
+  });
   const { sanitizeInlineText } = await import("#automation-core");
   const body = buildFailureComment({
     failureClass,
@@ -125,8 +104,8 @@ async function recordWorkFailure({
     nextAfter,
     slotId: env.SLOT_ID,
     runUrl,
-    targetWorkStatus,
-    workStatusTransition: transition,
+    needsPerson,
+    stop,
     rejectedReason: sanitizeInlineText(env.PUSH_REJECTED_REASON || ""),
   });
   await issueClient.rest.issues.createComment({ ...context.repo, issue_number: issueNumber, body });
@@ -140,6 +119,7 @@ async function upsertCheckpointComment({ issueClient, context, issueNumber, env,
     branch: env.BRANCH || "",
     patchArtifact: env.PATCH_ARTIFACT || "",
     failureClass,
+    repository: `${context.repo.owner}/${context.repo.repo}`,
     runId: context?.runId || "",
     runUrl: buildRunUrl(context),
     pushed: env.PUSHED === "true",
@@ -164,6 +144,7 @@ async function applyIssueOutcome({
   status,
   summary,
   issueAction,
+  stoppingProblems,
 }) {
   const escalationReason = String(data.escalation_reason || "").trim();
   const verificationCommands = Array.isArray(data.verification_commands)
@@ -191,20 +172,27 @@ async function applyIssueOutcome({
       state: "closed",
       state_reason: "completed",
     });
+    await removeBuildLabel({ github: issueClient, context, core, issueNumber });
     issueAction = "closed-already-fixed";
-  } else if (
-    status !== "ready" &&
-    status !== "already-fixed" &&
-    status !== "skipped" &&
-    issueNumber !== null
-  ) {
-    const transition = await safeTransitionWorkStatus({
+  } else if (status === "ready" && issueNumber !== null) {
+    await removeBuildLabel({ github: issueClient, context, core, issueNumber });
+  } else if (status !== "skipped" && issueNumber !== null) {
+    const stop = await parkIssue({
       github: issueClient,
       context,
       core,
+      env,
       issueNumber,
-      targetOptionName: HOLD_WORK_STATUS_OPTION,
+      needsPerson: status !== HARNESS_PROBLEM_STATUS,
+      isFinal: true,
     });
+    if (isBuildLabelLeft(stop)) {
+      await issueClient.rest.issues.createComment({
+        ...context.repo,
+        issue_number: issueNumber,
+        body: buildLabelLeftComment({ status, stop }),
+      });
+    }
     const body = buildIssueOutcomeComment({
       status,
       slotId: env.SLOT_ID,
@@ -212,14 +200,15 @@ async function applyIssueOutcome({
       escalationReason,
       verificationCommands,
       runUrl,
-      workStatusTransition: transition,
+      stop,
+      problemLines: describeHarnessProblems(stoppingProblems),
     });
     await issueClient.rest.issues.createComment({
       ...context.repo,
       issue_number: issueNumber,
       body,
     });
-    issueAction = escalationAction(transition, HOLD_WORK_STATUS_OPTION);
+    issueAction = status === HARNESS_PROBLEM_STATUS ? "reported-harness-problem" : "escalated";
   }
 
   return issueAction;
@@ -268,6 +257,7 @@ function readPublishState(env) {
 
 async function publishFailure({
   pushWorkFailed,
+  resolveOutcome,
   isCheckpoint,
   env,
   issueClient,
@@ -277,7 +267,7 @@ async function publishFailure({
   now,
 }) {
   const failureClass =
-    pushWorkFailed && !isCheckpoint
+    pushWorkFailed && !isCheckpoint && resolveOutcome !== "failure"
       ? "push-work"
       : normalizeFailureClass(env.RESOLVE_FAILURE_CLASS);
   const recorded = await recordWorkFailure({
@@ -318,11 +308,7 @@ export async function publishWork({
   if (hasArtifact && !pushWorkFailed && !isCheckpoint && resolveOutcome !== "failure") {
     const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
     status = normalizeWorkStatus(data.status);
-    if (Array.isArray(data.harness_problems)) {
-      harnessProblems = data.harness_problems.filter(
-        (p) => typeof p === "string" && p.trim() !== "",
-      );
-    }
+    harnessProblems = harnessProblemTexts(data.harness_problems);
     summary = String(data.summary || "").trim();
     if (status === "ready") {
       ({ status, prNumber, summary, issueAction } = await publishReadyWork({
@@ -333,6 +319,15 @@ export async function publishWork({
         rawSummary: summary,
       }));
     }
+    const harnessStop = await resolveHarnessStop({
+      status,
+      data,
+      github: issueClient,
+      context,
+      core,
+      issueNumber,
+    });
+    status = harnessStop.status;
     issueAction = await applyIssueOutcome({
       issueClient,
       context,
@@ -343,10 +338,12 @@ export async function publishWork({
       status,
       summary,
       issueAction,
+      stoppingProblems: harnessStop.problems,
     });
   } else if (issueNumber !== null && (pushWorkFailed || resolveOutcome !== "skipped")) {
     const recorded = await publishFailure({
       pushWorkFailed,
+      resolveOutcome,
       isCheckpoint,
       env,
       issueClient,

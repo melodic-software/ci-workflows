@@ -2,20 +2,19 @@ name: Check Contract
 description: >-
   One step carrying the whole pull-request contract: fail-closed cross-repo
   fork-PR guard, Conventional Commits title, do-not-merge label, issue linkage,
-  and hold label. The fork guard, title, and label checks gate (and
+  and hold label. Each of them fails the step (and
   on `merge_group`, title and label checks evaluate every queued pull request at
-  or ahead of the queued PR in one GraphQL request); the linkage check is
-  advisory by default (a marker comment) so a body edit never
-  re-runs the file-lint jobs.
+  or ahead of the queued PR in one GraphQL request). A linkage miss also gets a
+  marker comment, and only that under `linkage-mode: advisory`.
 
 inputs:
   token:
     description: >-
       Token used for every API read and write. Needs `pull-requests: write` on
-      the calling job to post the advisory comment and remove an old label;
+      the calling job to post the linkage comment and remove an old label;
       with a read-only token the writes degrade to `::notice::` and the exit
       code is unchanged. Must be
-      `GITHUB_TOKEN` or a GitHub App token: the advisory comment is upserted by
+      `GITHUB_TOKEN` or a GitHub App token: the linkage comment is upserted by
       finding a previous comment whose author is a `Bot`, so a classic PAT posts
       a new comment on every failing run instead of editing its own.
     default: ${{ github.token }}
@@ -68,7 +67,7 @@ inputs:
       the `Revert "..."` title GitHub writes always passes), `require-scope`
       (`true`/`false`; it applies to a list of types, not to another pattern),
       `do-not-merge-label` (default `do-not-merge`), `hold-label` (default
-      `needs-human`), `linkage-mode` (`advisory`, `enforce` or `off`), `issue-ref-pattern` (POSIX ERE),
+      `needs-human`), `linkage-mode` (`enforce`, the default, `advisory` or `off`),
       and `rate-limit-wait-seconds` (`0`-`3600`, default `60`). Also accepts
       `exempt-authors`, `enforce-hold-label`, `allow-forks`, `repository`, and
       `pr-number`. Without `types`, the title rule is
@@ -111,7 +110,8 @@ outputs:
   unreadable:
     description: >-
       `true` when the check failed because the pull request or its merge queue
-      could not be read; otherwise empty.
+      could not be read, or because `gh-preflight` could not check the body
+      under `linkage-mode: enforce`; otherwise empty.
     value: ${{ steps.contract.outputs.unreadable }}
 
 runs:

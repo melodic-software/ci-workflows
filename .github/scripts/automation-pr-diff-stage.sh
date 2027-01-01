@@ -12,8 +12,9 @@ set -euo pipefail
 : "${PATCH_FILE:=${RUNNER_TEMP:-}/pr-full.patch}"
 : "${SELECT_PAYLOAD:=${RUNNER_TEMP:-}/select-paths-payload.json}"
 : "${PATHS_FILE:=${RUNNER_TEMP:-}/paths-to-fetch.nul}"
+: "${RENAMES_FILE:=${RUNNER_TEMP:-}/edited-renames.nul}"
 : "${GITHUB_OUTPUT:?}"
-export META_FILE RAW_FILE NUMSTAT_FILE PATCH_FILE SELECT_PAYLOAD PATHS_FILE
+export META_FILE RAW_FILE NUMSTAT_FILE PATCH_FILE SELECT_PAYLOAD PATHS_FILE RENAMES_FILE
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 basic="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
@@ -27,18 +28,31 @@ if [[ ! "$base_sha" =~ ^[0-9a-f]{40}$ ]]; then
   base_sha="$CHECKED_OUT_SHA"
 fi
 
+ask_merge_base=(gh api "repos/$REPO/compare/$base_sha...$HEAD_SHA" --jq .merge_base_commit.sha)
+fetch_commits=(git fetch --quiet --no-tags --depth=1 --filter=blob:none origin)
+
 fetch_refs=("$HEAD_SHA")
 default_branch_prefetched="false"
 if [[ -n "${DEFAULT_BRANCH:-}" && "$DEFAULT_BRANCH" != -* ]] && git check-ref-format "refs/heads/$DEFAULT_BRANCH" >/dev/null 2>&1; then
   fetch_refs+=("+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH")
   default_branch_prefetched="true"
 fi
-if ! git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "${fetch_refs[@]}"; then
+
+asked="false"
+answer=""
+if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
+  asked="true"
+  answer="$("${ask_merge_base[@]}" 2>/dev/null || true)"
+fi
+joined="false"
+if [[ "$answer" =~ ^[0-9a-f]{40}$ ]] && "${fetch_commits[@]}" "${fetch_refs[@]}" "$answer"; then
+  joined="true"
+elif ! "${fetch_commits[@]}" "${fetch_refs[@]}"; then
   default_branch_prefetched="false"
-  git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$HEAD_SHA"
+  "${fetch_commits[@]}" "$HEAD_SHA"
 fi
 if ! git cat-file -e "$base_sha^{commit}" 2>/dev/null; then
-  git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$base_sha"
+  "${fetch_commits[@]}" "$base_sha"
 fi
 
 merge_base="$(git merge-base "$base_sha" "$HEAD_SHA" 2>/dev/null || true)"
@@ -47,9 +61,10 @@ if [[ -z "$merge_base" ]]; then
   merge_base="$(git merge-base "$base_sha" "$HEAD_SHA" 2>/dev/null || true)"
 fi
 if [[ -z "$merge_base" ]]; then
-  merge_base="$(gh api "repos/$REPO/compare/$base_sha...$HEAD_SHA" --jq .merge_base_commit.sha 2>/dev/null || true)"
-  if [[ "$merge_base" =~ ^[0-9a-f]{40}$ ]]; then
-    git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$merge_base"
+  [[ "$asked" == "true" ]] || answer="$("${ask_merge_base[@]}" 2>/dev/null || true)"
+  merge_base="$answer"
+  if [[ "$merge_base" =~ ^[0-9a-f]{40}$ && "$joined" == "false" ]]; then
+    "${fetch_commits[@]}" "$merge_base"
   fi
 fi
 if [[ ! "$merge_base" =~ ^[0-9a-f]{40}$ ]]; then

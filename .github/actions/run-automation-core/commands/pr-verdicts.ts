@@ -66,9 +66,6 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
     ...(Array.isArray(payload.escalateOn) ? { escalateOn: toStrings(payload.escalateOn) } : {}),
   });
   const skipDecision = shouldSkipSpecVerify({
-    files,
-    ...(Array.isArray(payload.skipPaths) ? { skipPaths: toStrings(payload.skipPaths) } : {}),
-    filesTruncated: Boolean(payload.filesTruncated),
     ...(typeof payload.hasLinkedIssueCriteria === "boolean"
       ? { hasLinkedIssueCriteria: payload.hasLinkedIssueCriteria }
       : {}),
@@ -336,11 +333,17 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     reduced,
     plan: incrementalPlan,
   });
-  publishReviewState(payload, reduced, state, heldReview?.state, incrementalPlan);
+  const { releaseOffered } = publishReviewState(
+    payload,
+    reduced,
+    state,
+    heldReview?.state,
+    incrementalPlan,
+  );
   const hasUnseenFileLines = buildUnseenFileLines(partitionSummary).length > 0;
 
   return {
-    outputs: { "result-json": JSON.stringify({ ...reduced, hasUnseenFileLines }) },
+    outputs: { "result-json": JSON.stringify({ ...reduced, hasUnseenFileLines, releaseOffered }) },
     summaryMarkdown: "",
   };
 }

@@ -28,7 +28,7 @@ test("extractTouchedDirectories resolves unique sorted ancestor directories and 
   );
 });
 
-test("detectPolicySelfEdit fails closed on review policy and CODEOWNERS modifications", () => {
+test("detectPolicySelfEdit names every changed file of the review rules", () => {
   const clean = detectPolicySelfEdit(["src/index.ts", "docs/guide.md"]);
   assert.equal(clean.policySelfEdit, false);
   assert.deepEqual(clean.matchedPaths, []);
@@ -58,10 +58,15 @@ test("detectPolicySelfEdit covers every review prompt override", () => {
   }
 });
 
-test("detectPolicySelfEdit covers the file that chooses the organization standards", () => {
-  const selfEdit = detectPolicySelfEdit(["docs/conventions/source-control.yaml"]);
-  assert.equal(selfEdit.policySelfEdit, true);
-  assert.deepEqual(selfEdit.matchedPaths, ["docs/conventions/source-control.yaml"]);
+test("detectPolicySelfEdit covers the choice of the standards and the rules on who may merge", () => {
+  for (const file of [
+    "docs/conventions/source-control.yaml",
+    "standards/process/autonomy-boundaries.md",
+  ]) {
+    const selfEdit = detectPolicySelfEdit([file]);
+    assert.equal(selfEdit.policySelfEdit, true, file);
+    assert.deepEqual(selfEdit.matchedPaths, [file]);
+  }
 });
 
 test("evaluateBreakGlassEligibility blocks self-edits and grants trusted red-main reverts", () => {
@@ -149,7 +154,14 @@ test("mergePolicyCascade composes org -> repo (with owner-threat-model fallback)
   assert.equal(repoPreferred.breakGlassEligible, false);
   assert.match(repoPreferred.markdown, /Canonical 4-Axis Repo Policy/u);
   assert.doesNotMatch(repoPreferred.markdown, /Legacy Owner Threat Model/u);
-  assert.match(repoPreferred.markdown, /FAIL-CLOSED POLICY SELF-EDIT/u);
+  const note = repoPreferred.markdown
+    .split("\n")
+    .find((line) => line.startsWith("> **CHANGES REVIEW RULES:**"));
+  assert.match(
+    note ?? "",
+    /docs\/review\/policy\.md\. The rules below come from the default branch/u,
+  );
+  assert.doesNotMatch(note ?? "", /session/u);
 });
 
 test("mergePolicyCascade names the source of the organization defaults and of all other files", () => {

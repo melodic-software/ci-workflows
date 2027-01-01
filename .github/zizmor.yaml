@@ -1,9 +1,4 @@
 rules:
-  dangerous-triggers:
-    ignore:
-      # outside-limit: only workflow_run can start this after a check of a pull request has failed: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run
-      # Forks are refused before a job checks out their code: https://github.com/melodic-software/standards/blob/main/components/zizmor/README.md
-      - on-pull-request-unblock.yml
   github-app:
     ignore:
       # outside-limit: the attestation compares every repository of the installation, and GitHub lists only those that the token can reach: https://docs.github.com/en/rest/apps/installations#list-repositories-accessible-to-the-app-installation

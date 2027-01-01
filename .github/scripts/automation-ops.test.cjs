@@ -221,6 +221,54 @@ test("pr-plan-stages computes policySelfEdit from RUNNER_TEMP/pr-raw.tsv and fai
   assert.equal(classifier.policySelfEdit, true);
   assert.equal(classifier.run, true);
 
+  const planned = (config, more = {}) => {
+    const file = path.join(tmpDir, "switched.out");
+    fs.writeFileSync(file, "", "utf8");
+    stageWorkflowPayload("pr-plan-stages", {
+      ...PLAN_ALL_STAGES,
+      CLASSIFIER_STAGE_CONFIG: JSON.stringify(config),
+      RUNNER_TEMP: tmpDir,
+      GITHUB_OUTPUT: file,
+      MERGE_EN: "true",
+      EVENT_NAME: "workflow_dispatch",
+      ...more,
+    });
+    const text = fs.readFileSync(file, "utf8");
+    const { run, mode } = JSON.parse(/^semantic-classifier-json=(.*)$/mu.exec(text)[1]);
+    const merges = /^run-auto-merge=(.*)$/mu.exec(text)[1] === "true";
+    const mayArm = /^merge-enabled=(.*)$/mu.exec(text)[1] === "true";
+    return { run, mode, merges, mayArm };
+  };
+  for (const config of [{}, { enabled: false, mode: "off" }, { enabled: true, mode: "advisory" }]) {
+    assert.deepEqual(planned(config), {
+      run: true,
+      mode: "enforcing",
+      merges: true,
+      mayArm: false,
+    });
+    assert.equal(planned(config, { ALL_AI_DISABLED: "true" }).run, false);
+  }
+  fs.writeFileSync(
+    path.join(tmpDir, "pr-raw.tsv"),
+    ":100644 100644 aaaa bbbb M\0src/a.ts\0",
+    "utf8",
+  );
+  assert.equal(planned({ enabled: false, mode: "off" }).run, false);
+  assert.deepEqual(planned({ enabled: true, mode: "advisory" }), {
+    run: true,
+    mode: "advisory",
+    merges: true,
+    mayArm: true,
+  });
+  assert.equal(planned({}, { MERGE_EN: "false" }).mayArm, false);
+  assert.equal(planned({}, { STAGE: "code-review" }).merges, false);
+  const mergesAfter = (EVENT_NAME, DEPENDABOT_TIER = "not-dependabot") =>
+    planned({}, { EVENT_NAME, DEPENDABOT_TIER }).merges;
+  assert.equal(mergesAfter("workflow_run"), true);
+  assert.equal(mergesAfter("workflow_run", "review"), false);
+  assert.equal(mergesAfter("pull_request"), false);
+  assert.equal(mergesAfter("workflow_dispatch", "review"), true);
+
   const missingDir = makeTemporaryDirectory("plan-stages-missing-raw-");
   assert.throws(
     () =>
@@ -542,14 +590,14 @@ test("partitioned-leg-ops honors stageFlags provider and single-partition fallba
     stageFlags: "primary=true;metered=false;partitions=1;provider=claude-code",
   });
   assert.equal(claudeCodeFail.run, true);
-  assert.equal(claudeCodeFail.fallbackReason, "limit-stop");
+  assert.equal(claudeCodeFail.fallbackReason, "");
 
   const claudeSuccess = planAfter({ priorResult: "success", priorHandoff: "false" });
   assert.equal(claudeSuccess.run, false);
 
   const claudeFail = planAfter({});
   assert.equal(claudeFail.run, true);
-  assert.equal(claudeFail.fallbackReason, "limit-stop");
+  assert.equal(claudeFail.fallbackReason, "");
 
   const turnCap = planAfter({ stage: "work-implementation", priorFailureClass: "max-turns" });
   assert.equal(turnCap.run, false);

@@ -106,13 +106,47 @@ test("a releasable hold names the commit and the label that releases it", () => 
   assert.equal(render({}), "");
 });
 
+test("a hold with an approval environment names the waiting request instead of the label", async () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "verdict-approval-"));
+  const commentOutFile = path.join(tmp, "comment.md");
+  const render = (verdicts: Partial<ReducedPipelineVerdicts>, approvalEnvironment?: string) => {
+    const isOffered = renderVerdictCommentIfRequested(
+      { commentOutFile, repository: "acme/app", runId: 7, approvalEnvironment },
+      { ...BASE_REDUCED, pipelineOutcome: "hold", mergeRiskHold: true, ...verdicts },
+      "a".repeat(40),
+    );
+    return { isOffered, comment: readFileSync(commentOutFile, "utf8") };
+  };
+  try {
+    const gated = render({}, "merge-approval");
+    assert.ok(gated.isOffered);
+    assert.match(
+      gated.comment,
+      /approves the waiting \[`merge-approval` request\]\(\S+\/acme\/app\/actions\/runs\/7\)/u,
+    );
+    assert.doesNotMatch(gated.comment, /label/u);
+    const reasoned = render({ holdReasons: ["loosens a rule"] }, "merge-approval");
+    assert.match(
+      reasoned.comment,
+      /<details open>\n<summary>Details<\/summary>\n\n- Hold: loosens a rule\n/u,
+    );
+    const labeled = render({});
+    assert.ok(labeled.isOffered);
+    assert.match(labeled.comment, /removes the `needs-human` label/u);
+    const refused = render({ releaseBlocked: true }, "merge-approval");
+    assert.ok(!refused.isOffered);
+    assert.doesNotMatch(refused.comment, /approves/u);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("a hold for a file that no reviewer was shown says how to release it unless a reviewer asks for a person", () => {
   const render = (verdicts: Partial<ReducedPipelineVerdicts>) =>
     buildHoldReleaseLines(
       { ...BASE_REDUCED, pipelineOutcome: "hold", mergeRiskHold: true, ...verdicts },
       "a".repeat(40),
-      undefined,
-      true,
+      { coverageBlocked: true },
     ).join("\n");
   assert.match(render({}), /Split the change.*\n.*To release commit `a{7}`/u);
   assert.doesNotMatch(render({ codeVerdict: "escalate" }), /To release/u);
@@ -308,12 +342,13 @@ test("the verdict names each file that no reviewer was shown in full", () => {
     readFileSync(file, "utf8").match(
       /- Not shown to a reviewer in full: vendor\/lib\d+\.js \(generated and media files are left out\)/gu,
     )?.length ?? 0;
-  const render = (unseen_files: unknown, output: Readonly<Record<string, string>>): void =>
+  const render = (unseen_files: unknown, output: Readonly<Record<string, string>>): void => {
     renderVerdictCommentIfRequested(
       { commentOutFile, ...output, partitionSummary: { unseen_files } },
       BASE_REDUCED,
       "",
     );
+  };
   try {
     render(unseenFiles, { artifactOutFile });
     assert.equal(namedIn(commentOutFile), 10);

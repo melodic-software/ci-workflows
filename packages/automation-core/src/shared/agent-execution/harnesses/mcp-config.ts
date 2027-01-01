@@ -9,7 +9,22 @@ export interface ResolvedMcpServerEntry {
   readonly command?: string | undefined;
   readonly args?: readonly string[] | undefined;
   readonly url?: string | undefined;
+  readonly headers?: Readonly<Record<string, string>> | undefined;
   readonly env: Readonly<Record<string, string>>;
+}
+
+function requireSecret(
+  refName: string,
+  mcpSecrets: Readonly<Record<string, string>> | undefined,
+): string {
+  const val = mcpSecrets?.[refName];
+  if (val === undefined || val === "") {
+    throw new SecurityGuardError(
+      "MCP_SECRET_MISSING",
+      `MCP server references missing secret "${refName}"`,
+    );
+  }
+  return val;
 }
 
 function resolveServerEnv(
@@ -21,16 +36,39 @@ function resolveServerEnv(
   }
   const resolved: Record<string, string> = {};
   for (const refName of refs) {
-    const val = mcpSecrets?.[refName];
-    if (val === undefined || val === "") {
-      throw new SecurityGuardError(
-        "MCP_SECRET_MISSING",
-        `MCP server references missing secret "${refName}"`,
-      );
-    }
-    resolved[refName] = val;
+    resolved[refName] = requireSecret(refName, mcpSecrets);
   }
   return Object.freeze(resolved);
+}
+
+function requireHeaderSecret(
+  refName: string,
+  declaredSecrets: Readonly<Record<string, string>>,
+): string {
+  const val = requireSecret(refName, declaredSecrets);
+  if (/^\s|[\r\n]|\s$/u.test(val)) {
+    throw new SecurityGuardError(
+      "MCP_SECRET_MALFORMED",
+      `secret "${refName}" cannot go into an MCP server header: it has a line break, or a space at its start or end`,
+    );
+  }
+  return val;
+}
+
+function resolveHeaders(
+  headers: Readonly<Record<string, string>>,
+  declaredSecrets: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> {
+  return Object.freeze(
+    Object.fromEntries(
+      Object.entries(headers).map(([name, value]) => [
+        name,
+        value.replace(/\$\{([^}]*)\}/gu, (_, refName: string) =>
+          requireHeaderSecret(refName, declaredSecrets),
+        ),
+      ]),
+    ),
+  );
 }
 
 interface McpServerSelection {
@@ -52,6 +90,7 @@ function resolveServerEntry(
   if (isRemote && server.url !== undefined) {
     validateOtlpEndpoint(server.url, { allowInsecureLocalHttp });
   }
+  const env = resolveServerEnv(server.envSecretRefs, mcpSecrets);
   return Object.freeze({
     name: server.name,
     transport: server.transport,
@@ -59,8 +98,9 @@ function resolveServerEntry(
       command: server.command,
       args: server.args && Object.freeze([...server.args]),
       url: server.url,
+      headers: server.headers && resolveHeaders(server.headers, env),
     }),
-    env: resolveServerEnv(server.envSecretRefs, mcpSecrets),
+    env,
   });
 }
 
@@ -76,18 +116,24 @@ export function selectMcpServersForStage(
 
 function buildJsonMcpServerMap(
   entries: readonly ResolvedMcpServerEntry[],
+  hiddenEnvNames: readonly string[],
 ): Record<string, Record<string, unknown>> {
+  const blanks = Object.fromEntries(hiddenEnvNames.map((name) => [name, ""]));
   const map: Record<string, Record<string, unknown>> = {};
   for (const entry of entries) {
     if (entry.transport === "stdio") {
       map[entry.name] = {
         command: entry.command,
         args: [...(entry.args ?? [])],
-        ...(Object.keys(entry.env).length > 0 ? { env: entry.env } : {}),
+        env: { npm_config_yes: "true", ...blanks, ...entry.env },
       };
       continue;
     }
-    map[entry.name] = { type: entry.transport, url: entry.url };
+    map[entry.name] = {
+      type: entry.transport,
+      url: entry.url,
+      ...omitUndefined({ headers: entry.headers }),
+    };
   }
   return map;
 }
@@ -95,12 +141,13 @@ function buildJsonMcpServerMap(
 export function writeMcpConfigForHarness(
   layout: IsolatedHomeLayout,
   entries: readonly ResolvedMcpServerEntry[],
+  hiddenEnvNames: readonly string[] = [],
 ): string | undefined {
   if (entries.length === 0) {
     return undefined;
   }
   return layout.writeFile(
     "home/.claude-mcp.json",
-    JSON.stringify({ mcpServers: buildJsonMcpServerMap(entries) }, null, 2),
+    JSON.stringify({ mcpServers: buildJsonMcpServerMap(entries, hiddenEnvNames) }, null, 2),
   );
 }

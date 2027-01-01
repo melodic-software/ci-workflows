@@ -143,6 +143,7 @@ test("the central job leaves every review rule that the review itself reports to
   for (const name of [
     "docs/review/a/b.md",
     "standards/review/a.md",
+    "standards/process/autonomy-boundaries.md",
     "REVIEW.md",
     "REVIEW-POLICY.md",
     "a/REVIEW-POLICY.md",

@@ -10,6 +10,7 @@ import { assertAllowedEffectsMatchedForTools } from "../../tool-policy.ts";
 import {
   assertHostedRunnerOnly,
   buildStageLimits,
+  standardsVariables,
   WORKSPACE_WRITE_EFFECTS,
 } from "../driver-common.ts";
 import {
@@ -63,11 +64,11 @@ function collectUnsupportedRestrictions(
   const { invocation } = input;
   const checks: readonly (readonly [boolean, string])[] = [
     [Boolean(invocation.blockOutsideReads), "blockOutsideReads"],
+    [invocation.maxSubagents !== undefined, "maxSubagents"],
     [Boolean(invocation.tools?.length), "tools"],
     [Boolean(invocation.pluginDirs?.length), "pluginDirs"],
     [Boolean(invocation.skills?.length), "skills"],
     [invocation.sandbox.readOnlyPaths.length > 0, "sandbox.readOnlyPaths"],
-    [invocation.sandbox.allowNetworkHosts.length > 0, "sandbox.allowNetworkHosts"],
     [Boolean(input.mcpServers?.length), "mcpServers"],
     [invocation.toolProfile === "readonly-verify", "toolProfile=readonly-verify"],
     [invocation.toolProfile === "readonly-research", "toolProfile=readonly-research"],
@@ -137,7 +138,11 @@ function buildGeminiSettingsJson(
       mcpServers: {},
       extensions: { disabled: ["*"] },
       context: { fileName: ["AGENTS.md"] },
-      tools: { core: toolPolicy.coreTools, exclude: toolPolicy.excludedTools },
+      tools: {
+        core: toolPolicy.coreTools,
+        exclude: toolPolicy.excludedTools,
+        allowed: toolPolicy.preapprovedTools,
+      },
       privacy: { usageStatisticsEnabled: false },
     },
     null,
@@ -234,11 +239,15 @@ export const geminiDriver: HarnessDriver = Object.freeze({
       const stdinText =
         input.promptText + formatSchemaPromptInstruction(input.jsonSchema) + limitsNotice;
 
+      const { standardsDir } = invocation;
       const env = buildIsolatedDriverEnv({
         baseEnv: input.baseEnv,
         layout,
         invocation,
         driverVars: {
+          ...(standardsDir === undefined || !toolPolicy.includesShell
+            ? {}
+            : standardsVariables(standardsDir)),
           AUTOMATION_HARNESS_MANIFEST: manifestPath,
           GEMINI_CLI_SYSTEM_SETTINGS_PATH: settingsPath,
           NO_COLOR: "1",

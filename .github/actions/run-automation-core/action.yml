@@ -49,6 +49,9 @@ outputs:
   stage-enabled:
     description: "`true` or `false` stage enablement from resolved configuration."
     value: ${{ steps.run.outputs.stage-enabled }}
+  kill-switch:
+    description: Name of the variable that turns the provider of the stage off, or empty.
+    value: ${{ steps.run.outputs.kill-switch }}
   stage-mode:
     description: "Resolved stage `mode` (`advisory`, `enforcing`, ...), or empty when the stage has none. Review Pull Request keeps a spec-verify fail or hold out of the verdict only for `advisory`."
     value: ${{ steps.run.outputs.stage-mode }}
@@ -61,6 +64,9 @@ outputs:
   allowed-harnesses:
     description: JSON array of repository-permitted harness identifiers from trusted automation.json.
     value: ${{ steps.run.outputs.allowed-harnesses }}
+  harness-settings:
+    description: JSON object of settings per harness from trusted automation.json.
+    value: ${{ steps.run.outputs.harness-settings }}
   provider-credential-env:
     description: Canonical credential environment variable name for the resolved provider.
     value: ${{ steps.run.outputs.provider-credential-env }}
@@ -205,12 +211,6 @@ outputs:
   reviewers-trusted-bots:
     description: JSON array of configured trusted reviewer bot logins.
     value: ${{ steps.run.outputs.reviewers-trusted-bots }}
-  check-tools:
-    description: JSON array of configured check tools from `automation.json`.
-    value: ${{ steps.run.outputs.check-tools }}
-  checks-pre-pr-command:
-    description: Configured `checks.prePrCommand` parity check command from `automation.json`, or empty.
-    value: ${{ steps.run.outputs.checks-pre-pr-command }}
   setup-pre-sandbox-command:
     description: Configured `setup.preSandboxCommand` repo-local pre-sandbox bootstrap command from trusted default-branch `automation.json`, or empty when unset or when the stage does not run setup.
     value: ${{ steps.run.outputs.setup-pre-sandbox-command }}
@@ -220,8 +220,11 @@ outputs:
   setup-trusted-ref:
     description: Default-branch commit SHA that supplied `setup.preSandboxCommand` and its script digest, or empty.
     value: ${{ steps.run.outputs.setup-trusted-ref }}
+  evidence:
+    description: Resolved `evidence` settings as JSON.
+    value: ${{ steps.run.outputs.evidence }}
   setup-install-playwright:
-    description: "`true` when trusted default-branch `automation.json` enables `setup.installPlaywright`."
+    description: "`false` when the stage is off or trusted default-branch `automation.json` switches `setup.installPlaywright` off, else `true`."
     value: ${{ steps.run.outputs.setup-install-playwright }}
   active-author-cooldown-minutes:
     description: Configured `activeAuthorCooldownMinutes` for the resolved stage, or empty when using the default.
@@ -335,7 +338,7 @@ outputs:
     description: Human-readable reason for the unblock eligibility outcome.
     value: ${{ steps.run.outputs.unblock-reason }}
   unblock-target-mode:
-    description: Work of the unblock round (`fix-checks`, `resolve-threads`, `rebase`, or `none`).
+    description: Work of the unblock round (`fix-checks`, `resolve-threads`, `resolve-rejection`, `rebase`, or `none`).
     value: ${{ steps.run.outputs.unblock-target-mode }}
   unblock-attempt-key:
     description: Deduplication key computed for the unblock attempt (`headSha` or `merge_group`-scoped key).
@@ -424,6 +427,9 @@ outputs:
   dedup-reason:
     description: Machine-readable triage deduplication reason.
     value: ${{ steps.run.outputs.dedup-reason }}
+  restore-todo:
+    description: "`true` when the last triage of this unchanged text found it ready to be ordered."
+    value: ${{ steps.run.outputs.restore-todo }}
   deterministic-feature:
     description: "`true` when deterministic preclassification matched Feature."
     value: ${{ steps.run.outputs.deterministic-feature }}
@@ -503,7 +509,7 @@ outputs:
     description: Closed handoff reason (`credit-stop`, `limit-stop`, or `auth`), or empty.
     value: ${{ steps.run.outputs.handoff-reason }}
   credential-resets:
-    description: ISO 8601 UTC reset timestamp when available, or empty.
+    description: ISO 8601 UTC time at which the limit that refused the run resets, or empty when no limit refused it or none was named.
     value: ${{ steps.run.outputs.credential-resets }}
   turns-used:
     description: Turn count reported by `invoke-agent-adapter`.
@@ -556,6 +562,9 @@ outputs:
   harness-problems-json:
     description: JSON array of bounded, redacted harness problems (max 5 entries, 200 chars each) for OTel telemetry.
     value: ${{ steps.run.outputs.harness-problems-json }}
+  harness-problem-reports:
+    description: JSON array of the redacted harness problems whose affected subject has a fingerprint, or empty.
+    value: ${{ steps.run.outputs.harness-problem-reports }}
   telemetry-available:
     description: "`true` when optional `telemetry-summary.v1.json` was loaded."
     value: ${{ steps.run.outputs.telemetry-available }}
@@ -580,60 +589,6 @@ outputs:
   sealed-envelope-written:
     description: "`true` when stripped security disclosures were sealed to an envelope file."
     value: ${{ steps.run.outputs.sealed-envelope-written }}
-  mutation-setup-command:
-    description: Configured consumer mutation partition setup command, or empty.
-    value: ${{ steps.run.outputs.mutation-setup-command }}
-  mutation-covering-command:
-    description: Configured consumer covering test command, or empty.
-    value: ${{ steps.run.outputs.mutation-covering-command }}
-  eligible-file-count:
-    description: Count of changed files eligible for diff-scoped mutation testing.
-    value: ${{ steps.run.outputs.eligible-file-count }}
-  mutation-has-gate:
-    description: Always `false`; mutation testing is advisory with zero numeric `%` gate.
-    value: ${{ steps.run.outputs.mutation-has-gate }}
-  generation-digest:
-    description: Root SHA-256 chain digest committing validated diff mutants.
-    value: ${{ steps.run.outputs.generation-digest }}
-  valid-mutant-count:
-    description: Count of validated diff-scoped mutants admitted for partition execution.
-    value: ${{ steps.run.outputs.valid-mutant-count }}
-  rejected-mutant-count:
-    description: Count of candidate mutants rejected by scope, safety, or uniqueness checks.
-    value: ${{ steps.run.outputs.rejected-mutant-count }}
-  partitions-dir:
-    description: Directory containing per-partition mutation manifests and generation chain JSON.
-    value: ${{ steps.run.outputs.partitions-dir }}
-  partition-receipt-file:
-    description: Path to SHA-256 execution receipt JSON for one mutation partition.
-    value: ${{ steps.run.outputs.partition-receipt-file }}
-  partition-chain-digest:
-    description: SHA-256 chain digest linking partition execution outcomes to generation.
-    value: ${{ steps.run.outputs.partition-chain-digest }}
-  partition-git-diff-clean:
-    description: "`true` when `git diff --quiet HEAD` remained clean before and after partition execution."
-    value: ${{ steps.run.outputs.partition-git-diff-clean }}
-  evaluated-count:
-    description: Count of mutants evaluated in one partition.
-    value: ${{ steps.run.outputs.evaluated-count }}
-  killed-count:
-    description: Count of killed mutants.
-    value: ${{ steps.run.outputs.killed-count }}
-  survived-count:
-    description: Count of surviving mutants.
-    value: ${{ steps.run.outputs.survived-count }}
-  diff-survivors-count:
-    description: Count of diff-scoped surviving mutants classified.
-    value: ${{ steps.run.outputs.diff-survivors-count }}
-  has-actionable-gaps:
-    description: "`true` when one or more surviving diff mutants represent actionable test gaps."
-    value: ${{ steps.run.outputs.has-actionable-gaps }}
-  chain-valid:
-    description: "`true` when the end-to-end SHA-256 mutation chain and clean-diff invariants verified cleanly."
-    value: ${{ steps.run.outputs.chain-valid }}
-  chain-final-digest:
-    description: Final SHA-256 chain digest anchoring survivor classification.
-    value: ${{ steps.run.outputs.chain-final-digest }}
   merge-stage-enabled:
     description: Batch-prefixed `stage-enabled` output for step id `merge`.
     value: ${{ steps.run.outputs.merge-stage-enabled }}
@@ -670,6 +625,9 @@ outputs:
   code-stage-config:
     description: Batch-prefixed `stage-config` output for step id `code`.
     value: ${{ steps.run.outputs.code-stage-config }}
+  code-harness-problem-issues:
+    description: Batch-prefixed `harness-problem-issues` output for step id `code`.
+    value: ${{ steps.run.outputs.code-harness-problem-issues }}
   sec-stage-enabled:
     description: Batch-prefixed `stage-enabled` output for step id `sec`.
     value: ${{ steps.run.outputs.sec-stage-enabled }}
@@ -733,9 +691,6 @@ outputs:
   spec-prompt:
     description: Batch-prefixed `prompt` output for step id `spec`.
     value: ${{ steps.run.outputs.spec-prompt }}
-  spec-check-tools:
-    description: Batch-prefixed `check-tools` output for step id `spec`.
-    value: ${{ steps.run.outputs.spec-check-tools }}
   classifier-provider:
     description: Batch-prefixed `provider` output for step id `classifier`.
     value: ${{ steps.run.outputs.classifier-provider }}
@@ -753,7 +708,6 @@ runs:
   using: composite
   steps:
     - name: Ensure Node is available
-      if: ${{ inputs.command != 'ensure-check-tools' }}
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
@@ -762,14 +716,9 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/install-provider-cli.sh"
 
-    - name: Ensure requested check tools
-      if: ${{ inputs.command == 'ensure-check-tools' }}
-      shell: bash
-      run: bash "$GITHUB_ACTION_PATH/install-check-tools.sh"
-
     - name: Execute automation core subcommand
       id: run
-      if: ${{ inputs.command != 'ensure-provider-cli' && inputs.command != 'ensure-check-tools' }}
+      if: ${{ inputs.command != 'ensure-provider-cli' }}
       shell: bash
       env:
         AUTOMATION_COMMAND: ${{ inputs.command }}

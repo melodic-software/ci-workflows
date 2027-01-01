@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 
 import { buildSimulatedBillingSummary } from "./billing.ts";
@@ -146,21 +149,19 @@ test("an override to the last tier is not reported as applied while a person has
   );
 });
 
+const failedRunOf = (repo: string) => ({
+  repo,
+  workflowId: 1,
+  runId: 2,
+  headSha: "a".repeat(40),
+  headBranch: "main",
+  conclusion: "failure",
+  supportsWorkflowDispatch: true,
+  jobs: [{ name: "Test", conclusion: "failure", stepsCount: 0, annotations: ["spending limit"] }],
+});
+
 test("failed runs are started again in every tier except the last one", async () => {
-  const requeueCandidates = [
-    {
-      repo: "example/app",
-      workflowId: 1,
-      runId: 2,
-      headSha: "a".repeat(40),
-      headBranch: "main",
-      conclusion: "failure",
-      supportsWorkflowDispatch: true,
-      jobs: [
-        { name: "Test", conclusion: "failure", stepsCount: 0, annotations: ["spending limit"] },
-      ],
-    },
-  ];
+  const requeueCandidates = [failedRunOf("example/app")];
   const { variables, requeued, run } = createVariablesApi({
     ...getPrimaryTier(POLICY).roleTargets,
     [ACTIVE_TIER_VARIABLE]: "tier-0-ghec",
@@ -174,6 +175,31 @@ test("failed runs are started again in every tier except the last one", async ()
   variables.set(WORKFLOWS_SWITCH_VARIABLE, "false");
   await run("2026-12-20T02:00:00Z", 260, 41, { requeueCandidates });
   assert.equal(requeued.length, 1);
+});
+
+test("a failed run of a repository with its own routing is not started again", async (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "failover-requeue-"));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const policyPath = path.join(folder, "runner-tiers.json");
+  const repositoryOverrides = [
+    { repository: "example/routed", strategy: "prefer-overflow", reason: "test" },
+    { repository: "example/released", strategy: "inherit-org", reason: "test" },
+  ];
+  fs.writeFileSync(policyPath, JSON.stringify({ ...POLICY, repositoryOverrides }));
+  const { requeuePlan } = await runFailoverCli({
+    ...parseCliOptionsFromEnv({
+      DRY_RUN: "true",
+      SIMULATED_SPEND: "0",
+      CURRENT_TIER_ID: "tier-0-ghec",
+      UTC_NOW: "2026-12-10T00:00:00Z",
+    }),
+    policyPath,
+    requeueCandidates: ["Example/Routed", "example/released", "example/app"].map(failedRunOf),
+  });
+  assert.deepEqual(
+    requeuePlan.dispatches.map(({ repo }) => repo),
+    ["example/released", "example/app"],
+  );
 });
 
 test("a last tier without the switch is repaired, also with labels of an older version", async () => {
@@ -204,6 +230,11 @@ test("no role changes while the switch cannot be turned on, and the next run fin
   assert.equal(variables.get(ACTIVE_TIER_VARIABLE), "tier-1-overflow");
 
   visibility.value = "private";
+  refused.add(ACTIVE_TIER_VARIABLE);
+  await assert.rejects(run("2026-12-20T01:30:00Z", 260, 41), /HTTP 500/u);
+  assert.equal(variables.get(WORKFLOWS_SWITCH_VARIABLE), "false");
+
+  refused.clear();
   refused.add(WORKFLOWS_SWITCH_VARIABLE);
   await assert.rejects(run("2026-12-20T02:00:00Z", 260, 41), /HTTP 500/u);
   assert.equal(variables.get("RUNNER_ROLE_BUILD"), "ubicloud-standard-2");

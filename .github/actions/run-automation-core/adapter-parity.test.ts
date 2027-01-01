@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { SecurityGuardError } from "#automation-core/types";
 
@@ -14,6 +15,7 @@ import {
   parsePositiveInteger,
   parseStrictBoolean,
   readInvokePayload,
+  resolveJudgeProvenance,
 } from "./commands/adapter-payload.ts";
 import { parseToolProfile, resolveToolConstraints } from "./commands/provider-fallback.ts";
 import { makeTemporaryDirectory, withEnv } from "./test-helpers.ts";
@@ -69,6 +71,7 @@ async function invokeCase(params: {
   let seenCommand = "";
   let seenEnv: Readonly<Record<string, string>> = {};
   let seenMaxBytes: number | undefined;
+  let seenCodexConfig = "";
   let seenArgs: readonly string[] = [];
   const res = await withEnv({ ...CLEAR_ENV, ...params.env }, () =>
     executeCommandAsync({
@@ -80,6 +83,8 @@ async function invokeCase(params: {
         seenArgs = args;
         seenEnv = options.env;
         seenMaxBytes = options.maxOutputBytes;
+        const codexConfig = path.join(options.env.CODEX_HOME ?? tmp, "config.toml");
+        if (fs.existsSync(codexConfig)) seenCodexConfig = fs.readFileSync(codexConfig, "utf8");
         return {
           exitCode: params.exitCode ?? 1,
           stdout: params.events.map((e) => JSON.stringify(e)).join("\n"),
@@ -96,8 +101,61 @@ async function invokeCase(params: {
       },
     }),
   );
-  return { outputs: res.outputs, seenCommand, seenEnv, seenMaxBytes, seenArgs, tmp };
+  return {
+    outputs: res.outputs,
+    seenCommand,
+    seenEnv,
+    seenMaxBytes,
+    seenArgs,
+    seenCodexConfig,
+    tmp,
+  };
 }
+
+test("a harness that cannot limit reads starts with the check tools and gives them to its shell", async () => {
+  const AUTOMATION_CHECK_TOOLS_DIR = makeTemporaryDirectory("check-tools-");
+  const programs = makeTemporaryDirectory("adapter-programs-");
+  fs.writeFileSync(path.join(programs, "bwrap"), "#!/bin/sh\n", { mode: 0o755 });
+  const PATH = `${programs}${path.delimiter}${process.env.PATH}`;
+  const env = { METERED_API_KEYS_ENABLED: "true", AUTOMATION_CHECK_TOOLS_DIR, PATH };
+  const shared = { credentialKind: "api-key", toolProfile: "workspace-edit" };
+  const codex = { ...shared, providerId: "openai", harness: "codex", model: "gpt-5.4" };
+  const { seenCommand, seenCodexConfig } = await invokeCase({
+    env: { ...env, OPENAI_API_KEY: "sk-test-openai-parity-123456" },
+    payload: { ...codex, standardsDir: "/opt/standards" },
+    stage: "work-implementation",
+    events: [],
+  });
+  assert.equal(seenCommand, "codex");
+  assert.match(seenCodexConfig, /^GH_PREFLIGHT_PROVIDERS = "\/opt\/standards\//mu);
+
+  const gemini = await invokeCase({
+    env: { ...env, GEMINI_API_KEY: "gemini-key-parity-123456" },
+    payload: {
+      ...shared,
+      providerId: "google",
+      harness: "gemini",
+      model: "gemini-3-pro",
+      sandbox: false,
+    },
+    stage: "work-implementation",
+    events: [],
+  });
+  assert.equal(gemini.seenCommand, "bwrap");
+  assert.ok(gemini.seenArgs.includes("gemini"));
+  const readOnly = ["--ro-bind", AUTOMATION_CHECK_TOOLS_DIR, AUTOMATION_CHECK_TOOLS_DIR];
+  assert.ok(gemini.seenArgs.join("\n").includes(readOnly.join("\n")));
+
+  await assert.rejects(
+    invokeCase({
+      env: { ...env, OPENAI_API_KEY: "sk-test-openai-parity-123456" },
+      payload: { ...codex, readOnlyPaths: ["/opt/requested"] },
+      stage: "work-implementation",
+      events: [],
+    }),
+    /sandbox\.readOnlyPaths/u,
+  );
+});
 
 test("per-credential-kind handoff matrix gates handoff on fallbackReady across all auth modes and preserves Codex usage-limit handoff", async () => {
   const apiKeyEnv = { ANTHROPIC_API_KEY: API_KEY, METERED_API_KEYS_ENABLED: "true" };
@@ -668,11 +726,15 @@ test("invoke-agent-adapter wraps bwrap --ro-bind when lockFileCommands is enable
   fs.writeFileSync(promptPath, "Check lock.\n", "utf8");
   fs.writeFileSync(ghOutput, "before=1\n", { mode: 0o644 });
 
+  const programs = makeTemporaryDirectory("adapter-lock-programs-");
+  fs.writeFileSync(path.join(programs, "bwrap"), "#!/bin/sh\n", { mode: 0o755 });
+  const PATH = `${programs}${path.delimiter}${process.env.PATH}`;
+
   let modeDuringRun = 0;
   let seenCommand = "";
   let seenArgs: readonly string[] = [];
   const res = await withEnv(
-    { ...CLEAR_ENV, CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN, GITHUB_OUTPUT: ghOutput },
+    { ...CLEAR_ENV, PATH, CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN, GITHUB_OUTPUT: ghOutput },
     () =>
       executeCommandAsync({
         command: "invoke-agent-adapter",
@@ -716,7 +778,7 @@ test("invoke-agent-adapter wraps bwrap --ro-bind when lockFileCommands is enable
   let binaryModeDuringRun = 0;
   let siblingModeDuringRun = 0;
   let binaryArgs: readonly string[] = [];
-  const binRes = await withEnv({ ...CLEAR_ENV, CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN }, () =>
+  const binRes = await withEnv({ ...CLEAR_ENV, PATH, CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN }, () =>
     executeCommandAsync({
       command: "invoke-agent-adapter",
       workspaceDir: tmp,
@@ -822,4 +884,27 @@ test("invoke-agent-adapter bounds the harness problems in its result JSON", asyn
     problems.slice(0, 10).map((problem) => problem.slice(0, 300)),
   );
   assert.equal(outputs["harness-problems"], "10");
+});
+
+test("the rubric hash covers a definition that the output schema refers to", () => {
+  const dir = makeTemporaryDirectory("rubric-hash-");
+  const sharedPath = fileURLToPath(
+    new URL("harness-problems.schema.json", import.meta.resolve("#automation-core/telemetry")),
+  );
+  const { $schema: _dialect, ...definition } = JSON.parse(fs.readFileSync(sharedPath, "utf8"));
+  const hashOf = (problems: object) => {
+    const jsonSchemaPath = path.join(dir, "output.schema.json");
+    fs.writeFileSync(jsonSchemaPath, JSON.stringify({ properties: { problems } }));
+    return resolveJudgeProvenance({
+      stage: "code-review",
+      harness: "claude-code",
+      model: "m",
+      promptPath: "",
+      jsonSchemaPath,
+    })?.rubricHash;
+  };
+  const referred = hashOf({ $ref: path.relative(dir, sharedPath) });
+  assert.match(referred ?? "", /^[0-9a-f]{64}$/u);
+  assert.equal(referred, hashOf(definition));
+  assert.notEqual(referred, hashOf({ ...definition, maxItems: 1 }));
 });

@@ -28,7 +28,6 @@ import {
 /** @typedef {Reader & { standardsDir: string, pull: Pull }} PullReader */
 
 const MANAGED_PATHS = "distribution/dest-paths.json";
-// Why: a sync also moves these files, which each repository owns, so the managed paths leave them out.
 const MOVED_BY_SYNC = [".github/workflows/actions.lock", "shared-files.json", "shared-files.mjs"];
 
 const FIX =

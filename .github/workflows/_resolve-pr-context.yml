@@ -54,8 +54,6 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.code-partition-matrix }}
       dependabot-tier:
         value: ${{ jobs.resolve-pr-context.outputs.dependabot-tier }}
-      dependabot-commits-verified:
-        value: ${{ jobs.resolve-pr-context.outputs.dependabot-commits-verified }}
       dependabot-reasons:
         value: ${{ jobs.resolve-pr-context.outputs.dependabot-reasons }}
       merge-enabled:
@@ -64,12 +62,12 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.use-metered-api-keys }}
       allowed-harnesses:
         value: ${{ jobs.resolve-pr-context.outputs.allowed-harnesses }}
+      harness-settings:
+        value: ${{ jobs.resolve-pr-context.outputs.harness-settings }}
       code-has-primary-key:
         value: ${{ jobs.resolve-pr-context.outputs.code-has-primary-key }}
       sec-has-primary-key:
         value: ${{ jobs.resolve-pr-context.outputs.sec-has-primary-key }}
-      spec-has-primary-key:
-        value: ${{ jobs.resolve-pr-context.outputs.spec-has-primary-key }}
       code-claude-disabled:
         value: ${{ jobs.resolve-pr-context.outputs.code-claude-disabled }}
       codex-advisory-disabled:
@@ -78,8 +76,6 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.sec-claude-disabled }}
       spec-claude-disabled:
         value: ${{ jobs.resolve-pr-context.outputs.spec-claude-disabled }}
-      all-ai-disabled:
-        value: ${{ jobs.resolve-pr-context.outputs.all-ai-disabled }}
       switch-flags:
         value: ${{ jobs.resolve-pr-context.outputs.switch-flags }}
       is-same-repo:
@@ -88,8 +84,6 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.high-risk-files }}
       security-sensitive:
         value: ${{ jobs.resolve-pr-context.outputs.security-sensitive }}
-      overlap-detected:
-        value: ${{ jobs.resolve-pr-context.outputs.overlap-detected }}
       overlap-findings-json:
         value: ${{ jobs.resolve-pr-context.outputs.overlap-findings-json }}
       execution-mode:
@@ -110,12 +104,8 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.merge-risk-score }}
       merge-risk-escalated:
         value: ${{ jobs.resolve-pr-context.outputs.merge-risk-escalated }}
-      merge-risk-escalation-reasons:
-        value: ${{ jobs.resolve-pr-context.outputs.merge-risk-escalation-reasons }}
       context-artifact:
         value: ${{ jobs.resolve-pr-context.outputs.context-artifact }}
-      partitions-artifact:
-        value: ${{ jobs.resolve-pr-context.outputs.partitions-artifact }}
       partition-summary-json:
         value: ${{ jobs.resolve-pr-context.outputs.partition-summary-json }}
       triage-auto-resolve-ids:
@@ -164,18 +154,20 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.spec-max-turns }}
       spec-prompt:
         value: ${{ jobs.resolve-pr-context.outputs.spec-prompt }}
-      spec-check-tools:
-        value: ${{ jobs.resolve-pr-context.outputs.spec-check-tools }}
       classifier-provider:
         value: ${{ jobs.resolve-pr-context.outputs.classifier-provider }}
       stage-budgets-json:
         value: ${{ jobs.resolve-pr-context.outputs.stage-budgets-json }}
+      harness-problem-issues:
+        value: ${{ jobs.resolve-pr-context.outputs.harness-problem-issues }}
       stage:
         value: ${{ jobs.resolve-pr-context.outputs.stage }}
       role:
         value: ${{ jobs.resolve-pr-context.outputs.role }}
       plugin-dirs:
         value: ${{ jobs.resolve-pr-context.outputs.plugin-dirs }}
+      approval-environment:
+        value: ${{ jobs.resolve-pr-context.outputs.approval-environment }}
       config-path:
         value: ${{ jobs.resolve-pr-context.outputs.config-path }}
       broker-url:
@@ -194,7 +186,7 @@ permissions: { actions: read, checks: read, contents: read, issues: read, pull-r
 jobs:
   resolve-pr-context:
     name: Resolve
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 15
     cache-mode: none
     permissions: { actions: read, checks: read, contents: read, issues: read, pull-requests: read }
@@ -217,24 +209,21 @@ jobs:
       base-ref: ${{ steps.fetch.outputs.base-ref }}
       code-partition-matrix: ${{ steps.incremental.outputs.code-partition-matrix || steps.partition.outputs.partition-matrix }}
       dependabot-tier: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
-      dependabot-commits-verified: ${{ steps.dependabot.outputs.dependabot-commits-verified || 'false' }}
       dependabot-reasons: ${{ steps.dependabot.outputs.dependabot-reasons || '' }}
-      merge-enabled: ${{ steps.stage-configs.outputs.merge-stage-enabled }}
+      merge-enabled: ${{ steps.plan.outputs.merge-enabled || 'false' }}
       use-metered-api-keys: ${{ steps.cred.outputs.use-metered-api-keys || 'false' }}
       allowed-harnesses: ${{ steps.stage-configs.outputs.allowed-harnesses }}
+      harness-settings: ${{ steps.stage-configs.outputs.harness-settings }}
       code-has-primary-key: ${{ steps.cred.outputs.code-has-primary-key || 'false' }}
       sec-has-primary-key: ${{ steps.cred.outputs.sec-has-primary-key || 'false' }}
-      spec-has-primary-key: ${{ steps.cred.outputs.spec-has-primary-key || 'false' }}
       code-claude-disabled: ${{ steps.cred.outputs.code-claude-disabled || 'false' }}
       codex-advisory-disabled: ${{ steps.opts.outputs.codex-advisory-disabled }}
       sec-claude-disabled: ${{ steps.cred.outputs.sec-claude-disabled || 'false' }}
       spec-claude-disabled: ${{ steps.cred.outputs.spec-claude-disabled || 'false' }}
-      all-ai-disabled: ${{ steps.cred.outputs.all-ai-disabled || 'false' }}
       switch-flags: ${{ steps.cred.outputs.switch-flags || '{}' }}
       is-same-repo: ${{ steps.fetch.outputs.is-same-repo || 'false' }}
       high-risk-files: ${{ steps.risk.outputs.high-risk-files || '[]' }}
       security-sensitive: ${{ steps.risk.outputs.security-sensitive }}
-      overlap-detected: ${{ steps.risk.outputs.overlap-detected || 'false' }}
       overlap-findings-json: ${{ steps.risk.outputs.overlap-findings-json || '{}' }}
       execution-mode: ${{ steps.dag.outputs.pipeline-execution-mode || 'parallel' }}
       spec-verify-enabled: ${{ steps.stage-configs.outputs.spec-stage-enabled }}
@@ -245,9 +234,7 @@ jobs:
       merge-risk-tier: ${{ steps.risk.outputs.merge-risk-tier }}
       merge-risk-score: ${{ steps.risk.outputs.merge-risk-score }}
       merge-risk-escalated: ${{ steps.risk.outputs.merge-risk-escalated || 'false' }}
-      merge-risk-escalation-reasons: ${{ steps.risk.outputs.merge-risk-escalation-reasons || '[]' }}
       context-artifact: ${{ steps.cred.outputs.all-ai-disabled != 'true' && steps.fetch.outputs.context-artifact || '' }}
-      partitions-artifact: ${{ steps.cred.outputs.all-ai-disabled != 'true' && steps.fetch.outputs.partitions-artifact || '' }}
       partition-summary-json: ${{ steps.partition.outputs.partition-summary-json || '' }}
       triage-auto-resolve-ids: ${{ steps.triage-inline.outputs.auto-resolve-ids || '[]' }}
       triage-invariant-protected-count: ${{ steps.triage-inline.outputs.invariant-protected-count }}
@@ -272,12 +259,13 @@ jobs:
       spec-effort: ${{ steps.opts.outputs.effort || steps.stage-configs.outputs.spec-effort }}
       spec-max-turns: ${{ steps.stage-configs.outputs.spec-max-turns }}
       spec-prompt: ${{ steps.stage-configs.outputs.spec-prompt }}
-      spec-check-tools: ${{ steps.stage-configs.outputs.spec-check-tools || '[]' }}
       classifier-provider: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.classifier-provider }}
       stage-budgets-json: ${{ format('{{"code":{{"timeoutMinutes":{0},"modelLevel":{1}}},"sec":{{"timeoutMinutes":{2},"modelLevel":{3}}},"spec":{{"timeoutMinutes":{4},"modelLevel":{5}}},"classifier":{{"timeoutMinutes":{6},"modelLevel":{7}}}}}', toJSON(steps.stage-configs.outputs.code-timeout-minutes), toJSON(steps.stage-configs.outputs.code-model-level), toJSON(steps.stage-configs.outputs.sec-timeout-minutes), toJSON(steps.stage-configs.outputs.sec-model-level), toJSON(steps.stage-configs.outputs.spec-timeout-minutes), toJSON(steps.stage-configs.outputs.spec-model-level), toJSON(steps.stage-configs.outputs.classifier-timeout-minutes), toJSON(steps.stage-configs.outputs.classifier-model-level)) }}
+      harness-problem-issues: ${{ steps.stage-configs.outputs.code-harness-problem-issues }}
       stage: ${{ steps.opts.outputs.stage }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
+      approval-environment: ${{ steps.opts.outputs.approval-environment }}
       config-path: ${{ steps.opts.outputs.config-path }}
       broker-url: ${{ steps.opts.outputs.broker-url }}
       broker-audience: ${{ steps.opts.outputs.broker-audience }}
@@ -347,7 +335,6 @@ jobs:
           SEC_PROV: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.sec-provider }}
           SPEC_PROV: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.spec-provider }}
         with:
-          runner: bash
           script: automation-pr-switch-matrix.sh
       - name: Download standards
         id: standards
@@ -357,7 +344,7 @@ jobs:
       - name: Fetch PR metadata, review threads, and open PR files
         id: fetch
         if: ${{ steps.trigger.outputs.proceed != 'false' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           PR_NUMBER: ${{ steps.trigger.outputs.pr-number || inputs.pr-number }}
           HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
@@ -365,7 +352,7 @@ jobs:
           OVERLAP_OPEN_PRS_FILE: ${{ runner.temp }}/pr-open-files.json
           STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
-          script: pr-review:fetch-metadata
+          operation: pr-review:fetch-metadata
       - name: Compute local git diff raw and numstat metadata
         id: git-diff
         if: ${{ steps.trigger.outputs.proceed != 'false' }}
@@ -376,7 +363,6 @@ jobs:
           HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
           CHECKED_OUT_SHA: ${{ steps.validate.outputs.base-sha }}
         with:
-          runner: bash
           script: automation-pr-diff-stage.sh
       - name: Triage bot review threads inline
         id: triage-inline
@@ -402,11 +388,16 @@ jobs:
           MERGE_BASE: ${{ steps.git-diff.outputs.merge-base }}
           HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
           PATHS_FILE: ${{ runner.temp }}/paths-to-fetch.nul
+          RENAMES_FILE: ${{ runner.temp }}/edited-renames.nul
           PATCH_FILE: ${{ runner.temp }}/pr-full.patch
         run: |
           set -euo pipefail
           : >"$PATCH_FILE"
           [[ ! -s "$PATHS_FILE" ]] || xargs -0 -r -a "$PATHS_FILE" -- git --literal-pathspecs -c core.quotePath=false diff --no-color --no-ext-diff --no-textconv --no-renames --unified=3 "$MERGE_BASE" "$HEAD_SHA" -- >"$PATCH_FILE"
+          [[ -s "$RENAMES_FILE" ]] || exit 0
+          while IFS= read -r -d '' old_name && IFS= read -r -d '' new_name; do
+            git --literal-pathspecs -c core.quotePath=false diff --no-color --no-ext-diff --no-textconv --no-renames --unified=3 "$MERGE_BASE:$old_name" "$HEAD_SHA:$new_name" -- >>"$PATCH_FILE"
+          done <"$RENAMES_FILE"
       - name: Stage partition and overlap payloads
         if: ${{ steps.trigger.outputs.proceed != 'false' }}
         uses: $/.github/actions/run-automation-script
@@ -419,7 +410,6 @@ jobs:
           OVERLAP_OPEN_PRS_FILE: ${{ runner.temp }}/pr-open-files.json
           OVERLAP_PAYLOAD: ${{ runner.temp }}/pr-overlap-payload.json
         with:
-          runner: bash
           script: stage-workflow-payload:pr-partition-payload
       - name: Partition PR diff
         id: partition
@@ -430,6 +420,7 @@ jobs:
         with:
           config-path: ${{ steps.opts.outputs.config-path }}
           head-sha: ${{ steps.validate.outputs.head-sha }}
+          merge-base: ${{ steps.git-diff.outputs.merge-base }}
           stage-owner-threat-model: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
           owner-threat-model-prefetched: ${{ steps.git-diff.outputs.default-branch-prefetched || 'false' }}
           prompt-files: ${{ format('{{"code-review":{0},"security-review":{1},"merge-risk-classifier":{2}}}', toJSON(steps.stage-configs.outputs.code-prompt), toJSON(steps.stage-configs.outputs.sec-prompt), toJSON(fromJSON(steps.stage-configs.outputs.classifier-stage-config || '{}').prompt)) }}
@@ -485,7 +476,6 @@ jobs:
           ALL_AI_DISABLED: ${{ steps.cred.outputs.all-ai-disabled }}
           CLASSIFIER_STAGE_CONFIG: ${{ steps.stage-configs.outputs.classifier-stage-config || '{}' }}
         with:
-          runner: bash
           script: stage-workflow-payload:pr-plan-stages
       - name: Plan review stage execution DAG
         id: dag

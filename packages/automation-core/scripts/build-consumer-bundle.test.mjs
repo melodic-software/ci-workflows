@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import process from "node:process";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 
@@ -14,7 +16,29 @@ import {
 } from "./build-consumer-bundle.mjs";
 import { assertPureVendorModule, normalizeCapabilitySlices } from "./bundle-compiler.mjs";
 
+const { STANDARDS_ROOT } = createRequire(import.meta.url)(
+  join(DEFAULT_SOURCE_ROOT, ".github/scripts/standards-checkout-fixture.cjs"),
+);
 const FAKE_SHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+test.beforeEach(() => {
+  process.env.STANDARDS_DIR = STANDARDS_ROOT;
+});
+
+test("assertPureVendorModule refuses to pass a module that no standards checkout can judge", () => {
+  const withoutEngine = mkdtempSync(join(tmpdir(), "standards-without-engine-"));
+  try {
+    for (const standardsDir of ["", withoutEngine]) {
+      process.env.STANDARDS_DIR = standardsDir;
+      assert.throws(
+        () => assertPureVendorModule("a.js", "export const a = 1;"),
+        /purity of a\.js was not checked\. Fix: .* Not a fix: /u,
+      );
+    }
+  } finally {
+    rmSync(withoutEngine, { recursive: true, force: true });
+  }
+});
 
 test("assertPureVendorModule permits relative imports and comments/strings mentioning forbidden tokens", () => {
   assert.doesNotThrow(() =>

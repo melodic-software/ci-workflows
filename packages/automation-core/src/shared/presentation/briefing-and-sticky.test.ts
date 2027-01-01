@@ -51,9 +51,16 @@ for (const text of [
   "See www.a.test/` Fixes **#12** `",
   "See http://a.test/\u00A0` Fixes **#12** `",
   String.raw`\`Fixes _#12_\``,
+  "Fixes [#12](https://github.com/acme/demo/issues/12)",
+  "Fixes [the leak][1]",
+  "Fixes <https://github.com/acme/demo/issues/12>",
+  'Fixes <a href="https://github.com/acme/demo/issues/12">it</a>',
+  "Fixes www.github.com/acme/demo/issues/12",
+  "Fixes : #12",
 ]) {
   test(`renderPrBriefing closes no issue named in its text: ${text}`, () => {
     const briefing = renderPrBriefing({
+      noIssueReason: "fixture run.",
       summaryLines: [text],
       fixLines: [text],
       verificationLines: [text],
@@ -73,6 +80,7 @@ for (const command of [
 ]) {
   test(`renderPrBriefing leaves code as it can be copied: ${command}`, () => {
     const briefing = renderPrBriefing({
+      noIssueReason: "fixture run.",
       summaryLines: [],
       fixLines: [],
       verificationLines: [`Ran ${command} for #12`],
@@ -81,8 +89,34 @@ for (const command of [
   });
 }
 
+for (const text of ["Fi**xes** #12", "F<b>ix</b>es #12", "Fi\u{AD}xes #12", "Fi_xe_s [x](y)"]) {
+  test(`renderPrBriefing closes nothing with a closing word in parts: ${text}`, () => {
+    const briefing = renderPrBriefing({
+      noIssueReason: "fixture run.",
+      summaryLines: [text],
+      fixLines: [],
+      verificationLines: [],
+    });
+    const read = briefing.replaceAll(/[*_\u{AD}]|<[^>]*>/gu, "");
+    assert.doesNotMatch(read, /fixes/iu);
+    assert.match(read.replaceAll("\u{200B}", ""), /^- Fixes /mu);
+  });
+}
+
+test("renderPrBriefing keeps an address that contains a closing word", () => {
+  const address = "https://example.com/docs/fix-guide/close.html#top";
+  const briefing = renderPrBriefing({
+    noIssueReason: "fixture run.",
+    summaryLines: [`See ${address}`],
+    fixLines: [],
+    verificationLines: [],
+  });
+  assert.ok(briefing.includes(address));
+});
+
 test("renderPrBriefing shows character references as written", () => {
   const briefing = renderPrBriefing({
+    noIssueReason: "fixture run.",
     summaryLines: ["Part of &#x23;12 and &num;12, a < b --> c"],
     fixLines: [],
     verificationLines: [],
@@ -93,6 +127,7 @@ test("renderPrBriefing shows character references as written", () => {
 
 test("renderPrBriefing keeps its own closing references and plain text", () => {
   const briefing = renderPrBriefing({
+    noIssueReason: "fixture run.",
     summaryLines: ["Fixes a typo in section 12"],
     fixLines: ["Closed the file handle"],
     verificationLines: ["See #12"],

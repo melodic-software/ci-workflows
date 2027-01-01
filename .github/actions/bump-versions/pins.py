@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import itertools
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -55,41 +56,49 @@ def replace_on_line(text: str, line: int, old: str, new: str) -> str:
     return "".join(lines)
 
 
-def json_value_span(text: str, path: str) -> tuple[int, int]:
-    steps = re.findall(r'\.([A-Za-z_][\w-]*)|\."([^"]+)"|\[(\d+)\]', path)
-    if (
-        "".join(f".{k}" if k else f'."{q}"' if q else f"[{i}]" for k, q, i in steps)
-        != path
-    ):
+JSON_STEP = re.compile(r'\.([A-Za-z_][\w-]*)|\."([^"]+)"|\[(\d+)\]')
+JSON_SEPARATORS = re.compile(r"[ \t\r\n,:]*")
+
+
+def _json_steps(path: str) -> list[str | int]:
+    found = list(JSON_STEP.finditer(path))
+    if "".join(m.group() for m in found) != path:
         raise BumpError(f"{path} is not a plain key and index path a JSON pin can use")
+    return [int(m[3]) if m[3] else m[1] or m[2] for m in found]
+
+
+def _after_separators(text: str, pos: int) -> int:
+    found = JSON_SEPARATORS.match(text, pos)
+    return found.end() if found else pos
+
+
+def _json_members(text: str, pos: int) -> Iterator[tuple[str | int, int]]:
     decoder = json.JSONDecoder()
+    is_object = text[pos] == "{"
+    pos = _after_separators(text, pos + 1)
+    for index in itertools.count():
+        if text[pos : pos + 1] in "]}":
+            return
+        name: str | int = index
+        if is_object:
+            name, pos = decoder.raw_decode(text, pos)
+            pos = _after_separators(text, pos)
+        yield name, pos
+        pos = _after_separators(text, decoder.raw_decode(text, pos)[1])
 
-    def skip(pos: int, chars: str = " \t\r\n") -> int:
-        while pos < len(text) and text[pos] in chars:
-            pos += 1
-        return pos
 
-    pos = skip(0)
-    for key, quoted, index in steps:
-        opener = "[" if index else "{"
+def json_value_span(text: str, path: str) -> tuple[int, int]:
+    steps = _json_steps(path)
+    pos = _after_separators(text, 0)
+    for step in steps:
+        opener = "[" if isinstance(step, int) else "{"
         if text[pos : pos + 1] != opener:
             raise BumpError(f"{path}: expected {opener} at offset {pos}")
-        pos, n = skip(pos + 1), 0
-        while True:
-            if text[pos : pos + 1] in "]}":
-                raise BumpError(f"{path} is not in the file")
-            if index:
-                found = n == int(index)
-            else:
-                name, pos = decoder.raw_decode(text, pos)
-                pos = skip(skip(pos), ":")
-                pos = skip(pos)
-                found = name == (key or quoted)
-            if found:
-                break
-            pos = skip(skip(decoder.raw_decode(text, pos)[1]), ",")
-            pos, n = skip(pos), n + 1
-    value, end = decoder.raw_decode(text, pos)
+        starts = (at for name, at in _json_members(text, pos) if name == step)
+        pos = next(starts, -1)
+        if pos < 0:
+            raise BumpError(f"{path} is not in the file")
+    value, end = json.JSONDecoder().raw_decode(text, pos)
     if not isinstance(value, str):
         raise BumpError(f"{path} is not a string scalar")
     return pos, end

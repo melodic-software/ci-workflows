@@ -483,44 +483,26 @@ class PublishPathTest(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][:4], ["gh", "pr", "edit", "17"])
             arm.assert_called_once_with(pin2, [row], "o/r", commit)
 
-    def test_an_already_open_bump_records_its_groups_failure_before_the_hold(
-        self,
-    ) -> None:
+    def test_an_already_open_bump_is_held_while_a_tool_of_its_group_fails(self) -> None:
         marker = "<!-- version-bump-targets: jq=1.8.2 -->\n"
         open_pr = {"number": 17, "body": marker, "mergeable": "MERGEABLE"}
         hooks = publish.PublishHooks(
             own_prs=lambda *_: [open_pr],
             branch_tip=lambda *_: {"sha": "e" * 40, "date": NOW.isoformat()},
         )
-
-        def publish_with(edit: mock.Mock) -> dict[str, Any]:
-            pin = {
-                "name": "jq",
-                "branch": "version-bump/jq",
-                "targets": "jq=1.8.2",
-                "failedTools": ["jq-convention"],
-            }
-            with (
-                mock.patch.object(publish.github_pr, "unreviewed_lanes") as lanes,
-                mock.patch.object(runtime, "run", edit),
-                mock.patch.object(runtime, "run_raw", return_value=DISARMED) as raw,
-            ):
-                lanes.return_value = []
-                with contextlib.suppress(bump.BumpError):
-                    bump.publish_bump(pin, [], publish_context(Path(), hooks))
-            self.assertIn("--disable-auto", raw.call_args.args[0])
-            return pin
-
-        edit = mock.Mock(return_value="")
-        self.assertFalse(publish_with(edit)["autoMerge"])
-        self.assertEqual(edit.call_args.args[0][:4], ["gh", "pr", "edit", "17"])
-        self.assertEqual(
-            edit.call_args.kwargs["input_text"],
-            f"{marker}<!-- version-bump-failed-tools: jq-convention -->\n",
-        )
-
-        unwritten = mock.Mock(side_effect=bump.BumpError("gh pr edit failed"))
-        self.assertFalse(publish_with(unwritten)["autoMerge"])
+        pin = {
+            "name": "jq",
+            "branch": "version-bump/jq",
+            "targets": "jq=1.8.2",
+            "failedTools": ["jq-convention"],
+        }
+        with (
+            mock.patch.object(publish.github_pr, "unreviewed_lanes", return_value=[]),
+            mock.patch.object(runtime, "run_raw", return_value=DISARMED) as raw,
+        ):
+            bump.publish_bump(pin, [], publish_context(Path(), hooks))
+        self.assertIn("--disable-auto", raw.call_args.args[0])
+        self.assertFalse(pin["autoMerge"])
 
     @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_main_publish_end_to_end_opens_bump_closes_stale_and_isolates_failure(

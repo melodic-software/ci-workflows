@@ -52,7 +52,6 @@ export interface RunChecksConfig extends StaticAnalysisToolSwitches, StaticAnaly
   readonly machineSpecificPathsExclude?: string | undefined;
   readonly eolRenormalize?: boolean | undefined;
   readonly commentHygiene?: boolean | undefined;
-  readonly commentHygieneExclude?: string | undefined;
   readonly commentLint?: boolean | undefined;
   readonly lycheeOffline?: boolean | undefined;
   readonly lycheeOfflineExclude?: string | undefined;
@@ -66,6 +65,7 @@ export interface RunChecksConfig extends StaticAnalysisToolSwitches, StaticAnaly
   readonly shfmt?: boolean | undefined;
   readonly psscriptanalyzer?: boolean | undefined;
   readonly dotnetFormat?: boolean | undefined;
+  readonly goTest?: boolean | undefined;
   readonly commentLintScope?: "diff" | "repo" | undefined;
   readonly commentLintMaxFindings?: string | number | undefined;
 }
@@ -93,6 +93,5 @@ export interface PrContractChecksConfig {
   readonly requireScope?: boolean | undefined;
   readonly doNotMergeLabel?: string | undefined;
   readonly linkageMode?: PrContractLinkageMode | undefined;
-  readonly issueRefPattern?: string | undefined;
   readonly rateLimitWaitSeconds?: number | undefined;
 }

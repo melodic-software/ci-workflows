@@ -1,4 +1,4 @@
-import { sanitizeInlineText } from "#shared/presentation/index.ts";
+import { renderIssueBody, sanitizeInlineText } from "#shared/presentation/index.ts";
 
 import {
   FEEDBACK_MARKER_PREFIX,
@@ -33,14 +33,33 @@ function sanitizePublicActor(actor: string): string {
   return sanitizeCodeToken(actor).replaceAll(EMAIL_LIKE_RE, "[redacted-actor]");
 }
 
+/** How the text of the entry with this id begins. */
+export function feedbackMarkerStart(id: string): string {
+  return `${FEEDBACK_MARKER_PREFIX} id=${sanitizeMarkerValue(id) || "unknown"} `;
+}
+
+function feedbackMarker(record: SanitizedFeedbackRecord): string {
+  return `${feedbackMarkerStart(record.id)}category=${record.category} auth=${record.authMethod} -->`;
+}
+
+export function renderFeedbackIssueBody(record: SanitizedFeedbackRecord): string {
+  const body = renderIssueBody({
+    goal: "This reviewer feedback has a decision, so that no reported problem or idea is lost.",
+    text: renderFeedbackContent(record),
+  });
+  return `${feedbackMarker(record)}\n\n${body}\n`;
+}
+
 export function renderUntrustedFeedbackMarkdown(record: SanitizedFeedbackRecord): string {
-  const safeMarkerId = sanitizeMarkerValue(record.id) || "unknown";
+  return `${feedbackMarker(record)}\n${renderFeedbackContent(record)}\n`;
+}
+
+function renderFeedbackContent(record: SanitizedFeedbackRecord): string {
   const safeActor = sanitizePublicActor(record.actor);
   const safePath = sanitizeCodeToken(record.pagePath);
   const safeViewport = sanitizeCodeToken(record.viewport);
   const fence = computeSafeTildeFence(record.message);
   const lines = [
-    `${FEEDBACK_MARKER_PREFIX} id=${safeMarkerId} category=${record.category} auth=${record.authMethod} -->`,
     "> [!CAUTION]",
     `> ${FEEDBACK_UNTRUSTED_DATA_BANNER}`,
     "",
@@ -81,5 +100,5 @@ export function renderUntrustedFeedbackMarkdown(record: SanitizedFeedbackRecord)
       );
     }
   }
-  return `${lines.join("\n")}\n`;
+  return lines.join("\n");
 }

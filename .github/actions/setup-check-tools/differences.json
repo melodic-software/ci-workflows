@@ -1,0 +1,42 @@
+{
+  "gh-stack": {
+    "where": "only-on-computers",
+    "reason": "It changes pull requests on GitHub, and an agent has no login there."
+  },
+  "gh-pr-artifact": {
+    "where": "only-on-computers",
+    "reason": "It uploads to pull requests, and an agent has no login there."
+  },
+  "vault-exec": {
+    "where": "only-on-computers",
+    "reason": "It hands out secrets, and an agent gets none."
+  },
+  "pages-publish": {
+    "where": "only-on-computers",
+    "reason": "It publishes with a secret, and an agent gets none."
+  },
+  "agent-instructions": {
+    "where": "from-the-run",
+    "reason": "The prompt of the run holds the shared instructions."
+  },
+  "agent-settings": {
+    "where": "from-the-run",
+    "reason": "The run writes the settings of its harness itself."
+  },
+  "node": {
+    "where": "from-the-run",
+    "reason": "setup-agent-runner and the runner image provide it."
+  },
+  "dotnet": {
+    "where": "from-the-run",
+    "reason": "install-agent-packages installs the version that global.json names."
+  },
+  "powershell": {
+    "where": "from-the-run",
+    "reason": "The runner image has it, and setup.installPwsh adds it elsewhere."
+  },
+  "PSScriptAnalyzer": {
+    "where": "from-the-run",
+    "reason": "The runner image has it."
+  }
+}

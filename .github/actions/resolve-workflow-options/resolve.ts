@@ -4,7 +4,10 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import workflowCommands from "../../scripts/workflow-commands.cjs";
+
 const SAFE_KEY_PATTERN = /^[a-z][a-z0-9-]*$/u;
+const PROFILES_WITH_SHELL = new Set(["readonly-verify", "workspace-edit"]);
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 function isSafeKey(key: string): boolean {
@@ -130,7 +133,11 @@ function rejectKeys(keys: string[], reason: string): void {
   }
 }
 
-function checkOptionKeys(options: Options, input: ResolveWorkflowOptionsInput): void {
+function checkOptionKeys(
+  options: Options,
+  writtenKeys: string[],
+  input: ResolveWorkflowOptionsInput,
+): void {
   const allowedKeys = parseKeyList(input.strictKeysJson, "strict-keys");
   const topLevelOnlyKeys = parseKeyList(input.topLevelOnlyKeysJson, "top-level-only-keys");
   const keys = Object.keys(options);
@@ -138,10 +145,15 @@ function checkOptionKeys(options: Options, input: ResolveWorkflowOptionsInput): 
     keys.filter((key) => topLevelOnlyKeys?.has(key) && stringifyOptionValue(options[key]) !== ""),
     "options-json key(s) must be passed as top-level workflow inputs (used in concurrency.group)",
   );
-  rejectKeys(
-    allowedKeys === null ? [] : keys.filter((key) => !allowedKeys.has(key)),
-    "options-json contains unsupported key(s)",
+  if (allowedKeys === null) return;
+  const unsupported = [...new Set([...keys, ...writtenKeys])].filter(
+    (key) => !allowedKeys.has(key),
   );
+  if (unsupported.length > 0) {
+    throw new Error(
+      `options-json contains unsupported key(s): ${unsupported.sort(compareKeys).join(", ")}. Supported keys: ${[...allowedKeys].sort(compareKeys).join(", ")}`,
+    );
+  }
 }
 
 function readOption(source: Options, key: string): string {
@@ -158,6 +170,15 @@ function resolveOption(
   return readOption(options, key) || input || fallback;
 }
 
+function hasShell(resolved: Readonly<Record<string, string>>): boolean {
+  const profile = resolved["tool-profile"];
+  if (profile) return PROFILES_WITH_SHELL.has(profile);
+  if (/^\s*(?:Bash|shell)\s*$/imu.test(resolved["disallowed-tools"] ?? "")) return false;
+  return /\bBash\b|^\s*shell\s*$/imu.test(
+    `${resolved.tools ?? ""}\n${resolved["allowed-tools"] ?? ""}`,
+  );
+}
+
 export function resolveWorkflowOptions(input: ResolveWorkflowOptionsInput): Record<string, string> {
   const inputs = parseJsonObject(input.inputsJson, "inputs-json");
   const legacyOptions = inputs["options-json"];
@@ -169,7 +190,7 @@ export function resolveWorkflowOptions(input: ResolveWorkflowOptionsInput): Reco
   );
   const options = flattenOptionsObject(parsedOptions);
   const defaults = parseJsonObject(input.defaultsJson, "defaults-json");
-  checkOptionKeys(options, input);
+  checkOptionKeys(options, Object.keys(parsedOptions), input);
 
   const sources = { inputs, defaults, options };
   const keys = new Set(Object.values(sources).flatMap((source) => Object.keys(source)));
@@ -179,9 +200,7 @@ export function resolveWorkflowOptions(input: ResolveWorkflowOptionsInput): Reco
       resolved[key] = resolveOption(key, sources);
     }
   }
-  if (!resolved["tools-to-install"] && resolved["check-tools"]) {
-    resolved["tools-to-install"] = resolved["check-tools"];
-  }
+  if (hasShell(resolved)) resolved["has-shell"] = "true";
   return resolved;
 }
 
@@ -218,5 +237,11 @@ export function main(env: NodeJS.ProcessEnv = process.env): number {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  process.exitCode = main();
+  try {
+    process.exitCode = main();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`::error::${workflowCommands.escapeData(message)}\n`);
+    process.exitCode = 1;
+  }
 }

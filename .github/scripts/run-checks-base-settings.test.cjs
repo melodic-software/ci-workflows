@@ -21,6 +21,7 @@ const {
 } = require("./run-checks-settings-fixtures.cjs");
 const { evaluateTemplate, readAssignments } = require("./actions-expression.cjs");
 const { NO_GIT_CONFIG, commitFiles, git } = require("./git-fixtures.cjs");
+const { STANDARDS_ROOT } = require("./standards-checkout-fixture.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 for (const [spelling, checks] of [
@@ -129,26 +130,9 @@ test("a glob with a space stops the run instead of excluding other files", async
   );
 });
 
-test("commentHygieneExclude counts beside the comment policy, and only from the base", async () => {
-  const key = "comment-hygiene-exclude";
-  const old = { runChecks: { commentHygieneExclude: ":(exclude)a/" } };
-  const oldOnly = { "automation.json": settings(old) };
-  const withPolicy = {
-    "automation.json": JSON.stringify({
-      conventions: { commentPolicy: { exclude: ["b/**"] } },
-      checks: old,
-    }),
-  };
-  assert.equal(await changedOutput(key, oldOnly, oldOnly), ":(exclude)a/");
-  assert.equal(await changedOutput(key, runChecks({}), oldOnly), "");
-  assert.equal(
-    await changedOutput(key, withPolicy, withPolicy),
-    ":(exclude,glob)b/** :(exclude)a/",
-  );
-  assert.equal(
-    await changedOutput(key, policyExcludes(["b/**"]), withPolicy),
-    ":(exclude,glob)b/**",
-  );
+test("the removed setting commentHygieneExclude excludes nothing", async () => {
+  const old = runChecks({ commentHygieneExclude: ":(exclude)a/" });
+  assert.equal(await changedOutput("comment-hygiene-exclude", old, old), "");
 });
 
 test("git leaves out exactly the files that the comment policy names", async () => {
@@ -226,14 +210,14 @@ test("a path exclusion can be narrowed in one change but not moved or widened", 
 test("Markdown globs can gain files but not lose them", async () => {
   const extra = (globs) => runChecks({ markdownExtraGlobs: globs });
   for (const [base, head, expected] of [
-    ["", "docs/a.tmpl", "**/*.md docs/a.tmpl"],
-    ["docs/a.tmpl", "", "**/*.md docs/a.tmpl"],
-    ["", "!docs/**", "**/*.md"],
-    ["", "#docs/**", "**/*.md"],
-    ["", "{!docs/**,x.md}", "**/*.md"],
-    ["", "--config lax.jsonc", "**/*.md lax.jsonc"],
-    ["!a/** !b/**", "!a/**", "**/*.md !a/**"],
-    ["!a/**", "a/keep.md", "**/*.md a/keep.md"],
+    ["", "docs/a.tmpl", "**/*.md **/*.markdown docs/a.tmpl"],
+    ["docs/a.tmpl", "", "**/*.md **/*.markdown docs/a.tmpl"],
+    ["", "!docs/**", "**/*.md **/*.markdown"],
+    ["", "#docs/**", "**/*.md **/*.markdown"],
+    ["", "{!docs/**,x.md}", "**/*.md **/*.markdown"],
+    ["", "--config lax.jsonc", "**/*.md **/*.markdown lax.jsonc"],
+    ["!a/** !b/**", "!a/**", "**/*.md **/*.markdown !a/**"],
+    ["!a/**", "a/keep.md", "**/*.md **/*.markdown a/keep.md"],
   ]) {
     assert.equal(
       await changedOutput("markdown-globs", extra(base), extra(head)),
@@ -243,7 +227,7 @@ test("Markdown globs can gain files but not lose them", async () => {
   }
   assert.equal(
     await changedOutput("markdown-globs", runChecks({}), runChecks({ markdownGlobs: "docs/*.md" })),
-    "**/*.md docs/*.md",
+    "**/*.md **/*.markdown docs/*.md",
   );
 });
 
@@ -590,8 +574,11 @@ function runResolverAction(workspace, event) {
   );
   const outputFile = path.join(makeTemporaryDirectory("run-checks-output-"), "output");
   fs.writeFileSync(outputFile, "");
+  const [download, ...runSteps] = action.runs.steps;
+  assert.equal(download.uses, "$/.github/actions/download-standards");
+  const steps = { [download.id]: { outputs: { path: STANDARDS_ROOT } } };
   let log = "";
-  for (const step of action.runs.steps) {
+  for (const step of runSteps) {
     if (step.if) {
       assert.equal(step.if, `\${{ inputs.base-ref != '' }}`);
       if (inputs["base-ref"] === "") continue;
@@ -599,7 +586,7 @@ function runResolverAction(workspace, event) {
     const env = Object.fromEntries(
       Object.entries(step.env ?? {}).map(([name, value]) => [
         name,
-        evaluateTemplate(value, { github, inputs }),
+        evaluateTemplate(value, { github, inputs, steps }),
       ]),
     );
     const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", step.run], {

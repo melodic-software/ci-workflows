@@ -140,7 +140,7 @@ test("_execute-agent.yml uploads each Claude leg's stream-json transcript sealed
   assert.ok(order.indexOf("normalize") < order.indexOf("Upload sealed transcript"));
 });
 
-test("_execute-agent.yml defaults soft-fail to false, warns and exits 0 when soft-fail is true, and exits 1 with ::error:: otherwise", () => {
+test("_execute-agent.yml defaults soft-fail to false, warns and exits 0 when soft-fail is true or a limit is allowed, and exits 1 with ::error:: otherwise", async () => {
   const optsStep = steps.find((s) => s.id === "opts");
   assert.ok(optsStep, "opts step exists");
   const defaults = JSON.parse(optsStep.with["defaults-json"]);
@@ -163,14 +163,14 @@ test("_execute-agent.yml defaults soft-fail to false, warns and exits 0 when sof
   assert.equal(failStep.uses, "$/.github/actions/report-stage-failure");
   assert.equal(failStep.with["soft-fail"], expr("steps.opts.outputs.soft-fail"));
 
-  const runFailStep = (softFail) =>
+  const runFailStep = (softFail, failureClass = "policy-denied") =>
     spawnSync("bash", [path.join(__dirname, "../actions/report-stage-failure/report.sh")], {
       encoding: "utf8",
       env: {
         PATH: process.env.PATH,
         STAGE: "spec-verify",
         LEG_ID: "spec-verify-primary",
-        FAILURE_CLASS: "policy-denied",
+        FAILURE_CLASS: failureClass,
         ...(softFail === undefined ? {} : { SOFT_FAIL: softFail }),
       },
     });
@@ -183,7 +183,18 @@ test("_execute-agent.yml defaults soft-fail to false, warns and exits 0 when sof
   );
   assert.doesNotMatch(advisory.stdout + advisory.stderr, /::error::/u);
 
-  for (const nonSoftValue of ["false", "", "yes", undefined]) {
+  const { LIMIT_FAILURE_CLASSES } = await import("#automation-core/types");
+  for (const limit of LIMIT_FAILURE_CLASSES) {
+    const refused = runFailStep("limit", limit);
+    assert.equal(refused.status, 0, limit);
+    assert.match(refused.stdout, /^::warning::.* The review waits for quota\.$/mu);
+    assert.equal(runFailStep("false", limit).status, 1, limit);
+  }
+  for (const other of ["auth", "shell-failed", "timeout", "overloaded", "schema-invalid", ""]) {
+    assert.equal(runFailStep("limit", other).status, 1, other);
+  }
+
+  for (const nonSoftValue of ["false", "", "yes", "limit", undefined]) {
     const enforcing = runFailStep(nonSoftValue);
     assert.equal(enforcing.status, 1, `expected exit 1 for SOFT_FAIL=${String(nonSoftValue)}`);
     assert.match(

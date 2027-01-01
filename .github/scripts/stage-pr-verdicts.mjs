@@ -29,8 +29,15 @@ function parseStageLegs(raw) {
     .split(";")
     .filter(Boolean)
     .map((row) => {
-      const [leg, result, failureClass, laneClass, handoff] = row.split(",");
-      return { leg, result, failureClass, laneClass, handoff: handoff === "true" };
+      const [leg, result, failureClass, laneClass, handoff, resetsAt] = row.split(",");
+      return {
+        leg,
+        result,
+        failureClass,
+        laneClass,
+        handoff: handoff === "true",
+        ...(resetsAt && { resetsAt }),
+      };
     });
 }
 
@@ -106,8 +113,6 @@ function hydrateSplitArtifactDirs(env) {
     outputsDir: env.OUTPUTS_DIR || "",
     otelDir: env.OTEL_DIR || "",
   };
-  // Why: download-artifact unpacks a lone artifact straight into the folder. A released review runs
-  // no reviewer, so it has only the context artifact.
   if (
     targets.contextDir &&
     fs.existsSync(path.join(artifactsDir, path.basename(env.SUMMARY_FILE)))
@@ -200,6 +205,7 @@ function buildReducePayloadObject({
     ...summarySource,
     ...buildOptionalIncrementalFields(env),
     ...buildOptionalReduceExtras(env),
+    ...(env.APPROVAL_ENVIRONMENT && { approvalEnvironment: env.APPROVAL_ENVIRONMENT }),
     structuredOutputsDir: env.OUTPUTS_DIR,
     otelOutputsDir: env.OTEL_DIR,
     commentsFile: env.COMMENTS_FILE,
@@ -207,6 +213,7 @@ function buildReducePayloadObject({
     securityClaudeDisabled: env.SEC_DISABLED === "true",
     codeLegOutcomes: legs.code,
     securityLegOutcomes: legs.sec,
+    classifierLegOutcomes: legs.classifier,
     codexProviderDisabled: Boolean(sw.codexProviderDisabled),
     isSameRepo: env.IS_SAME_REPO === "true",
     degradation: { ...sw, isSameRepo: env.IS_SAME_REPO === "true", specLegOutcomes: legs.spec },
@@ -222,6 +229,7 @@ export function handlePrReducePayload(env) {
     code: parseStageLegs(env.CODE_LEGS),
     sec: parseStageLegs(env.SEC_LEGS),
     spec: parseStageLegs(env.SPEC_LEGS),
+    classifier: parseStageLegs(env.CLASSIFIER_LEGS),
   };
   const ctxOk = env.CTX_RESULT === "success";
   const blocked = Boolean(sw.codexProviderDisabled || sw.automationOff || sw.automationLanesOff);
@@ -347,6 +355,7 @@ function buildVerdictCommentPayloadObject(env, r, highRiskFiles, overlaps) {
     degradedReasons: toArray(r.degradedReasons),
     advisoryReasons: toArray(r.advisoryReasons),
     codexAdvisory: r.codexAdvisory,
+    waiting: r.waiting,
     highRiskFiles,
     overlapFindings: overlaps,
     findings: toArray(r.findingsSummary),

@@ -14,6 +14,8 @@ description: >-
   code-review, security-review and merge-risk-classifier are staged beside these
   files, each composed from its base prompt and `docs/review/<stage>.md` of the
   default branch tip. The step fails when that file cannot be used or read.
+  When the PR changes a `shared-files.json`, `shared-files-changes.diff` shows
+  what changes in the files that it names; a failure there stops nothing.
 
 inputs:
   config-path:
@@ -21,6 +23,9 @@ inputs:
     required: true
   head-sha:
     description: PR head commit SHA; a base equal to it is never trusted.
+    required: true
+  merge-base:
+    description: Commit that the PR branched from.
     required: true
   stage-owner-threat-model:
     description: "`true` to stage the owner threat model, `policy-context.md`, the review prompts, `org-review.md`, and the glossaries after partitioning."
@@ -75,7 +80,6 @@ runs:
         GH_TOKEN: ${{ github.token }}
         GITHUB_SERVER_URL: ${{ github.server_url }}
       with:
-        runner: bash
         script: stage-workflow-payload:owner-threat-model
 
     - name: Stage review prompts
@@ -90,7 +94,6 @@ runs:
         GH_TOKEN: ${{ github.token }}
         GITHUB_SERVER_URL: ${{ github.server_url }}
       with:
-        runner: bash
         script: stage-workflow-payload:review-prompts
 
     - name: Stage review criteria
@@ -101,3 +104,14 @@ runs:
           ${{ runner.temp }}/pr-context
           ${{ runner.temp }}/pr-partitions
         raw-diff-file: ${{ runner.temp }}/pr-raw.tsv
+
+    - name: Show changes of shared files
+      if: ${{ inputs.stage-owner-threat-model == 'true' }}
+      continue-on-error: true
+      uses: $/.github/actions/download-shared-files
+      with:
+        compare-to: ${{ inputs.head-sha }}
+        merge-base: ${{ inputs.merge-base }}
+        target-dirs: |
+          ${{ runner.temp }}/pr-context
+          ${{ runner.temp }}/pr-partitions

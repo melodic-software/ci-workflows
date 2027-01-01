@@ -43,6 +43,7 @@ describe("feedback-ingress auth, token allowlist, and origin auditing", () => {
       ],
       sink: {
         name: "noop",
+        find: async () => null,
         persist: async (rec) => ({ sink: "noop", location: "noop", recordId: rec.id }),
       },
       hmacInvite: { secret: "super-secret-invite-signing-key-32chars" },

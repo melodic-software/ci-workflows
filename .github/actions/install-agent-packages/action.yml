@@ -1,9 +1,8 @@
 name: Install Agent Packages
 description: >-
-  Install what the lock files of the checkout name, before an agent starts whose
-  sandbox reaches no package registry. One script per package manager, each run
-  only when the repository has the file that asks for it. No code from the
-  checkout or from a package runs here.
+  Install what the lock files of the checkout name, before an agent starts. One
+  script per package manager, each run only when the repository has the file
+  that asks for it. No code from the checkout or from a package runs here.
 
 runs:
   using: composite
@@ -42,12 +41,6 @@ runs:
       if: ${{ !cancelled() && hashFiles('**/uv.lock') != '' }}
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/python.sh"
-
-    - name: Set up Python for a project without a uv lock
-      if: ${{ !cancelled() && hashFiles('pyproject.toml') != '' && hashFiles('**/uv.lock') == '' }}
-      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-      with:
-        python-version-file: pyproject.toml
 
     - name: Set up Go for locked Go modules
       if: ${{ !cancelled() && hashFiles('**/go.sum') != '' }}

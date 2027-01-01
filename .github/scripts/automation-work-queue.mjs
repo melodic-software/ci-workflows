@@ -2,11 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-import { DEFAULT_WORK_STATUS_FIELD } from "#automation-core/capabilities/work-admission";
+import {
+  DEFAULT_WORK_STATUS_FIELD,
+  resolveOccupiedState,
+} from "#automation-core/capabilities/work-admission";
 import { DEFAULT_AUTOMATION_CONFIG } from "#automation-core/config";
+import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
-import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
-import { readIssueHold } from "./automation-issue-hold.mjs";
+import { readIssueHold, readOrderHold, requireTrustedList } from "./automation-issue-hold.mjs";
 import { isTrustedAuthor } from "./automation-work-comments.mjs";
 import {
   collectIssueDependencies,
@@ -27,25 +30,24 @@ import {
   readLabelNames,
   UNREAD_COMMENTS,
 } from "./automation-work-markers.mjs";
+import { skipOrder } from "./automation-work-stopped-orders.mjs";
 
 export { getCandidateSkipReason, parseLatestFailureMarker };
 
 export const WORK_READY_ISSUES_QUERY =
-  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } } }";
+  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body createdAt author { __typename login } } } labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } } } } } }";
 
 export const WORK_READY_ISSUES_FALLBACK_QUERY =
-  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } } }";
+  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body createdAt author { __typename login } } } labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } } } } } }";
 
 export const WORK_EXPLICIT_ISSUE_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body createdAt author { __typename login } } } labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } } } } }";
 
 export const WORK_EXPLICIT_ISSUE_FALLBACK_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body createdAt author { __typename login } } } labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } } } } }";
 
 export const WORK_ISSUE_COMMENTS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { issue(number: $number) { comments(last: 100, before: $cursor) { pageInfo { hasPreviousPage startCursor } nodes { databaseId author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation editor { __typename login } lastEditedAt createdAt body bodyText } } } } }";
-
-const MAX_ISSUE_COMMENT_PAGES = 10;
 
 const MAX_OPEN_PR_PAGES = 20;
 const OPEN_PR_PAGE_SIZE = 100;
@@ -414,7 +416,7 @@ export async function fetchIssueComments(github, repo, issueNumber) {
   if (typeof github?.graphql === "function") {
     const pages = [];
     let cursor = null;
-    for (let page = 0; page < MAX_ISSUE_COMMENT_PAGES; page += 1) {
+    do {
       const data = await withBoundedRetry(() =>
         github.graphql(WORK_ISSUE_COMMENTS_QUERY, {
           owner: repo.owner,
@@ -424,17 +426,10 @@ export async function fetchIssueComments(github, repo, issueNumber) {
         }),
       );
       const conn = data?.repository?.issue?.comments;
-      pages.push(conn?.nodes || []);
-      if (!conn?.pageInfo?.hasPreviousPage || !conn?.pageInfo?.startCursor) {
-        break;
-      }
-      cursor = conn.pageInfo.startCursor;
-    }
-    const ordered = [];
-    for (let idx = pages.length - 1; idx >= 0; idx -= 1) {
-      ordered.push(...pages[idx]);
-    }
-    return ordered;
+      pages.unshift(conn?.nodes || []);
+      cursor = conn?.pageInfo?.hasPreviousPage ? conn.pageInfo.startCursor : null;
+    } while (cursor);
+    return pages.flat();
   }
   return fetchIssueCommentsByRest(github, repo, issueNumber);
 }
@@ -460,13 +455,14 @@ export async function fetchIssueCommentsByRest(github, repo, issueNumber) {
   return Array.isArray(res) ? res : res?.data || [];
 }
 
-export async function readLatestFailure(github, repo, number, comments) {
+export async function readLatestFailure(github, repo, number, issue) {
+  const { comments } = issue;
   const total = comments?.totalCount ?? 0;
   if (total <= (comments?.nodes ?? []).length) {
-    return parseLatestFailureMarker(comments?.nodes);
+    return parseLatestFailureMarker(comments?.nodes, issue);
   }
   const all = await fetchIssueComments(github, repo, number).catch(() => []);
-  return all.length < total ? UNREAD_COMMENTS : parseLatestFailureMarker(all);
+  return all.length < total ? UNREAD_COMMENTS : parseLatestFailureMarker(all, issue);
 }
 
 async function graphqlWithSubIssueFallback(github, primaryQuery, fallbackQuery, variables) {
@@ -511,16 +507,9 @@ export async function fetchReadyOpenIssueNodes(github, repo) {
   return issues;
 }
 
-export async function isIssueHeld({
-  github,
-  repo,
-  core,
-  item,
-  trustedList,
-  statusField = DEFAULT_WORK_STATUS_FIELD,
-}) {
-  const { reason } = await withBoundedRetry(() =>
-    readIssueHold({
+async function readHoldCode(readHold, { github, repo, core, item, trustedList }) {
+  const { code, reason } = await withBoundedRetry(() =>
+    readHold({
       github,
       repo,
       number: item.number,
@@ -528,14 +517,16 @@ export async function isIssueHeld({
       association: item.authorAssociation ?? item.author_association,
       body: item.body,
       trustedList,
-      statusField,
     }),
-  ).catch((error) => ({ reason: `its changes could not be read (${error.message})` }));
-  if (reason) {
-    core?.warning?.(`Work item #${item.number} is held for a person: ${reason}.`);
-  }
-  return reason !== "";
+  ).catch((error) => ({
+    code: "changes-unread",
+    reason: `its changes could not be read (${error.message})`,
+  }));
+  if (code) core?.warning?.(`Work item #${item.number} is held for a person: ${reason}.`);
+  return code;
 }
+
+export const isIssueHeld = async (options) => (await readHoldCode(readIssueHold, options)) !== "";
 
 export async function loadExplicitIssue({ github, repo, number }) {
   const { data } = await withBoundedRetry(() =>
@@ -544,8 +535,8 @@ export async function loadExplicitIssue({ github, repo, number }) {
   return data;
 }
 
-async function resolveExplicitDependencies({ github, repo, body, labels, blockedBy }) {
-  const { blockedByIds } = collectIssueDependencies(body, labels, blockedBy, null);
+async function resolveExplicitDependencies({ github, repo, body, blockedBy }) {
+  const { blockedByIds } = collectIssueDependencies(body, blockedBy, null);
   const openNumbers = await resolveExplicitOpenIssueNumbers({
     github,
     repo,
@@ -553,7 +544,7 @@ async function resolveExplicitDependencies({ github, repo, body, labels, blocked
     gqlBlockedByNodes: blockedBy,
   });
   return {
-    deps: collectIssueDependencies(body, labels, blockedBy, openNumbers),
+    deps: collectIssueDependencies(body, blockedBy, openNumbers),
     openIds: toWorkItemIds(openNumbers),
   };
 }
@@ -564,7 +555,6 @@ export async function readExplicitItem({ github, repo, issue, node, statusField 
     github,
     repo,
     body: issue.body,
-    labels,
     blockedBy: node?.blockedBy?.nodes || [],
   });
   const item = {
@@ -582,20 +572,26 @@ export async function readExplicitItem({ github, repo, issue, node, statusField 
 
 async function pickIfEligible({ item, issue, name, openIds, ...intake }) {
   const { github, repo, core, trustedList, policyConfig, nowMs } = intake;
-  const eligibility = judgeWorkItem(item, { policyConfig, openIds, nowMs });
-  if (!eligibility.eligible) {
-    core?.info?.(`Skipping ${name} #${item.number}: ${eligibility.reason}.`);
+  if (!item.labels.includes(RUN_IMPLEMENT_LABEL)) {
+    core?.info?.(`Skipping ${name} #${item.number}: it has no ${RUN_IMPLEMENT_LABEL} label.`);
     return [];
   }
-  const isHeld = await isIssueHeld({
+  const eligibility = judgeWorkItem(
+    { ...item, dispatch: { ready: true } },
+    { policyConfig, openIds, nowMs },
+  );
+  if (!eligibility.eligible) {
+    core?.info?.(`Skipping ${name} #${item.number}: ${eligibility.reason}.`);
+    return skipOrder(intake, item.number, eligibility.reasonCode);
+  }
+  const holdCode = await readHoldCode(readOrderHold, {
     github,
     repo,
     core,
     item: { ...issue, number: item.number },
     trustedList,
-    statusField: policyConfig.statusField,
   });
-  if (isHeld) return [];
+  if (holdCode) return skipOrder(intake, item.number, holdCode);
   const { latestFailure } = item;
   return [{ ...toCandidate(item), ready: true, ...(latestFailure ? { latestFailure } : {}) }];
 }
@@ -616,15 +612,15 @@ async function pickExplicitIssue({ number, ...intake }) {
   if (node) {
     const queued = readQueuedItem(node, { statusField, openIssueNumbers: null });
     const latestFailure =
-      queued.size === "large" ? null : await readLatestFailure(github, repo, number, node.comments);
+      queued.size === "large" ? null : await readLatestFailure(github, repo, number, node);
     const { deps, openIds } = await resolveExplicitDependencies({
       github,
       repo,
       body: node.body,
-      labels: queued.labels,
       blockedBy: node.blockedBy?.nodes || [],
     });
-    const item = { ...queued, number: node.number ?? number, deps, latestFailure };
+    const state = readIssueState(node);
+    const item = { ...queued, state, number: node.number ?? number, deps, latestFailure };
     return pickIfEligible({ ...intake, item, issue: node, name, openIds });
   }
   const issue = await loadExplicitIssue({ github, repo, number });
@@ -650,13 +646,13 @@ async function pickReadyIssues({ openPullRequests, ...intake }) {
   const openIds = toWorkItemIds(openIssueNumbers);
   const candidates = [];
   for (const issue of issues) {
-    if (!issue || readIssueField(issue, statusField.toLowerCase()) !== "agent-ready") continue;
+    if (!readLabelNames(issue?.labels?.nodes).includes(RUN_IMPLEMENT_LABEL)) continue;
     const item = readQueuedItem(issue, { statusField, openIssueNumbers });
     const isBlocked =
       item.size === "large" || item.openSubIssuesCount > 0 || item.deps.blockedByCount > 0;
     const latestFailure = isBlocked
       ? null
-      : await readLatestFailure(github, repo, issue.number, issue.comments);
+      : await readLatestFailure(github, repo, issue.number, issue);
     const picked = await pickIfEligible({
       ...intake,
       item: { ...item, latestFailure },
@@ -715,16 +711,30 @@ export async function fetchCandidateQueue({
   const explicitIssue = readExplicitIssue(env);
   const policyConfig = loadQueuePolicyConfig(env, core);
   const { repo } = context;
-  const trustedList = readTrustedList(env, (message) => core.warning(message));
+  const trustedList = requireTrustedList(env);
   const openPullRequests = await listAllOpenPullRequests(github, repo, trustedList);
   const activeWork = await listActiveWork({ github, context, core });
-  const intake = { github, repo, core, trustedList, policyConfig, nowMs };
+  const repository = `${repo.owner}/${repo.repo}`;
+  const { claimedIds } = resolveOccupiedState(openPullRequests, activeWork, [], [], repository);
+  const stoppedOrders = [];
+  const intake = {
+    github,
+    context,
+    repo,
+    core,
+    trustedList,
+    policyConfig,
+    nowMs,
+    claimedIds,
+    stoppedOrders,
+  };
   const number = Number(explicitIssue);
   const pick = isManualDispatch(env) ? pickManualIssue : pickExplicitIssue;
   const candidates =
     explicitIssue === ""
       ? await pickReadyIssues({ ...intake, openPullRequests })
       : await pick({ ...intake, number });
+  core?.setOutput?.("stopped-orders", stoppedOrders.join(", "));
   const { enabled, lowWater, highWater, bypassTags } = policyConfig.workAdmission;
   writePayload(env, {
     candidates,

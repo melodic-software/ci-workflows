@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { asWorkItemId } from "#shared/kernel/index.ts";
+import { normalizePrBody } from "#shared/presentation/index.ts";
 
+import schema from "./implement.schema.json" with { type: "json" };
 import { allocateWipSlots, claimNextSlotId, classifyOpenPullRequestsForWip } from "./index.ts";
 
 test("claimNextSlotId obeys CQS without mutating input ReadonlySet", () => {
@@ -34,9 +36,9 @@ test("allocateWipSlots respects active PRs, ready labels, and CONWIP caps", () =
   assert.equal(allocation.allocations[0]?.workItemId, "12");
   assert.equal(allocation.allocations[0]?.slotId, "slot-2");
   assert.equal(allocation.skipped["10"], "active-open-pr");
-  assert.equal(allocation.skipped["11"], "human-hold-label");
-  assert.equal(allocation.skipped["14"], "human-hold-label");
-  assert.equal(allocation.skipped["13"], "conwip-limit-reached");
+  assert.equal(allocation.skipped["11"], "human-hold");
+  assert.equal(allocation.skipped["14"], "human-hold");
+  assert.equal(allocation.skipped["13"], "conwip-ceiling-reached");
   assert.equal(classifyOpenPullRequestsForWip([]).occupiedSlotIds.size, 0);
 });
 
@@ -98,12 +100,12 @@ test("allocateWipSlots admits field-ready and manual-dispatch candidates while d
 
   assert.equal(allocation.skipped["500"], "active-open-pr");
   assert.equal(allocation.skipped["600"], "active-open-pr");
-  assert.equal(allocation.skipped["800"], "missing-ready-label");
+  assert.equal(allocation.skipped["800"], "missing-ready-status");
   assert.deepEqual(
     allocation.allocations.map((entry) => [entry.workItemId, entry.slotId]),
     [["700", "slot-3"]],
   );
-  assert.equal(allocation.skipped["502"], "conwip-limit-reached");
+  assert.equal(allocation.skipped["502"], "conwip-ceiling-reached");
 });
 
 test("allocateWipSlots keeps an item free when a PR closes the same number in another repository", () => {
@@ -139,13 +141,13 @@ test("a pull request names its work item between comment markers that people see
 
 test("allocateWipSlots skips size-large, parent-has-open-sub-issues, and blocked unless explicitManualDispatch is set", () => {
   const cases = [
-    { name: "size-large", fields: { size: "large" as const }, expectedSkip: "size-large" },
+    { name: "size-large", fields: { size: "large" as const }, expectedSkip: "size-exceeds-cap" },
     {
       name: "parent-has-open-sub-issues",
       fields: { openSubIssuesCount: 2 },
       expectedSkip: "parent-has-open-sub-issues",
     },
-    { name: "blocked", fields: { blockedByCount: 1 }, expectedSkip: "blocked" },
+    { name: "blocked", fields: { blockedByCount: 1 }, expectedSkip: "blocked-by-dependency" },
   ];
 
   for (const tc of cases) {
@@ -186,4 +188,19 @@ test("allocateWipSlots skips size-large, parent-has-open-sub-issues, and blocked
     );
     assert.equal(manualResult.skipped["901"], undefined, `manual ${tc.name}`);
   }
+});
+
+test("a build can end because of its environment without a person", () => {
+  assert.deepEqual(schema.properties.status.enum, [
+    "ready",
+    "needs-human",
+    "harness-problem",
+    "already-fixed",
+  ]);
+});
+
+test("the schema accepts a pull request text exactly as long as the one that is published whole", () => {
+  const longest = "x".repeat(schema.properties.pr_body.maxLength);
+  assert.equal(normalizePrBody(longest), longest);
+  assert.notEqual(normalizePrBody(`${longest}x`), `${longest}x`);
 });

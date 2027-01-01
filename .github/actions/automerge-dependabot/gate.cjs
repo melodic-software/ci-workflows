@@ -10,7 +10,6 @@ const { TRUSTED_AUTOMATION_BOT_LOGINS } = require("#automation-core/code-hosting
 const { isPlainObject: isObject } = require("#automation-core/types");
 const policyEngine = require("../../scripts/dependabot-policy/dependabot-policy-core.mjs");
 const {
-  TRUST_TIER_ORDER,
   WEB_FLOW_ID,
   calculateUpdateType,
   findMetadataMismatch,
@@ -22,7 +21,6 @@ const {
 } = policyEngine;
 
 const {
-  CHECK_CONCLUSIONS,
   DEPENDABOT_ID,
   DEPENDABOT_REVIEW_TITLE,
   PULL_REQUEST_REVIEW_TITLE,
@@ -31,23 +29,17 @@ const {
   REVIEW_WORKFLOW_FILE,
 } = require("./constants.cjs");
 const { errorMessage, httpStatus } = require("./http-status.cjs");
-const { createMergeOps } = require("./merge-ops.cjs");
 const { updatesFailure } = require("./update-policy.cjs");
 
-/** @import { ChangedFile, Failure, GateEnvironment, GateInputs, Log, ProveReview, PullComment, PullCommit, PullQuery, PullReader, PullRequest, ResolvedPolicy, ReviewOnlyEntry, ReviewRun, StandardsPolicy, TrustTiers } from "./types.ts" */
+/** @import { CallerInputs, ChangedFile, Failure, GateEnvironment, GateInputs, ProveReview, PullComment, PullCommit, PullQuery, PullReader, PullRequest, ResolvedPolicy, ReviewOnlyEntry, StandardsPolicy, TrustTiers } from "./types.ts" */
 /** @import { DependencyUpdate } from "./update-policy.cjs" */
 /** @typedef {{ pr: PullRequest, updates: DependencyUpdate[] | null, listCommits: () => Promise<PullCommit[]> }} PullUpdates */
 /** @typedef {{ listComments?: (() => Promise<PullComment[]>) | undefined, proveReview: ProveReview }} ReviewProof */
 /** @typedef {() => Promise<(ChangedFile | string)[]>} ListFiles */
 /** @typedef {PullReader & { env: GateEnvironment }} GateTarget */
 /** @typedef {(env: GateEnvironment) => StandardsPolicy} ReadStandards */
-/** @typedef {GateTarget & { core: Log, readStandards?: ReadStandards }} GateEvent */
-/** @typedef {{ inputs: GateInputs, repository: string, ecosystems: unknown, reviewOnly: ReviewOnlyEntry[] | undefined }} PolicySettings */
-/** @typedef {Pick<ReviewRun, "conclusion" | "display_title" | "head_branch"> & { head_sha: string, pull_requests?: Pick<PullRequest, "number">[] }} WorkflowRun */
-/** @typedef {{ issue?: { pull_request?: object, number: number }, comment?: PullComment, workflow_run?: WorkflowRun }} ReviewPayload */
 
 const NOT_FOUND = 404;
-const ACTIONS = policyEngine.POLICY_ECOSYSTEM_BY_METADATA.github_actions;
 
 const LANE_AUTHOR = "github-actions[bot]";
 const DEFAULT_VERDICT_AUTHORS = new Set([LANE_AUTHOR, ...TRUSTED_AUTOMATION_BOT_LOGINS]);
@@ -169,91 +161,32 @@ function isValidReviewOnlyEntry(entry) {
   );
 }
 
+/** @param {unknown} value @returns {value is ReviewOnlyEntry[]} */
+const isReviewOnlyList = (value) => Array.isArray(value) && value.every(isValidReviewOnlyEntry);
+
 /** @param {unknown} value @returns {value is TrustTiers} */
 const isTrustTiers = (value) => validateTrustTiers(value);
 
-/** @param {GateInputs} inputs @param {string} policyText @param {string} repository @returns {ResolvedPolicy} */
+/** @param {CallerInputs} inputs @param {string} policyText @param {string} repository @returns {ResolvedPolicy} */
 function resolvePolicyInputs(inputs, policyText, repository) {
   const parsed = parseJson(policyText);
   const policy = isObject(parsed) ? parsed : {};
-  const autoMerge = isObject(policy.autoMerge) ? policy.autoMerge : undefined;
-  const ecosystems = autoMerge?.ecosystems;
-  const policyReviewOnly = autoMerge?.reviewOnly ?? [];
-  const reviewOnly =
-    Array.isArray(policyReviewOnly) && policyReviewOnly.every(isValidReviewOnlyEntry)
-      ? policyReviewOnly
-      : undefined;
-  const settings = { inputs, repository, ecosystems, reviewOnly };
-  return isObject(policy.trustTiers)
-    ? resolveV3PolicyInputs(settings, policy.trustTiers)
-    : resolveV2PolicyInputs(settings, autoMerge?.publishers, policy.fastTrack ?? {});
-}
-
-/** @param {PolicySettings} settings @param {unknown} trustTiers @returns {ResolvedPolicy} */
-function resolveV3PolicyInputs({ inputs, repository, ecosystems, reviewOnly }, trustTiers) {
-  if (!isTrustTiers(trustTiers) || !isGlobList(ecosystems) || !reviewOnly) {
+  const autoMerge = isObject(policy.autoMerge) ? policy.autoMerge : {};
+  const { trustTiers } = policy;
+  const { ecosystems } = autoMerge;
+  const reviewOnly = autoMerge.reviewOnly ?? [];
+  if (!isTrustTiers(trustTiers) || !isGlobList(ecosystems) || !isReviewOnlyList(reviewOnly)) {
     return {
       failure: `the standards ${STANDARDS_POLICY_PATH} is not a readable dependabot policy (trustTiers, autoMerge.ecosystems, reviewOnly)`,
     };
   }
-  const actionGlobs = TRUST_TIER_ORDER.flatMap(
-    (tierName) => trustTiers[tierName]?.ecosystems?.[ACTIONS] ?? [],
-  );
-  const ownGlobs = Object.values(trustTiers.own.ecosystems).flat();
-  const usePolicySsot = isEmptyOrLegacyDefaultAllowlist(inputs.publisherAllowlist);
-  /** @type {GateInputs} */
-  const resolved = {
-    ...inputs,
-    policyVersion: 3,
-    repository,
-    trustTiers,
-    ecosystems: ecosystems.map((name) => normalizePolicyEcosystem(name)),
-    ownGlobs,
-    policyReviewOnly: scopePolicyReviewOnly(reviewOnly, repository),
-    publisherAllowlistOverride: !usePolicySsot,
-    publisherAllowlist: usePolicySsot
-      ? JSON.stringify([...new Set(actionGlobs)])
-      : inputs.publisherAllowlist,
-  };
-  return { inputs: resolved };
-}
-
-/** @param {PolicySettings} settings @param {unknown} publishers @param {unknown} fastTrack @returns {ResolvedPolicy} */
-function resolveV2PolicyInputs(
-  { inputs, repository, ecosystems, reviewOnly },
-  publishers,
-  fastTrack,
-) {
-  const actions = isObject(fastTrack) ? (fastTrack[ACTIONS] ?? []) : [];
-  const own = isObject(fastTrack) ? (fastTrack.own ?? []) : [];
-  if (
-    !isObject(publishers) ||
-    !isGlobList(ecosystems) ||
-    !reviewOnly ||
-    !isObject(fastTrack) ||
-    !isGlobList(actions) ||
-    !isGlobList(own)
-  ) {
-    return {
-      failure: `the standards ${STANDARDS_POLICY_PATH} is not a readable dependabot policy (autoMerge.publishers, ecosystems, reviewOnly, fastTrack)`,
-    };
-  }
-  let { publisherAllowlist } = inputs;
-  if (isEmptyOrLegacyDefaultAllowlist(publisherAllowlist)) {
-    const auto = Object.keys(publishers).filter(
-      (publisher) => isObject(publishers[publisher]) && publishers[publisher].tier === "auto",
-    );
-    publisherAllowlist = JSON.stringify([...new Set([...auto, ...actions, ...own])]);
-  }
   return {
     inputs: {
       ...inputs,
-      policyVersion: 2,
       repository,
+      trustTiers,
       ecosystems: ecosystems.map((name) => normalizePolicyEcosystem(name)),
-      ownGlobs: own,
       policyReviewOnly: scopePolicyReviewOnly(reviewOnly, repository),
-      publisherAllowlist,
     },
   };
 }
@@ -355,7 +288,7 @@ async function proveDependabotReview(target) {
 
 /** @param {GateInputs} inputs */
 function readAllowlist(inputs) {
-  if (isObject(inputs.trustTiers) && !inputs.publisherAllowlistOverride) return { allowlist: null };
+  if (isEmptyOrLegacyDefaultAllowlist(inputs.publisherAllowlist)) return { allowlist: null };
   const publishers = parseJson(inputs.publisherAllowlist);
   return isGlobList(publishers)
     ? { allowlist: publishers.map((glob) => globToRegExp(glob, "u")) }
@@ -432,7 +365,6 @@ async function gateFailure({
       inputs: effectiveInputs,
       reviewOnly,
       allowlist: publishers.allowlist,
-      own: (inputs.ownGlobs ?? []).map((glob) => globToRegExp(glob, "u")),
       packageAutoMerge: inputs.packageAutoMerge === "true",
       aiReviewReasons,
     }) || metadataMismatch(pr, updates);
@@ -501,38 +433,6 @@ async function readBasePolicy({ github, context, pr, env, readStandards }) {
   return "failure" in named ? { failure: failureReason(named.failure) } : readStandards(env);
 }
 
-/** @param {Pick<GateEvent, "github" | "context" | "core"> & { pr: PullRequest, reason: string }} outcome */
-async function applyGateOutcome({ github, context, core, pr, reason }) {
-  const ops = createMergeOps(github);
-  if (reason !== "") {
-    core.notice(`Auto-merge not armed: ${failureReason(reason)}.`);
-    if (pr.auto_merge) {
-      await ops.disarm(pr.node_id);
-      core.notice("Disarmed the auto-merge armed on an earlier head.");
-    }
-    return;
-  }
-  try {
-    await ops.armSquash({ id: pr.node_id, head: pr.head.sha });
-  } catch (error) {
-    const message = errorMessage(error);
-    if (/is in clean status/iu.test(message)) {
-      await github.rest.pulls.merge({
-        ...context.repo,
-        pull_number: pr.number,
-        merge_method: "squash",
-        sha: pr.head.sha,
-      });
-      core.info(`Squash-merged #${pr.number} at ${pr.head.sha} directly (PR is in clean status).`);
-      return;
-    }
-    if (!/is in unstable status/iu.test(message)) throw error;
-    core.warning(`Could not arm auto-merge on #${pr.number}: ${message}`);
-    return;
-  }
-  core.info(`Armed squash auto-merge on #${pr.number} at ${pr.head.sha}.`);
-}
-
 /** @param {PullQuery} target */
 function listPrComments({ github, context, pullNumber }) {
   if (!github?.rest?.issues?.listComments) return async () => [];
@@ -571,8 +471,17 @@ const callerInputs = (env) => ({
   reviewOnly: env.REVIEW_ONLY_DEPENDENCIES,
 });
 
-/** @param {GateTarget & PullUpdates & { readStandards: ReadStandards }} target */
-async function gateAtBase({ github, context, pr, env, readStandards, updates, listCommits }) {
+/** @param {GateTarget & PullUpdates & { readStandards: ReadStandards, proveReview: ProveReview }} target */
+async function gateAtBase({
+  github,
+  context,
+  pr,
+  env,
+  readStandards,
+  updates,
+  listCommits,
+  proveReview,
+}) {
   const policy = await readBasePolicy({ github, context, pr, env, readStandards });
   if ("failure" in policy) return failureReason(policy.failure);
   const resolved = resolvePolicyInputs(
@@ -587,102 +496,9 @@ async function gateAtBase({ github, context, pr, env, readStandards, updates, li
     listCommits,
     listComments: listPrComments({ github, context, pullNumber: pr.number }),
     listFiles: () => listPrChangedFilePaths({ github, context, pullNumber: pr.number }),
-    proveReview: () => proveDependabotReview({ github, repo: context.repo, pr }),
+    proveReview,
     inputs: resolved.inputs,
   });
-}
-
-/** @param {GateEvent & { context: { payload: { pull_request: PullRequest } } }} options */
-async function runEvent({ github, context, core, env, readStandards = readStandardsPolicy }) {
-  const pr = context.payload.pull_request;
-  async function eventFailure() {
-    if (pr.user?.id !== DEPENDABOT_ID) return GATE_REASONS.NOT_DEPENDABOT;
-    if (env.SENDER_ID !== String(DEPENDABOT_ID)) return "this event was not sent by Dependabot";
-    if (env.METADATA_OUTCOME !== CHECK_CONCLUSIONS.SUCCESS)
-      return "fetching the Dependabot metadata failed";
-    const updates = parseJson(env.UPDATED_DEPENDENCIES_JSON || "");
-    if (updates === undefined) return "the Dependabot metadata is not valid JSON";
-    return gateAtBase({
-      github,
-      context,
-      pr,
-      env,
-      readStandards,
-      updates: Array.isArray(updates) ? updates : null,
-      listCommits: () => listPrCommits({ github, context, pullNumber: pr.number }),
-    });
-  }
-
-  const reason = await eventFailure();
-  await applyGateOutcome({ github, context, core, pr, reason });
-}
-
-/** @param {GateTarget & { context: { payload?: ReviewPayload } }} options */
-async function resolveTargetPullRequest({ github, context, env }) {
-  /** @param {number} pullNumber */
-  const getPull = async (pullNumber) => {
-    const { data } = await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber });
-    return data;
-  };
-  const explicitNumber = Number.parseInt(String(env.PR_NUMBER ?? "").trim(), 10);
-  if (Number.isInteger(explicitNumber) && explicitNumber > 0) {
-    return getPull(explicitNumber);
-  }
-  const issue = context.payload?.issue;
-  if (issue?.pull_request && Number.isInteger(issue.number)) {
-    const commentAuthor = context.payload?.comment?.user?.login;
-    if (commentAuthor && commentAuthor !== LANE_AUTHOR) return null;
-    return getPull(issue.number);
-  }
-  const workflowRun = context.payload?.workflow_run;
-  if (workflowRun?.conclusion !== CHECK_CONCLUSIONS.SUCCESS) return null;
-  const listedPr = workflowRun.pull_requests?.[0]?.number;
-  if (listedPr !== undefined && Number.isInteger(listedPr)) {
-    return getPull(listedPr);
-  }
-  return findWorkflowRunPullRequest({ github, context }, workflowRun);
-}
-
-/** @param {PullReader} reader @param {WorkflowRun} workflowRun */
-async function findWorkflowRunPullRequest({ github, context }, workflowRun) {
-  const pulls = await github.paginate(github.rest.pulls.list, {
-    ...context.repo,
-    state: GATE_STATES.OPEN,
-    per_page: 100,
-  });
-  const reviewedSha = String(workflowRun.display_title ?? "").replace(DEPENDABOT_REVIEW_TITLE, "");
-  return (
-    pulls.find(
-      (candidate) =>
-        candidate.user?.id === DEPENDABOT_ID &&
-        ([workflowRun.head_sha, reviewedSha].includes(candidate.head?.sha) ||
-          candidate.head?.ref === workflowRun.head_branch),
-    ) ?? null
-  );
-}
-
-/** @param {GateEvent & { context: { payload?: ReviewPayload } }} options */
-async function runReviewEvent({ github, context, core, env, readStandards = readStandardsPolicy }) {
-  const pr = await resolveTargetPullRequest({ github, context, env });
-  if (pr?.state !== GATE_STATES.OPEN || pr.user?.id !== DEPENDABOT_ID) {
-    core.notice("Auto-merge review trigger skipped: no matching open Dependabot PR.");
-    return;
-  }
-  const commits = await listPrCommits({ github, context, pullNumber: pr.number });
-  const updates = parseCommitMetadata(commits.at(-1)?.commit?.message, pr.head?.ref);
-  const reason =
-    updates === null
-      ? GATE_REASONS.NO_METADATA
-      : await gateAtBase({
-          github,
-          context,
-          pr,
-          env,
-          readStandards,
-          updates,
-          listCommits: async () => commits,
-        });
-  await applyGateOutcome({ github, context, core, pr, reason });
 }
 
 module.exports = {
@@ -697,8 +513,8 @@ module.exports = {
   STANDARDS_POLICY_PATH,
   TRUSTED_ACTORS_PATH,
   WEB_FLOW_ID,
-  callerInputs,
   failureReason,
+  gateAtBase,
   gateFailure,
   listPrChangedFilePaths,
   listPrComments,
@@ -710,7 +526,5 @@ module.exports = {
   readBasePolicy,
   readStandardsPolicy,
   resolvePolicyInputs,
-  runEvent,
-  runReviewEvent,
   standardsNamed,
 };

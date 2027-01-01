@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { skipScan } from "#scripts/agent-stage-export-fixture.mjs";
 import gitFixtures from "#scripts/git-fixtures.cjs";
 import temporaryDirectories from "#scripts/temporary-directories.cjs";
 
@@ -95,10 +96,11 @@ async function startLeg({ origin, trustedRef, checkoutRef, script = SETUP_SCRIPT
 function exportPatch({ temp, runScript, setupOutputs }, baseSha) {
   const output = path.join(temp, "github-output");
   runScript("agent-stage-export-patch.sh", {
+    ...skipScan(),
     GITHUB_OUTPUT: output,
     STAGE: "work-implementation",
     LEG_ID: "p01-primary",
-    RUN_ATTEMPT: "1",
+    GITHUB_RUN_ATTEMPT: "1",
     BASE_SHA: baseSha,
     SETUP_OUTPUTS: setupOutputs,
     STAGE_OUTCOME: "failure",

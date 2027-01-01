@@ -46,7 +46,7 @@ function sanitizeStructuredProblemEntry(
   }
   if (!isHarnessProblemInput(entry)) return null;
   const fields = scrubProblemFields(entry, secretsToScrub);
-  if (withhold(`${fields.tool ?? ""} ${fields.summary}`)) return null;
+  if (withhold(`${fields.tool ?? ""} ${fields.subject ?? ""} ${fields.summary}`)) return null;
   return sanitizeHarnessProblemV1({ ...entry, ...fields });
 }
 
@@ -80,6 +80,7 @@ function scrubProblemFields(
   return {
     summary: scrubCredentials(entry.summary, secretsToScrub),
     tool: scrubField(entry.tool),
+    subject: scrubField(entry.subject),
     runId: scrubField(trustedMeta?.runId ?? entry.runId),
     stage: scrubField(trustedMeta?.stage ?? entry.stage),
     recordedAt: scrubField(entry.recordedAt),
@@ -147,7 +148,7 @@ export function collectScrubbedProblems(
       ? ["the harness output passed the size cap and was cut"]
       : []),
     ...(passDropped ? ["the leg did not succeed, so its passing review is not used"] : []),
-    ...ctx.workspaceViolations,
+    ...ctx.policyViolations,
     ...ctx.extraProblems,
     ...zeroTurnExitProblems(ctx, withhold),
     ...(ctx.schemaValidationError === undefined ? [] : [ctx.schemaValidationError]),

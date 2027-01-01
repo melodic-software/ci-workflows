@@ -10,7 +10,6 @@ import {
 } from "#automation-core/code-hosting";
 import { sha256Hex } from "#automation-core/runtime";
 
-import { asksOwner } from "../actions/_review-verdict/pass-file.mjs";
 import { parseVerdictComment } from "../actions/_review-verdict/verdict-schema.mjs";
 import { TRUSTED_VERDICT_MARKERS } from "./automation-pr-review-holds.mjs";
 
@@ -29,11 +28,7 @@ function readHold({ comment, body, meta }) {
   if (meta?.outcome !== "hold") return null;
   const iso = comment.updated_at || comment.created_at;
   if (!Number.isFinite(Date.parse(iso))) return null;
-  return {
-    iso,
-    review: asksOwner(meta.code, meta.security) ? meta.review : undefined,
-    commentDigest: sha256Hex(body.replace(HOLD_RECORD, "")),
-  };
+  return { iso, review: meta.review, commentDigest: sha256Hex(body.replace(HOLD_RECORD, "")) };
 }
 
 const isReleaseOfferedOrAccepted = (meta) =>

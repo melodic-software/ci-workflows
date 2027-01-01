@@ -24,9 +24,8 @@ COOLDOWN_CLASSES = ("own", "patch", "minor", "major")
 TRUST_TIERS = frozenset({"own", "platform", "ecosystem", "community"})
 FAST_TRACK_TIERS = frozenset({"own", "platform", "ecosystem"})
 LINE_WIDTHS = {"major": 1, "any-minor": 1, "minor": 2}
-ENTRY_KEYS = frozenset(
-    {"each", "where", "key", "file", "version", "source", "overrides"}
-)
+EACH_KEYS = frozenset({"each", "where", "key", "overrides"})
+ENTRY_KEYS = EACH_KEYS | {"file", "version", "source"}
 
 
 def change_class(current: str, candidate: str) -> str:
@@ -49,6 +48,11 @@ def cooldown_days(
     if tool["class"] == "own":
         return int(days["own"])
     return int(days[change_class(current, candidate)])
+
+
+def dependencies_before(policy: dict[str, Any], now: dt.datetime) -> str:
+    """The upload time from which a package behind a raised tool is still too new."""
+    return (now - dt.timedelta(days=max(policy["cooldownDays"].values()))).isoformat()
 
 
 def in_line(
@@ -334,54 +338,64 @@ def check_branches(tools: dict[str, dict[str, Any]], batch_mode: str = "") -> No
             )
 
 
+def _listed_records(name: str, entry: dict[str, Any]) -> list[dict[str, Any]]:
+    listed: Any = runtime.yq_json(entry["each"], Path(entry["file"]))
+    if not isinstance(listed, list):
+        raise SystemExit(f"{name}: {entry['each']} in {entry['file']} is not a list")
+    return cast("list[dict[str, Any]]", listed)
+
+
+def _check_overrides(
+    name: str, entry: dict[str, Any], records: list[dict[str, Any]]
+) -> None:
+    overrides: dict[str, dict[str, Any]] = entry.get("overrides", {})
+    unknown = sorted(set(overrides) - {r.get(entry["key"]) for r in records})
+    if unknown:
+        raise SystemExit(
+            f"{name}: overrides name no record in {entry['file']}: {', '.join(unknown)}"
+        )
+    fixed = sorted({k for o in overrides.values() for k in o} & ENTRY_KEYS)
+    if fixed:
+        raise SystemExit(f"{name}: overrides cannot set {', '.join(fixed)}")
+
+
+def _record_tool(
+    name: str, entry: dict[str, Any], index: int, record: dict[str, Any]
+) -> dict[str, Any]:
+    package = record[entry["key"]]
+    pin = record.get(entry["version"])
+    if pin is not None and not isinstance(pin, str):
+        raise SystemExit(
+            f"{name}: {name}/{package} {entry['version']} is {pin!r}, not a string; quote it"
+            f" in {entry['file']} (YAML reads 26.04 as a number)"
+        )
+    shared = {k: v for k, v in entry.items() if k not in EACH_KEYS}
+    return {
+        "class": "third-party",
+        **shared,
+        **entry.get("overrides", {}).get(package, {}),
+        "version": f"{entry['each']}[{index}].{entry['version']}",
+        "source": {**entry["source"], "package": package},
+        "eachRecord": True,
+    }
+
+
 def expand_each(tools: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     out: dict[str, dict[str, Any]] = {}
     for name, entry in tools.items():
         if "each" not in entry:
             out[name] = entry
             continue
-        listed: Any = runtime.yq_json(entry["each"], Path(entry["file"]))
-        if not isinstance(listed, list):
-            raise SystemExit(
-                f"{name}: {entry['each']} in {entry['file']} is not a list"
-            )
-        records = cast("list[dict[str, Any]]", listed)
+        records = _listed_records(name, entry)
+        _check_overrides(name, entry, records)
         where: dict[str, Any] = entry.get("where", {})
-        overrides: dict[str, dict[str, Any]] = entry.get("overrides", {})
-        unknown = sorted(set(overrides) - {r.get(entry["key"]) for r in records})
-        if unknown:
-            raise SystemExit(
-                f"{name}: overrides name no record in {entry['file']}: {', '.join(unknown)}"
-            )
-        fixed = sorted({k for o in overrides.values() for k in o} & ENTRY_KEYS)
-        if fixed:
-            raise SystemExit(f"{name}: overrides cannot set {', '.join(fixed)}")
-        base = {
-            k: v
-            for k, v in entry.items()
-            if k not in {"each", "where", "key", "overrides"}
-        }
         for i, record in enumerate(records):
             if any(record.get(k) != v for k, v in where.items()):
                 continue
             tool = f"{name}/{record[entry['key']]}"
             if tool in out:
                 raise SystemExit(f"{name}: {entry['file']} lists {tool} twice")
-            pin = record.get(entry["version"])
-            if pin is not None and not isinstance(pin, str):
-                records_file = entry["file"]
-                raise SystemExit(
-                    f"{name}: {tool} {entry['version']} is {pin!r}, not a string; quote it"
-                    f" in {records_file} (YAML reads 26.04 as a number)"
-                )
-            out[tool] = {
-                "class": "third-party",
-                **base,
-                **overrides.get(record[entry["key"]], {}),
-                "version": f"{entry['each']}[{i}].{entry['version']}",
-                "source": {**entry["source"], "package": record[entry["key"]]},
-                "eachRecord": True,
-            }
+            out[tool] = _record_tool(name, entry, i, record)
     return out
 
 

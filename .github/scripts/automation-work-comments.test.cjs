@@ -375,6 +375,23 @@ test("the work context reads older pages of comments first", async () => {
   assert.equal(context.comments_omitted, 5);
 });
 
+test("the work context counts the comments of every page", async () => {
+  const pages = 12;
+  const context = await stage([], {
+    graphql: async (_query, { cursor }) => {
+      const page = Number(cursor ?? pages);
+      const nodes = [2 * page - 1, 2 * page].map((databaseId) => comment({ databaseId }));
+      const pageInfo = { hasPreviousPage: page > 1, startCursor: String(page - 1) };
+      return { repository: { issue: { comments: { pageInfo, nodes } } } };
+    },
+  });
+  assert.deepEqual(
+    context.comments.map(({ id }) => id),
+    Array.from({ length: 20 }, (_, index) => index + 5),
+  );
+  assert.equal(context.comments_omitted, 4);
+});
+
 test("the work context reads REST comments and drops edited ones", async () => {
   const restComment = (id, overrides = {}) => ({
     id,

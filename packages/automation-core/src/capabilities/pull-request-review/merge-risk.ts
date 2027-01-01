@@ -77,17 +77,6 @@ const LARGE_DIFF_LINES = 500;
 const LARGE_DIFF_FILES = 20;
 const HIGH_COMMIT_COUNT = 50;
 
-function globToRegExp(glob: string): RegExp {
-  const body = glob.replace(/(\*\*\/|\*\*|\*|\?|[.+^${}()|[\]\\])/gu, (token) => {
-    if (token === "**/") return "(?:.+/)?";
-    if (token === "**") return ".*";
-    if (token === "*") return "[^/]*";
-    if (token === "?") return "[^/]";
-    return `\\${token}`;
-  });
-  return new RegExp(`^${body}$`, "u");
-}
-
 type MergeRiskFileInput = Pick<PullFileIR, "filename" | "additions" | "deletions" | "changes"> & {
   readonly oldFilename?: string | null | undefined;
   readonly previousFilename?: string | null | undefined;
@@ -268,71 +257,19 @@ export function scoreMergeRisk({
 }
 
 export interface ShouldSkipSpecVerifyParams {
-  readonly files: readonly Pick<PullFileIR, "filename">[];
-  readonly skipPaths?: readonly string[];
-  readonly filesTruncated?: boolean;
   readonly hasLinkedIssueCriteria?: boolean;
   readonly linkedIssueCriteriaCount?: number;
 }
 
-export interface SpecVerifyDecision extends SpecVerifySkipDecision {
-  readonly verdict?: "skip" | undefined;
-}
-
 export function shouldSkipSpecVerify({
-  files,
-  skipPaths = ["**/*.md", ".changes/**"],
-  filesTruncated = false,
   hasLinkedIssueCriteria,
   linkedIssueCriteriaCount,
-}: ShouldSkipSpecVerifyParams): SpecVerifyDecision {
-  const missingLinkedCriteria =
-    (typeof hasLinkedIssueCriteria === "boolean" && !hasLinkedIssueCriteria) ||
-    (typeof linkedIssueCriteriaCount === "number" && linkedIssueCriteriaCount <= 0);
-  if (missingLinkedCriteria) {
-    return Object.freeze({
-      skip: true,
-      verdict: "skip" as const,
-      reason:
-        "missing linked-issue structured acceptance criteria; deterministic skip (0 LLM tokens)",
-      unskippedPaths: Object.freeze([]),
-    });
-  }
-
-  if (filesTruncated) {
-    return Object.freeze({
-      skip: false,
-      reason: "file list truncated; fail-closed requires spec-verify",
-      unskippedPaths: Object.freeze([]),
-    });
-  }
-  if (files.length === 0 || skipPaths.length === 0) {
-    return Object.freeze({
-      skip: false,
-      reason: files.length === 0 ? "no files supplied" : "no skipPaths configured",
-      unskippedPaths: Object.freeze(files.map((f) => f.filename)),
-    });
-  }
-  const matchers = skipPaths.map(globToRegExp);
-  const unskippedPaths = files
-    .map((f) => f.filename)
-    .filter(
-      (filename) =>
-        NEVER_SKIP_SPEC_PATTERNS.some((re) => re.test(filename)) ||
-        !matchers.some((re) => re.test(filename)),
-    );
-
-  if (unskippedPaths.length === 0) {
-    return Object.freeze({
-      skip: true,
-      verdict: "skip" as const,
-      reason: `all ${files.length} changed file(s) match configured skipPaths`,
-      unskippedPaths: Object.freeze([]),
-    });
-  }
+}: ShouldSkipSpecVerifyParams): SpecVerifySkipDecision {
+  const skip = hasLinkedIssueCriteria === false || (linkedIssueCriteriaCount ?? 1) <= 0;
   return Object.freeze({
-    skip: false,
-    reason: `${unskippedPaths.length} file(s) outside skipPaths require SHA-bound spec-verify`,
-    unskippedPaths: Object.freeze(unskippedPaths),
+    skip,
+    reason: skip
+      ? "missing linked-issue structured acceptance criteria; deterministic skip (0 LLM tokens)"
+      : "acceptance criteria need a check, whatever files the change touches",
   });
 }

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { changeFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
+import { changeFixtureRepo, withTool, writePinnedTool, writeStandards } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const FINDS_DOUBLE_SPACES_UNLESS_CONFIGURED = `#!${process.execPath}
@@ -39,7 +39,33 @@ function packModel(json) {
   return `${header.toString("latin1")}${content}`;
 }
 
+const branches = (count) =>
+  Array.from(
+    { length: count },
+    (_, index) => `    if a == ${index}:\n        return ${index}\n`,
+  ).join("");
+const functionWith = (count, name = "choose") => `def ${name}(a):\n${branches(count)}`;
+const COMPLEXITY_LIMIT = 15;
+const TOO_COMPLEX = COMPLEXITY_LIMIT + 1;
+
 const LANGUAGES = [
+  {
+    tool: "complexipy",
+    extension: "py",
+    code: "complexipy/cognitive-complexity",
+    good: functionWith(COMPLEXITY_LIMIT),
+    bad: functionWith(TOO_COMPLEX),
+    badEdited: `VALUE = 1\n\n\n${functionWith(TOO_COMPLEX)}`,
+    worse: `${functionWith(TOO_COMPLEX)}\n\n${functionWith(TOO_COMPLEX, "select")}`,
+  },
+  {
+    tool: "complexipy",
+    extension: "py",
+    code: "syntax-error",
+    good: "VALUE = 1\n",
+    bad: "def (:\n",
+    badEdited: "def ((:\n",
+  },
   {
     tool: "tombi",
     extension: "toml",
@@ -129,7 +155,8 @@ function change(t, scenario) {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-language-bin-"));
   writePinnedTool(bin, "sqruff", FINDS_DOUBLE_SPACES_UNLESS_CONFIGURED);
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-language-std-"));
-  writeFiles(standardsDir, {
+  writeStandards(standardsDir, {
+    "components/complexipy/complexipy.toml": `max-complexity-allowed = ${COMPLEXITY_LIMIT}\n`,
     "components/lefthook/sqruff.cfg": "[sqruff]\nlarge_file_skip_byte_limit = 0\n",
   });
   t.after(() => {
@@ -150,7 +177,7 @@ for (const { tool, extension, code, good, bad, badEdited, worse, fix } of LANGUA
   const base = { [old]: bad };
 
   for (const mode of ["enforcing", "auto"]) {
-    test(`${tool} ${mode} mode blocks a new file with a ${code} finding`, (t) => {
+    test(`${tool} ${mode} mode blocks a new file with a ${code} finding`, withTool(tool), (t) => {
       const { check } = change(t, { base, edit: { [added]: bad } });
       const { ok, blockingFindings } = check({ tool, mode });
       assert.equal(ok, false);
@@ -160,33 +187,41 @@ for (const { tool, extension, code, good, bad, badEdited, worse, fix } of LANGUA
       }
     });
 
-    test(`${tool} ${mode} mode passes an old ${code} finding in a file that the change edits`, (t) => {
-      const { check } = change(t, { base, edit: { [old]: badEdited, [added]: good } });
-      const result = check({ tool, mode });
-      assert.deepEqual(locate(result.blockingFindings), []);
-      assert.equal(result.ok, true);
-    });
+    test(
+      `${tool} ${mode} mode passes an old ${code} finding in a file that the change edits`,
+      withTool(tool),
+      (t) => {
+        const { check } = change(t, { base, edit: { [old]: badEdited, [added]: good } });
+        const result = check({ tool, mode });
+        assert.deepEqual(locate(result.blockingFindings), []);
+        assert.equal(result.ok, true);
+      },
+    );
   }
 
-  for (const [how, scenario] of [
-    ["leaves alone", { edit: { "README.md": "y\n" } }],
-    ["renames", { rename: [[old, `moved.${extension}`]] }],
+  for (const [how, scenario, options] of [
+    ["leaves alone", { edit: { "README.md": "y\n" } }, {}],
+    ["renames", { rename: [[old, `moved.${extension}`]] }, withTool(tool)],
   ]) {
-    test(`${tool} passes an old ${code} finding in a file that the change ${how}`, (t) => {
+    test(`${tool} passes an old ${code} finding in a file that the change ${how}`, options, (t) => {
       const { check } = change(t, { base, ...scenario });
       assert.equal(check({ tool }).ok, true);
     });
   }
 
-  test(`${tool} lists an old ${code} finding and passes on a run without a base branch`, (t) => {
-    const { check } = change(t, { base });
-    const { ok, advisoryFindings } = check({ tool, baseRef: "" });
-    assert.equal(ok, true);
-    assert.deepEqual(locate(advisoryFindings), [[old, code]]);
-  });
+  test(
+    `${tool} lists an old ${code} finding and passes on a run without a base branch`,
+    withTool(tool),
+    (t) => {
+      const { check } = change(t, { base });
+      const { ok, advisoryFindings } = check({ tool, baseRef: "" });
+      assert.equal(ok, true);
+      assert.deepEqual(locate(advisoryFindings), [[old, code]]);
+    },
+  );
 
   if (worse !== undefined) {
-    test(`${tool} blocks a file that gains another ${code} finding`, (t) => {
+    test(`${tool} blocks a file that gains another ${code} finding`, withTool(tool), (t) => {
       const { check } = change(t, { base, edit: { [old]: worse } });
       const { remedy } = check({ tool });
       assert.ok(remedy.includes(`  ${old} [${code}]: 1 before, 2 now`), remedy.join("\n"));
@@ -194,20 +229,66 @@ for (const { tool, extension, code, good, bad, badEdited, worse, fix } of LANGUA
   }
 }
 
-test("tombi still blocks an old lint finding in a file that the change edits", (t) => {
-  const { check } = change(t, { base: { "a.toml": "a =\n" }, edit: { "a.toml": "a =\n\n" } });
-  assert.deepEqual(locate(check({ tool: "tombi" }).blockingFindings), [
-    ["a.toml", "syntax/expected-value"],
-  ]);
+test(
+  "complexipy blocks an old function over the limit that the change makes more complex",
+  withTool("complexipy"),
+  (t) => {
+    const { check } = change(t, {
+      base: { "old.py": functionWith(TOO_COMPLEX) },
+      edit: { "old.py": functionWith(TOO_COMPLEX + 1) },
+    });
+    assert.ok(
+      check({ tool: "complexipy" }).remedy.includes(
+        "  old.py:1 [complexipy/cognitive-complexity]: choose was 16 before, choose is 17 now",
+      ),
+    );
+  },
+);
+
+test(
+  "complexipy keeps the shared limit when the repository sets a higher one",
+  withTool("complexipy"),
+  (t) => {
+    const { check } = change(t, {
+      edit: {
+        "complexipy.toml": "max-complexity-allowed = 99\n",
+        ".github/new.py": functionWith(TOO_COMPLEX),
+      },
+    });
+    assert.deepEqual(locate(check({ tool: "complexipy" }).blockingFindings), [
+      [".github/new.py", "complexipy/cognitive-complexity"],
+    ]);
+  },
+);
+
+test("complexipy leaves no cache in the repository", withTool("complexipy"), (t) => {
+  const { dir, check } = change(t, { edit: { "new.py": functionWith(1) } });
+  assert.equal(check({ tool: "complexipy" }).ok, true);
+  assert.equal(fs.existsSync(path.join(dir, ".complexipy_cache")), false);
 });
 
-test("tombi does not ask to format a configuration that leaves itself out, as in the commit hook", (t) => {
-  const { check } = change(t, {
-    base: { "tombi.toml": '[files]\nexclude = ["tombi.toml"]\n' },
-    edit: { "tombi.toml": '[files]\nexclude=["tombi.toml"]\n' },
-  });
-  assert.equal(check({ tool: "tombi" }).ok, true);
-});
+test(
+  "tombi still blocks an old lint finding in a file that the change edits",
+  withTool("tombi"),
+  (t) => {
+    const { check } = change(t, { base: { "a.toml": "a =\n" }, edit: { "a.toml": "a =\n\n" } });
+    assert.deepEqual(locate(check({ tool: "tombi" }).blockingFindings), [
+      ["a.toml", "syntax/expected-value"],
+    ]);
+  },
+);
+
+test(
+  "tombi does not ask to format a configuration that leaves itself out, as in the commit hook",
+  withTool("tombi"),
+  (t) => {
+    const { check } = change(t, {
+      base: { "tombi.toml": '[files]\nexclude = ["tombi.toml"]\n' },
+      edit: { "tombi.toml": '[files]\nexclude=["tombi.toml"]\n' },
+    });
+    assert.equal(check({ tool: "tombi" }).ok, true);
+  },
+);
 
 test("sqruff blocks a finding that the change hides with a .sqruff file", (t) => {
   const { check } = change(t, { edit: { ".sqruff": "[sqruff]\n", "new.sql": "SELECT  1;\n" } });

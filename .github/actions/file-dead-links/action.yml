@@ -57,6 +57,11 @@ runs:
         MAX_LINKS: "50"
       run: bash "$GITHUB_ACTION_PATH/parse-links.sh"
 
+    - name: Ensure Node is available
+      if: ${{ inputs.mode == 'update' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
     - name: Update dead-link rollup issue
       id: update
       if: ${{ inputs.mode == 'update' }}

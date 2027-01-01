@@ -73,15 +73,22 @@ class PrepareContext:
 
 
 def run_hooks(
-    policy: dict[str, Any], ready: list[tuple[dict[str, Any], dict[str, Any], Any]]
+    policy: dict[str, Any],
+    ready: list[tuple[dict[str, Any], dict[str, Any], Any]],
+    now: dt.datetime,
 ) -> None:
-    """Run the policy's afterBump commands; each reads the bump from VERSION_BUMP_READY."""
+    """Run the policy's afterBump commands, which read the bump from VERSION_BUMP_*."""
+    if not policy.get("afterBump"):
+        return
     payload = [
         {"name": row["tool"], "version": row["target"], "tool": tool}
         for row, tool, _ in ready
     ]
-    env = {"VERSION_BUMP_READY": json.dumps(payload)}
-    for argv in policy.get("afterBump", []):
+    env = {
+        "VERSION_BUMP_READY": json.dumps(payload),
+        "VERSION_BUMP_DEPENDENCIES_BEFORE": policy_mod.dependencies_before(policy, now),
+    }
+    for argv in policy["afterBump"]:
         runtime.run(argv, env=env)
 
 
@@ -90,16 +97,14 @@ def changed_paths() -> list[str]:
     return runtime.run(["git", "diff", "--name-only", "-z"]).split("\0")[:-1]
 
 
-def apply_bump(
-    bump: dict[str, Any], ready: list[Ready], out: Path, policy: dict[str, Any]
-) -> None:
+def apply_bump(bump: dict[str, Any], ready: list[Ready], run: PrepareContext) -> None:
     """Rewrite every ready pin of one bump, run the hooks and capture the changed files."""
     try:
         for _, _, edits in ready:
             pins.rewrite(edits)
-        run_hooks(policy, ready)
+        run_hooks(run.policy, ready, run.now)
         paths = changed_paths()
-        dest = out / "bumps" / bump["name"] / "files"
+        dest = run.out / "bumps" / bump["name"] / "files"
         dest.mkdir(parents=True, exist_ok=True)
         for i, p in enumerate(paths):
             shutil.copyfile(p, dest / str(i))
@@ -117,7 +122,7 @@ def finish_bump(bump: dict[str, Any], ready: list[Ready], run: PrepareContext) -
         bump["outcome"] = "dry-run"
     else:
         try:
-            apply_bump(bump, ready, run.out, run.policy)
+            apply_bump(bump, ready, run)
             bump["outcome"] = "prepared"
         except TOOL_ERRORS as exc:
             bump["outcome"], bump["detail"] = "failed", failure_text(exc)
@@ -200,19 +205,20 @@ def split_reason(row: dict[str, Any], *, batch_mode: str = "") -> str | None:
     return None
 
 
-def _split_mirror_name(
-    items: list[Ready], taken: Collection[str], used: set[str]
-) -> str | None:
+def _split_mirror_name(items: list[Ready], taken: set[str]) -> str | None:
     groups = {tool.get("group") for _, tool, _ in items if tool.get("group")}
-    if len(groups) == 1:
-        candidate = next(iter(groups))
-        if candidate not in taken and candidate not in used:
-            return candidate
-    for row, _, _ in items:
-        candidate = row["tool"]
-        if candidate not in taken and candidate not in used:
-            return candidate
-    return None
+    candidates = [
+        *(groups if len(groups) == 1 else ()),
+        *(r["tool"] for r, _, _ in items),
+    ]
+    return next((name for name in candidates if name not in taken), None)
+
+
+def _own_bump_name(items: list[Ready], is_shared: bool, taken: set[str]) -> str | None:
+    if is_shared:
+        return _split_mirror_name(items, taken)
+    name = items[0][0]["tool"]
+    return None if name in taken else name
 
 
 def split_bumps(
@@ -221,55 +227,23 @@ def split_bumps(
     by_release: dict[tuple[str, str], list[Ready]] = {}
     for item in ready:
         by_release.setdefault(release(item), []).append(item)
-    shared = {r for r, items in by_release.items() if len(items) > 1}
+    units = list(by_release.values()) if run.batch_mode else [[item] for item in ready]
     bumps: list[dict[str, Any]] = []
     rest: list[Ready] = []
-    used: set[str] = set()
-    handled_shared: set[tuple[str, str]] = set()
-    for item in ready:
-        rel = release(item)
-        if rel in shared:
-            if not run.batch_mode:
-                rest.append(item)
-                continue
-            if rel in handled_shared:
-                continue
-            handled_shared.add(rel)
-            group_items = by_release[rel]
-            reason = next(
-                (
-                    r
-                    for member in group_items
-                    if (r := split_reason(member[0], batch_mode=run.batch_mode))
-                    is not None
-                ),
-                None,
-            )
-            bump_name = (
-                None
-                if reason is None
-                else _split_mirror_name(group_items, run.taken, used)
-            )
-            if reason is None or bump_name is None:
-                rest.extend(group_items)
-                continue
-            used.add(bump_name)
-            own = policy_mod.new_bump(
-                bump_name, [member[0]["tool"] for member in group_items]
-            )
-            own["split"] = reason
-            finish_bump(own, group_items, run)
-            bumps.append(own)
+    taken = set(run.taken)
+    for items in units:
+        is_shared = len(by_release[release(items[0])]) > 1
+        reasons = (split_reason(row, batch_mode=run.batch_mode) for row, _, _ in items)
+        reason = next(filter(None, reasons), None)
+        may_split = reason is not None and (run.batch_mode or not is_shared)
+        name = _own_bump_name(items, is_shared, taken) if may_split else None
+        if name is None:
+            rest.extend(items)
             continue
-        name = item[0]["tool"]
-        reason = split_reason(item[0], batch_mode=run.batch_mode)
-        if reason is None or name in run.taken or name in used:
-            rest.append(item)
-            continue
-        used.add(name)
-        own = policy_mod.new_bump(name, [name])
+        taken.add(name)
+        own = policy_mod.new_bump(name, [row["tool"] for row, _, _ in items])
         own["split"] = reason
-        finish_bump(own, [item], run)
+        finish_bump(own, items, run)
         bumps.append(own)
     return bumps, rest
 

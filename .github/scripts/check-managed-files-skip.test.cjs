@@ -6,7 +6,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const { runSelectModeStep } = require("../actions/check-managed-files/check.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const action = fs.readFileSync(
@@ -14,20 +16,13 @@ const action = fs.readFileSync(
   "utf8",
 );
 
-const modeScriptPath = path.join(
-  __dirname,
-  "..",
-  "actions",
-  "check-managed-files",
-  "select-mode.sh",
-);
-const modeScript = fs.readFileSync(modeScriptPath, "utf8");
+const actionDirectory = path.join(__dirname, "..", "actions", "check-managed-files");
 
-test("the mode step delegates to select-mode.sh", () => {
+test("the mode step runs the mode function", () => {
   const { steps } = parseWorkflow(action).runs;
   const modeStep = steps.find((s) => s.id === "mode");
   assert.ok(modeStep, "mode step not found");
-  assert.equal(modeStep.run.trim(), 'bash "$GITHUB_ACTION_PATH/select-mode.sh"');
+  assert.match(modeStep.with.script, /"check\.cjs"\)\)\.runSelectModeStep\(\{ context, core, env/u);
 });
 
 const SYNC_PR = {
@@ -38,26 +33,22 @@ const SYNC_PR = {
 };
 
 function modeOutputs(overrides) {
-  const dir = makeTemporaryDirectory("managed-files-mode-");
-  const output = path.join(dir, "out");
-  execFileSync("bash", [modeScriptPath], {
-    env: {
-      ...process.env,
-      GITHUB_EVENT_NAME: "pull_request",
-      ...SYNC_PR,
-      ...overrides,
-      GITHUB_OUTPUT: output,
+  const env = { GITHUB_EVENT_NAME: "pull_request", ...SYNC_PR, ...overrides };
+  const pullRequest = {
+    user: { login: env.PR_AUTHOR, id: env.PR_AUTHOR_ID },
+    head: { ref: env.PR_HEAD_REF, sha: env.PR_HEAD_SHA, repo: { full_name: env.PR_HEAD_REPO } },
+    base: { sha: env.PR_BASE_SHA, repo: { full_name: env.PR_BASE_REPO } },
+  };
+  const outputs = {};
+  runSelectModeStep({
+    context: {
+      eventName: env.GITHUB_EVENT_NAME,
+      payload: env.PR_AUTHOR === "" ? {} : { pull_request: pullRequest },
     },
-    stdio: "pipe",
+    core: { info() {}, setOutput: (name, value) => Object.assign(outputs, { [name]: value }) },
+    env,
   });
-  return Object.fromEntries(
-    fs
-      .readFileSync(output, "utf8")
-      .trim()
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => line.split(/=(.*)/su).slice(0, 2)),
-  );
+  return outputs;
 }
 
 const mode = (overrides) => modeOutputs(overrides).mode;
@@ -95,7 +86,7 @@ test("a non-PR run is not sync", () => {
 
 const DEPENDABOT_PR = {
   PR_AUTHOR: "dependabot[bot]",
-  PR_AUTHOR_ID: "49699333",
+  PR_AUTHOR_ID: 49699333,
   PR_HEAD_REF: "dependabot/github_actions/actions/checkout-7.0.2",
 };
 
@@ -104,7 +95,7 @@ test("a Dependabot PR is a candidate for its commit check, never skipped outrigh
 });
 
 test("the dependabot[bot] login under another account id is not a candidate", () => {
-  assert.equal(mode({ ...DEPENDABOT_PR, PR_AUTHOR_ID: "12345" }), "hand-edit");
+  assert.equal(mode({ ...DEPENDABOT_PR, PR_AUTHOR_ID: 12345 }), "hand-edit");
 });
 
 test("a user login named dependabot without [bot] is not a candidate", () => {
@@ -117,36 +108,8 @@ test("a merge_group run hands the group to the merge-group step", () => {
   }
 });
 
-test("merge-group.cjs selects the same mode as the mode step", () => {
-  const { selectMode } = require("../actions/check-managed-files/merge-group.cjs");
-  const cases = [
-    {},
-    { PR_HEAD_REF: "chore/other" },
-    { PR_HEAD_REPO: "someone/example" },
-    { PR_HEAD_REPO: "", PR_BASE_REPO: "" },
-    { PR_AUTHOR: "some-contributor" },
-    { PR_AUTHOR: "melodic-standards-sync" },
-    DEPENDABOT_PR,
-    { ...DEPENDABOT_PR, PR_AUTHOR_ID: "12345" },
-    { ...DEPENDABOT_PR, PR_AUTHOR: "dependabot" },
-    { ...SYNC_PR, PR_AUTHOR: "dependabot[bot]", PR_AUTHOR_ID: "49699333" },
-  ];
-  for (const overrides of cases) {
-    const env = { PR_AUTHOR_ID: "", ...SYNC_PR, ...overrides };
-    const pr = {
-      user: {
-        login: env.PR_AUTHOR,
-        id: env.PR_AUTHOR_ID === "" ? undefined : Number(env.PR_AUTHOR_ID),
-      },
-      head: { ref: env.PR_HEAD_REF, repo: { full_name: env.PR_HEAD_REPO } },
-      base: { repo: { full_name: env.PR_BASE_REPO } },
-    };
-    assert.equal(selectMode(pr), mode(env), JSON.stringify(overrides));
-  }
-});
-
-test("the mode step never selects skip itself", () => {
-  assert.doesNotMatch(modeScript, /mode=skip/u);
+test("a pull request that looks like both kinds goes to the Dependabot check", () => {
+  assert.equal(mode({ PR_AUTHOR: "dependabot[bot]", PR_AUTHOR_ID: 49699333 }), "dependabot");
 });
 
 test("verification steps run only in sync mode and no step skips it", () => {
@@ -195,7 +158,9 @@ test("the action checks out the repository under check, in full, before the merg
   assert.ok(consumer >= 0, "consumer checkout step not found");
   assert.ok(consumer < at("Map the merge group to its pull requests"));
   assert.ok(consumer < at("Check out standards manifest source"));
-  const checkouts = steps.filter((s) => String(s.uses ?? "").startsWith("actions/checkout@"));
+  const checkouts = flattenSteps(steps).filter((s) =>
+    String(s.uses ?? "").startsWith("actions/checkout@"),
+  );
   assert.deepEqual(
     checkouts.map((s) => [s.name, s.if, s.with]),
     [
@@ -260,7 +225,9 @@ test("the last step removes every checkout the guard adds, also after a failure,
   assert.equal(last.if, `\${{ always() }}`);
   const workspace = makeTemporaryDirectory("managed-files-");
   fs.writeFileSync(path.join(workspace, "tracked"), "");
-  const checkouts = steps.map((s) => s.with?.path).filter(Boolean);
+  const checkouts = flattenSteps(steps)
+    .map((s) => s.with?.path)
+    .filter(Boolean);
   assert.ok(checkouts.length > 0);
   for (const checkout of checkouts) {
     fs.mkdirSync(path.join(workspace, checkout, ".github"), { recursive: true });
@@ -271,11 +238,11 @@ test("the last step removes every checkout the guard adds, also after a failure,
   assert.deepEqual(fs.readdirSync(workspace), ["tracked"]);
 });
 
-test("select-mode.sh enables API file listing only for same-repo matching PR refs", () => {
+test("the mode step enables API file listing only for same-repo matching PR refs", () => {
   const baseEnv = {
     GITHUB_EVENT_NAME: "pull_request",
     INPUT_REPOSITORY: "melodic-software/ci-workflows",
-    EVENT_REPOSITORY: "melodic-software/ci-workflows",
+    GITHUB_REPOSITORY: "melodic-software/ci-workflows",
     INPUT_BASE_REF: "aaa",
     PR_BASE_SHA: "aaa",
     INPUT_HEAD_REF: "bbb",
@@ -319,7 +286,7 @@ test("a change to a file that links to standards gets that file checked out, and
     fs.writeFileSync(file, paths.map((p) => `${p}\0`).join(""));
     return execFileSync(
       "bash",
-      [path.join(path.dirname(modeScriptPath), "standards-link.sh"), "touched", file],
+      [path.join(actionDirectory, "standards-link.sh"), "touched", file],
       { encoding: "utf8" },
     ).trim();
   };

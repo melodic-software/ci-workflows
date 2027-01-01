@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Telemetry Configuration",
+  "description": "Telemetry outputs of automation runs and the issues that come from harness problem reports, for automation.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "otel": { "type": "boolean" },
+    "stepSummary": { "type": "boolean" },
+    "sink": {
+      "enum": ["step-summary", "jsonl-artifact", "otlp-http"],
+      "default": "jsonl-artifact"
+    },
+    "harnessProblemIssues": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Opens one issue once agents in `threshold` different pull request review runs name the same affected subject within `windowDays` days. A build of a work item that a harness problem stops opens that issue at once, whatever these settings say.",
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "threshold": { "type": "integer", "minimum": 1, "maximum": 20, "default": 2 },
+        "windowDays": { "type": "integer", "minimum": 1, "maximum": 30, "default": 7 }
+      }
+    }
+  }
+}

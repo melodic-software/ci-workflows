@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "$schema": "https://biomejs.dev/schemas/latest/schema.json",
   "root": true,
   "files": {
     "includes": [
@@ -7,5 +7,15 @@
       // outside-limit: a minified build that a script makes from the npm package yaml: https://www.npmjs.com/package/yaml
       "!vendor/yaml.min.cjs"
     ]
-  }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "packages/automation-core/src/capabilities/**",
+        "packages/automation-core/src/shared/{configuration,kernel,presentation}/**",
+        "!**/*.test.*"
+      ],
+      "linter": { "rules": { "correctness": { "noNodejsModules": "error" } } }
+    }
+  ]
 }

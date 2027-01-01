@@ -10,6 +10,7 @@ const { test } = require("node:test");
 const { compareCodeUnits } = require("#automation-core/types");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const ACTIONS_DIR = path.join(__dirname, "..", "actions");
@@ -25,7 +26,7 @@ function cacheSteps() {
     const dir = path.dirname(entry);
     const file = path.join(ACTIONS_DIR, entry);
     const action = parseWorkflow(fs.readFileSync(file, "utf8"));
-    for (const step of action.runs?.steps ?? []) {
+    for (const step of flattenSteps(action.runs?.steps)) {
       const match = CACHE_USES.exec(String(step.uses ?? ""));
       if (match) {
         found.push({ dir, step, kind: match[1] ?? "restore" });

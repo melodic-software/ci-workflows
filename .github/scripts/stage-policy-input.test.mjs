@@ -51,7 +51,7 @@ test("the incremental review step reads the policy input that an earlier step st
     (step) => step.with?.script === "stage-workflow-payload:owner-threat-model",
   );
   const resolve = readYaml("actions/resolve-incremental-review/action.yml").runs.steps.find(
-    (step) => step.with?.script === "pr-review:resolve-incremental-state",
+    (step) => step.with?.operation === "pr-review:resolve-incremental-state",
   );
   assert.ok(collect.env.META_FILE && collect.env.RISK_FILE, "both sources of the flags are passed");
   assert.equal(collect.env.EVENT_BASE_REF, `\${{ github.event.pull_request.base.ref }}`);

@@ -5,7 +5,12 @@ import {
   type PullRequestCommentRecord,
 } from "#shared/code-hosting/index.ts";
 
-const EXACT_VERDICT_CHECKS = [PUBLISH_VERDICT_JOB_NAME, CI_STATUS_CHECK_NAME] as const;
+const EXACT_VERDICT_CHECKS = [
+  PUBLISH_VERDICT_JOB_NAME,
+  CI_STATUS_CHECK_NAME,
+  "Approve Merge",
+  "Record Approval",
+] as const;
 const REVIEW_STAGE_PREFIXES = [
   "Review Code / ",
   "Review Security / ",
@@ -22,12 +27,31 @@ function lastLineBreakIndex(value: string): number {
   );
 }
 
+const OUTCOMES_WITHOUT_REPAIR = new Set(["hold", "waiting"]);
+
 export function isReviewOnHold(
   comments: readonly PullRequestCommentRecord[],
   headSha: string,
 ): boolean {
   const verdict = findLatestStickyPrVerdictComment(comments);
-  return headSha !== "" && verdict?.headSha === headSha && verdict.marker.meta.outcome === "hold";
+  return (
+    headSha !== "" &&
+    verdict?.headSha === headSha &&
+    OUTCOMES_WITHOUT_REPAIR.has(verdict.marker.meta.outcome ?? "")
+  );
+}
+
+export function findRejectionBlocker(rejection: {
+  readonly comment: string;
+  readonly rejectedSha: string;
+  readonly headSha: string;
+}): string | undefined {
+  if (rejection.rejectedSha.toLowerCase() !== rejection.headSha.toLowerCase()) {
+    return "The merge was rejected for a commit that is no longer the head";
+  }
+  return rejection.comment.trim() === ""
+    ? "The merge was rejected without a comment. Push a change, or reject with a comment to start a repair."
+    : undefined;
 }
 
 export function isReviewVerdictCheck(checkName: string): boolean {

@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { getHarnessDriver } from "#shared/agent-execution/index.ts";
 import { inferAgentEffectsForStage } from "#shared/kernel/index.ts";
+import { extractClosingIssueNumbers } from "#shared/presentation/index.ts";
 
 import {
   AD_HOC_CAPABILITIES,
@@ -13,6 +14,7 @@ import {
   formatUntrustedIssueArtifactDocument,
   inspectPatchPaths,
   MAX_TASK_INSTRUCTIONS_CHARS,
+  omitExcludedPatchBlocks,
   PERF_HILL_CLIMB_MAX_OPEN_PRS,
   parseExcludePaths,
   parseIssueArtifactRef,
@@ -113,6 +115,28 @@ test("perf-hill-climb always enforces maxOpenPrs=1 even if caller requests a hig
   assert.equal(skipped.context?.target_branch, buildAdHocBranchName("perf-hill-climb", "999"));
 });
 
+test("a schedule stops at 3 open pull requests, a start on demand does not", () => {
+  const prepare = (eventName: string, openPrCount: number, maxOpenPrs?: number) =>
+    prepareAdHocContext({
+      eventName,
+      capability: "custom",
+      mode: "draft-pr",
+      taskInstructions: "Build one thing",
+      headSha: "b".repeat(40),
+      repository: "melodic-software/ci-workflows",
+      runId: "999",
+      openPrCount,
+      ...(maxOpenPrs === undefined ? {} : { maxOpenPrs }),
+    });
+  assert.match(prepare("schedule", 3).skipReason, /open-pr-limit-reached \(3\/3\)/u);
+  assert.match(prepare("schedule", 3, 50).skipReason, /open-pr-limit-reached \(3\/3\)/u);
+  assert.equal(prepare("workflow_dispatch", 3).shouldRun, true);
+  assert.equal(prepare("workflow_dispatch", 49).shouldRun, true);
+  assert.match(prepare("workflow_dispatch", 50).skipReason, /open-pr-limit-reached \(50\/50\)/u);
+  assert.match(prepare("workflow_dispatch", 1, 1).skipReason, /open-pr-limit-reached \(1\/1\)/u);
+  assert.match(prepare("workflow_dispatch", 50, 99).skipReason, /\(50\/50\)/u);
+});
+
 test("parseExcludePaths rejects path traversal and absolute paths while accepting JSON and newline lists", () => {
   assert.deepEqual(parseExcludePaths('["sources/**","courses/**"]'), {
     ok: true,
@@ -189,12 +213,7 @@ test("ad-hoc-draft grants write effects in Claude driver while ad-hoc stays stri
     tools: allowedTools,
     allowedTools,
     disallowedTools: ["WebFetch", "WebSearch"],
-    sandbox: {
-      workspaceDir: "/tmp/repo",
-      allowNetworkHosts: [],
-      readOnlyPaths: [],
-      mode: "external" as const,
-    },
+    sandbox: { workspaceDir: "/tmp/repo", readOnlyPaths: [], mode: "external" as const },
     traceparent: "00-11111111111111111111111111111111-2222222222222222-01",
     credential: {
       provider: "env" as const,
@@ -231,48 +250,6 @@ test("ad-hoc-draft grants write effects in Claude driver while ad-hoc stays stri
       }),
     { code: "READ_ONLY_CAPABILITY_VIOLATION" },
   );
-});
-
-test("reports and PR bodies distinguish unrun verification from a failed command", () => {
-  const context = { capability: "custom", mode: "readonly" } as const;
-  for (const [command, passed, expected] of [
-    ["", false, "`not run`"],
-    ["npm test", false, "`npm test` (`fail`)"],
-    ["npm test", true, "`npm test` (`pass`)"],
-  ] as const) {
-    const { output, reportMarkdown, outcome } = evaluateAdHocResult({
-      ...context,
-      agentOutcome: "success",
-      hasNonEmptyPatch: false,
-      rawOutput: {
-        status: "clean",
-        summary: "Checked the parser.",
-        verification_command: command,
-        verification_passed: passed,
-      },
-    });
-    assert.equal(outcome, "clean");
-    assert.ok(reportMarkdown.includes(`**Verification:** ${expected}`), reportMarkdown);
-    assert.ok(renderAdHocPrBody({ ...context, output }).includes(`- ${expected}`));
-  }
-});
-
-test("a draft cannot publish without a verification command, even with a claimed pass", () => {
-  for (const passed of [false, true]) {
-    const result = evaluateAdHocResult({
-      capability: "custom",
-      mode: "draft-pr",
-      agentOutcome: "success",
-      hasNonEmptyPatch: true,
-      rawOutput: {
-        status: "changes-proposed",
-        summary: "Changed the parser.",
-        verification_command: "   ",
-        verification_passed: passed,
-      },
-    });
-    assert.equal(result.shouldPublishPr, false);
-  }
 });
 
 test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block patches touching exclude_paths", () => {
@@ -366,10 +343,11 @@ test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block pa
       capability: "simplify-code",
       mode: "draft-pr",
       summary: "Simplified helper.",
+      changes: [],
       findings: [],
       files_changed: ["src/ok.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     },
   });
@@ -389,10 +367,11 @@ test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block pa
       capability: "simplify-code",
       mode: "draft-pr",
       summary: "Simplified helper (omitted excluded file from files_changed).",
+      changes: [],
       findings: [],
       files_changed: ["src/ok.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     },
   });
@@ -400,3 +379,147 @@ test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block pa
   assert.equal(blocked.outcome, "failed");
   assert.match(blocked.publishBlockedReason, /excluded path\(s\): hosts\/example-host\/wslconfig/u);
 });
+
+test("an excluded folder covers a file whose name holds a line break", () => {
+  const patch = [
+    String.raw`diff --git "a/private/a\nb" "b/private/a\nb"`,
+    String.raw`--- "a/private/a\nb"`,
+    String.raw`+++ "b/private/a\nb"`,
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+    "",
+  ].join("\n");
+  for (const pattern of ["private/**", "private"]) {
+    assert.deepEqual(findExcludedPatchPaths(patch, [pattern]), ["private/a\nb"]);
+    assert.deepEqual(omitExcludedPatchBlocks(patch, [pattern]), {
+      patchText: "",
+      omittedBlocks: 1,
+      unparsedBlocks: 0,
+    });
+  }
+});
+
+test("only a named closes-issue number closes an issue in the PR body", () => {
+  const gaps = { unfinished: [], unproven: [] };
+  const context = { capability: "custom", mode: "draft-pr", gaps, output: null } as const;
+  const closing = (params: Parameters<typeof renderAdHocPrBody>[0]) =>
+    extractClosingIssueNumbers(renderAdHocPrBody(params));
+
+  assert.deepEqual(closing({ ...context, closesIssueNumber: 7 }), ["#7"]);
+  assert.deepEqual(closing({ ...context, relatedIssueRef: "#42" }), []);
+  assert.deepEqual(closing(context), []);
+
+  const sameIssue = renderAdHocPrBody({ ...context, closesIssueNumber: 7, relatedIssueRef: "#7" });
+  assert.match(sameIssue, /^Closes #7$/mu);
+  assert.doesNotMatch(sameIssue, /Refs:|No related issue/u);
+
+  const otherSource = renderAdHocPrBody({
+    ...context,
+    closesIssueNumber: 7,
+    relatedIssueRef: "#42",
+  });
+  assert.match(otherSource, /^Closes #7$/mu);
+  assert.match(otherSource, /^Refs: #42$/mu);
+});
+
+test("closes_issue accepts an issue number and is refused when a merge could not close it", () => {
+  const input = {
+    eventName: "workflow_dispatch",
+    capability: "simplify-code",
+    mode: "draft-pr",
+    headSha: "a".repeat(40),
+    repository: "melodic-software/ci-workflows",
+    runId: "1",
+  };
+  for (const closesIssue of [undefined, "", "7", "#7"]) {
+    assert.equal(prepareAdHocContext({ ...input, closesIssue }).ok, true, String(closesIssue));
+  }
+  for (const closesIssue of ["0", "#7/1", "other/repo#7", "7, 8", "seven"]) {
+    const decision = prepareAdHocContext({ ...input, closesIssue });
+    assert.equal(decision.ok, false, closesIssue);
+    assert.match(decision.errors.join(), /closes_issue must be the number of an issue/u);
+  }
+
+  const offDefault = { ...input, closesIssue: "7", baseBranch: "release", defaultBranch: "main" };
+  assert.match(
+    prepareAdHocContext(offDefault).errors.join(),
+    /closes_issue needs base_branch "main"/u,
+  );
+});
+
+test("the text of the agent stays as written where it names no issue", () => {
+  const command = "npm run lint:fix -- src/fix";
+  const summary = "Closes the file in src/fix/close.ts";
+  const context = { capability: "custom", mode: "draft-pr" } as const;
+  const { gaps, output } = evaluateAdHocResult({
+    ...context,
+    agentOutcome: "success",
+    hasNonEmptyPatch: true,
+    rawOutput: {
+      ...context,
+      status: "changes-proposed",
+      summary,
+      changes: [],
+      findings: [],
+      files_changed: ["src/fix/close.ts"],
+      checks: [{ command, result: "passed", detail: "" }],
+      remaining_work: [],
+      harness_problems: [],
+    },
+  });
+  const lines = renderAdHocPrBody({ ...context, gaps, output }).split("\n");
+  assert.ok(lines.includes(`- \`${command}\`: passed`));
+  assert.ok(lines.includes(summary));
+});
+
+const ISSUE_URL = "https://github.com/acme/demo/issues/9";
+for (const text of [
+  "Closes #9",
+  "Closes acme/demo#9",
+  `Closes ${ISSUE_URL}`,
+  "Closes www.github.com/acme/demo/issues/9",
+  "Closes github.com/acme/demo/issues/9",
+  `Closes [#9](${ISSUE_URL})`,
+  "Closes [the leak][1]",
+  `Closes <${ISSUE_URL}>`,
+  `Closes <a href="${ISSUE_URL}">it</a>`,
+  "Closes :   #9",
+  `Clo\u{200B}ses [#9](${ISSUE_URL})`,
+  `Clo\u{AD}ses [#9](${ISSUE_URL})`,
+  `Clo**ses** [#9](${ISSUE_URL})`,
+  `**Closes** [#9](${ISSUE_URL})`,
+  `\`Closes [#9](${ISSUE_URL})\``,
+]) {
+  test(`no text of the agent keeps its closing word: ${text}`, () => {
+    const output = {
+      status: "changes-proposed",
+      capability: "custom",
+      mode: "draft-pr",
+      summary: `${text}\n\n- ${text}\n\n${text.replace(" ", "\n")}`,
+      changes: [text],
+      findings: [{ severity: "low", path: text, title: text, detail: text }],
+      files_changed: [text],
+      checks: [
+        { command: text, result: "passed", detail: text },
+        { command: text, result: "failed", detail: text },
+        { command: text, result: "not-run", detail: text },
+      ],
+      remaining_work: [text],
+      harness_problems: [text],
+    } as const;
+    const context = { capability: "custom", mode: "draft-pr" } as const;
+    const { reportMarkdown, gaps } = evaluateAdHocResult({
+      ...context,
+      agentOutcome: "success",
+      hasNonEmptyPatch: true,
+      rawOutput: output,
+    });
+    const prBody = renderAdHocPrBody({ ...context, gaps, output, closesIssueNumber: 7 });
+    assert.match(prBody, /^Closes #7$/mu);
+    for (const markdown of [reportMarkdown, prBody.replace("Closes #7", "")]) {
+      const read = markdown.replaceAll(/[*_\u{AD}]|<[^>]*>/gu, "");
+      assert.doesNotMatch(read, /closes(?! \(ref 9\))/iu);
+    }
+  });
+}

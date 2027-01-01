@@ -1,17 +1,11 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet } from "#automation-core/checks";
 
 import { warn } from "./baseline.mjs";
-import {
-  BASE_FILE_UNREADABLE,
-  deferTerminationSignals,
-  readBaseEntry,
-  repoPrefix,
-  SKIP_DIRS_PATTERN,
-} from "./git-snapshots.mjs";
+import { BASE_FILE_UNREADABLE, readBaseEntry, repoPrefix } from "./git-snapshots.mjs";
+import { namePathsOf, withWorkingCopy } from "./working-copy.mjs";
 
 const MAX_LINKS_IN_PATH = 40;
 
@@ -21,6 +15,7 @@ function openBaseBranch(rootDir, snapshot) {
   const entries = new Map();
   return {
     listFiles: snapshot.listBaseTreeFiles,
+    isSkipped: snapshot.isSkipped,
     contains: (file) => !path.posix.join(prefix, file).startsWith("../"),
     changedFiles: [...new Set([...changedAll, ...renames.keys()])].map((file) =>
       path.posix.relative(prefix, file),
@@ -90,7 +85,7 @@ function listConfigSources(base, { isConfig, listExtended = () => [] }) {
 function listChangedConfig(base, tool) {
   const sources = listConfigSources(base, tool);
   return base.changedFiles
-    .filter((file) => sources.has(file) || (tool.isConfig(file) && !SKIP_DIRS_PATTERN.test(file)))
+    .filter((file) => sources.has(file) || (tool.isConfig(file) && !base.isSkipped(file)))
     .map((file) => ({ name: file, ...base.read(file) }));
 }
 
@@ -108,66 +103,25 @@ function assertNoLinkedFolder(rootDir, file) {
   }
 }
 
-function moveFolderAside(abs) {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-folder-"));
-  const aside = path.join(tmpDir, "folder");
-  const copy = (from, to) => fs.cpSync(from, to, { recursive: true, verbatimSymlinks: true });
-  copy(abs, aside);
-  fs.rmSync(abs, { recursive: true });
-  return () => {
-    copy(aside, abs);
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  };
-}
-
 function replaceFile(abs, { content, link }) {
-  const head = fs.lstatSync(abs, { throwIfNoEntry: false });
-  const headLink = head?.isSymbolicLink() ? fs.readlinkSync(abs) : undefined;
-  const bytes = head?.isFile() ? fs.readFileSync(abs) : undefined;
-  const createdDir =
-    content === null ? undefined : fs.mkdirSync(path.dirname(abs), { recursive: true });
-  const putFolderBack = head?.isDirectory() ? moveFolderAside(abs) : undefined;
-  fs.rmSync(abs, { force: true });
-  if (link !== undefined) fs.symlinkSync(link, abs);
-  else if (content !== null) fs.writeFileSync(abs, content);
-  return () => {
-    fs.rmSync(createdDir ?? abs, { recursive: true, force: true });
-    putFolderBack?.();
-    if (headLink !== undefined) fs.symlinkSync(headLink, abs);
-    if (bytes !== undefined) fs.writeFileSync(abs, bytes, { mode: head.mode });
-  };
+  fs.rmSync(abs, { recursive: true, force: true });
+  if (content === null) return;
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  if (link === undefined) fs.writeFileSync(abs, content);
+  else fs.symlinkSync(link, abs);
 }
 
 const removalsFirst = (one, other) => Number(other.content === null) - Number(one.content === null);
 
 export function withFilesReplaced(rootDir, entries, run) {
-  const replaced = [];
-  deferTerminationSignals();
-  let outcome;
-  try {
+  const files = entries.map(({ file }) => file);
+  return withWorkingCopy(rootDir, files, (copyDir) => {
     for (const entry of entries.toSorted(removalsFirst)) {
-      const { file } = entry;
-      assertNoLinkedFolder(rootDir, file);
-      const restore = replaceFile(path.join(rootDir, file), entry);
-      replaced.push({ file, restore });
+      assertNoLinkedFolder(copyDir, entry.file);
+      replaceFile(path.join(copyDir, entry.file), entry);
     }
-    outcome = { ok: true, value: run() };
-  } catch (error) {
-    outcome = { ok: false, error };
-  }
-  const unrestored = replaced.reverse().flatMap(({ file, restore }) => {
-    try {
-      restore();
-      return [];
-    } catch (error) {
-      return [`${file} (${error.message})`];
-    }
+    return run(copyDir);
   });
-  if (unrestored.length > 0) {
-    throw new Error(`could not restore the content of this change: ${unrestored.join(", ")}`);
-  }
-  if (!outcome.ok) throw outcome.error;
-  return outcome.value;
 }
 
 export const findingKey = ({ file, line, code, message }) =>
@@ -223,22 +177,26 @@ function attempt(run) {
   }
 }
 
+const judgeInCopy = (rootDir, entries, judge) =>
+  withFilesReplaced(rootDir, entries, (copyDir) =>
+    attempt(() => namePathsOf(rootDir, copyDir, () => judge({ rootDir: copyDir, isCopy: true }))),
+  );
+
 function judgeUnchangedBase({ rootDir, snapshot, base, changed, baseCtx, judge }) {
   const entries = new Map(
     [...changed, ...base.changedFiles.map(base.read)]
       .filter(({ isSubmodule }) => !isSubmodule)
       .map((entry) => [entry.file, entry]),
   );
-  return withFilesReplaced(rootDir, [...entries.values()], () =>
-    attempt(() =>
-      judge({
-        ...baseCtx,
-        isUnchangedBase: true,
-        mode: "enforcing",
-        maxFindings: undefined,
-        snapshot: { ...baseCtx.snapshot, repoFiles: snapshot.listBaseTreeFiles(() => true) },
-      }),
-    ),
+  return judgeInCopy(rootDir, [...entries.values()], (copy) =>
+    judge({
+      ...baseCtx,
+      ...copy,
+      isUnchangedBase: true,
+      mode: "enforcing",
+      maxFindings: undefined,
+      snapshot: { ...baseCtx.snapshot, repoFiles: snapshot.listBaseTreeFiles(() => true) },
+    }),
   );
 }
 
@@ -285,8 +243,8 @@ function judgeChangedConfig(ctx, tool, judge, { base, changed }) {
   };
   const judgeBase = () => judgeUnchangedBase({ rootDir, snapshot, base, changed, baseCtx, judge });
   const files = changed.map(({ name }) => name).join(", ");
-  const { result: withBase, error } = withFilesReplaced(rootDir, changed, () =>
-    attempt(() => judge(baseCtx)),
+  const { result: withBase, error } = judgeInCopy(rootDir, changed, (copy) =>
+    judge({ ...baseCtx, ...copy }),
   );
   if (error) {
     if (!judgeBase().error) {

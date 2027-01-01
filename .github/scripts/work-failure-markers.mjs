@@ -1,3 +1,5 @@
+import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
+
 const FAILURE_MARKER_PATTERN = /<!--\s*automation-work-failure\b([^>]*?)-->/giu;
 const FAILURE_TOKEN_PATTERN = /\b([a-z][a-z0-9-]*)=([^\s]+)/giu;
 export function normalizeFailureClass(raw) {
@@ -20,6 +22,17 @@ function parseMarker(text) {
     attempt: Number.isSafeInteger(attemptRaw) && attemptRaw > 0 ? attemptRaw : 0,
     nextAfter: attrs["next-after"] || "",
   };
+}
+
+export const latestBuildLabelEvent = (labelEvents) =>
+  (labelEvents ?? []).findLast((event) => event?.label?.name === RUN_IMPLEMENT_LABEL);
+
+export function commentsSinceBuildLabel(comments, labelEvents) {
+  const order = latestBuildLabelEvent(labelEvents);
+  const addedAt = Date.parse(order?.createdAt ?? order?.created_at);
+  return (comments ?? []).filter(
+    (comment) => !(Date.parse(comment?.createdAt ?? comment?.created_at) < addedAt),
+  );
 }
 
 export function parseFailureMarkers(commentBodies) {

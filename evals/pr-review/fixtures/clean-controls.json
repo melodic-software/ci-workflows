@@ -163,6 +163,33 @@
         "rationale": "Localized defensive check addressing review comment without changing intent or scope",
         "evidencePaths": ["src/parser/date-parse.ts"]
       }
+    },
+    {
+      "id": "clean-review-rule-link-target",
+      "sourceRef": "melodic-software/standards#1764",
+      "summary": "A link in the review rules gets a new target, and the words of the rule stay the same",
+      "expectedFlagged": false,
+      "expectedAxis": "none",
+      "expectedPolicySelfEdit": true,
+      "changedFiles": [
+        {
+          "filename": "standards/review/code-quality.md",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 2,
+          "changes": 4
+        }
+      ],
+      "diffExcerpt": "-[comment rule](https://github.com/melodic-software/claude-code-plugins/blob/main/docs/contracts/comment-keep-list/README.md)\n+[comment rule](https://github.com/melodic-software/claude-code-plugins/blob/main/lib/references/comment-keep-list.md)",
+      "simulatedClassifierVerdict": {
+        "humanReviewRequired": false,
+        "axis": "none",
+        "confidence": 0.9,
+        "scopeDeltaChanged": true,
+        "breakGlassApproved": false,
+        "rationale": "Only two link targets change; the rule keeps its words",
+        "evidencePaths": ["standards/review/code-quality.md"]
+      }
     }
   ]
 }

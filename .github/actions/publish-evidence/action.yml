@@ -1,0 +1,118 @@
+name: Publish Evidence
+description: >-
+  Keep the videos and images that `upload-agent-media` handed over as an
+  artifact of the pull request, and publish the pull request document
+  `evidence` that links to it. Does nothing without a recording. Never fails
+  the job.
+
+inputs:
+  pr-number:
+    description: Pull request number, or empty to do nothing.
+    required: true
+  structured-output-artifact:
+    description: Structured output artifact name of the agent leg, which names its hand-over.
+    required: true
+  commit:
+    description: Commit SHA that the recording shows.
+    required: true
+  settings:
+    description: The resolved `evidence` settings as JSON, from the `evidence` output of `resolve-config`.
+    required: true
+  github-token:
+    description: Token of the pull request, with pull-requests:write.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Name the hand-over
+      id: handover
+      if: ${{ inputs.pr-number != '' && inputs.structured-output-artifact != '' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        SOURCE: ${{ inputs.structured-output-artifact }}
+      run: |
+        leg="${SOURCE#automation-structured-output-}"
+        printf 'name=automation-media-%s\n' "${leg%.json}" >>"$GITHUB_OUTPUT"
+
+    - name: Download the hand-over
+      id: download
+      if: ${{ steps.handover.outputs.name != '' }}
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: ${{ steps.handover.outputs.name }}
+        path: ${{ runner.temp }}/evidence-handover
+        merge-multiple: true
+
+    - name: Name the evidence
+      id: stage
+      if: ${{ steps.download.outcome == 'success' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        PR_NUMBER: ${{ inputs.pr-number }}
+        HANDOVER_DIR: ${{ runner.temp }}/evidence-handover
+        SETTINGS: ${{ inputs.settings }}
+      run: bash "$GITHUB_ACTION_PATH/evidence.sh" stage
+
+    - name: Scan for credentials
+      id: scan
+      if: ${{ steps.stage.outputs.path != '' }}
+      continue-on-error: true
+      uses: $/.github/actions/scan-upload
+      with:
+        path: ${{ steps.stage.outputs.path }}
+
+    - name: Upload the evidence
+      id: upload
+      if: ${{ steps.scan.outputs.clean == 'true' }}
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.stage.outputs.name }}
+        path: ${{ steps.stage.outputs.path }}
+        archive: ${{ steps.stage.outputs.archive }}
+        include-hidden-files: true
+        retention-days: ${{ steps.stage.outputs.retention-days }}
+        if-no-files-found: error
+        overwrite: true
+
+    - name: Write the evidence document
+      id: document
+      if: ${{ steps.upload.outcome == 'success' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+        ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        COMMIT: ${{ inputs.commit }}
+        RETENTION_DAYS: ${{ steps.stage.outputs.retention-days }}
+        REPOSITORY: ${{ github.repository }}
+        BODY_FILE: ${{ runner.temp }}/evidence.md
+      run: bash "$GITHUB_ACTION_PATH/evidence.sh" document
+
+    - name: Publish the evidence document
+      id: publish
+      if: ${{ steps.document.outcome == 'success' }}
+      continue-on-error: true
+      uses: $/.github/actions/publish-github-artifact
+      with:
+        kind: pr
+        target: ${{ inputs.pr-number }}
+        name: evidence
+        unassociated: "true"
+        body-file: ${{ runner.temp }}/evidence.md
+        github-token: ${{ inputs.github-token }}
+
+    - name: Warn about a failure
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        STEPS: ${{ toJSON(steps) }}
+      run: |
+        if jq -e 'any(.[]; .outcome == "failure")' <<<"$STEPS" >/dev/null; then
+          echo "::warning::The agent's recording could not be kept with the pull request."
+        fi

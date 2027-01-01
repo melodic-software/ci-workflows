@@ -1,27 +1,26 @@
+import { sanitizeProseLine } from "./prose-line.ts";
 import { normalizeEmDashes, sanitizeInlineText } from "./sanitizer.ts";
 
 export const MAX_PR_BRIEFING_LINES = 40;
 const CLOSING_LINE_RESERVE = 2;
-const CLOSING_KEYWORD = /(?<![a-z0-9])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?![a-z0-9])/giu;
-const CLOSING_KEYWORD_IN_CODE =
-  /(?<![a-z0-9])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?=:?\s+(?:#\d|gh-\d|[\w.-]{1,100}\/[\w.-]{1,100}#\d|https?:\/\/\S{1,300}\/(?:issues|pull)\/\d))/giu;
-const ISSUE_REFERENCE = /#\d|gh-\d|\/(?:issues|pull)\/\d/iu;
-const CHARACTER_REFERENCE = /&(?=#|(?!lt;|gt;)[a-z][a-z0-9]{1,30};)/giu;
-const CODE_SPAN = /(`[^`]+`)/u;
-const UNCLEAR_CODE = /``|\\`|</u;
-const opensInAddress = (beforeCode: string): boolean =>
-  /\/\/|www\./iu.test(beforeCode.split(/[ \t\n\v\f\r]/u).at(-1) ?? "");
-const isUnclearCode = (line: string): boolean =>
-  UNCLEAR_CODE.test(line) ||
-  line
-    .split("`")
-    .slice(0, -1)
-    .some((part, index) => index % 2 === 0 && opensInAddress(part));
+
+/** The sections that the pull request contract requires, each with what to say when a run has nothing. */
+export const REQUIRED_PR_SECTIONS = [
+  { heading: "Summary", aliases: [], fallback: "The run reported no summary." },
+  {
+    heading: "Fix",
+    aliases: ["Changes"],
+    fallback: "The run reported no description of the change.",
+  },
+  { heading: "Verification", aliases: [], fallback: "Nothing was recorded as checked." },
+] as const;
 
 export interface PrBriefingInput {
   readonly summaryLines: readonly string[];
   readonly fixLines: readonly string[];
   readonly verificationLines: readonly string[];
+  /** Why the pull request closes no issue. The first line when `closingRefs` names none. */
+  readonly noIssueReason: string;
   readonly closingRefs?: readonly string[];
   readonly relatedNotes?: readonly string[];
   readonly loosenedChecks?: readonly string[];
@@ -30,21 +29,8 @@ export interface PrBriefingInput {
   readonly maxLines?: number;
 }
 
-function splitWords(text: string, words: RegExp): string {
-  return text.replaceAll(words, (word) => `${word[0]}\u200B${word.slice(1)}`);
-}
-
 function cleanLine(line: string): string {
-  const clean = sanitizeInlineText(line);
-  const namesIssue = ISSUE_REFERENCE.test(clean.replaceAll("\\", ""));
-  const parts = isUnclearCode(clean) ? [clean] : clean.split(CODE_SPAN);
-  return parts
-    .map((part, index) => {
-      if (index % 2 === 1) return splitWords(part, CLOSING_KEYWORD_IN_CODE);
-      const text = part.replaceAll(CHARACTER_REFERENCE, "&\u200B");
-      return namesIssue ? splitWords(text, CLOSING_KEYWORD) : text;
-    })
-    .join("");
+  return sanitizeProseLine(line, { keepsCode: true });
 }
 
 function formatClosingKeywords(closingRefs: readonly string[]): string | undefined {
@@ -64,15 +50,16 @@ function buildSection(heading: string, bullets: readonly string[] | undefined): 
   return [`## ${heading}`, ...bullets.map((line) => `- ${cleanLine(line)}`)];
 }
 
-function buildRelatedSection(
-  closingRefs: readonly string[],
-  notes: readonly string[],
+function buildRequiredSection(
+  { heading, fallback }: (typeof REQUIRED_PR_SECTIONS)[number],
+  lines: readonly string[],
 ): readonly string[] {
+  const shown = lines.filter((line) => cleanLine(line).length > 0);
+  return buildSection(heading, shown.length > 0 ? shown : [fallback]);
+}
+
+function buildRelatedSection(notes: readonly string[]): readonly string[] {
   const items: string[] = [];
-  const closingLine = formatClosingKeywords(closingRefs);
-  if (closingLine !== undefined) {
-    items.push(closingLine);
-  }
   for (const note of notes) {
     const cleaned = cleanLine(note);
     if (cleaned.length > 0) {
@@ -112,14 +99,19 @@ function enforceLineBudget(
 
 export function renderPrBriefing(input: PrBriefingInput): string {
   const maxLines = Math.max(10, Math.trunc(input.maxLines ?? MAX_PR_BRIEFING_LINES));
+  const [summary, fix, verification] = REQUIRED_PR_SECTIONS;
+  const linkageLine =
+    formatClosingKeywords(input.closingRefs ?? []) ??
+    `No related issue: ${cleanLine(input.noIssueReason)}`;
   const primarySections: (readonly string[])[] = [
-    buildSection("Summary", input.summaryLines),
-    buildSection("Fix", input.fixLines),
-    buildSection("Verification", input.verificationLines),
+    [linkageLine],
+    buildRequiredSection(summary, input.summaryLines),
+    buildRequiredSection(fix, input.fixLines),
+    buildRequiredSection(verification, input.verificationLines),
     buildSection("Loosened checks", input.loosenedChecks),
     buildSection("Follow-ups", input.followUps),
     buildSection("Not verified", input.notVerified),
   ];
-  const related = buildRelatedSection(input.closingRefs ?? [], input.relatedNotes ?? []);
+  const related = buildRelatedSection(input.relatedNotes ?? []);
   return normalizeEmDashes(enforceLineBudget(primarySections, maxLines, related));
 }

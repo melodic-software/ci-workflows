@@ -2,13 +2,13 @@
 import fs from "node:fs";
 import process from "node:process";
 
+import { DEPENDABOT_USER_ID } from "#automation-core/code-hosting";
+
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 import { maybePostStaleNeedsHumanDequeueDiagnostic } from "./stale-hold-diagnostic.mjs";
 
 /** @import { Core, Step, WithContext, Dequeue, PullState, StateResponse, MutationResponse, MutationVariables } from "./types.ts" */
 /** @typedef {NonNullable<PullState["reviewThreads"]>} Threads */
-
-const DEPENDABOT_ID = 49699333;
 
 const RECONCILE_OPTION_SPECS = [
   { key: "pr-number", envVar: "PR_NUMBER", defaultValue: "" },
@@ -31,7 +31,7 @@ const RECONCILE_OPTION_SPECS = [
 export function resolveMergeRoute(mergeMode, pullRequest) {
   if (mergeMode === "dependabot") return "dependabot";
   if (mergeMode === "agent") return "agent";
-  return pullRequest?.author?.databaseId === DEPENDABOT_ID ? "dependabot" : "agent";
+  return pullRequest?.author?.databaseId === DEPENDABOT_USER_ID ? "dependabot" : "agent";
 }
 
 export function resolveReconcileEnv(rawEnv = process.env) {

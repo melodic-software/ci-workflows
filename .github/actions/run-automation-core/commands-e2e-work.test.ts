@@ -140,8 +140,8 @@ test("evaluate-unblock reads the round count from rendered unblock comments", as
   const tmp = makeTempDir("unblock-rounds-");
   try {
     const comments: { readonly authorLogin: string; readonly body: string }[] = [];
-    const evaluate = async (headSha: string) =>
-      await evaluateUnblock(tmp, { headSha, maxRounds: 3, comments: [...comments] });
+    const evaluate = async (headSha: string, trigger = {}) =>
+      await evaluateUnblock(tmp, { headSha, maxRounds: 3, comments: [...comments], ...trigger });
     const render = async (headSha: string, round: number, status: string, marker: string) => {
       const rendered = await executeCommandAsync({
         command: "render-unblock-comment",
@@ -177,6 +177,8 @@ test("evaluate-unblock reads the round count from rendered unblock comments", as
     }
     const sameHead = await evaluate("c".repeat(40));
     assert.equal(sameHead.outputs["unblock-status"], "already-attempted-head");
+    const byHand = await evaluate("c".repeat(40), { triggerEvent: "workflow_dispatch" });
+    assert.equal(byHand.outputs["unblock-status"], "escalate-max-rounds");
     const nextHead = await evaluate("d".repeat(40));
     assert.equal(nextHead.outputs["unblock-status"], "escalate-max-rounds");
     assert.equal(nextHead.outputs["unblock-should-escalate"], "true");
@@ -296,6 +298,15 @@ test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_gro
     assert.equal(repeatNonPush.outputs["unblock-status"], "already-attempted-head");
     assert.equal(repeatNonPush.outputs["stale-base-should-merge"], "false");
 
+    const byHand = await evaluateUnblock(tmp, {
+      headSha,
+      headRef: "feat/mg-pr",
+      comments: [priorNonPushMarker],
+      triggerEvent: "workflow_dispatch",
+    });
+    assert.equal(byHand.outputs["unblock-status"], "eligible");
+    assert.equal(byHand.outputs["unblock-round"], "2");
+
     const payloadFile = path.join(tmp, "eval-mg.json");
     writeFileSync(
       payloadFile,
@@ -341,6 +352,10 @@ test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_gro
     assert.equal(plan.conflictAction, "escalate");
     assert.match(mgFirst.outputs["unblock-prompt"] ?? "", /Queue Check \(source: merge_group\)/u);
     assert.match(mgFirst.outputs["unblock-prompt"] ?? "", /run=50079927212/u);
+    assert.match(
+      mgFirst.outputs["unblock-prompt"] ?? "",
+      /test merge of this pull request with the newest base branch and any pull requests ahead of it/u,
+    );
     const persisted = JSON.parse(readFileSync(payloadFile, "utf8"));
     assert.equal(persisted.failingChecks[0].source, "merge_group");
 

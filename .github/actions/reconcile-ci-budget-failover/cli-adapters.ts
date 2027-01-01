@@ -250,7 +250,6 @@ export async function resolvePrimaryBillingSnapshot(
   };
 }
 
-// Why: an override on top of an unknown state would lose track of who turned WORKFLOWS_DISABLED on.
 export function resolveManualOverride(
   runnerState: RunnerStateResolution,
   options: CliRunOptions,

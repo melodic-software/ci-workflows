@@ -7,6 +7,24 @@ description: >-
   only the list. A recorded commit that is not on the default branch of its
   home fails before anything is fetched. A repository without a list needs nothing and downloads
   nothing. No login is used, so every home must be public.
+  With `compare-to`, it fetches no files into the checkout, but writes what
+  changes in them between the lists at `merge-base` and the lists at that commit.
+
+inputs:
+  compare-to:
+    description: Commit whose changed lists are compared with those at `merge-base`, instead of fetching their files.
+    default: ""
+  merge-base:
+    description: Commit that `compare-to` branched from; the comparison starts there. Required with `compare-to`.
+    default: ""
+  target-dirs:
+    description: Newline-separated directories that get `shared-files-changes.diff` when a list changed. Required with `compare-to`.
+    default: ""
+
+outputs:
+  found:
+    description: "`true` when the checkout has a tracked `shared-files.json`."
+    value: ${{ steps.lists.outputs.found }}
 
 runs:
   using: composite
@@ -22,8 +40,18 @@ runs:
       uses: $/.github/actions/download-standards
 
     - name: Fetch shared files
-      if: ${{ steps.lists.outputs.found == 'true' }}
+      if: ${{ steps.lists.outputs.found == 'true' && inputs.compare-to == '' }}
       shell: bash
       env:
         STANDARDS_CHECKOUT: ${{ steps.standards.outputs.path }}
       run: bash "$GITHUB_ACTION_PATH/run.sh" fetch
+
+    - name: Show changes of shared files
+      if: ${{ steps.lists.outputs.found == 'true' && inputs.compare-to != '' }}
+      shell: bash
+      env:
+        STANDARDS_CHECKOUT: ${{ steps.standards.outputs.path }}
+        COMPARE_TO: ${{ inputs.compare-to }}
+        MERGE_BASE: ${{ inputs.merge-base }}
+        TARGET_DIRS: ${{ inputs.target-dirs }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh" changes

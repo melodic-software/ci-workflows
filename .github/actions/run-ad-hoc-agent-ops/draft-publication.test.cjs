@@ -1,0 +1,147 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+
+const { readAssignments } = require("../../scripts/actions-expression.cjs");
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
+
+const REPORT = {
+  status: "changes-proposed",
+  summary: "The parser refuses duplicate keys.",
+  changes: ["A duplicate key is an error."],
+  findings: [],
+  files_changed: ["src/parser.ts"],
+  checks: [{ command: "npm test", result: "failed", detail: "3 of 28 tests fail." }],
+  remaining_work: [],
+  harness_problems: [],
+};
+
+async function publish({ mode = "draft-pr", report = REPORT, env = {} } = {}) {
+  const { runPublish } = await import("./publish.mjs");
+  const root = makeTemporaryDirectory("ad-hoc-draft-");
+  const file = (name) => path.join(root, name);
+  if (report) fs.writeFileSync(file("structured.json"), JSON.stringify(report));
+  fs.writeFileSync(file("changes.patch"), "diff --git a/src/parser.ts b/src/parser.ts\n");
+  const requests = [];
+  await runPublish({
+    env: {
+      AD_HOC_OPERATION: "publish",
+      CAPABILITY: "custom",
+      MODE: mode,
+      AGENT_OUTCOME: "success",
+      PUSHED: "true",
+      FINAL_REPORT: "true",
+      TARGET_BRANCH: "automation/ad-hoc-custom-42",
+      GITHUB_REPOSITORY: "acme/demo",
+      GITHUB_RUN_ID: "42",
+      STRUCTURED_OUTPUT_PATH: file("structured.json"),
+      PATCH_PATH: file("changes.patch"),
+      REPORT_DIR: file("report"),
+      GITHUB_OUTPUT: file("output"),
+      ...env,
+    },
+    openDraftPr: async (request) => {
+      requests.push(request);
+      return { number: "7", url: "https://github.com/acme/demo/pull/7" };
+    },
+  });
+  return {
+    requests,
+    outputs: readAssignments(fs.readFileSync(file("output"), "utf8")),
+    result: JSON.parse(fs.readFileSync(file("report/result.json"), "utf8")),
+  };
+}
+
+test("a change that the scan withheld ends as failed and says so, whatever the agent reported", async () => {
+  for (const status of ["changes-proposed", "clean"]) {
+    const { requests, outputs, result } = await publish({
+      report: { ...REPORT, status },
+      env: {
+        AD_HOC_OPERATION: "evaluate",
+        PATCH_PATH: "",
+        PUSHED: "false",
+        PUSH_RESULT: "failure",
+        PUSH_REJECTED_REASON: "notes.txt:1: GitHub PAT",
+      },
+    });
+    assert.equal(requests.length, 0);
+    assert.equal(outputs.outcome, "failed");
+    assert.equal(result.publishBlockedReason, "Nothing was pushed: notes.txt:1: GitHub PAT");
+  }
+});
+
+test("a change with a failed check becomes a draft, and result.json tells it from a proven one", async () => {
+  const { requests, outputs, result } = await publish();
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].draft, true);
+  assert.match(
+    requests[0].body,
+    /^## Not proven\n\n- Checks failed: `npm test`: 3 of 28 tests fail/u,
+  );
+  assert.ok(requests[0].body.includes("(https://github.com/acme/demo/actions/runs/42)"));
+  assert.equal(outputs["pr-number"], "7");
+  assert.equal(outputs["task-result"], "success");
+  assert.equal(result.schemaVersion, 2);
+  assert.equal(result.outcome, "changes-unverified");
+  assert.deepEqual(result.gaps.unproven, ["Checks failed: `npm test`: 3 of 28 tests fail."]);
+});
+
+test("a change of an agent that stopped at its limit of turns becomes a draft without its report", async () => {
+  const { requests, outputs, result } = await publish({
+    report: null,
+    env: { AGENT_OUTCOME: "failure", AGENT_FAILURE_CLASS: "max-turns", AGENT_MAX_TURNS: "45" },
+  });
+  assert.equal(requests[0].draft, true);
+  assert.equal(requests[0].title, "chore(ad-hoc): custom (42)");
+  assert.match(
+    requests[0].body,
+    /^## Not finished\n\n- The agent stopped at its limit of 45 turns\./u,
+  );
+  assert.equal(outputs["task-result"], "failure");
+  assert.equal(result.outcome, "changes-unfinished");
+});
+
+test("a change of an agent that stopped at its time limit becomes a draft that says so", async () => {
+  const { requests, outputs, result } = await publish({
+    report: null,
+    env: { AGENT_OUTCOME: "failure", AGENT_FAILURE_CLASS: "timeout" },
+  });
+  assert.equal(requests[0].draft, true);
+  assert.match(requests[0].body, /^## Not finished\n\n- The agent stopped at its time limit\./u);
+  assert.equal(outputs["task-result"], "failure");
+  assert.equal(result.outcome, "changes-unfinished");
+});
+
+test("an agent that stopped at its time limit without a change opens nothing and ends as failed", async () => {
+  const { requests, outputs, result } = await publish({
+    report: null,
+    env: {
+      AGENT_OUTCOME: "failure",
+      AGENT_FAILURE_CLASS: "timeout",
+      PATCH_PATH: "",
+      PUSHED: "false",
+      PUSH_RESULT: "skipped",
+    },
+  });
+  assert.equal(requests.length, 0);
+  assert.equal(outputs.outcome, "failed");
+  assert.match(result.publishBlockedReason, /time limit|timeout/u);
+});
+
+test("a patch that the push rejected, such as one with a secret, opens nothing in any mode", async () => {
+  const checks = [{ command: "npm test", result: "passed", detail: "" }];
+  for (const mode of ["draft-pr", "pr"]) {
+    const { requests, outputs, result } = await publish({
+      mode,
+      report: { ...REPORT, checks },
+      env: { PUSHED: "false", PUSH_RESULT: "failure" },
+    });
+    assert.deepEqual(requests, []);
+    assert.equal(outputs["should-publish"], "false");
+    assert.equal(result.outcome, "failed");
+    assert.match(result.publishBlockedReason, /patch was rejected/u);
+  }
+});

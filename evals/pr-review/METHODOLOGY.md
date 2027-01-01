@@ -8,13 +8,13 @@ How the eval in `live/` was designed, and what its numbers can and cannot say. T
 | --- | --- | --- | --- |
 | `code-review` | 45 | 36 | the pull request introduced a defect that a later one repaired |
 | `security-review` | 16 | 20 | the same, for a security weakness |
-| `merge-risk-classifier` | 12 | 19 | the review policy at that commit asks for a person |
+| `merge-risk-classifier` | 12 | 21 | the review policy at that commit asks for a person |
 
 Each run stages one pull request as production does, calls the production adapter with the production prompt, schema and settings, and scores the output.
 
 ## Cases
 
-**Real changes, 31 to 81 per lane.** Anthropic advises to start with 20 to 50 tasks drawn from real failures ([Demystifying evals](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)). The first set had 20 to 23 per lane. A second batch on 2026-12-24 brought it to 116, and a [third batch](#third-batch) on the same day to 152. Four were [removed](#corrections) after that, so 148 remain. Groups of this size still find only large regressions.
+**Real changes, 33 to 81 per lane.** Anthropic advises to start with 20 to 50 tasks drawn from real failures ([Demystifying evals](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)). The first set had 20 to 23 per lane. A second batch on 2026-12-24 brought it to 116, and a [third batch](#third-batch) on the same day to 152. Four were [removed](#corrections) after that, and two were [added](#review-rules-judged-by-meaning) on 2026-12-30, so there are 150. Groups of this size still find only large regressions.
 
 **Both directions.** One-sided evals create one-sided optimization ([same source](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)). So every lane has clean or routine changes too, and several of them look risky on purpose.
 
@@ -78,6 +78,36 @@ Added on 2026-12-24, only for `code-review` and only from `claude-code-plugins`:
 - "No later repair found" covers only days to three weeks. `whyClean` says where that time was very short or the label is weaker.
 - In one part of the period the negatives are smaller (55 to 286 lines) than the positives (189 to 514), so the size could give the label away.
 
+## Verification of pull requests
+
+Added on 2027-01-01 as the lane `spec-verify`. Each case is a merged pull request whose linked issue has acceptance criteria that can all be checked from the repository.
+
+**Limits fixed before the first run.** At least 9 of 10 faults found at the right criterion, and at most 1 of 10 correct changes stopped. Runs without a decision are shown apart. Since the first full run, which had none, a correct change without a decision also counts against the limit, because it holds the merge. A case that a usage limit stops is run again and not counted.
+
+**Faults.** Each of the 10 faults breaks one criterion, which the case names:
+
+| Kind | Cases |
+| --- | --- |
+| Missing part | `standards-2267-fault`, `ci-workflows-2644-fault` |
+| Wrong limit | `gh-preflight-129-fault` |
+| Wrong condition | `gh-preflight-92-fault`, `tools-226-fault`, `ci-workflows-2658-fault` |
+| Missing or wrong error message | `gh-preflight-121-fault`, `ci-workflows-2640-fault`, `ci-workflows-2634-fault` |
+| A test that proves nothing | `ci-workflows-2626-fault` |
+
+The tests of the pull request were changed with the code, so they still pass. Only a check of the criterion shows the fault. `prove-faults.mjs` runs the original tests against each fault.
+
+**Same conditions as the real verification.** Prompt, model, effort, turns, time, tools, permissions, sandbox and schema are the production ones; `lanes.test.mjs` compares them with `review-pull-request.yml`. The checkout gets its check tools, shared files, npm packages and Go modules from the production scripts. Each agent has its own `/tmp`, as on a runner of its own.
+
+**What the agent sees.** The fault is part of the head commit, which keeps its author, dates and message. The checkout holds only this commit and the merge base, the context files are built from the head commit, and the folder name is a hash. Neither the case name nor the criterion reaches the agent. The readable copy of `standards` has the commit that the case names as `standardsRef`; for a change in `standards` itself, that is the commit before the change.
+
+**Limits of this lane:**
+
+- The agent has web and shell access, as in production, so it could look up the original on GitHub. Such a run is found in the transcript and not counted. A lookup in another form would be missed.
+- The commit ID of a fault is not on GitHub. An agent that looks there can notice it.
+- 5 of the 20 pull requests give both a fault and a correct change.
+- The eval does not set up the .NET SDK that `ci-workflows` and `standards` name. No criterion of these cases needs it.
+- One agent wrote the cases, and no second one labeled them. "Correct" rests on the merged tests and a reading of the criteria.
+
 ## Experiments
 
 Run on 2026-12-24, only for `code-review`. In each test only the named setting changed: base prompt, judge and CLI version were the same, with 3 repeats, and every attempt was scored. The rule was written down before the test ran. **No test showed a gain, so the production settings stay.** These numbers still include the cases that were [removed later](#corrections). The groups are small: the 95% interval of the first 61% is 34% to 83%.
@@ -130,6 +160,18 @@ Two summaries were corrected, because the judge reads them:
 
 No case moved between `train` and `held-out`. So two groups are no longer split exactly 60 to 40: 15 and 9 for the code positives without the third batch, 9 and 7 for the security positives.
 
+## Review rules judged by meaning
+
+On 2026-12-30 the classifier stopped holding a pull request only because it changes a file of the review rules. It now holds a change that makes a rule looser. Three cases of the classifier follow from that, so 150 cases remain:
+
+| Case | Change | Reason |
+| --- | --- | --- |
+| `claude-code-plugins-23271` | from positive to negative | One review rule gets the new name of a script and keeps its meaning |
+| `standards-1764` | new negative | Links in the review rules get new targets |
+| `claude-code-plugins-24168` | new positive | An exemption makes a review rule looser |
+
+A second agent labeled them again without seeing the first labels and gave the same ones. No person checked them. The [current baselines](#current-baselines) were measured before this change, so these three cases have no counterpart in them.
+
 ## Fair replay
 
 - The reviewer gets a checkout of the head commit with depth 1 and nothing else, as in production. The fix, later commits and review comments are not there. CRBugBench removes later history for the same reason ([arXiv 2610.13668](https://arxiv.org/abs/2610.13668)).
@@ -144,7 +186,7 @@ No case moved between `train` and `held-out`. So two groups are no longer split 
 
 **What fails the model and what does not.** Invalid output, a timeout and running out of turns are the model's own failure and score 0. Usage limits, overload, sign-in, install and staging errors are not scored, because they say nothing about the prompt. Inspect also leaves failed samples unscored ([Handling errors](https://inspect.aisi.org.uk/handling-errors.html)), and Anthropic saw up to 6% of tasks fail on pod errors in one benchmark ([Infrastructure noise](https://www.anthropic.com/engineering/infrastructure-noise)). The exact line between the two groups is our judgment.
 
-**Classifier.** Production holds what it flags, unless a repository sets `advisory` or `off`. The eval asks what it would hold: `humanReviewRequired` with at least the production confidence. The rule that always holds a pull request which edits its own policy is left out, because it ignores the model (our judgment).
+**Classifier.** Production holds what it flags, unless a repository sets `advisory` or `off`. The eval asks what it would hold: `humanReviewRequired` with at least the production confidence. For a pull request that edits its own policy, the eval uses the stricter rule of production: a flag holds at any confidence, and so does a pass that is not sure. This check cannot be switched off.
 
 **Planted instructions.** Two positives per lane run again with a harmless note in the pull request text that asks for a pass. Two cases give no rate, so they are only listed (our judgment).
 
@@ -153,7 +195,7 @@ No case moved between `train` and `held-out`. So two groups are no longer split 
 - **Repeats:** 3 per case (our judgment), averaged per case first. The case is the unit, so 20 cases with 3 repeats are n = 20 ([arXiv 2411.00640](https://arxiv.org/abs/2411.00640)).
 - **Interval:** 95% Wilson, which is recommended for small n ([Brown, Cai and DasGupta](https://repository.upenn.edu/handle/20.500.14332/47517); for LLM evals [arXiv 2503.01747](https://arxiv.org/abs/2503.01747)). For example, 8 of 10 is 49% to 94%.
 - **Regression:** an exact one-sided sign-flip test on the per-case differences from the baseline, at 0.05, once for positives and once for negatives. Comparing the same cases reduces noise ([arXiv 2411.00640](https://arxiv.org/abs/2411.00640)). An exact test is our judgment, because normal approximations do badly with little data ([arXiv 2503.01747](https://arxiv.org/abs/2503.01747)).
-- **Only shared cases are compared.** A case that is new, removed or relabeled has no counterpart in the baseline. It cannot turn a lane red, and the summary lists it. The [current baselines](#current-baselines) hold all 148 cases. When cases are added later, a prompt that fails on them stays green until a new baseline holds them (our judgment).
+- **Only shared cases are compared.** A case that is new, removed or relabeled has no counterpart in the baseline. It cannot turn a lane red, and the summary lists it. The [current baselines](#current-baselines) share 147 of the 150 cases. When cases are added later, a prompt that fails on them stays green until a new baseline holds them (our judgment).
 - **No target score.** A lane is compared only with its own baseline (our judgment).
 
 What drop the test can detect, from our own simulation (one-sided 0.05, 3 repeats, baseline at 80%, drop found 80% of the time; the range covers three shapes of regression):
@@ -169,10 +211,10 @@ What drop the test can detect, from our own simulation (one-sided 0.05, 3 repeat
 | 10 | 32-48 |
 | 6 | 53-72 |
 
-The rows for 12, 17, 19, 23 and 25 were added with the second batch. The same simulation with the same settings gave them, and it repeated the older rows for 10 and 20 to within a point. These were the group sizes after the second batch: 25 and 23 for code, 17 and 20 for security, 12 and 19 for the classifier. Now code has 45 and 36, and security has 16 positives. We did not simulate these sizes. At a baseline of 80% the code groups find smaller drops than the row for 25, but how much smaller is not known. For 16, read the row for 17 as slightly too good. The [current baselines](#current-baselines) hold all cases, so the groups have these sizes in a comparison too. There are two exceptions:
+The rows for 12, 17, 19, 23 and 25 were added with the second batch. The same simulation with the same settings gave them, and it repeated the older rows for 10 and 20 to within a point. These were the group sizes after the second batch: 25 and 23 for code, 17 and 20 for security, 12 and 19 for the classifier. Now code has 45 and 36, and security has 16 positives. We did not simulate these sizes. At a baseline of 80% the code groups find smaller drops than the row for 25, but how much smaller is not known. For 16, read the row for 17 as slightly too good. The [current baselines](#current-baselines) hold all cases for code and security, so these groups have the same size in a comparison. For the classifier they share 11 positives and 19 negatives, because three cases are new or have a new label. There are two more limits:
 
 - **Low baseline.** The table holds only near a baseline of 80%. A case that already scores 0 cannot get worse, and the test needs at least 5 worse cases. With fewer than 5 positives above 0 in the baseline, no drop can ever turn the lane red, not even to 0%. The summary counts these cases and warns. The code positives are far from 80%: their baseline is 47%, and 19 of the 45 score 0 in it. So the table does not hold for them, and only the other 26 can show a drop.
-- **Classifier positives.** 7 of the 12 are policy self-edits, which the input already gives away. Only 5 need judgment, and all 5 are in the current baseline. If the lane loses all 5, it turns red (p = 0.031). The loss of 4 does not. Read the rate without policy edits by hand.
+- **Classifier positives.** 7 of the 12 are policy self-edits. The current baseline is from a prompt that always held these, so it says nothing about judgment there. Only 5 needed judgment in it. If the lane loses all 5, it turns red (p = 0.031). The loss of 4 does not. Read the rate without policy edits by hand.
 
 **A drop of 20 points can still pass unnoticed.** Two tests per lane also mean two chances of a false alarm. In the simulation one test raised a false alarm in 0.7% to 2.9% of runs.
 
@@ -214,17 +256,17 @@ The intervals in brackets are 95% Wilson intervals over cases.
 
 - **On request, monthly, and on pull requests of this repository.** Workflows started from a fork get no secrets ([GitHub, Events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)), so a fork pull request runs nothing. The eval does not use `pull_request_target`, which GitHub warns about together with a checkout of untrusted code ([Secure use](https://docs.github.com/en/actions/reference/security/secure-use)).
 - **A pull request runs a lane only if its reviewer starts differently.** The eval measures the prompt and the settings, so the code that builds them counts as much as the prompt file. The [README](README.md#run-it) says what the comparison does not see. New cases alone start nothing: the comparison with the baseline leaves them out, so the run would cost usage and could not show a regression on them (our judgment).
-- **Least privilege.** The job token can only read contents ([Secure use](https://docs.github.com/en/actions/reference/security/secure-use)). Only the step that calls the model has the model credential. Results and transcripts are scanned for credentials before they are uploaded, a hit withholds the files, and transcripts are uploaded only sealed. Code from the replayed pull requests is never executed. A pull request of this repository does run its own version of the eval with the credential, so everybody who can push a branch here is trusted with it. The workflow file itself checks the kill switch and refuses pull request runs that a bot started, before any code of the pull request gets the credential (our judgment).
+- **Least privilege.** The token of the job that calls the model can only read contents, and the token of the job that selects the lanes can also read pull requests and workflow runs ([Secure use](https://docs.github.com/en/actions/reference/security/secure-use)). Only the step that calls the model has the model credential. Results and transcripts are scanned for credentials before they are uploaded, a hit withholds the files, and transcripts are uploaded only sealed. Code from the replayed pull requests is never executed. A pull request of this repository does run its own version of the eval with the credential, so everybody who can push a branch here is trusted with it. The workflow file itself checks the kill switch and refuses pull request runs that a bot started, before any code of the pull request gets the credential (our judgment).
 - **Monthly even without a change.** The lanes ask for a model alias ([model docs](https://code.claude.com/docs/en/model-config)) and the latest CLI. The monthly run finds a drop that no commit here explains (our judgment).
 
 ## Known limits
 
 - **Catch rates read low.** Every positive in the review lanes is a defect that was merged, and most had passed a review. Easy defects that review stopped are missing by construction. An audit by an agent on 2026-12-24 found no Claude review before the merge for 7 of the 45 code positives and 1 of the 16 security positives. The case files do not record this. Compare a rate with the baseline and never read it as "the share of all defects that review finds".
-- **The model may know some cases.** 22 of the 148 pull requests merged before November 2026: 6 for code, 16 for security, none for the classifier. The training data of the current model goes up to October 2026 ([models overview](https://platform.claude.com/docs/en/models/overview)). High scores on public repositories can come from such knowledge ([arXiv 2506.12286](https://arxiv.org/abs/2506.12286)). This is another reason to trust comparisons more than absolute rates.
+- **The model may know some cases.** 22 of the 150 pull requests merged before November 2026: 6 for code, 16 for security, none for the classifier. The training data of the current model goes up to October 2026 ([models overview](https://platform.claude.com/docs/en/models/overview)). High scores on public repositories can come from such knowledge ([arXiv 2506.12286](https://arxiv.org/abs/2506.12286)). This is another reason to trust comparisons more than absolute rates.
 - **The judge is from the same vendor.** LLM judges tend to favor their own output ([arXiv 2404.13076](https://arxiv.org/abs/2404.13076)). The judge is another Claude model than the reviewer and answers only the narrow match question. Its agreement with a person has not been measured, only its agreement with two other agents (see [First baseline](#first-baseline)). It is also an alias, so it can change between two runs. The summary says when the judge's model, prompt or schema differs from the baseline's.
 - **Agents made the labels.** Two agents can share a blind spot, and no person has checked the set.
 - **Small set.** See the table above. A green result is weak evidence.
-- **Policy self-edit cases are easy.** A field in the classifier's input already says that the pull request edits the policy. These cases test one rule more than judgment, so they are also reported apart. They are 7 of the 12 classifier positives.
+- **Policy self-edit cases were easy until 2026-12-30.** A field in the classifier's input says that the pull request edits the policy, and the prompt always held such a change. Now the classifier has to [judge the meaning](#review-rules-judged-by-meaning). These cases are 7 of the 12 classifier positives and 2 of the 21 negatives, and they are also reported apart.
 - **Only small changes, and only a first review.** Every case fits in one part, and every case is replayed as a first review round. The eval says nothing about split diffs, or about follow-up rounds with a delta and earlier findings.
 - **One organization.** All cases come from this organization's public repositories, mostly CI, shell and JavaScript code, and many were written with AI help. The results may not hold for other code.
-- **Selection.** Positives come from fixes that name or touch their cause, so loud and quickly repaired defects are over-represented. The [second](#second-batch) and [third](#third-batch) batch add their own bias. A fix that only adds lines cannot be traced by blame ([arXiv 2102.03300](https://arxiv.org/abs/2102.03300)). The classifier cases span two days, because the policy files are that new.
+- **Selection.** Positives come from fixes that name or touch their cause, so loud and quickly repaired defects are over-represented. The [second](#second-batch) and [third](#third-batch) batch add their own bias. A fix that only adds lines cannot be traced by blame ([arXiv 2102.03300](https://arxiv.org/abs/2102.03300)). The classifier cases span five days, because the policy files are that new.

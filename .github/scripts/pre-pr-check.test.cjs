@@ -17,7 +17,7 @@ function envWithoutGit(bin) {
   return { ...env, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
 }
 
-function runWithNode({ pinned, reported }) {
+function runWithNode({ pinned, reported, failingGitCommand }) {
   const root = makeTemporaryDirectory("pre-pr-check-node-");
   const repo = path.join(root, "repo");
   const bin = path.join(root, "bin");
@@ -37,6 +37,18 @@ function runWithNode({ pinned, reported }) {
   const env = envWithoutGit(bin);
   const init = spawnSync("git", ["init", "-q", repo], { encoding: "utf8", env });
   assert.equal(init.status, 0, init.stderr);
+  const commitAsTest =
+    "git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false commit --quiet --allow-empty --message=base";
+  const commit = spawnSync("bash", ["-c", commitAsTest], { cwd: repo, encoding: "utf8", env });
+  assert.equal(commit.status, 0, commit.stderr);
+  if (failingGitCommand) {
+    const realGit = spawnSync("bash", ["-c", "command -v git"], { encoding: "utf8", env });
+    fs.writeFileSync(
+      path.join(bin, "git"),
+      `#!/bin/sh\nif [ "$1" = "${failingGitCommand}" ]; then echo "fatal: planted failure" >&2; exit 128; fi\nexec '${realGit.stdout.trim()}' "$@"\n`,
+      { mode: 0o755 },
+    );
+  }
   return spawnSync("bash", [script], { cwd: repo, encoding: "utf8", env });
 }
 
@@ -70,6 +82,15 @@ test("Node majors at or above the .node-version floor pass the guard in any pin 
     const result = runWithNode({ pinned, reported });
     assert.equal(result.status, 0, `${JSON.stringify([pinned, reported])}: ${result.stderr}`);
     assert.match(result.stderr, /skipped packages\/automation-core verify/u);
+  }
+});
+
+test("a git that cannot list the changed files stops the check", () => {
+  for (const failingGitCommand of ["diff", "ls-files"]) {
+    const result = runWithNode({ pinned: "30.1.2\n", reported: "v30.9.1", failingGitCommand });
+    assert.notEqual(result.status, 0, `${failingGitCommand}: ${result.stdout}`);
+    assert.match(result.stderr, /planted failure/u);
+    assert.doesNotMatch(result.stderr, /skipped packages\/automation-core verify/u);
   }
 });
 

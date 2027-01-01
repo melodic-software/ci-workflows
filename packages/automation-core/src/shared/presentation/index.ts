@@ -1,9 +1,8 @@
 export {
-  type IssueFormKind,
+  type IssueBodyInput,
   parseIssueBodySections,
-  renderStructuredIssueBody,
+  renderIssueBody,
   replaceUnshownText,
-  type StructuredIssueFormInput,
   sanitizeBoundedWorkItemComment,
 } from "./issue-body.ts";
 export {
@@ -19,12 +18,15 @@ export {
   renderPrBriefing,
 } from "./pr-briefing.ts";
 export {
+  boundPrBody,
+  completePrContract,
   containsNegatedClosingKeyword,
   extractClosedIssueIds,
   extractClosingIssueNumbers,
   normalizePrBody,
   parsePrTemplateSections,
   resolvePrTemplateMarkdown,
+  withoutContradictingNoIssueLine,
 } from "./pr-template.ts";
 export {
   composePrompt,
@@ -33,6 +35,7 @@ export {
   parsePromptSections,
   REPLACE_BASE_MARKER,
 } from "./prompt-sections.ts";
+export { escapeTags, sanitizeProseBlock, sanitizeProseLine } from "./prose-line.ts";
 export {
   escapeHtmlAngles,
   escapeMarkdownTableCell,
@@ -68,6 +71,7 @@ export {
   formatStickyMarker,
   formatStickyMarkerMeta,
   formatUnblockRoundMarker,
+  GITHUB_COMMENT_LIMIT,
   isUnblockStickyComment,
   listStickyMarkers,
   parseStickyCardMeta,

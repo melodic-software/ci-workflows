@@ -5,6 +5,7 @@ import {
   CODEX_ELIGIBLE_FAILURE_CLASSES,
   evaluateSemanticClassifierGate,
   type JudgedStageKey,
+  limitRefusal,
   type PartitionReviewPayload,
   type PartitionVerdictEntry,
   resolveSemanticClassifierMode,
@@ -15,7 +16,7 @@ import {
 } from "#automation-core";
 
 import { asRecord } from "./auto-merge-snapshot.ts";
-import { toStringArray } from "./pr-verdict-normalize.ts";
+import { normalizeLegOutcomes, toStringArray } from "./pr-verdict-normalize.ts";
 
 export function legPriority(leg: string): number {
   if (leg.endsWith("fallback")) return 3;
@@ -288,13 +289,15 @@ export function resolveSemanticClassifierOutcomeFromPayload(
     return payload.semanticClassifierOutcome as SemanticClassifierOutcome;
   }
   const raw = asRecord(payload.semanticClassifier);
-  if (!raw?.run) return undefined;
+  const isWholeReview = (payload.stage ?? "all") === "all";
+  if (!raw?.run && !(raw?.policySelfEdit && isWholeReview)) return undefined;
   return evaluateSemanticClassifierGate({
     mode: resolveSemanticClassifierMode(raw.mode),
     expectedHeadSha: headSha,
     rawOutput: classifierArtifactData,
     policySelfEdit: Boolean(raw.policySelfEdit),
     breakGlassEligible: Boolean(raw.breakGlassEligible),
+    refusal: limitRefusal(normalizeLegOutcomes(payload.classifierLegOutcomes)),
     ...(typeof raw.confidenceThreshold === "number"
       ? { confidenceThreshold: raw.confidenceThreshold }
       : {}),

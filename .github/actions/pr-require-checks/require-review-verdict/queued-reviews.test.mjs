@@ -274,6 +274,15 @@ describe("a merge group whose reviews start after the checks", () => {
     ],
     ["it is a standards sync", sync()],
     [
+      "it is a standards sync that moves files which the repository owns",
+      sync({
+        pr: syncPull({ changed_files: 3 }),
+        files: [".github/workflows/actions.lock", "shared-files.json", "shared-files.mjs"].map(
+          (filename) => ({ ...syncFile, filename }),
+        ),
+      }),
+    ],
+    [
       "it is a standards sync whose trigger still runs",
       sync({ runs: [afterChecks({ ...unfinished, ...withoutRecords })] }),
     ],

@@ -4,7 +4,7 @@ import {
   sanitizeTelemetryHarnessProblems,
 } from "#automation-core/telemetry";
 
-export function parseProblemList(json) {
+function parseProblemList(json) {
   if (!json) return [];
   try {
     const parsed = JSON.parse(json);
@@ -14,7 +14,7 @@ export function parseProblemList(json) {
   }
 }
 
-export function mergeHarnessProblems(env, additional, { verifier = false } = {}) {
+export function mergeHarnessProblems(env, additional) {
   const upstream =
     sanitizeTelemetryHarnessProblems(parseProblemList(env.HARNESS_PROBLEMS_JSON)) ?? [];
   const incoming = sanitizeTelemetryHarnessProblems(additional) ?? [];
@@ -22,17 +22,14 @@ export function mergeHarnessProblems(env, additional, { verifier = false } = {})
   const count = Number.isSafeInteger(reported)
     ? Math.max(reported, upstream.length)
     : upstream.length;
-  const unique = deduplicateHarnessProblems(
-    verifier ? [...incoming, ...upstream] : [...upstream, ...incoming],
-  );
+  const unique = deduplicateHarnessProblems([...upstream, ...incoming]);
   if (!Number.isSafeInteger(reported) && unique.length === 0) {
     return { problems: [], count: undefined, json: "" };
   }
-  const added = unique.length - deduplicateHarnessProblems(upstream).length;
   const problems = unique.slice(0, MAX_TELEMETRY_HARNESS_PROBLEMS);
   return {
     problems,
-    count: verifier ? count + added : Math.max(count, unique.length),
+    count: Math.max(count, unique.length),
     json: problems.length === 0 ? "" : JSON.stringify(problems),
   };
 }

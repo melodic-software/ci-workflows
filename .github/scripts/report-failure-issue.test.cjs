@@ -8,7 +8,8 @@ const { run } = require("../actions/report-failure-issue/report.cjs");
 const context = { repo: { owner: "o", repo: "r" }, serverUrl: "https://github.com", runId: 42 };
 const RUN = "https://github.com/o/r/actions/runs/42";
 
-function fake(issues) {
+function fake(listed) {
+  const issues = listed.map((issue) => ({ user: { type: "Bot" }, ...issue }));
   const calls = [];
   const record = (name) => async (args) => {
     calls.push([name, args]);
@@ -63,7 +64,7 @@ test("a failure with no open issue opens one with the labels and run link", asyn
   assert.deepEqual(args.labels, ["package-sync", "ci"]);
   assert.match(
     args.body,
-    /^## Summary\n\nBump failed\.\n\n## Evidence\n\nFailed run: https:\/\/github\.com\/o\/r\/actions\/runs\/42\n\n/u,
+    /^## Goal\n\nThe check behind "Version bump failed" has nothing to report any more\.\n\n## Context\n\nBump failed\.\n\nFailed run: https:\/\/github\.com\/o\/r\/actions\/runs\/42\n\n/u,
   );
   assert.equal(f.calls.find(([n]) => n === "list")[1].labels, "package-sync");
   assert.deepEqual(f.outputs, { issue: "7", action: "opened" });
@@ -163,18 +164,56 @@ test("legacy fallback matches an unmarked issue titled key and ignores different
   assert.equal(f2.result.issue, 7);
 });
 
+test("only an issue that a bot wrote is tracked, whether its title or its marker matches", async () => {
+  const marked = `Report\n\n<!-- report-failure-issue: ${KEY} -->`;
+  for (const match of [
+    { title: KEY, body: "Report" },
+    { title: "Renamed", body: marked },
+  ]) {
+    const byPerson = { number: 4, user: { type: "User" }, ...match };
+    const byBot = { number: 5, user: { type: "Bot" }, ...match };
+    for (const [issues, over, expected, written] of [
+      [[byPerson], {}, { action: "opened", issue: 7 }, ["create"]],
+      [[byPerson], { FAILED: "false" }, { action: "none", issue: undefined }, []],
+      [[byPerson, byBot], {}, { action: "commented", issue: 5 }, ["comment"]],
+      [
+        [byPerson, byBot],
+        { FAILED: "false" },
+        { action: "closed", issue: 5 },
+        ["comment", "update"],
+      ],
+    ]) {
+      const { result, calls } = await report(issues, over);
+      assert.deepEqual(result, expected);
+      assert.deepEqual(
+        calls.map(([name]) => name).filter((name) => name !== "list"),
+        written,
+      );
+    }
+  }
+});
+
 test("sanitizes col-0 bare issue refs and preserves caller-supplied ## headings", async () => {
   const f1 = await report([], { BODY: "#42 failed during sync." });
   const [, created1] = f1.calls.find(([n]) => n === "create");
-  assert.match(created1.body, /^## Summary\n\nIssue #42 failed during sync\./u);
-  assert.match(created1.body, /\n## Evidence\n\nFailed run: /u);
+  assert.match(created1.body, /\n## Context\n\nIssue #42 failed during sync\.\n\nFailed run: /u);
   assert.doesNotMatch(created1.body, /^#42\b/mu);
 
   const f2 = await report([], { BODY: "## Summary\n\nCustom structured report.\n\n#99 details." });
   const [, created2] = f2.calls.find(([n]) => n === "create");
   assert.equal((created2.body.match(/^## Summary$/gmu) || []).length, 1);
   assert.match(created2.body, /Issue #99 details\./u);
-  assert.match(created2.body, /\n## Evidence\n\nFailed run: /u);
+  assert.match(created2.body, /\n## Context\n\nFailed run: /u);
+});
+
+test("the goal of the caller opens the issue, unless its text has the sections already", async () => {
+  const bodyOf = async (over) => {
+    const { calls } = await report([], { ISSUE_GOAL: "Every pin is current.", ...over });
+    return calls.find(([n]) => n === "create")[1].body;
+  };
+  assert.match(await bodyOf({ BODY: "Bump failed." }), /^## Goal\n\nEvery pin is current\.\n\n/u);
+  const complete = "## Goal\n\nThe bump works.\n\n## Context\n\nBump failed.";
+  assert.ok((await bodyOf({ BODY: complete })).startsWith(`${complete}\n\nFailed run: ${RUN}\n\n`));
 });
 
 const MARKED = `Old report\n\n<!-- report-failure-issue: ${PARITY.ISSUE_MARKER} -->`;
@@ -205,7 +244,7 @@ test("marker-only finds an issue without its labels and replaces its body", asyn
     ["update"],
   );
   const [[, { body, state, title }]] = writes;
-  assert.match(body, /^## Summary\n\nNew report\.\n\n## Evidence\n\nFailed run: /u);
+  assert.match(body, /\n## Context\n\nNew report\.\n\nFailed run: /u);
   assert.ok(body.includes(RUN));
   assert.ok(body.endsWith(`<!-- report-failure-issue: ${PARITY.ISSUE_MARKER} -->`));
   assert.ok(!body.includes("Old report"));

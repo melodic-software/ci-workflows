@@ -6,7 +6,11 @@ import type {
   AdmissionReasonCode,
   WorkAdmissionState,
 } from "./admission-types.ts";
-import { evaluateWorkEligibility, type WorkEligibilityPolicy } from "./work-eligibility.ts";
+import {
+  evaluateWorkEligibility,
+  hasAnyLabel,
+  type WorkEligibilityPolicy,
+} from "./work-eligibility.ts";
 
 function compareWorkItemIds(left: WorkItemId, right: WorkItemId): number {
   const leftNum = /^\d+$/u.test(left) ? Number.parseInt(left, 10) : Number.NaN;
@@ -36,12 +40,6 @@ export function deduplicateAdmissionCandidates(
     }
   }
   return [...byId.values()];
-}
-
-function hasAnyLabel(labels: readonly string[], wanted: readonly string[]): boolean {
-  if (wanted.length === 0) return false;
-  const wantedSet = new Set(wanted.map((w) => w.trim().toLowerCase()));
-  return labels.some((label) => wantedSet.has(label.trim().toLowerCase()));
 }
 
 export function hasBypassTag(labels: readonly string[], bypassTags: readonly string[]): boolean {

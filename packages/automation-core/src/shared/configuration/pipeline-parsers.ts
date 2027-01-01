@@ -3,7 +3,6 @@ import {
   parsePrContractChecksConfig,
 } from "./codeql-pr-contract-parsers.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
-import { MUTATION_KEYS, parseMutationTestingConfig } from "./extension-stage-parsers.ts";
 import { acceptsList, readEnumList, readOptionalStringArray } from "./list-readers.ts";
 import { parseRunChecksConfig } from "./run-checks-parsers.ts";
 import { parseStaticAnalysisChecksConfig } from "./static-analysis-parsers.ts";
@@ -11,28 +10,29 @@ import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
   acceptsObject,
   DEFAULT_THEN_APPLIES,
-  isPlainObject,
+  type FieldReaders,
   KEBAB_CASE,
   NON_EMPTY_TEXT,
+  parseSection,
+  readBoolean,
   readEnumValue,
+  readInteger,
   readOptionalBoolean,
   readOptionalEnumValue,
   readOptionalString,
   readRequiredText,
   rejectUnknownKeys,
+  unknownKeyMessage,
 } from "./validators.ts";
 
 const CHECKS_KEYS: ReadonlySet<string> = new Set([
   "languages",
-  "tools",
   "staticAnalysis",
   "runChecks",
   "codeql",
   "prContract",
   "affectedTestCommand",
   "prePrCommand",
-  "mutation",
-  "mutationTesting",
   "ratchets",
   "customChecks",
   "statefulVerification",
@@ -51,44 +51,26 @@ const LANGUAGE_SPEC = {
     "rust",
     "dockerfile",
     "toml",
-  ],
+  ] as const,
   label: "language",
   notAFix: DEFAULT_THEN_APPLIES,
 };
-const AGENT_TOOL_SPEC = {
-  allowed: [
-    "shfmt",
-    "typos",
-    "ruff",
-    "shellcheck",
-    "zip",
-    "markdownlint-cli2",
-    "pyright",
-    "pytest",
-    "biome",
-    "ast-grep",
-    "golangci-lint",
-    "osv-scanner",
-    "knip",
-    "actionlint",
-    "zizmor",
-    "gitleaks",
-    "ty",
-    "hadolint",
-    "yamllint",
-    "tombi",
-    "gdtoolkit",
-    "sqruff",
-  ],
-  label: "tool for agent runs",
-  otherFix: "delete the entry if agent runs do not need it",
-  notAFix: "switching a check on or off here, because this list only names what agent runs install",
-};
-const MUTATION_CHECK_KEYS: ReadonlySet<string> = new Set(MUTATION_KEYS);
 const CUSTOM_CHECK_KEYS: ReadonlySet<string> = new Set(["id", "command", "mode", "paths"]);
 const STATEFUL_VERIFICATION_KEYS: ReadonlySet<string> = new Set(["command", "mode", "seedFlag"]);
 const REVIEWERS_KEYS: ReadonlySet<string> = new Set(["trustedBots"]);
-const TELEMETRY_KEYS: ReadonlySet<string> = new Set(["otel", "stepSummary", "sink"]);
+const TELEMETRY_KEYS: ReadonlySet<string> = new Set([
+  "otel",
+  "stepSummary",
+  "sink",
+  "harnessProblemIssues",
+]);
+const HARNESS_PROBLEM_ISSUES_READERS: FieldReaders<
+  ResolvedAutomationConfig["telemetry"]["harnessProblemIssues"]
+> = {
+  enabled: readBoolean,
+  threshold: readInteger({ min: 1, max: 20 }),
+  windowDays: readInteger({ min: 1, max: 30 }),
+};
 const PIPELINE_KEYS: ReadonlySet<string> = new Set(["executionMode", "stageOrder"]);
 const BOT_LOGIN = {
   pattern: /^[A-Za-z0-9][A-Za-z0-9-]{0,63}(?:\[bot\])?$/u,
@@ -196,35 +178,6 @@ function parseStatefulVerification(
   return { command: command.trim(), mode, ...(seedFlag === undefined ? {} : { seedFlag }) };
 }
 
-function parseChecksMutationSections(
-  raw: Readonly<Record<string, unknown>>,
-  rejections: Rejection[],
-): Pick<ResolvedAutomationConfig["checks"], "mutation" | "mutationTesting"> {
-  for (const section of ["mutation", "mutationTesting"] as const) {
-    const settings = raw[section];
-    if (isPlainObject(settings)) {
-      rejectUnknownKeys(
-        settings,
-        MUTATION_CHECK_KEYS,
-        `checks.${section}`,
-        rejections,
-        "mutation property",
-      );
-    }
-  }
-  const mutation = parseMutationTestingConfig(raw.mutation, "checks.mutation", rejections);
-  const mutationTesting = parseMutationTestingConfig(
-    raw.mutationTesting,
-    "checks.mutationTesting",
-    rejections,
-    mutation,
-  );
-  return {
-    ...(mutation === undefined ? {} : { mutation }),
-    ...(mutationTesting === undefined ? {} : { mutationTesting }),
-  };
-}
-
 export function parseChecksConfig(
   raw: unknown,
   rejections: Rejection[],
@@ -238,28 +191,23 @@ export function parseChecksConfig(
   const languages =
     readEnumList(raw.languages, "checks.languages", LANGUAGE_SPEC, rejections) ??
     defaults.languages;
-  const tools =
-    readEnumList(raw.tools, "checks.tools", AGENT_TOOL_SPEC, rejections) ?? defaults.tools;
   const staticAnalysis = parseStaticAnalysisChecksConfig(raw.staticAnalysis, rejections);
   const runChecks = parseRunChecksConfig(raw.runChecks, rejections);
   const codeql = parseCodeqlChecksConfig(raw.codeql, rejections);
   const prContract = parsePrContractChecksConfig(raw.prContract, rejections);
   const affectedTestCommand = readOptionalString(raw, "affectedTestCommand", "checks", rejections);
   const prePrCommand = readOptionalString(raw, "prePrCommand", "checks", rejections);
-  const mutations = parseChecksMutationSections(raw, rejections);
   const customChecks = parseCustomChecks(raw.customChecks, rejections);
   const statefulVerification = parseStatefulVerification(raw.statefulVerification, rejections);
 
   return {
     languages,
-    tools,
     ...(staticAnalysis === undefined ? {} : { staticAnalysis }),
     ...(runChecks === undefined ? {} : { runChecks }),
     ...(codeql === undefined ? {} : { codeql }),
     ...(prContract === undefined ? {} : { prContract }),
     ...(affectedTestCommand === undefined ? {} : { affectedTestCommand }),
     ...(prePrCommand === undefined ? {} : { prePrCommand }),
-    ...mutations,
     customChecks,
     ...(statefulVerification === undefined ? {} : { statefulVerification }),
   };
@@ -297,7 +245,17 @@ export function parseTelemetryConfig(
   const sink =
     readOptionalEnumValue(raw.sink, "telemetry.sink", TELEMETRY_SINK_SPEC, rejections) ??
     defaults.sink;
-  return { otel, stepSummary, sink };
+  const harnessProblemIssues = {
+    ...defaults.harnessProblemIssues,
+    ...parseSection(
+      raw.harnessProblemIssues,
+      "telemetry.harnessProblemIssues",
+      HARNESS_PROBLEM_ISSUES_READERS,
+      (key) => unknownKeyMessage("harnessProblemIssues property", key),
+      rejections,
+    ),
+  };
+  return { otel, stepSummary, sink, harnessProblemIssues };
 }
 
 export function parsePipelineConfig(

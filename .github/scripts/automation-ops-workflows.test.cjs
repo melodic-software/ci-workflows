@@ -10,7 +10,7 @@ const { pathToFileURL } = require("node:url");
 const { evaluate, evaluateTemplate } = require("./actions-expression.cjs");
 const { NO_GIT_CONFIG, commitFiles, git } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
+const { LISTED_PERSON, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 async function loadEsm(relPath) {
@@ -78,13 +78,13 @@ function readyIssue(number, labels = []) {
     number,
     author: { __typename: "User", login: "member" },
     authorAssociation: "MEMBER",
-    labels: { nodes: labels },
+    labels: { nodes: [{ name: "run:implement" }, ...labels] },
     issueFieldValues: { nodes: [{ name: "agent-ready", field: { name: "Work status" } }] },
     comments: { nodes: [] },
   };
 }
 
-test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-ready and manual work cleanly", async () => {
+test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled and manual work cleanly", async () => {
   const { fetchCandidateQueue } = await loadEsm("automation-work-queue.mjs");
   const { executeCommandAsync } = await import(
     pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts")).href
@@ -138,6 +138,9 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-rea
     },
     graphql: async () => ({
       repository: {
+        issue: {
+          timelineItems: { nodes: [{ label: { name: "run:implement" }, actor: LISTED_PERSON }] },
+        },
         issues: {
           pageInfo: { hasNextPage: false, endCursor: null },
           nodes: [readyIssue(101), readyIssue(102), readyIssue(103, [{ name: "priority: high" }])],
@@ -265,6 +268,7 @@ test("review-pull-request.yml extracts selected path diffs with xargs -0 git dif
       MERGE_BASE: mergeBase,
       HEAD_SHA: headSha,
       PATHS_FILE: pathsFile,
+      RENAMES_FILE: path.join(tmpDir, "none"),
       PATCH_FILE: patchFile,
     },
   });
@@ -551,10 +555,15 @@ test("ad-hoc-agent.yml supports pr mode, hold option via env, and FALLBACK_AGENT
   assert.equal(prepareStep.env.OPTIONS_JSON, `\${{ inputs.options-json }}`);
   assert.equal(
     wf.jobs["resolve-ad-hoc"].outputs.hold,
-    `\${{ steps.prepare.outputs.hold || 'false' }}`,
+    `\${{ steps.named-issues.outputs.hold || steps.prepare.outputs.hold || 'false' }}`,
   );
   assert.equal(publishStep.env.HOLD, `\${{ needs.resolve-ad-hoc.outputs.hold }}`);
   assert.equal(publishStep.env.ISSUE_ARTIFACT_REF, `\${{ inputs.issue-artifact-ref }}`);
+  assert.equal(
+    wf.jobs["resolve-ad-hoc"].outputs["closes-issue"],
+    `\${{ steps.prepare.outputs.closes-issue }}`,
+  );
+  assert.equal(publishStep.env.CLOSES_ISSUE, `\${{ needs.resolve-ad-hoc.outputs.closes-issue }}`);
 });
 
 test("unblock-pull-request.yml enforces non-public budget-tier guard and passes an explicit round limit on", () => {
@@ -563,7 +572,7 @@ test("unblock-pull-request.yml enforces non-public budget-tier guard and passes 
     fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
   );
   const gateStep = wf.jobs["resolve-unblock"].steps.find((s) => s.id === "gate");
-  assert.equal(gateStep?.with?.script, "unblock:validate-gate");
+  assert.equal(gateStep?.with?.operation, "unblock:validate-gate");
   assert.equal(
     gateStep.env.BUDGET_TIER,
     `${"$"}{{ needs.resolve-pr.outputs.budget-tier || steps.opts.outputs.budget-tier }}`,
@@ -614,6 +623,7 @@ test("unblock-pull-request.yml enforces non-public budget-tier guard and passes 
 });
 
 test("unblock-pull-request.yml skips resolve-pr for an explicit pull request without bypassing the lane, trigger, or budget guards", () => {
+  const { REVIEW_CALLER_PATH } = require("#automation-core/code-hosting");
   const { evaluateUnblockGate } = require("./automation-unblock-resolve-pr.mjs");
   const read = (file) =>
     parseWorkflow(fs.readFileSync(path.join(__dirname, "../workflows", file), "utf8"));
@@ -622,6 +632,7 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
   const context = ({
     eventName = "workflow_run",
     runEvent = "pull_request",
+    runPath = ".github/workflows/pr-require-checks.yml",
     visibility = "private",
     prNumber = "42",
     proceed = "false",
@@ -631,7 +642,7 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
   } = {}) => ({
     github: {
       event_name: eventName,
-      event: { repository: { visibility }, workflow_run: { event: runEvent } },
+      event: { repository: { visibility }, workflow_run: { event: runEvent, path: runPath } },
     },
     inputs: { "pr-number": prNumber, "verify-proceed": proceed, "options-json": "{}" },
     needs: { "resolve-pr": resolvePr },
@@ -654,8 +665,16 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
   };
 
   assert.equal(resolvesPr({}), false, "an explicit pull request needs no resolve-pr runner");
-  assert.equal(resolvesPr({ prNumber: "", runEvent: "workflow_run" }), true);
-  assert.equal(resolvesPr({ prNumber: "", runEvent: "workflow_run", vars: {} }), false);
+  for (const runEvent of ["workflow_run", "workflow_dispatch", "pull_request"]) {
+    const review = { prNumber: "", runEvent, runPath: REVIEW_CALLER_PATH };
+    assert.equal(resolvesPr(review), true, runEvent);
+    assert.equal(resolvesPr({ ...review, vars: {} }), false, runEvent);
+    const stopped = { ...lanesOn, WORKFLOWS_DISABLED: "true" };
+    assert.equal(resolvesPr({ ...review, vars: stopped }), false, runEvent);
+  }
+  assert.equal(resolvesPr({ prNumber: "", runEvent: "merge_group" }), true);
+  assert.equal(resolvesPr({ prNumber: "", runEvent: "merge_group", vars: {} }), false);
+  assert.equal(resolvesPr({ prNumber: "", runEvent: "pull_request" }), false);
   assert.equal(
     resolvesPr({ prNumber: "", eventName: "workflow_dispatch", proceed: "true" }),
     false,
@@ -757,14 +776,61 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
   }
 });
 
-test("admit-work-items.yml keeps issues: read, promotes admitted items, and on-work-implement.yml short-circuits non-push workflow_run events", () => {
+test("unblock-pull-request.yml hands the failed test merge and its base commit from the resolver to the collector", () => {
+  const read = (file) =>
+    parseWorkflow(fs.readFileSync(path.join(__dirname, "../workflows", file), "utf8"));
+  const collected = (resolved, options) => {
+    const resolver = read("_unblock-resolve-pr.yml");
+    const action = read("../actions/run-github-operation/action.yml");
+    const scriptStep = action.runs.steps.find(({ uses }) =>
+      uses?.startsWith("actions/github-script@"),
+    );
+    const actionOutputs = Object.fromEntries(
+      Object.entries(action.outputs).map(([name, { value }]) => [
+        name,
+        evaluateTemplate(value, { steps: { [scriptStep.id]: { outputs: resolved } } }),
+      ]),
+    );
+    const jobOutputs = Object.fromEntries(
+      Object.entries(resolver.jobs.resolve.outputs).map(([name, template]) => [
+        name,
+        evaluateTemplate(template, { steps: { "resolve-pr": { outputs: actionOutputs } } }),
+      ]),
+    );
+    const outputs = Object.fromEntries(
+      Object.entries(resolver.on.workflow_call.outputs).map(([name, { value }]) => [
+        name,
+        evaluateTemplate(value, { jobs: { resolve: { result: "success", outputs: jobOutputs } } }),
+      ]),
+    );
+    const steps = read("unblock-pull-request.yml").jobs["resolve-unblock"].steps;
+    const template = steps.find(({ id }) => id === "collect").with["options-json"];
+    const payload = evaluate(template, {
+      needs: { "resolve-pr": { outputs } },
+      steps: { config: { outputs: {} }, opts: { outputs: options } },
+    });
+    const { "failed-head-sha": failed, "merge-group-base-sha": base } = JSON.parse(payload);
+    return { failed, base };
+  };
+  const resolved = { "pr-number": "255", "head-sha": "queue", "merge-group-base-sha": "base" };
+  assert.deepEqual(collected(resolved, { "failed-head-sha": "queue" }), {
+    failed: "queue",
+    base: "base",
+  });
+  assert.deepEqual(
+    collected({}, { "failed-head-sha": "given", "merge-group-base-sha": "given-base" }),
+    { failed: "given", base: "given-base" },
+  );
+});
+
+test("admit-work-items.yml keeps issues: read and promotes admitted items", () => {
   const admit = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/admit-work-items.yml"), "utf8"),
   );
   assert.equal(admit.jobs["admit-work-items"].permissions.issues, "read");
   const promoteStep = admit.jobs["admit-work-items"].steps.find((s) => s.id === "promote");
   assert.ok(promoteStep, "admit-work-items.yml must include promote step");
-  assert.equal(promoteStep.with.script, "admission:promote-admitted");
+  assert.equal(promoteStep.with.operation, "admission:promote-admitted");
   assert.equal(promoteStep.with["github-token"], `\${{ steps.mint.outputs.token }}`);
   assert.equal(promoteStep.env.ADMITTED_IDS_JSON, `\${{ steps.evaluate.outputs.admitted-ids }}`);
   assert.equal(promoteStep.env.AUTOMATION_CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);
@@ -782,71 +848,4 @@ test("admit-work-items.yml keeps issues: read, promotes admitted items, and on-w
   assert.equal(runsPromote({ token: "" }), false);
   assert.equal(runsPromote({ skip: "skipped-kill-switch" }), false);
   assert.equal(runsPromote({ enabled: "false" }), false);
-
-  const onWork = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows/on-work-implement.yml"), "utf8"),
-  );
-  const expr = `\${{ ${onWork.jobs["verify-trigger"].if} }}`;
-  const runs = ({ eventName, runEvent = "", headBranch = "", conclusion = "" }) =>
-    evaluate(expr, {
-      vars: { AUTOMATION_LANES_ENABLED: "true", AUTOMATION_LANES_REPO_ENABLED: "true" },
-      github: {
-        event_name: eventName,
-        event: {
-          repository: { default_branch: "main" },
-          workflow_run: { event: runEvent, head_branch: headBranch, conclusion },
-        },
-      },
-    });
-  assert.equal(runs({ eventName: "issues" }), true);
-  assert.equal(runs({ eventName: "workflow_dispatch" }), true);
-  const prRequire = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows/pr-require-checks.yml"), "utf8"),
-  );
-  const prRequireEvents = Object.keys(prRequire.on || {});
-  assert.ok(prRequireEvents.includes("schedule"));
-  assert.ok(prRequireEvents.includes("workflow_dispatch"));
-  for (const allowedEvent of ["push", "schedule", "workflow_dispatch"]) {
-    assert.equal(
-      runs({
-        eventName: "workflow_run",
-        runEvent: allowedEvent,
-        headBranch: "main",
-        conclusion: "success",
-      }),
-      true,
-      `should allow ${allowedEvent}`,
-    );
-  }
-  for (const deniedEvent of ["pull_request", "merge_group"]) {
-    assert.ok(prRequireEvents.includes(deniedEvent));
-    assert.equal(
-      runs({
-        eventName: "workflow_run",
-        runEvent: deniedEvent,
-        headBranch: "main",
-        conclusion: "success",
-      }),
-      false,
-      `should deny ${deniedEvent}`,
-    );
-  }
-  assert.equal(
-    runs({
-      eventName: "workflow_run",
-      runEvent: "push",
-      headBranch: "feat/x",
-      conclusion: "success",
-    }),
-    false,
-  );
-  assert.equal(
-    runs({
-      eventName: "workflow_run",
-      runEvent: "push",
-      headBranch: "main",
-      conclusion: "failure",
-    }),
-    false,
-  );
 });

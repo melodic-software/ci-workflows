@@ -13,6 +13,7 @@ export {
   type LogElisionResult,
   stripAnsiEscapes,
 } from "./log-elision.ts";
+export { readOutputSchema } from "./output-schema.ts";
 export {
   type GraphqlConnectionPage,
   type GraphqlPageInfo,

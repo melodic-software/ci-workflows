@@ -30,7 +30,12 @@ test("the configured MCP server starts as a process and records a reported probl
       method: "tools/call",
       params: {
         name: "report_harness_problem",
-        arguments: { category: "tool-error", tool: "Read", summary: "file missing" },
+        arguments: {
+          category: "tool-error",
+          tool: "Read",
+          subject: "GUIDE.md",
+          summary: "file missing",
+        },
       },
     },
   ];
@@ -62,6 +67,7 @@ test("the configured MCP server starts as a process and records a reported probl
   assert.deepEqual(recorded, {
     category: "tool-error",
     tool: "Read",
+    subject: "GUIDE.md",
     summary: "file missing",
     runId: "run-7",
     stage: "code-review",

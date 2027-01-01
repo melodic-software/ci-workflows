@@ -36,7 +36,7 @@ on:
         description: Dynamic WIP slot identifier (`slot-1` .. `slot-N`).
         value: ${{ jobs.select-work-slot.outputs.slot-id }}
       work-status:
-        description: Effective work status (`ready`, `already-fixed`, `needs-human`, or `skipped`).
+        description: Effective work status (`ready`, `already-fixed`, `needs-human`, `harness-problem`, or `skipped`).
         value: ${{ jobs.publish-work.outputs.work-status || 'skipped' }}
       pr-number:
         description: Opened or updated pull request number, or empty.
@@ -63,18 +63,19 @@ jobs:
     outputs:
       selected-issue: ${{ steps.allocate.outputs.selected-issue }}
       slot-id: ${{ steps.allocate.outputs.slot-id }}
+      stopped-orders: ${{ steps.queue.outputs.stopped-orders }}
       wip-branch-sha: ${{ steps.wip-branch.outputs.head-sha }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
       allowed-harnesses: ${{ steps.config.outputs.allowed-harnesses }}
+      harness-settings: ${{ steps.config.outputs.harness-settings }}
       model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
       timeout-minutes: ${{ steps.config.outputs.timeout-minutes }}
       model-level: ${{ steps.config.outputs.model-level }}
       prompt-file: ${{ steps.config.outputs.prompt }}
-      check-tools: ${{ steps.config.outputs.check-tools }}
       pre-sandbox-command: ${{ steps.config.outputs.setup-pre-sandbox-command }}
       pre-sandbox-script-sha256: ${{ steps.config.outputs.setup-pre-sandbox-script-sha256 }}
       pre-sandbox-trusted-ref: ${{ steps.config.outputs.setup-trusted-ref }}
@@ -84,6 +85,7 @@ jobs:
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
       config-path: ${{ steps.opts.outputs.config-path }}
+      evidence: ${{ steps.config.outputs.evidence }}
       broker-url: ${{ steps.opts.outputs.broker-url }}
       broker-audience: ${{ steps.opts.outputs.broker-audience }}
       use-metered-api-keys: ${{ vars.METERED_API_KEYS_ENABLED == 'true' }}
@@ -147,7 +149,7 @@ jobs:
           write-summary: "false"
           options-json: ${{ format('{{"entity-kind":"issue","entity-id":{0}}}', toJSON(steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id || github.run_id)) }}
 
-      - name: Mint OIDC selection read token
+      - name: Mint OIDC selection token
         id: mint
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
@@ -155,7 +157,7 @@ jobs:
           broker-url: ${{ steps.opts.outputs.broker-url }}
           broker-audience: ${{ steps.opts.outputs.broker-audience }}
           lane: implement-work-item
-          activity: resolve-issue
+          activity: open-pr
           allow-kill-switch-skip: "true"
 
       - name: Download standards
@@ -165,8 +167,9 @@ jobs:
         uses: $/.github/actions/download-standards
 
       - name: Fetch candidate queue and WIP counts
+        id: queue
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           EXPLICIT_ISSUE: ${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id }}
           IS_MANUAL_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
@@ -181,7 +184,7 @@ jobs:
           STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: work:fetch-queue
+          operation: work:fetch-queue
 
       - name: Allocate WIP slot
         id: allocate
@@ -194,25 +197,25 @@ jobs:
       - name: Check existing WIP branch
         id: wip-branch
         if: ${{ steps.allocate.outputs.selected-issue != '' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
           BASE_SHA: ${{ github.sha }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: work:resolve-wip-branch
+          operation: work:resolve-wip-branch
 
       - name: Fetch open PRs for existing-fix pre-check
         if: ${{ steps.allocate.outputs.selected-issue != '' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
           PRECHECK_INPUT: ${{ runner.temp }}/work-precheck-input.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: work:precheck-fetch
+          operation: work:precheck-fetch
 
       - name: Evaluate existing-fix pre-check
         id: precheck
@@ -225,12 +228,12 @@ jobs:
 
       - name: Fetch org PR template fallback
         if: ${{ steps.allocate.outputs.selected-issue != '' && steps.local-pr-template.outputs.pr-template-source != 'repo' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           TEMPLATE_PAYLOAD: ${{ runner.temp }}/pr-template-input.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: work:fetch-org-pr-template
+          operation: work:fetch-org-pr-template
 
       - name: Resolve org PR template fallback
         id: pr-template
@@ -244,7 +247,7 @@ jobs:
       - name: Stage work implementation context
         id: stage
         if: ${{ steps.allocate.outputs.selected-issue != '' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
           AUTOMATION_CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
@@ -264,7 +267,7 @@ jobs:
           GH_ARTIFACTS_DISABLED: ${{ env.GH_ARTIFACTS_DISABLED }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: work:stage-context
+          operation: work:stage-context
 
       - name: Upload work context artifact
         if: ${{ steps.stage.outputs.artifact-name != '' }}
@@ -276,6 +279,16 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
+      - name: Set the issue to In progress and remove own assignments
+        if: ${{ steps.allocate.outputs.selected-issue != '' }}
+        continue-on-error: true
+        uses: $/.github/actions/run-github-operation
+        env:
+          SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          operation: work:start-issue
+
       - name: Revoke selection lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
@@ -283,6 +296,22 @@ jobs:
         uses: $/.github/actions/delete-lane-token
         with:
           token: ${{ steps.mint.outputs.token }}
+
+  report-stopped-orders:
+    name: Report Stopped Orders
+    needs: select-work-slot
+    if: ${{ needs.select-work-slot.outputs.stopped-orders != '' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions: {}
+    steps:
+      - name: Fail for orders that somebody has to change
+        env:
+          STOPPED_ORDERS: ${{ needs.select-work-slot.outputs.stopped-orders }}
+        run: |
+          echo "::error::Not started until somebody changes something: $STOPPED_ORDERS. The comment on each issue names the next step; the job Select Work Slot warns when it could not write one."
+          exit 1
 
   implement-issue:
     name: Implement Issue
@@ -295,7 +324,7 @@ jobs:
       stage: work-implementation
       role: ${{ needs.select-work-slot.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.select-work-slot.outputs.use-metered-api-keys || 'false' }};partitions=1;provider=${{ needs.select-work-slot.outputs.provider || 'claude' }}
-      options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/work-implementation/implement.schema.json","export-patch":true,"export-checkpoint":true,"permission-mode":"acceptEdits","tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{1}}}', toJSON(needs.select-work-slot.outputs), toJSON(needs.select-work-slot.outputs.wip-branch-sha || github.sha)) }}
+      options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/work-implementation/implement.schema.json","export-patch":true,"export-checkpoint":true,"tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch\nEdit\nWrite\nBash\nSkill\nAgent","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","checkout-ref":{1}}}', toJSON(needs.select-work-slot.outputs), toJSON(needs.select-work-slot.outputs.wip-branch-sha || github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -305,7 +334,7 @@ jobs:
   push-work:
     name: Push Work
     needs: [select-work-slot, implement-issue]
-    if: ${{ always() && !cancelled() && needs.select-work-slot.outputs.selected-issue != '' && needs.implement-issue.outputs.patch-artifact != '' }}
+    if: ${{ always() && !cancelled() && needs.select-work-slot.outputs.selected-issue != '' && (needs.implement-issue.outputs.patch-artifact != '' || needs.implement-issue.outputs.patch-rejected-reason != '') }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -315,8 +344,17 @@ jobs:
     outputs:
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
       branch: ${{ steps.push.outputs.branch || '' }}
-      rejected-reason: ${{ steps.push.outputs.rejected-reason }}
+      head-sha: ${{ steps.push.outputs.head-sha }}
+      rejected-reason: ${{ steps.push.outputs.rejected-reason || needs.implement-issue.outputs.patch-rejected-reason }}
     steps:
+      - name: Stop when the change was not stored
+        if: ${{ needs.implement-issue.outputs.patch-rejected-reason != '' }}
+        env:
+          REJECTED_REASON: ${{ needs.implement-issue.outputs.patch-rejected-reason }}
+        run: |
+          echo "::error::Nothing was pushed: $REJECTED_REASON"
+          exit 1
+
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -368,6 +406,10 @@ jobs:
     name: Publish Work
     needs: [select-work-slot, implement-issue, push-work]
     if: ${{ always() && !cancelled() && needs.select-work-slot.outputs.selected-issue != '' }}
+    concurrency:
+      group: report-harness-problem
+      cancel-in-progress: false
+      queue: max
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -396,9 +438,48 @@ jobs:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           selected-issue: ${{ needs.select-work-slot.outputs.selected-issue }}
           traceparent: ${{ needs.select-work-slot.outputs.traceparent }}
-          options-json: ${{ format('{{"slot-id":{0},"required-sections":{1},"artifact-name":{2},"pushed":{3},"branch":{4},"resolve-outcome":{5},"resolve-failure-class":{6},"push-work-result":{7},"push-rejected-reason":{8},"patch-kind":{9},"patch-artifact":{10},"wip-branch-sha":{11},"harness-problems":{12},"harness-problems-json":{13}}}', toJSON(needs.select-work-slot.outputs.slot-id), toJSON(needs.select-work-slot.outputs.required-sections), toJSON(needs.implement-issue.outputs.structured-output-artifact), toJSON((needs.push-work.outputs.pushed == 'true' || (needs.select-work-slot.outputs.wip-branch-sha != '' && needs.implement-issue.outputs.outcome == 'success' && needs.implement-issue.outputs.patch-kind == 'none')) && 'true' || 'false'), toJSON(needs.push-work.outputs.branch || (needs.select-work-slot.outputs.wip-branch-sha != '' && format('automation/issue-{0}', needs.select-work-slot.outputs.selected-issue) || '')), toJSON(needs.implement-issue.outputs.outcome || needs.implement-issue.result), toJSON(needs.implement-issue.outputs.failure-class), toJSON(needs.push-work.result), toJSON(needs.push-work.outputs.rejected-reason), toJSON(needs.implement-issue.outputs.patch-kind), toJSON(needs.implement-issue.outputs.patch-artifact), toJSON(needs.select-work-slot.outputs.wip-branch-sha), toJSON(needs.implement-issue.outputs.harness-problems), toJSON(needs.implement-issue.outputs.harness-problems-json)) }}
+          options-json: ${{ format('{{"slot-id":{0},"required-sections":{1},"artifact-name":{2},"pushed":{3},"branch":{4},"resolve-outcome":{5},"resolve-failure-class":{6},"push-work-result":{7},"push-rejected-reason":{8},"patch-kind":{9},"patch-artifact":{10},"wip-branch-sha":{11},"harness-problems":{12},"harness-problems-json":{13},"evidence":{14},"commit":{15}}}', toJSON(needs.select-work-slot.outputs.slot-id), toJSON(needs.select-work-slot.outputs.required-sections), toJSON(needs.implement-issue.outputs.structured-output-artifact), toJSON((needs.push-work.outputs.pushed == 'true' || (needs.select-work-slot.outputs.wip-branch-sha != '' && needs.implement-issue.outputs.outcome == 'success' && needs.implement-issue.outputs.patch-kind == 'none')) && 'true' || 'false'), toJSON(needs.push-work.outputs.branch || (needs.select-work-slot.outputs.wip-branch-sha != '' && format('automation/issue-{0}', needs.select-work-slot.outputs.selected-issue) || '')), toJSON(needs.implement-issue.outputs.outcome || needs.implement-issue.result), toJSON(needs.implement-issue.outputs.failure-class), toJSON(needs.push-work.result), toJSON(needs.push-work.outputs.rejected-reason), toJSON(needs.implement-issue.outputs.patch-kind), toJSON(needs.implement-issue.outputs.patch-artifact), toJSON(needs.select-work-slot.outputs.wip-branch-sha), toJSON(needs.implement-issue.outputs.harness-problems), toJSON(needs.implement-issue.outputs.harness-problems-json), toJSON(needs.select-work-slot.outputs.evidence), toJSON(needs.push-work.outputs.head-sha || needs.select-work-slot.outputs.wip-branch-sha)) }}
 
       - name: Revoke pull-request lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
+
+  return-cancelled-work:
+    name: Return Cancelled Work
+    needs: [select-work-slot, publish-work]
+    if: ${{ always() && cancelled() && needs.select-work-slot.outputs.selected-issue != '' && needs.publish-work.outputs.pr-number == '' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Mint OIDC work return token
+        id: mint
+        if: ${{ always() && needs.select-work-slot.outputs.broker-url != '' && needs.select-work-slot.outputs.broker-audience != '' }}
+        continue-on-error: true
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ needs.select-work-slot.outputs.broker-url }}
+          broker-audience: ${{ needs.select-work-slot.outputs.broker-audience }}
+          lane: implement-work-item
+          activity: open-pr
+
+      - name: Set the issue back to Todo
+        if: ${{ always() }}
+        uses: $/.github/actions/run-github-operation
+        env:
+          SELECTED_ISSUE: ${{ needs.select-work-slot.outputs.selected-issue }}
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          operation: work:return-cancelled-issue
+
+      - name: Revoke work return lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
         timeout-minutes: 1

@@ -80,17 +80,33 @@ function fitsReleaseArtifact(state: ReviewStatePayload, released: string) {
   return Buffer.byteLength(JSON.stringify(file)) <= MAX_REVIEW_STATE_BYTES;
 }
 
+function withWait(
+  state: ReviewStatePayload | undefined,
+  waiting: ReducedPipelineVerdicts["waiting"],
+  verdicts: NonNullable<ReviewStatePayload["held"]>,
+) {
+  return state && waiting ? { ...state, waiting: { ...waiting, ...verdicts } } : state;
+}
+
 export function publishReviewState(
   payload: Payload,
   reduced: ReducedPipelineVerdicts,
   state: ReviewStatePayload | undefined,
   prior: ReviewStatePayload | null | undefined,
   plan: StagedIncrementalPlan | null,
-) {
+): { releaseOffered: boolean } {
   const outFile = readTrimmedString(payload.reviewStateOutFile);
   const { pipelineOutcome, specStatus, specProvenance, specBlocking } = reduced;
   const { semanticClassifierOutcome, judgeProvenance } = reduced;
   const proof: Record<string, string> = {};
+  const verdicts = {
+    specStatus,
+    specProvenance,
+    specBlocking,
+    semanticClassifierOutcome,
+    judgeProvenance,
+  };
+  state = withWait(state, reduced.waiting, verdicts);
   if (state && prior && pipelineOutcome === "pass" && reduced.ownerReleased) {
     proof.released = reviewId(prior);
     if (prior.security_review.skip_reason)
@@ -104,23 +120,19 @@ export function publishReviewState(
     !reduced.releaseBlocked &&
     fullReview(payload)
   ) {
-    const candidate = {
-      ...state,
-      held: {
-        specStatus,
-        specProvenance,
-        specBlocking,
-        semanticClassifierOutcome,
-        judgeProvenance,
-      },
-    };
+    const candidate = { ...state, held: verdicts };
     const review = reviewId(candidate);
     if (canReleaseReview(candidate) && fitsReleaseArtifact(candidate, review)) {
       state = candidate;
       proof.review = review;
     }
   }
-  renderVerdictCommentIfRequested(payload, reduced, String(payload.headSha ?? ""), proof);
+  const releaseOffered = renderVerdictCommentIfRequested(
+    payload,
+    reduced,
+    String(payload.headSha ?? ""),
+    proof,
+  );
   if (state && outFile) {
     const comment = readTrimmedString(payload.commentOutFile);
     if (proof.review && comment) {
@@ -128,4 +140,5 @@ export function publishReviewState(
     }
     writeTextFile(outFile, JSON.stringify(state));
   }
+  return { releaseOffered };
 }

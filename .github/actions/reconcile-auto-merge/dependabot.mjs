@@ -135,26 +135,19 @@ async function evaluateDependabotPolicy({ github, context, pr, env, readStandard
     PACKAGE_AUTO_MERGE: env.PACKAGE_AUTO_MERGE || "true",
     REVIEW_ONLY_DEPENDENCIES: env.REVIEW_ONLY_DEPENDENCIES || "[]",
   };
-  const policy = await gate.readBasePolicy({ github, context, pr, env: policyEnv, readStandards });
-  if ("failure" in policy) return gate.failureReason(policy.failure);
-  const resolved = gate.resolvePolicyInputs(
-    gate.callerInputs(policyEnv),
-    policy.text,
-    `${context.repo.owner}/${context.repo.repo}`,
-  );
-  if ("failure" in resolved) return gate.failureReason(resolved.failure);
   const reviewEnabled = env.DEPENDABOT_REVIEW_ENABLED === "true";
-  return gate.gateFailure({
+  return gate.gateAtBase({
+    github,
+    context,
     pr,
+    env: policyEnv,
+    readStandards,
     updates,
     listCommits: async () => commits,
-    listComments: gate.listPrComments({ github, context, pullNumber: pr.number }),
-    listFiles: () => gate.listPrChangedFilePaths({ github, context, pullNumber: pr.number }),
     proveReview: async () =>
       reviewEnabled
         ? gate.proveDependabotReview({ github, repo: context.repo, pr })
         : "DEPENDABOT_REVIEW_ENABLED is not enabled",
-    inputs: resolved.inputs,
   });
 }
 

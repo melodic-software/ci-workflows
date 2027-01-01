@@ -4,10 +4,20 @@ on:
   workflow_call:
     inputs:
       review-outcome:
-        description: Outcome of a full review (`pass`, `hold` or `fail`), or empty when none ran.
+        description: Outcome of a full review (`pass`, `waiting`, `hold` or `fail`), or empty when none ran.
         required: false
         type: string
         default: ""
+      approval-environment:
+        description: Environment in which a held pull request waits for approval, or empty when no approval is asked.
+        required: false
+        type: string
+        default: ""
+      merge-after-approval:
+        description: "`true` when an approval may start the merge; the output of the same name of `review-pull-request.yml`."
+        required: false
+        type: string
+        default: "false"
       head-sha:
         description: 40-hex head commit that was reviewed; defaults to the commit of the `workflow_run` or `pull_request` event.
         required: false
@@ -22,10 +32,11 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
+      && (vars.PR_REVIEW_STATUS_DISABLED != 'true'
+      || (inputs.review-outcome != 'pass' && github.event.workflow_run.event != 'merge_group'))
       && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
-    # Why: two reports on one commit must not mix, or a success could follow a failure it never read.
     concurrency:
       group: review-status-${{ inputs.head-sha || github.event.workflow_run.head_sha || github.event.pull_request.head.sha || github.run_id }}
       cancel-in-progress: false
@@ -38,12 +49,22 @@ jobs:
       id-token: write
       pull-requests: read
       statuses: read
+    outputs:
+      approval-environment: ${{ steps.status.outputs.approval-environment }}
+      pr-number: ${{ steps.status.outputs.pr-number }}
+      sha: ${{ steps.status.outputs.sha }}
     steps:
+      - name: Report the missing token service
+        if: ${{ vars.LANES_BROKER_URL == '' }}
+        run: echo "::notice::No review status was written, because LANES_BROKER_URL is not set for this repository."
+
       - name: Resolve review status
         id: status
+        if: ${{ vars.LANES_BROKER_URL != '' }}
         uses: $/.github/actions/resolve-review-status
         with:
           review-outcome: ${{ inputs.review-outcome }}
+          approval-environment: ${{ inputs.approval-environment }}
           head-sha: ${{ inputs.head-sha }}
           token: ${{ github.token }}
 
@@ -80,3 +101,101 @@ jobs:
         uses: $/.github/actions/delete-lane-token
         with:
           token: ${{ steps.mint.outputs.token }}
+
+  approve-merge:
+    name: Approve Merge
+    needs: [report-review-status]
+    if: ${{ !cancelled() && needs.report-review-status.result == 'success' && needs.report-review-status.outputs.approval-environment != '' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    concurrency:
+      group: ${{ github.workflow }}-${{ needs.report-review-status.outputs.pr-number }}
+      cancel-in-progress: false
+    environment:
+      name: ${{ needs.report-review-status.outputs.approval-environment }}
+      deployment: false
+    cache-mode: none
+    permissions: {}
+    steps:
+      - name: Confirm approval
+        env:
+          SHA: ${{ needs.report-review-status.outputs.sha }}
+        run: echo "The merge of $SHA was approved."
+
+  record-approval:
+    name: Record Approval
+    needs: [report-review-status, approve-merge]
+    if: ${{ !cancelled() && (needs.approve-merge.result == 'success' || needs.approve-merge.result == 'failure') }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    concurrency:
+      group: review-status-${{ needs.report-review-status.outputs.sha }}
+      cancel-in-progress: false
+      queue: max
+    cache-mode: none
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      id-token: write
+      pull-requests: read
+      statuses: read
+    outputs:
+      state: ${{ steps.status.outputs.state }}
+    steps:
+      - name: Resolve review status
+        id: status
+        uses: $/.github/actions/resolve-review-status
+        with:
+          approval-environment: ${{ needs.report-review-status.outputs.approval-environment }}
+          approval-result: ${{ needs.approve-merge.result }}
+          head-sha: ${{ needs.report-review-status.outputs.sha }}
+          token: ${{ github.token }}
+
+      - name: Mint status token
+        id: mint
+        if: ${{ steps.status.outputs.state != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ vars.LANES_BROKER_URL }}
+          broker-audience: ${{ vars.LANES_BROKER_AUDIENCE }}
+          lane: pr-review-report-status
+          activity: report-review-status
+          pr-number: ${{ steps.status.outputs.pr-number }}
+          options-json: '{"require-broker":true,"closed-pr-ok":true}'
+
+      - name: Write review status
+        if: ${{ steps.mint.outputs.token != '' }}
+        env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
+          CONTEXT: ${{ steps.status.outputs.context }}
+          STATE: ${{ steps.status.outputs.state }}
+          DESCRIPTION: ${{ steps.status.outputs.description }}
+          SHA: ${{ steps.status.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" --silent
+          -f context="$CONTEXT" -f state="$STATE"
+          -f description="$DESCRIPTION" -f target_url="$RUN_URL"
+
+      - name: Revoke status token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
+
+  merge-approved:
+    name: Merge Pull Request
+    needs: [report-review-status, record-approval]
+    if: ${{ !cancelled() && inputs.merge-after-approval == 'true' && needs.record-approval.outputs.state == 'success' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/merge-pull-request.yml
+    with:
+      pr-number: ${{ needs.report-review-status.outputs.pr-number }}
+      head-sha: ${{ needs.report-review-status.outputs.sha }}
+      pipeline-outcome: pass
+      options-json: ${{ format('{{"base-ref":{0},"config-path":"automation.json","broker-url":{1},"broker-audience":{2}}}', toJSON(github.event.repository.default_branch), toJSON(vars.LANES_BROKER_URL || ''), toJSON(vars.LANES_BROKER_AUDIENCE || '')) }}

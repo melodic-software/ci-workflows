@@ -358,6 +358,24 @@ class PinShapesTest(unittest.TestCase):
                 ).encode("utf-8"),
             )
 
+    def test_a_json_path_that_leads_to_no_string_is_refused(self) -> None:
+        text = '{"a": [{"b": "1"}, "2"], "c": 3}'
+        self.assertEqual(pins.json_value_span(text, ".a[0].b"), (13, 16))
+        self.assertEqual(pins.json_value_span(text, ".a[1]"), (19, 22))
+        refusals = {
+            ".a[2]": "is not in the file",
+            ".a.b": "expected {",
+            ".c[0]": r"expected \[",
+            ".c": "is not a string scalar",
+            ".a[*]": "is not a plain key and index path",
+        }
+        for path, reason in refusals.items():
+            with (
+                self.subTest(path=path),
+                self.assertRaisesRegex(bump.BumpError, reason),
+            ):
+                pins.json_value_span(text, path)
+
 
 class LineAndFormatTest(unittest.TestCase):
     def test_line_keeps_releases_inside_the_pin_line(self) -> None:
@@ -738,9 +756,18 @@ class MajorSplitTest(unittest.TestCase):
 class HookTest(unittest.TestCase):
     def test_after_bump_receives_the_ready_tools(self) -> None:
         ready = [({"tool": "a", "target": "1.1"}, {"file": "f"}, [])]
+        policy = {
+            "afterBump": [["bash", "hook.sh"]],
+            "cooldownDays": {"own": 0, "patch": 3, "minor": 7, "major": 14},
+        }
+        now = dt.datetime(2026, 1, 15, 12, tzinfo=dt.UTC)
         with mock.patch.object(runtime, "run") as run:
-            bump.run_hooks({"afterBump": [["bash", "hook.sh"]]}, ready)
+            bump.run_hooks(policy, ready, now)
         args = run.call_args
+        self.assertEqual(
+            args.kwargs["env"]["VERSION_BUMP_DEPENDENCIES_BEFORE"],
+            "2026-01-01T12:00:00+00:00",
+        )
         self.assertEqual(args.args[0], ["bash", "hook.sh"])
         self.assertEqual(
             json.loads(args.kwargs["env"]["VERSION_BUMP_READY"]),
@@ -754,7 +781,7 @@ class HookTest(unittest.TestCase):
         with mock.patch.object(
             runtime, "run", side_effect=lambda argv, **_: executed.append(argv)
         ):
-            result = bump.run_hooks({}, ready)
+            result = bump.run_hooks({}, ready, dt.datetime.now(dt.UTC))
         self.assertIsNone(result)
         self.assertEqual(executed, [])
         self.assertEqual(json.dumps(ready), snapshot)

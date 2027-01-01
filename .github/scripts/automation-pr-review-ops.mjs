@@ -10,10 +10,10 @@ import {
 } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import {
   clearStaleHoldLabels,
+  holdForPerson,
   NO_REVIEW_HOLD,
   PIPELINE_OUTCOME,
   reportVerdictStop,
-  tryApplyReviewHold,
 } from "./automation-pr-review-holds.mjs";
 import {
   publishReviewOutputs,
@@ -287,6 +287,7 @@ function buildPrMetaRecord({
     pullNumber,
     baseSha: pr.base?.sha || "",
     baseRef: pr.base?.ref || "",
+    headRef: pr.head?.ref || "",
     title: pr.title || "",
     body: pr.body || "",
     commitsCount: pr.commits || 1,
@@ -425,22 +426,22 @@ export async function publishPrVerdict({ github, context, core, env = process.en
   const reduced = JSON.parse(env.REDUCED_JSON || "{}");
   const resolvedCount = await resolveBotThreads(github, core, env);
   const verdict = publishReviewOutputs(core, reduced, resolvedCount);
-  const { outcome, reasons, holdReasons } = verdict;
+  const { outcome } = verdict;
   writeReviewSummary(env, verdict);
 
   const prNum = Number(env.PR_NUMBER || "0");
   const hasPullRequest = Number.isInteger(prNum) && prNum > 0;
   const target = { github, repo: context.repo, core, prNum, livePr };
-  const { hold, holdError } =
-    hasPullRequest && reduced.mergeRiskHold
-      ? await tryApplyReviewHold({ ...target, headSha: env.HEAD_SHA })
-      : NO_REVIEW_HOLD;
+  const { hold, holdError } = hasPullRequest
+    ? await holdForPerson(target, { env, reduced })
+    : NO_REVIEW_HOLD;
   const loadedComments = hasPullRequest
     ? await publishVerdictComment({ target, context, env, reduced, verdict, hold })
     : null;
 
   if (reduced.shouldSetFailed || outcome !== PIPELINE_OUTCOME.PASS) {
-    reportVerdictStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons });
+    const isStatusRequired = env.REVIEW_STATUS_REQUIRED === "true";
+    reportVerdictStop({ ...verdict, core, prNum, hold, holdError, isStatusRequired });
     return;
   }
   if (hasPullRequest) await clearStaleHoldLabels({ ...target, env, loadedComments, reduced });

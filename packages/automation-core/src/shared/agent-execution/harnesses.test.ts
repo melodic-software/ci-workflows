@@ -5,7 +5,7 @@ import test from "node:test";
 
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
-import { makeInvocation } from "./harnesses.fixture.ts";
+import { isolatedSandbox, makeInvocation } from "./harnesses.fixture.ts";
 import { getHarnessDriver, HARNESS_DRIVERS } from "./index.ts";
 
 test("the claude-code driver creates a 0700 isolated $HOME and strips ambient credentials", () => {
@@ -15,6 +15,8 @@ test("the claude-code driver creates a 0700 isolated $HOME and strips ambient cr
     OPENAI_API_KEY: "ambient-openai-secret",
     ANTHROPIC_API_KEY: "ambient-anthropic-secret",
     GEMINI_API_KEY: "ambient-gemini-secret",
+    GITHUB_ACTIONS: "true",
+    PLAYWRIGHT_BROWSERS_PATH: "/opt/browsers",
   };
   const prepared = getHarnessDriver("anthropic").prepareInvocation({
     invocation: makeInvocation(),
@@ -45,6 +47,8 @@ test("the claude-code driver creates a 0700 isolated $HOME and strips ambient cr
 
   try {
     assert.notEqual(prepared.env.HOME, ambient.HOME);
+    assert.equal(prepared.env.GITHUB_ACTIONS, "true");
+    assert.equal(prepared.env.PLAYWRIGHT_BROWSERS_PATH, "/opt/browsers");
     assert.equal(prepared.env.CLAUDE_CODE_OAUTH_TOKEN, "oauth-secret-value-1234");
     for (const key of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"]) {
       assert.equal(prepared.env[key], undefined);
@@ -92,7 +96,7 @@ test("claude-code driver enforces --project-config-root, --strict-mcp-config, --
   );
 
   const prepared = driver.prepareInvocation({
-    invocation: makeInvocation(),
+    invocation: makeInvocation({ tools: ["read", "shell"] }),
     promptText: "Verify architecture.",
     jsonSchema: { type: "object" },
     mcpServers: [
@@ -213,12 +217,9 @@ test("claude-code driver maps capability toolProfile into native tool flags and 
   });
   try {
     const args = readonlyPrepared.args ?? [];
-    assert.equal(args[args.indexOf("--tools") + 1], "Read,Grep,Glob");
+    assert.equal(args[args.indexOf("--tools") + 1], "Read,Grep,Glob,WebFetch,WebSearch");
     assert.equal(args[args.indexOf("--allowedTools") + 1], "Read,Grep,Glob");
-    assert.equal(
-      args[args.indexOf("--disallowedTools") + 1],
-      "Edit,MultiEdit,Write,Bash,WebFetch,WebSearch",
-    );
+    assert.equal(args[args.indexOf("--disallowedTools") + 1], "Edit,MultiEdit,Write,Bash");
   } finally {
     readonlyPrepared.cleanup();
   }
@@ -228,18 +229,22 @@ test("claude-code driver maps capability toolProfile into native tool flags and 
       stage: "ad-hoc-draft",
       allowedTools: [],
       toolProfile: "workspace-edit",
+      sandbox: isolatedSandbox("bwrap"),
     }),
     allowedEffects: ["read-only", "branch-push"],
     promptText: "Edit workspace.",
   });
   try {
     const args = editPrepared.args ?? [];
-    assert.equal(args[args.indexOf("--tools") + 1], "Read,Grep,Glob,Edit,MultiEdit,Write,Bash");
+    assert.equal(
+      args[args.indexOf("--tools") + 1],
+      "Read,Grep,Glob,WebFetch,WebSearch,Edit,MultiEdit,Write,Bash",
+    );
     assert.equal(
       args[args.indexOf("--allowedTools") + 1],
-      `Read,Grep,Glob,Edit(/${process.cwd()}/**),Bash`,
+      `Read,Grep,Glob,Edit(/${process.cwd()}/**)`,
     );
-    assert.equal(args[args.indexOf("--disallowedTools") + 1], "WebFetch,WebSearch");
+    assert.equal(args.includes("--disallowedTools"), false);
   } finally {
     editPrepared.cleanup();
   }
@@ -251,6 +256,7 @@ test("claude-code driver maps capability toolProfile into native tool flags and 
           stage: "ad-hoc",
           allowedTools: [],
           toolProfile: "workspace-edit",
+          sandbox: isolatedSandbox("bwrap"),
         }),
         allowedEffects: ["read-only"],
         promptText: "Must fail.",

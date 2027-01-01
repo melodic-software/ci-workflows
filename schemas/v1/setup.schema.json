@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Pre-Sandbox Setup Configuration",
-  "description": "Opt-in runner bootstrap settings, read only from the default branch's automation.json. Only the stages `ad-hoc` and `ad-hoc-draft` (ad-hoc-agent.yml) and `work-implementation` (implement-work-item.yml) use them. Every other stage ignores them.",
+  "description": "Runner bootstrap settings, read only from the default branch's automation.json. Only the stages `ad-hoc` and `ad-hoc-draft` (ad-hoc-agent.yml) and `work-implementation` (implement-work-item.yml) use them all. Every other stage ignores `preSandboxCommand`.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -13,8 +13,8 @@
     },
     "installPlaywright": {
       "type": "boolean",
-      "default": false,
-      "description": "Stage Playwright Chromium OS libraries and browser binary on Linux runners before sudo is removed."
+      "default": true,
+      "description": "Install the Playwright command line and its headless Chromium on Linux runners for the agents that have a shell. These include the agent of the stage `pull-request-unblocking`. Set `false` to save the download."
     }
   }
 }

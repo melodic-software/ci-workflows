@@ -8,6 +8,7 @@ const { pathToFileURL } = require("node:url");
 
 const { git, writeFiles } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const CAPABILITY = "recover-red-main";
@@ -377,7 +378,9 @@ test("recover-red-main.yml reads the capability from the default branch checkout
     fs.readFileSync(path.join(__dirname, "../workflows/recover-red-main.yml"), "utf8"),
   );
   const { steps } = workflow.jobs["assess-red-main"];
-  const checkouts = steps.filter((step) => step.uses?.startsWith("actions/checkout@"));
+  const checkouts = flattenSteps(steps).filter((step) =>
+    step.uses?.startsWith("actions/checkout@"),
+  );
   assert.equal(checkouts.length, 1);
   assert.equal(steps[0], checkouts[0]);
   assert.match(checkouts[0].with.ref, /^\$\{\{ github\.event\.repository\.default_branch \}\}$/u);

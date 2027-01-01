@@ -16,8 +16,6 @@ import sources
 from runtime import BumpError, RunContext, parse_date
 
 TARGETS_MARKER = re.compile(r"<!-- version-bump-targets: (.*?) -->")
-TAG_COOLDOWN_MARKER = re.compile(r"<!-- version-bump-tag-cooldown: (\d+) -->")
-FAILED_TOOLS_MARKER = re.compile(r"<!-- version-bump-failed-tools: (.*?) -->\n?")
 MERGEABLE_TRIES = 5
 MERGEABLE_WAIT = 3.0
 REVIEW_LANES = ("claude-review", "claude-security-review")
@@ -79,12 +77,6 @@ def manifest_table(rows: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def failed_tools_marker(failed: list[str]) -> str:
-    return (
-        f"<!-- version-bump-failed-tools: {', '.join(failed)} -->\n" if failed else ""
-    )
-
-
 def pr_body(
     bump: dict[str, Any],
     rows: list[dict[str, Any]],
@@ -92,29 +84,35 @@ def pr_body(
     policy_path: str,
     notes: list[str],
 ) -> str:
-    summary = "\n".join(
-        f"- {r['tool']} {r['current']} -> {r['target']} ([release]({r['releaseUrl']})),"
-        + (
-            f" a {r['class']} release that fixes {', '.join(r['securityBypass'])}, the"
-            " GitHub-reviewed security advisories its pin is affected by, so it skips the"
-            " cooldown"
-            if r.get("securityBypass")
-            else f" a {r['class']} release past its {r['targetCooldown']}-day cooldown"
+    summary = (
+        "\n".join(
+            f"- {r['tool']} {r['current']} -> {r['target']} ([release]({r['releaseUrl']})),"
+            + (
+                f" a {r['class']} release that fixes {', '.join(r['securityBypass'])}, the"
+                " GitHub-reviewed security advisories its pin is affected by, so it skips the"
+                " cooldown"
+                if r.get("securityBypass")
+                else f" a {r['class']} release past its {r['targetCooldown']}-day cooldown"
+            )
+            for r in rows
         )
-        for r in rows
-    ) + manifest_table(rows)
-    changes = "\n".join(
-        f"- `{e['path']}`: `{e['old']}` -> `{e['new']}`"
-        for r in rows
-        for e in r["edits"]
+        + manifest_table(rows)
+        or "- No version changed."
     )
-    verification = "\n".join(f"- {r['tool']}: {r['verification']}" for r in rows)
+    changes = (
+        "\n".join(
+            f"- `{e['path']}`: `{e['old']}` -> `{e['new']}`"
+            for r in rows
+            for e in r["edits"]
+        )
+        or "- No pin changed."
+    )
+    verification = (
+        "\n".join(f"- {r['tool']}: {r['verification']}" for r in rows)
+        or "- Nothing was checked."
+    )
     files = "\n".join(f"- `{p}`" for p in bump["paths"])
     note_lines = "".join(f"- {n}\n" for n in notes)
-    tag_wait = int(bump.get("tagCooldown", 0))
-    cooldown_marker = (
-        f"\n<!-- version-bump-tag-cooldown: {tag_wait} -->" if tag_wait > 0 else ""
-    )
     return f"""No related issue: scheduled pin bump under `{policy_path}`.
 
 ## Summary
@@ -136,23 +134,8 @@ Files:
 
 - Opened by {workflow_url}
 
-<!-- version-bump-targets: {bump["targets"]} -->{cooldown_marker}
-{failed_tools_marker(bump.get("failedTools", []))}"""
-
-
-def sync_failed_tools(pr: dict[str, Any], failed: list[str], repo: str) -> None:
-    body = str(pr.get("body") or "")
-    recorded = FAILED_TOOLS_MARKER.search(body)
-    if (recorded.group(1) if recorded else "") == ", ".join(failed):
-        return
-    marker = failed_tools_marker(failed)
-    text = FAILED_TOOLS_MARKER.sub("", body)
-    if marker and not text.endswith("\n"):
-        text += "\n"
-    runtime.run(
-        ["gh", "pr", "edit", str(pr["number"]), "-R", repo, "--body-file", "-"],
-        input_text=text + marker,
-    )
+<!-- version-bump-targets: {bump["targets"]} -->
+"""
 
 
 def bot_prs(branch: str, repo: str | None = None) -> list[dict[str, Any]]:
@@ -350,105 +333,18 @@ def arm_auto_merge(
     bump["autoMerge"] = True
 
 
-def _pr_head_commit_date(pr: dict[str, Any], repo: str, head_sha: str) -> str | None:
-    commits = pr.get("commits")
-    if isinstance(commits, list) and commits:
-        for commit in reversed(commits):
-            if not isinstance(commit, dict):
-                continue
-            oid = commit.get("oid")
-            date = commit.get("committedDate")
-            if oid == head_sha and isinstance(date, str) and date:
-                return date
-        last = commits[-1]
-        if isinstance(last, dict) and isinstance(last.get("committedDate"), str):
-            return str(last["committedDate"])
-    proc = runtime.run_raw(
-        [
-            "gh",
-            "api",
-            f"repos/{repo}/commits/{head_sha}",
-            "--jq",
-            ".commit.committer.date",
-        ]
-    )
-    if proc.returncode == 0 and proc.stdout.strip():
-        return proc.stdout.strip()
-    return None
+def _cooldown_text(row: dict[str, Any]) -> str:
+    if "cooldownDays" not in row:
+        return ""
+    held = " (held)" if row.get("cooldownApplied") else ""
+    bypassed = " (security fix skips it)" if row.get("securityBypass") else ""
+    return f"{row['cooldownDays']}d{held}{bypassed}"
 
 
-def _tag_cooldown_hold(
-    pr: dict[str, Any], body: str, repo: str, head_sha: str, now: dt.datetime | None
-) -> str | None:
-    cooldown_match = TAG_COOLDOWN_MARKER.search(body)
-    if not cooldown_match:
-        return None
-    wait = int(cooldown_match.group(1))
-    if wait <= 0:
-        return None
-    tip_date = _pr_head_commit_date(pr, repo, head_sha)
-    current_time = now or dt.datetime.now(dt.UTC)
-    if not tip_date or _within_tag_cooldown(tip_date, wait, current_time):
-        return TAG_COOLDOWN_HOLD
-    return None
-
-
-def arm_reviewed_pr(
-    pr_number: int,
-    repo: str,
-    app_slug: str,
-    *,
-    check_lanes: Callable[[int, str, str], list[str]] | None = None,
-    now: dt.datetime | None = None,
-) -> dict[str, Any]:
-    fields = (
-        "number,state,headRefName,headRefOid,body,isCrossRepository,author,"
-        "autoMergeRequest,commits"
-    )
-    pr: dict[str, Any] = json.loads(
-        runtime.run(["gh", "pr", "view", str(pr_number), "-R", repo, "--json", fields])
-    )
-    if pr.get("state") != "OPEN" or pr.get("isCrossRepository"):
-        return {"armed": False, "reason": "PR is not an open same-repository PR"}
-    branch = str(pr.get("headRefName") or "")
-    if not branch.startswith(policy_mod.BRANCH_PREFIX):
-        return {
-            "armed": False,
-            "reason": f"branch {branch!r} is not a version-bump branch",
-        }
-    author_login = str((pr.get("author") or {}).get("login") or "")
-    if author_login not in _app_logins(app_slug):
-        return {"armed": False, "reason": f"author {author_login!r} is not {app_slug}"}
-    body = str(pr.get("body") or "")
-    if not TARGETS_MARKER.search(body):
-        return {
-            "armed": False,
-            "reason": "PR body carries no version-bump-targets marker",
-        }
-    if MANIFEST_CHANGE_BANNER in body:
-        return {
-            "armed": False,
-            "reason": "PR has manifestChanges and awaits human review",
-        }
-    failed = FAILED_TOOLS_MARKER.search(body)
-    if failed:
-        return {
-            "armed": False,
-            "reason": f"{failed.group(1)} failed in the last run; waits for the whole group",
-        }
-    head_sha = str(pr.get("headRefOid") or "")
-    lanes_fn = check_lanes or unreviewed_lanes
-    missing = lanes_fn(pr_number, repo, head_sha)
-    if missing:
-        return {
-            "armed": False,
-            "reason": f"waits for {' and '.join(missing)} on {head_sha[:12]}",
-        }
-    cooldown_reason = _tag_cooldown_hold(pr, body, repo, head_sha, now)
-    if cooldown_reason:
-        return {"armed": False, "reason": cooldown_reason}
-    _merge_or_arm(pr_number, repo, head_sha)
-    return {"armed": True, "pr": pr_number, "sha": head_sha}
+def _outcome_text(row: dict[str, Any]) -> str:
+    number = f" #{row['pr']}" if row.get("pr") else ""
+    detail = f": {row['detail']}" if row.get("detail") else ""
+    return f"{row.get('outcome', '')}{number}{detail}"
 
 
 def render_summary(results: dict[str, Any]) -> str:
@@ -459,17 +355,6 @@ def render_summary(results: dict[str, Any]) -> str:
         "|" + "---|" * len(SUMMARY_COLUMNS),
     ]
     for r in results["tools"]:
-        cooldown = (
-            f"{r['cooldownDays']}d{' (held)' if r.get('cooldownApplied') else ''}"
-            f"{' (security fix skips it)' if r.get('securityBypass') else ''}"
-            if "cooldownDays" in r
-            else ""
-        )
-        outcome = r.get("outcome", "")
-        if r.get("pr"):
-            outcome += f" #{r['pr']}"
-        if r.get("detail"):
-            outcome += f": {r['detail']}"
         latest = r.get("latest", "")
         if r.get("latestOutsideLine"):
             latest += f" ({r['latestOutsideLine']} outside the pinned line)"
@@ -480,9 +365,9 @@ def render_summary(results: dict[str, Any]) -> str:
             (r.get("latestDate") or "")[:10],
             r.get("target") or "",
             str(r.get("daysBehind", "")),
-            cooldown,
+            _cooldown_text(r),
             r.get("exception") or "",
-            outcome.replace("|", "\\|"),
+            _outcome_text(r).replace("|", "\\|"),
         ]
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"

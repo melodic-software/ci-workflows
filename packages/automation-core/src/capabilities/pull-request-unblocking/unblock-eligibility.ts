@@ -10,7 +10,8 @@ import {
   PR_STOP_REASONS,
 } from "#shared/work-tracking/index.ts";
 
-export type UnblockTargetMode = "fix-checks" | "resolve-threads" | "rebase" | "none";
+export type UnblockTargetMode =
+  "fix-checks" | "resolve-rejection" | "resolve-threads" | "rebase" | "none";
 
 export type BaseBranchHealth = "green" | "red" | "unknown";
 
@@ -30,6 +31,7 @@ export interface AttemptKeyInput {
   readonly headSha: string;
   readonly failedHeadSha?: string | undefined;
   readonly triggerEvent?: string | undefined;
+  readonly rejectedRunId?: string | undefined;
 }
 
 export interface ActiveAuthorCooldownInput {
@@ -71,6 +73,7 @@ export interface UnblockEligibilityInput {
   readonly headCommitAuthorIsBot?: boolean | undefined;
   readonly activeAuthorCooldownMinutes?: number | undefined;
   readonly triggerEvent?: string | undefined;
+  readonly isMergeRejected?: boolean | undefined;
   readonly nowIso?: string | undefined;
 }
 
@@ -187,6 +190,10 @@ export function evaluateActiveAuthorCooldown(
   });
 }
 
+export function isStartedByHand(triggerEvent: string | undefined): boolean {
+  return triggerEvent?.trim().toLowerCase() === "workflow_dispatch";
+}
+
 function normalizeAttemptKeySegment(value: string | undefined): string {
   return (value ?? "").trim().toLowerCase().replaceAll(SAFE_ATTEMPT_KEY_CHARS_RE, "_");
 }
@@ -195,6 +202,9 @@ export function computeAttemptKey(input: AttemptKeyInput): string {
   const head = normalizeAttemptKeySegment(input.headSha);
   if (head === "") {
     return "";
+  }
+  if (input.rejectedRunId !== undefined) {
+    return `${head}:rejected:${normalizeAttemptKeySegment(input.rejectedRunId)}`;
   }
   const failed = normalizeAttemptKeySegment(input.failedHeadSha);
   const trigger = normalizeAttemptKeySegment(input.triggerEvent);
@@ -259,8 +269,7 @@ function checkPreconditionBlockers(
       "Base branch is red; pausing non-break-glass PR unblock until main recovers",
     );
   }
-  const isManualDispatch = (input.triggerEvent ?? "").trim().toLowerCase() === "workflow_dispatch";
-  if (!isManualDispatch) {
+  if (!isStartedByHand(input.triggerEvent) && !input.isMergeRejected) {
     const cooldown = evaluateActiveAuthorCooldown({
       headCommitTimestamp: input.headCommitTimestamp,
       headCommitAuthorLogin: input.headCommitAuthorLogin,
@@ -330,6 +339,13 @@ export function evaluateUnblockEligibility(
   }
   if (input.attemptCount >= maxAttempts) {
     return rejectUnblock(`Unblock attempt cap (${maxAttempts}) reached`);
+  }
+  if (input.isMergeRejected) {
+    return {
+      eligible: true,
+      targetMode: "resolve-rejection",
+      reason: "A maintainer rejected the merge with a comment",
+    };
   }
   if (hasFailingCheck) {
     return { eligible: true, targetMode: "fix-checks", reason: "Failing check run detected on PR" };
