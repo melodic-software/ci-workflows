@@ -30,7 +30,6 @@ test("applyWorkTriage writes no Work status, normalizes legacy size, and populat
         issue_type: "Bug",
         priority: "high",
         size: "m",
-        needs_human: false,
         conwip_eligible: true,
         labels: [],
         triage_summary: "Small clear bug.",
@@ -39,9 +38,15 @@ test("applyWorkTriage writes no Work status, normalizes legacy size, and populat
     const postedValues: unknown[] = [];
     const github = {
       paginate: async () => [],
-      rest: { issues: { addLabels: async () => ({}), update: async () => ({}) } },
+      rest: {
+        issues: {
+          addLabels: async () => ({}),
+          update: async ({ type }: { type: string }) => ({ data: { type: { name: type } } }),
+        },
+      },
       graphql: async () => ({
         repository: {
+          issue: { pinnedIssueComment: null },
           issueFields: {
             nodes: [
               {
@@ -60,7 +65,7 @@ test("applyWorkTriage writes no Work status, normalizes legacy size, and populat
       }),
       request: async (_route: string, params: { issue_field_values?: unknown[] }) => {
         postedValues.push(...(params.issue_field_values ?? []));
-        return {};
+        return { data: { state: "open", status: { name: "Todo" } } };
       },
     };
     assert.ok(ops.applyWorkTriage);
@@ -76,8 +81,6 @@ test("applyWorkTriage writes no Work status, normalizes legacy size, and populat
         TRUSTED_ORG_AUTHOR: "true",
         TRIAGE_ADMITTED: "true",
         ALLOWED_LABELS: "",
-        COMMENT_PAYLOAD: path.join(dir, "comment.json"),
-        COMMENT_OUT: path.join(dir, "comment.md"),
         SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
       },
     });
@@ -89,9 +92,7 @@ test("applyWorkTriage writes no Work status, normalizes legacy size, and populat
       JSON.stringify({
         issue_type: "Bug",
         labels: ["needs-exploration"],
-        needs_human: false,
         conwip_eligible: false,
-        escalation_reason: "",
         triage_summary: "Needs exploration.",
       }),
     );
@@ -110,8 +111,6 @@ test("applyWorkTriage writes no Work status, normalizes legacy size, and populat
         ALLOWED_LABELS: "needs-exploration",
         BODY_SHA256: "a".repeat(64),
         HANDOFF_INPUT: handoffInputPath,
-        COMMENT_PAYLOAD: path.join(dir, "comment-2.json"),
-        COMMENT_OUT: path.join(dir, "comment-2.md"),
         SUMMARY_PAYLOAD: path.join(dir, "summary-2.json"),
       },
     });
@@ -161,7 +160,7 @@ test("stageWorkTriageContext deduplicates comment fetch and forwards openPullReq
           repository: {
             issue: query.includes("comments(")
               ? { comments: { pageInfo: { hasPreviousPage: false }, nodes: [] } }
-              : { issueFieldValues: { nodes: [] } },
+              : { timelineItems: { nodes: [] } },
           },
         }),
         paginate: async () => {
@@ -232,7 +231,7 @@ test("stageWorkTriageContext deduplicates comment fetch and forwards openPullReq
           repository: {
             issue: query.includes("comments(")
               ? { comments: { pageInfo: { hasPreviousPage: false }, nodes: [] } }
-              : { issueFieldValues: { nodes: [] } },
+              : { timelineItems: { nodes: [] } },
           },
         }),
         paginate: async () => {

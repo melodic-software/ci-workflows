@@ -44,7 +44,7 @@ async function stage([, file, step], comments, user = REPORTER, issue = {}) {
         repository: {
           issue: query.includes("comments(")
             ? { comments: { pageInfo: { hasPreviousPage: false }, nodes: comments } }
-            : { issueFieldValues: { nodes: [] } },
+            : { timelineItems: { nodes: [] } },
         },
       }),
       paginate: async () => comments.map(({ author, body }, id) => ({ id, user: author, body })),
@@ -207,15 +207,6 @@ test("explore and research get the details of a comment", async () => {
       body: "x",
     },
   ]);
-});
-
-test("triage still checks every comment for an earlier run", async () => {
-  const { dedupFile } = await stage(LANES[0], [comment(OUTSIDER, "text")]);
-  const { comments } = JSON.parse(fs.readFileSync(dedupFile, "utf8"));
-  assert.deepEqual(
-    comments.map(({ body }) => body),
-    ["text"],
-  );
 });
 
 test("the work lane escapes the agent's pull request title", async () => {

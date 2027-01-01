@@ -4,7 +4,6 @@ import path from "node:path";
 import {
   asWorkItemId,
   type OpenWorkPullRequestRef,
-  type WorkItemComment,
   type WorkItemId,
   type WorkItemSnapshot,
 } from "#automation-core";
@@ -83,24 +82,6 @@ export function loadWorkspaceScopeFiles(
       readFileSync(file, "utf8"),
     ]),
   );
-}
-
-export function normalizeWorkComments(raw: unknown): readonly WorkItemComment[] {
-  if (!Array.isArray(raw)) return [];
-  const comments: WorkItemComment[] = [];
-  for (const item of raw) {
-    const rec = asRecord(item);
-    if (rec === null) continue;
-    comments.push({
-      id: String(rec.id ?? ""),
-      authorLogin: String(rec.authorLogin ?? ""),
-      authorTrusted: typeof rec.authorTrusted === "boolean" && rec.authorTrusted,
-      body: String(rec.body ?? ""),
-      createdAt: String(rec.createdAt ?? rec.created_at ?? ""),
-      ...(typeof rec.url === "string" ? { url: rec.url } : {}),
-    });
-  }
-  return comments;
 }
 
 export function normalizeOpenPrRefs(raw: unknown): readonly OpenWorkPullRequestRef[] {

@@ -1,3 +1,5 @@
+import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
+
 export const INVESTIGATION_COMMAND_LABELS = new Set(["needs-exploration", "needs-research"]);
 
 export function scopeExclusionReason(env) {
@@ -20,7 +22,7 @@ export function planInvestigation(labels, env) {
 }
 
 export function assessTriage(data, env) {
-  const needsHuman = data.issue_type === "Feature" || Boolean(data.needs_human);
+  const needsHuman = data.issue_type === "Feature" || Boolean(data.question);
   const isEligible = !needsHuman && Boolean(data.conwip_eligible);
   return {
     needsHuman,
@@ -28,51 +30,43 @@ export function assessTriage(data, env) {
   };
 }
 
-function explainHold(env) {
-  if (env.SCOPE_EXCLUDED === "true") return `Out of scope: ${scopeExclusionReason(env)}`;
-  const reason = env.TRIAGE_ADMITTED === "true" ? "" : env.TRIAGE_ADMISSION_REASON;
-  return `Not admitted for autonomous implementation${reason ? `: ${reason}` : ""}`;
-}
+const decision = (text, recommended) => ({ kind: "decision", text, recommended });
+const manualStep = (text) => ({ kind: "manual-step", text });
 
-function explainDecision({ data, env, needsHuman, nextAction }) {
-  if (needsHuman) {
-    const reason = typeof data.escalation_reason === "string" ? data.escalation_reason.trim() : "";
-    return [`Escalation: ${reason || "no reason given"}`];
+function findMissingFact(env) {
+  if (!hasTrustedOrgAuthor(env)) {
+    return decision(
+      "Does this issue go ahead? Its author is not a member of this organization.",
+      `If it fits, add the label ${RUN_IMPLEMENT_LABEL}; otherwise close it`,
+    );
   }
-  return nextAction === "hold-human" ? [explainHold(env)] : [];
+  if (env.TRIAGE_ADMITTED === "true") return undefined;
+  const missing = env.TRIAGE_ADMISSION_REASON || "acceptance criteria or the steps of the bug";
+  return manualStep(`Add to the issue: ${missing}`);
 }
 
-function chooseNextAction({ investigation, conwipAdmitted }) {
-  if (investigation.isAllowed) return investigation.action;
-  return conwipAdmitted ? "implement" : "hold-human";
+function listRequests({ data, env, investigation }) {
+  if (env.SCOPE_EXCLUDED === "true") {
+    return [
+      decision(
+        `Close this issue? It is out of scope: ${scopeExclusionReason(env)}`,
+        "Close it as not planned",
+      ),
+    ];
+  }
+  const question = data.question && decision(data.question.text, data.question.recommended_answer);
+  const missing = investigation.isAllowed ? undefined : findMissingFact(env);
+  return [missing, question].filter(Boolean);
 }
 
-export function buildTriageComment(input) {
-  const { data, env, triage, investigation, labels, fieldsApplied, outcome } = input;
-  const { needsHuman, conwipAdmitted, issueType, summary } = triage;
-  const nextAction = chooseNextAction({ investigation, conwipAdmitted });
-  const readyOutcome = nextAction === "hold-human" ? "blocked" : "ready";
-  const isRecommended = investigation.command !== "" && !investigation.isAllowed;
-  return {
-    workItemId: String(Number(env.ISSUE_NUMBER)),
-    outcome: needsHuman ? "needs-clarification" : readyOutcome,
-    nextAction,
-    summary,
-    bodySha256: (fieldsApplied && outcome.saved && env.BODY_SHA256) || "",
-    reasons: [
-      `Type: ${issueType}`,
-      ...(typeof data.priority === "string" ? [`Priority: ${data.priority}`] : []),
-      ...(typeof data.size === "string" ? [`Size: ${data.size}`] : []),
-      `Labels applied: ${labels.join(", ") || "none"}`,
-      ...(fieldsApplied ? [] : ["Org issue fields could not be updated; next run will retry"]),
-      ...explainDecision({ data, env, needsHuman, nextAction }),
-      ...(outcome.line ? [outcome.line] : []),
-      ...(Number.isInteger(data.duplicate_of) ? [`Possible duplicate: #${data.duplicate_of}`] : []),
-      ...(isRecommended ? [`Recommended next: ${investigation.command}`] : []),
-    ],
-    details: typeof data.comment === "string" ? data.comment : "",
-    outputFile: env.COMMENT_OUT,
-  };
+export function decideTriageResult({ data, env, investigation, conwipAdmitted }) {
+  if (env.HELD === "true") return { kind: "held" };
+  const items = listRequests({ data, env, investigation });
+  if (items.length > 0) return { kind: "person", items };
+  if (investigation.isAllowed || data.issue_type === "Feature") return { kind: "none" };
+  if (conwipAdmitted) return { kind: "ready" };
+  const narrow = `Add what makes this narrow, with unambiguous acceptance criteria, or add the label ${RUN_IMPLEMENT_LABEL} to order it`;
+  return { kind: "person", items: [manualStep(narrow)] };
 }
 
 export function describeSkippedTriage(env) {

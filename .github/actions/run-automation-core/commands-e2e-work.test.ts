@@ -545,18 +545,6 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
     assert.equal(preRes.outputs["deterministic-feature"], "true");
     assert.equal(preRes.outputs["trusted-org-author"], "true");
 
-    const triageComment = await executeCommandAsync({
-      command: "render-triage-comment",
-      workspaceDir: tmp,
-      payload: {
-        issueNumber: 88,
-        outcome: "ready",
-        nextAction: "explore",
-        bodySha256: "abc123def456",
-      },
-    });
-    assert.match(triageComment.outputs["comment-body"] ?? "", /<!-- automation-work-triage -->/);
-
     const handoffFile = path.join(tmp, "triage-handoff.json");
     await executeCommandAsync({
       command: "build-triage-investigation-handoff",

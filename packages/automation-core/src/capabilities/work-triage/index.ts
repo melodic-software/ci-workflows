@@ -1,8 +1,10 @@
-export {
-  computeWorkItemBodySha256,
-  findTrustedTriageComment,
-} from "#shared/work-tracking/index.ts";
+export { computeWorkItemBodySha256 } from "#shared/work-tracking/index.ts";
 
+export {
+  type ActionRequiredItem,
+  isActionRequiredComment,
+  renderActionRequiredComment,
+} from "./action-required.ts";
 export {
   evaluateWorkTriageAdmission,
   preclassifyWorkTriage,
@@ -10,10 +12,6 @@ export {
   type WorkTriageAdmissionDecision,
   type WorkTriagePreclassification,
 } from "./triage-admission.ts";
-export {
-  renderTriageComment,
-  type TriageCommentInput,
-} from "./triage-comment.ts";
 export {
   evaluateWorkTriageDeduplication,
   type OpenWorkPullRequestRef,

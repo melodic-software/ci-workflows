@@ -1,9 +1,4 @@
-import {
-  formatStickyMarker,
-  readStickyMarker,
-  type StickyMarkerMatch,
-  sanitizeBoundedWorkItemComment,
-} from "#shared/presentation/index.ts";
+import { sanitizeBoundedWorkItemComment } from "#shared/presentation/index.ts";
 
 import type { WorkItemComment } from "./issue-reader.ts";
 
@@ -22,11 +17,6 @@ export interface CommentSelectionOptions {
   readonly maxComments?: number;
   readonly maxCommentChars?: number;
   readonly maxTotalChars?: number;
-}
-
-export interface StickyCommentLookup {
-  readonly comment: WorkItemComment;
-  readonly marker: StickyMarkerMatch;
 }
 
 export function selectWorkItemComments(
@@ -66,34 +56,4 @@ export function selectWorkItemComments(
     });
   }
   return selected;
-}
-
-export function findLatestStickyWorkComment(
-  comments: readonly WorkItemComment[],
-  capability: string,
-): StickyCommentLookup | undefined {
-  for (let index = comments.length - 1; index >= 0; index -= 1) {
-    const comment = comments[index];
-    if (comment === undefined) {
-      continue;
-    }
-    if (!comment.authorTrusted) {
-      continue;
-    }
-    const marker = readStickyMarker(comment.body, capability);
-    if (marker.found) {
-      return { comment, marker };
-    }
-  }
-  return undefined;
-}
-
-export function findTrustedTriageComment(
-  comments: readonly WorkItemComment[],
-): StickyCommentLookup | undefined {
-  const marker = formatStickyMarker("work-triage");
-  return findLatestStickyWorkComment(
-    comments.filter((comment) => comment.body.split(/\r?\n/u, 1)[0]?.trim() === marker),
-    "work-triage",
-  );
 }

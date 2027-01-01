@@ -416,19 +416,16 @@ outputs:
     description: Count of threads protected from auto-resolve by invariants.
     value: ${{ steps.run.outputs.invariant-protected-count }}
   already-triaged:
-    description: "`true` when a matching trusted triage comment exists."
+    description: "`true` when triage has saved its result and nothing changed since, the issue is closed, or a pull request is open for it."
     value: ${{ steps.run.outputs.already-triaged }}
   body-sha256:
     description: Deterministic SHA-256 digest of normalized title and body.
     value: ${{ steps.run.outputs.body-sha256 }}
-  existing-comment-id:
-    description: Numeric ID of existing trusted sticky triage comment, or empty.
-    value: ${{ steps.run.outputs.existing-comment-id }}
   dedup-reason:
     description: Machine-readable triage deduplication reason.
     value: ${{ steps.run.outputs.dedup-reason }}
   restore-todo:
-    description: "`true` when the last triage of this unchanged text found it ready to be ordered."
+    description: "`true` when the last triage of this unchanged issue found it ready to be ordered."
     value: ${{ steps.run.outputs.restore-todo }}
   deterministic-feature:
     description: "`true` when deterministic preclassification matched Feature."

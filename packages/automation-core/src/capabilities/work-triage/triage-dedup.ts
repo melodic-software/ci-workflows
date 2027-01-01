@@ -13,15 +13,37 @@ export interface OpenWorkPullRequestRef {
 export interface WorkTriageDeduplicationInput {
   readonly workItem: WorkItemSnapshot;
   readonly openPullRequests: readonly OpenWorkPullRequestRef[];
-  readonly lastTriagedBodySha?: string;
+  readonly triagedAt?: string;
+  readonly changedAt?: string;
+  readonly isAnswerAwaited?: boolean;
   readonly repository?: string;
 }
 
 export interface WorkTriageDeduplicationResult {
   readonly skipTriage: boolean;
-  readonly reason: "body-unchanged" | "active-open-pr" | "work-item-closed" | "none";
+  readonly reason: "content-unchanged" | "active-open-pr" | "work-item-closed" | "none";
   readonly bodySha256: string;
   readonly matchingPrNumbers: readonly number[];
+  readonly wasReady: boolean;
+}
+
+const INVESTIGATION_LABELS = new Set([
+  "needs-exploration",
+  "needs-research",
+  "explored",
+  "researched",
+]);
+
+function isContentUnchanged({ triagedAt, changedAt }: WorkTriageDeduplicationInput): boolean {
+  return Boolean(triagedAt) && !(Date.parse(changedAt ?? "") > Date.parse(triagedAt ?? ""));
+}
+
+function waitsForNobody({ workItem, isAnswerAwaited }: WorkTriageDeduplicationInput): boolean {
+  return (
+    isAnswerAwaited !== true &&
+    workItem.issueTypeName?.trim().toLowerCase() !== "feature" &&
+    !workItem.labels.some((label) => INVESTIGATION_LABELS.has(label.toLowerCase()))
+  );
 }
 
 function prMentionsWorkItem(
@@ -65,8 +87,14 @@ export function evaluateWorkTriageDeduplication(
       ? "work-item-closed"
       : matchingPrNumbers.length > 0
         ? "active-open-pr"
-        : input.lastTriagedBodySha === bodySha256
-          ? "body-unchanged"
+        : isContentUnchanged(input)
+          ? "content-unchanged"
           : "none";
-  return { skipTriage: reason !== "none", reason, bodySha256, matchingPrNumbers };
+  return {
+    skipTriage: reason !== "none",
+    reason,
+    bodySha256,
+    matchingPrNumbers,
+    wasReady: reason === "content-unchanged" && waitsForNobody(input),
+  };
 }

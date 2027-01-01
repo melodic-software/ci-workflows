@@ -2,12 +2,9 @@ import {
   buildTriageInvestigationHandoffPayload,
   evaluateWorkTriageAdmission,
   evaluateWorkTriageDeduplication,
-  findTrustedTriageComment,
   matchOutOfScopeProposal,
   parseScopeKnowledgeBase,
   preclassifyWorkTriage,
-  renderTriageComment,
-  type TriageCommentInput,
   type TriageNextAction,
 } from "#automation-core";
 import { readTextRules } from "#automation-core/text-rules";
@@ -23,26 +20,9 @@ import {
   buildWorkItemSnapshot,
   loadWorkspaceScopeFiles,
   normalizeOpenPrRefs,
-  normalizeWorkComments,
   readWorkItemId,
 } from "./triage-context.ts";
 
-const TRIAGE_OUTCOMES = Object.keys({
-  ready: true,
-  "needs-clarification": true,
-  blocked: true,
-  "already-fixed": true,
-} satisfies Record<
-  TriageCommentInput["outcome"],
-  true
->) as readonly TriageCommentInput["outcome"][];
-const TRIAGE_NEXT_ACTIONS = Object.keys({
-  explore: true,
-  research: true,
-  implement: true,
-  "close-already-fixed": true,
-  "hold-human": true,
-} satisfies Record<TriageNextAction, true>) as readonly TriageNextAction[];
 const INVESTIGATION_NEXT_ACTIONS: readonly TriageNextAction[] = ["research", "explore"];
 
 const DEFAULT_SCOPE_PATHS = Object.freeze([".out-of-scope/", "SCOPE.md"]);
@@ -96,63 +76,25 @@ function handleEvaluateWorkTriageAdmission(ctx: CommandExecutionContext): Comman
 function handleEvaluateWorkTriageDedup(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const workItem = buildWorkItemSnapshot(payload);
-  const comments = normalizeWorkComments(payload.comments);
-  const trustedTriage = findTrustedTriageComment(comments);
-  const lastTriagedBodySha =
-    typeof payload.lastTriagedBodySha === "string" && payload.lastTriagedBodySha !== ""
-      ? payload.lastTriagedBodySha
-      : trustedTriage?.marker.meta.body_sha;
   const repository =
     nonBlankString(payload.repository)?.trim() ??
     nonBlankString(process.env.GITHUB_REPOSITORY)?.trim();
   const decision = evaluateWorkTriageDeduplication({
     workItem,
     openPullRequests: normalizeOpenPrRefs(payload.openPullRequests),
-    ...(lastTriagedBodySha ? { lastTriagedBodySha } : {}),
+    triagedAt: String(payload.triagedAt ?? ""),
+    changedAt: String(payload.changedAt ?? ""),
+    isAnswerAwaited: payload.isAnswerAwaited === true,
     ...(repository ? { repository } : {}),
   });
   return {
     outputs: {
-      "result-json": JSON.stringify({
-        ...decision,
-        existingCommentId: trustedTriage?.comment.id ?? null,
-      }),
+      "result-json": JSON.stringify(decision),
       "already-triaged": String(decision.skipTriage),
       "body-sha256": decision.bodySha256,
-      "existing-comment-id": trustedTriage?.comment.id ?? "",
       "dedup-reason": decision.reason,
-      "restore-todo": String(
-        decision.reason === "body-unchanged" &&
-          trustedTriage?.marker.meta.outcome === "ready" &&
-          trustedTriage.marker.meta.next_action === "implement",
-      ),
+      "restore-todo": String(decision.wasReady),
     },
-    summaryMarkdown: "",
-  };
-}
-
-function handleRenderTriageComment(ctx: CommandExecutionContext): CommandResult {
-  const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const workItemId = readWorkItemId(payload);
-  const outcome = TRIAGE_OUTCOMES.find((o) => o === payload.outcome);
-  const nextAction = TRIAGE_NEXT_ACTIONS.find((a) => a === payload.nextAction);
-  if (outcome === undefined || nextAction === undefined) {
-    throw new Error(
-      `render-triage-comment needs a known outcome and nextAction, got ${JSON.stringify(payload.outcome)} and ${JSON.stringify(payload.nextAction)}`,
-    );
-  }
-  const body = renderTriageComment({
-    workItemId,
-    outcome,
-    nextAction,
-    bodySha256: String(payload.bodySha256 ?? ""),
-    summary: String(payload.summary ?? "Work item triaged"),
-    ...(Array.isArray(payload.reasons) ? { reasons: toNonEmptyStrings(payload.reasons) } : {}),
-    ...(typeof payload.details === "string" ? { details: payload.details } : {}),
-  });
-  writeRequestedOutputFile(payload, body);
-  return {
-    outputs: { "result-json": JSON.stringify({ length: body.length }), "comment-body": body },
     summaryMarkdown: "",
   };
 }
@@ -222,7 +164,6 @@ export const TRIAGE_COMMANDS: readonly [string, (ctx: CommandExecutionContext) =
   [
     ["evaluate-work-triage-admission", handleEvaluateWorkTriageAdmission],
     ["evaluate-work-triage-dedup", handleEvaluateWorkTriageDedup],
-    ["render-triage-comment", handleRenderTriageComment],
     ["preclassify-work-triage", handlePreclassifyWorkTriage],
     ["build-triage-investigation-handoff", handleBuildTriageInvestigationHandoff],
   ];

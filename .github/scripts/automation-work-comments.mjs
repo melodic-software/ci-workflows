@@ -1,4 +1,5 @@
 import { normalizeBotBaseLogin, TRUSTED_ORG_BOT_BASE_LOGINS } from "#automation-core/code-hosting";
+import { selectWorkItemComments } from "#automation-core/work-tracking";
 
 import { isTrustedAccount } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import {
@@ -113,14 +114,17 @@ export const readCommentText = (corePkg, comment, trustedList) =>
     ? comment.body || ""
     : asShown(corePkg, comment.body, comment.bodyText);
 
-function isUneditedOrSelfEdited(comment, author) {
+function hasOwnOrTrustedText(comment, author, trustedList) {
   const edited =
     comment.lastEditedAt === undefined
       ? !comment.updated_at || comment.updated_at !== comment.created_at
       : comment.lastEditedAt !== null;
   if (!edited && !comment.editor) return true;
   const editor = readActor(comment.editor);
-  return editor.type === author.type && editor.login === author.login;
+  return (
+    (editor.type === author.type && editor.login === author.login) ||
+    trustKindOf(editor, undefined, trustedList) === "org-member"
+  );
 }
 
 function isLaneContent(body, corePkg) {
@@ -155,7 +159,7 @@ export function selectReporterContextComments(rawComments, issueAuthor, corePkg,
           (trustKind === "org-member" ||
             author.login !== WORKFLOW_BOT ||
             isLaneContent(comment.body ?? "", corePkg)))) &&
-      isUneditedOrSelfEdited(comment, author)
+      hasOwnOrTrustedText(comment, author, trustedList)
     );
   });
 }
@@ -167,7 +171,7 @@ function classifyWorkContextComment(comment, corePkg, trustedList) {
     comment?.authorAssociation ?? comment?.author_association ?? "",
   ).toUpperCase();
   const trustKind = trustKindOf(author, association, trustedList);
-  if (!trustKind || !isUneditedOrSelfEdited(comment, author)) return null;
+  if (!trustKind || !hasOwnOrTrustedText(comment, author, trustedList)) return null;
   const standing = { author_association: association, trust_kind: trustKind };
   const rejection = trustKind === "org-bot" ? describeRejectedPatch(comment.body) : "";
   if (rejection) {
@@ -195,7 +199,7 @@ export function selectWorkContextComments(rawComments, corePkg, trustedList) {
     }
   }
   if (lastRejection) eligible.push(lastRejection);
-  return boundContextComments(eligible, corePkg);
+  return boundContextComments(eligible);
 }
 
 export function selectPullContextComments(rawComments, corePkg, trustedList) {
@@ -210,7 +214,7 @@ export function selectPullContextComments(rawComments, corePkg, trustedList) {
     };
     return { ...toContextComment(comment, standing, comment.body), ...comment.place };
   });
-  return boundContextComments(eligible, corePkg);
+  return boundContextComments(eligible);
 }
 
 const openingIdsOf = (comments) => new Set(comments.map((comment) => comment.in_reply_to_id));
@@ -221,14 +225,14 @@ export function removeOpeningsWithoutReplies(shown, eligible) {
   return shown.filter(({ id }) => !answered.has(id) || stillAnswered.has(id));
 }
 
-function boundContextComments(eligible, corePkg) {
+function boundContextComments(eligible) {
   const newestFirstAfterOpening = new Set(
     eligible.toReversed().flatMap((comment) => {
       const opening = eligible.find(({ id }) => id === comment.in_reply_to_id);
       return opening ? [opening, comment] : [comment];
     }),
   );
-  const selected = corePkg.selectWorkItemComments(
+  const selected = selectWorkItemComments(
     [...newestFirstAfterOpening].map((comment) => ({
       id: String(eligible.indexOf(comment)),
       authorLogin: comment.author,

@@ -1,150 +1,62 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import os from "node:os";
-import path from "node:path";
+import { rmSync } from "node:fs";
 import test, { after } from "node:test";
-import { pathToFileURL } from "node:url";
 
-import { executeCommandAsync } from "./cli.ts";
+import { renderActionRequiredComment } from "#automation-core";
+import { TEXT_RULES } from "#automation-core/text-rules/fixture";
 
-const require = createRequire(import.meta.url);
-const { LISTED_PERSON, STANDARDS_DIR } = require("../../scripts/trusted-list-fixture.cjs");
-const SCRIPTS = path.join(import.meta.dirname, "..", "..", "scripts");
-const ops = await import(pathToFileURL(path.join(SCRIPTS, "automation-work-triage-ops.mjs")).href);
+import { apply, makeRoot, ops, PERSON, type Scenario } from "./triage-apply-fixture.ts";
 
-const root = mkdtempSync(path.join(os.tmpdir(), "triage-result-"));
+const root = makeRoot();
 after(() => rmSync(root, { recursive: true, force: true }));
+const run = (scenario?: Scenario) => apply(root, scenario);
 
-const AUTHOR = { id: LISTED_PERSON.databaseId, login: LISTED_PERSON.login };
-const READY = {
-  issue_type: "Bug",
-  labels: [],
-  needs_human: false,
-  conwip_eligible: true,
-  escalation_reason: "",
-  triage_summary: "A bug.",
-};
+const QUESTION = { text: "Which limit applies?", recommended_answer: "Three tries" };
+const PINNED = renderActionRequiredComment({
+  login: PERSON,
+  items: [{ kind: "decision", text: "Which limit?", recommended: "Three" }],
+  rules: TEXT_RULES.actionRequired,
+});
+const ASKED = ["type", "status", "comment", "pin", "assign"];
+const COMMENT_STEPS = new Set(["comment", "edit", "pin", "assign"]);
 
-interface Options {
-  data?: object;
-  env?: Record<string, string>;
-  status?: string;
-  state?: string;
-  savedStatus?: string;
-  refused?: boolean;
-}
+const requestsOf = (comment: string) =>
+  comment.split("\n").filter((line) => line.startsWith("- [ ] "));
 
-async function apply({
-  data = {},
-  env = {},
-  status = "Backlog",
-  state = "open",
-  savedStatus = "Todo",
-  refused = false,
-}: Options) {
-  const dir = mkdtempSync(path.join(root, "case-"));
-  writeFileSync(path.join(dir, "triage.json"), JSON.stringify({ ...READY, ...data }));
-  const patches: Record<string, unknown>[] = [];
-  const assigned: string[] = [];
-  const added: string[] = [];
-  const github = {
-    paginate: async () => [{ name: "needs-research" }, { name: "run:implement" }],
-    request: async (route: string, params: Record<string, unknown>) => {
-      if (route.startsWith("PATCH")) {
-        patches.push(params);
-        if (refused) throw new Error("Resource not accessible by integration");
-      }
-      return {
-        data: { state, status: { name: route.startsWith("PATCH") ? savedStatus : status } },
-      };
-    },
-    rest: {
-      issues: {
-        get: async () => ({ data: { state, user: AUTHOR } }),
-        addLabels: async ({ labels }: { labels: string[] }) => {
-          added.push(...labels);
-        },
-        addAssignees: async ({ assignees }: { assignees: string[] }) => {
-          assigned.push(...assignees);
-          return { data: { assignees: assignees.map((login) => ({ login })) } };
-        },
-      },
-    },
-  };
-  const commentPayload = path.join(dir, "comment.json");
-  await ops.applyWorkTriage({
-    github,
-    context: { repo: { owner: "acme", repo: "demo" } },
-    core: { setOutput() {}, warning() {} },
-    env: {
-      STANDARDS_DIR,
-      ENABLED: "true",
-      ISSUE_NUMBER: "7",
-      OUTPUT_DIR: dir,
-      ARTIFACT_NAME: "triage.json",
-      TRUSTED_ORG_AUTHOR: "true",
-      TRIAGE_ADMITTED: "true",
-      INVESTIGATION_ENABLED: "true",
-      ALLOWED_LABELS: "needs-research,run:implement",
-      BODY_SHA256: "a".repeat(64),
-      COMMENT_PAYLOAD: commentPayload,
-      SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
-      ...env,
-    },
-  });
-  const comment =
-    env.ALREADY_TRIAGED === "true"
-      ? { reasons: [] }
-      : JSON.parse(readFileSync(commentPayload, "utf8"));
-  return {
-    patches,
-    assigned,
-    added,
-    reasons: (comment.reasons as string[]).join("\n"),
-    storedText: comment.bodySha256 as string,
-  };
-}
-
-const statuses = (patches: Record<string, unknown>[]) => patches.map((patch) => patch.status);
-
-test("an issue that is ready to be ordered gets the status Todo in a request of its own", async () => {
-  const { patches, assigned, reasons } = await apply({});
-  assert.deepEqual(statuses(patches), ["Todo"]);
-  assert.deepEqual(
-    Object.keys(patches[0] ?? {}).sort((a, b) => a.localeCompare(b)),
-    ["headers", "issue_number", "owner", "repo", "status"],
-  );
-  assert.deepEqual(assigned, []);
-  assert.doesNotMatch(reasons, /could not be set/u);
+test("a ready issue gets its native values and no comment", async () => {
+  const { writes, error } = await run({ data: { labels: ["needs-unknown"] } });
+  assert.equal(error, undefined);
+  assert.deepEqual(writes, [
+    ["type", "Bug"],
+    ["status", "Todo"],
+    ["fields", 2],
+  ]);
 });
 
-for (const [name, options] of [
-  ["refuses", { refused: true }],
-  ["answers without", { savedStatus: "Backlog" }],
-] as const) {
-  test(`GitHub ${name} the status: the comment says so, and the next triage runs again`, async () => {
-    const { patches, assigned, reasons, storedText } = await apply(options);
-    assert.deepEqual([statuses(patches), assigned], [["Todo"], []]);
-    assert.match(reasons, /This issue is ready, but its status could not be set to Todo/u);
-    assert.equal(storedText, "");
-  });
-}
-
-for (const [name, options, ask] of [
+for (const [name, scenario, requests] of [
   [
-    "the agent needs an answer",
-    { data: { needs_human: true, escalation_reason: "Which limit?" } },
-    /answer the escalation above/u,
+    "the agent has a question",
+    { data: { question: QUESTION } },
+    ["**Decision:** Which limit applies? Recommended: Three tries."],
   ],
-  ["the author is not trusted", { env: { TRUSTED_ORG_AUTHOR: "false" } }, /run:implement/u],
   [
     "acceptance criteria are missing",
     { env: { TRIAGE_ADMITTED: "false", TRIAGE_ADMISSION_REASON: "Missing Acceptance Criteria" } },
-    /add to the issue: Missing Acceptance Criteria/u,
+    ["**Manual step:** Add to the issue: Missing Acceptance Criteria."],
   ],
   [
-    "a feature without acceptance criteria",
+    "criteria are missing and the agent has a question",
+    {
+      data: { question: QUESTION },
+      env: { TRIAGE_ADMITTED: "false", TRIAGE_ADMISSION_REASON: "Missing Acceptance Criteria" },
+    },
+    [
+      "**Manual step:** Add to the issue: Missing Acceptance Criteria.",
+      "**Decision:** Which limit applies? Recommended: Three tries.",
+    ],
+  ],
+  [
+    "a feature lacks acceptance criteria",
     {
       env: {
         DETERMINISTIC_FEATURE: "true",
@@ -152,96 +64,217 @@ for (const [name, options, ask] of [
         TRIAGE_ADMISSION_REASON: "Missing Acceptance Criteria",
       },
     },
-    /add to the issue: Missing Acceptance Criteria/u,
+    ["**Manual step:** Add to the issue: Missing Acceptance Criteria."],
+  ],
+  [
+    "the author is not trusted",
+    { env: { TRUSTED_ORG_AUTHOR: "false" } },
+    [
+      "**Decision:** Does this issue go ahead? Its author is not a member of this organization. Recommended: If it fits, add the label run:implement; otherwise close it.",
+    ],
   ],
   [
     "the agent does not call the issue ready",
     { data: { conwip_eligible: false } },
-    /run:implement/u,
+    [
+      "**Manual step:** Add what makes this narrow, with unambiguous acceptance criteria, or add the label run:implement to order it.",
+    ],
   ],
-] as const) {
-  test(`${name}: a person is assigned and told what to do, and no status is set`, async () => {
-    const { patches, assigned, reasons } = await apply(options);
-    assert.deepEqual(statuses(patches), []);
-    assert.deepEqual(assigned, [LISTED_PERSON.login]);
-    assert.ok(reasons.includes(`Needed from ${LISTED_PERSON.login}: `), reasons);
-    assert.match(reasons, ask);
+  [
+    "the issue is out of scope",
+    { env: { SCOPE_EXCLUDED: "true", SCOPE_EXCLUSION_REASON: "SCOPE.md: no plugins" } },
+    [
+      "**Decision:** Close this issue? It is out of scope: SCOPE.md: no plugins. Recommended: Close it as not planned.",
+    ],
+  ],
+] as const satisfies readonly (readonly [string, Scenario, readonly string[]])[]) {
+  test(`${name}: Draft, then a pinned comment, then the assignment`, async () => {
+    const { steps, named, comment, error } = await run(scenario);
+    assert.equal(error, undefined);
+    assert.deepEqual(
+      steps.filter((step) => step !== "fields"),
+      ASKED,
+    );
+    assert.deepEqual(named("status"), ["Draft"]);
+    assert.deepEqual(named("pin"), [900]);
+    assert.deepEqual(named("assign"), [[PERSON]]);
+    assert.ok(comment.includes("## Action required\n"), comment);
+    assert.deepEqual(
+      requestsOf(comment),
+      requests.map((request) => `- [ ] @${PERSON} ${request}`),
+    );
+    assert.doesNotMatch(comment, /Priority|Size|Type:|Labels|duplicate|A bug\./iu);
   });
 }
 
-for (const [name, options] of [
-  ["classified by the rule", { env: { DETERMINISTIC_FEATURE: "true" } }],
-  ["classified by the agent", { data: { issue_type: "Feature", conwip_eligible: false } }],
-] as const) {
-  test(`a trusted feature ${name} gets nobody, and the comment names the label`, async () => {
-    const { patches, assigned, reasons } = await apply(options);
-    assert.deepEqual([statuses(patches), assigned], [[], []]);
-    assert.match(reasons, /To order this feature, add the label run:implement/u);
+test("a question is asked while an investigation starts", async () => {
+  const { steps, outputs } = await run({
+    data: { labels: ["needs-research"], question: QUESTION },
   });
-}
-
-for (const [name, options] of [
-  ["out of scope", { env: { SCOPE_EXCLUDED: "true" } }],
-  ["an investigation starts next", { data: { labels: ["needs-research"], needs_human: true } }],
-  ["closed", { state: "closed", data: { needs_human: true } }],
-] as const) {
-  test(`${name}: no status and nobody`, async () => {
-    const { patches, assigned } = await apply(options);
-    assert.deepEqual([statuses(patches), assigned], [[], []]);
-  });
-}
-
-test("a held issue that a person sends to triage gets nobody, and the comment names the hold", async () => {
-  const { patches, assigned, reasons, storedText } = await apply({
-    env: { HELD: "true", TRIAGE_ADMITTED: "false", TRIAGE_ADMISSION_REASON: "A hold label" },
-  });
-  assert.deepEqual([statuses(patches), assigned], [[], []]);
-  assert.match(reasons, /Nothing starts until it is removed/u);
-  assert.doesNotMatch(reasons, /add to the issue/u);
-  assert.equal(storedText, "", "the next triage must run again");
+  assert.deepEqual(steps, ["labels", ...ASKED, "fields"]);
+  assert.equal(outputs["investigation-chain-allowed"], "true");
 });
+
+for (const [name, scenario] of [
+  ["a feature that the rule found", { env: { DETERMINISTIC_FEATURE: "true" } }],
+  ["a feature that the agent found", { data: { issue_type: "Feature", conwip_eligible: false } }],
+  ["an investigation starts next", { data: { labels: ["needs-research"] } }],
+  ["a closed issue", { state: "closed", data: { question: QUESTION } }],
+  ["a held issue", { env: { HELD: "true", TRIAGE_ADMITTED: "false" } }],
+] as const satisfies readonly (readonly [string, Scenario])[]) {
+  test(`${name}: no comment, no status and nobody`, async () => {
+    const { steps, error } = await run(scenario);
+    assert.equal(error, undefined);
+    assert.deepEqual(
+      steps.filter((step) => COMMENT_STEPS.has(step) || step === "status"),
+      [],
+    );
+  });
+}
+
+test("a question that is still open updates the pinned comment", async () => {
+  const { steps, named } = await run({
+    pinned: PINNED,
+    status: "Draft",
+    data: { question: QUESTION },
+  });
+  assert.deepEqual(steps, ["type", "status", "edit", "assign", "fields"]);
+  assert.match(JSON.stringify(named("edit")), /^\[\[501,.*Which limit applies\?/u);
+});
+
+for (const [name, data, status] of [
+  ["a ready issue", {}, "Todo"],
+  ["a feature", { issue_type: "Feature", conwip_eligible: false }, "Backlog"],
+] as const) {
+  test(`the answer is there for ${name}: nobody is assigned, and the comment is unpinned`, async () => {
+    const { writes } = await run({
+      pinned: PINNED,
+      status: "Draft",
+      data,
+      assignees: [PERSON, "another"],
+    });
+    assert.deepEqual(writes.slice(1, 4), [
+      ["unassign", [PERSON]],
+      ["status", status],
+      ["unpin", 501],
+    ]);
+  });
+}
+
+for (const [name, scenario] of [
+  ["a person pinned another comment of ours", { pinned: "<!-- automation-research -->\nReport" }],
+  ["the pinned comment is from a stranger", { pinned: PINNED, pinnedBy: "stranger" }],
+] as const) {
+  test(`${name}: it stays pinned`, async () => {
+    const { steps } = await run(scenario);
+    assert.deepEqual(steps, ["type", "status", "fields"]);
+  });
+}
 
 for (const status of ["Draft", "Todo", "In progress", "In review"]) {
-  test(`a ready issue in ${status} keeps its status`, async () => {
-    const { patches, reasons } = await apply({ status });
-    assert.deepEqual(statuses(patches), []);
-    assert.doesNotMatch(reasons, /could not be set/u);
+  test(`a ready issue in ${status} that nobody was asked about keeps its status`, async () => {
+    assert.deepEqual((await run({ status })).named("status"), []);
   });
 }
 
-test("triage never adds run:implement", async () => {
-  const { added } = await apply({ data: { labels: ["run:implement"] } });
-  assert.deepEqual(added, []);
+const DUPLICATE = { number: 12, confidence: "high", reason: "Both describe the retry loop." };
+
+test("a certain duplicate is closed with the native reason and link, and nothing else happens", async () => {
+  const { writes, outputs, error } = await run({
+    data: { duplicate: DUPLICATE, question: QUESTION, labels: ["needs-research"] },
+  });
+  assert.equal(error, undefined);
+  assert.deepEqual(writes, [
+    [
+      "close",
+      {
+        issueId: "I_7",
+        duplicateIssueId: "I_12",
+        isSuggestion: false,
+        confidence: "HIGH",
+        rationale: "Both describe the retry loop.",
+      },
+    ],
+  ]);
+  assert.equal(outputs["work-admission-admitted"], "false");
+  assert.equal(outputs["needs-human"], "false");
+  assert.equal(outputs["investigation-chain-allowed"], "false");
 });
 
-async function dedup(outcome: string, nextAction: string, body = "Body") {
-  const first = await executeCommandAsync({
-    command: "evaluate-work-triage-dedup",
-    workspaceDir: root,
-    payload: { issueNumber: 7, body: "Body" },
+test("a certain duplicate ends the open question", async () => {
+  const { steps } = await run({
+    data: { duplicate: DUPLICATE },
+    pinned: PINNED,
+    status: "Draft",
+    assignees: [PERSON],
   });
-  const card = await executeCommandAsync({
-    command: "render-triage-comment",
-    workspaceDir: root,
-    payload: {
-      workItemId: "7",
-      outcome,
-      nextAction,
-      bodySha256: first.outputs["body-sha256"],
-      summary: "x",
-    },
+  assert.deepEqual(steps, ["close", "unassign", "unpin"]);
+});
+
+for (const [name, scenario, confidence] of [
+  ["an uncertain duplicate", { data: { duplicate: { ...DUPLICATE, confidence: "low" } } }, "LOW"],
+  ["a duplicate that a person reopened", { data: { duplicate: DUPLICATE }, reopened: 1 }, "MEDIUM"],
+  ["a held duplicate", { data: { duplicate: DUPLICATE }, env: { HELD: "true" } }, "MEDIUM"],
+] as const) {
+  test(`${name} is suggested for a person to confirm, and triage goes on without a comment`, async () => {
+    const { steps, named, error } = await run(scenario);
+    assert.equal(error, undefined);
+    assert.deepEqual(steps.slice(0, 2), ["close", "type"]);
+    const [close] = named("close") as { isSuggestion: boolean; confidence: string }[];
+    assert.equal(close?.isSuggestion, true);
+    assert.equal(close?.confidence, confidence);
+    assert.ok(!steps.some((step) => COMMENT_STEPS.has(step)));
   });
-  const second = await executeCommandAsync({
-    command: "evaluate-work-triage-dedup",
-    workspaceDir: root,
-    payload: {
-      issueNumber: 7,
-      body,
-      comments: [{ id: "1", authorTrusted: true, body: card.outputs["comment-body"] }],
-    },
-  });
-  return second.outputs["restore-todo"];
 }
+
+test("an issue cannot be a duplicate of itself", async () => {
+  const { steps, error } = await run({ data: { duplicate: { ...DUPLICATE, number: 7 } } });
+  assert.match(error?.message ?? "", /#7 .*itself/u);
+  assert.deepEqual(steps, []);
+});
+
+const ASK = { data: { question: QUESTION } };
+const ANSWERED = { pinned: PINNED, status: "Draft", assignees: [PERSON] };
+const CERTAIN = { data: { duplicate: DUPLICATE } };
+for (const [refuse, scenario, last] of [
+  ["type", {}, "type"],
+  ["status", {}, "status"],
+  ["status", ASK, "status"],
+  ["comment", ASK, "comment"],
+  ["pin", ASK, "delete"],
+  ["assign", ASK, "assign"],
+  ["unassign", ANSWERED, "unassign"],
+  ["unpin", ANSWERED, "unpin"],
+  ["fields", {}, "fields"],
+  ["close", CERTAIN, "close"],
+] as const satisfies readonly (readonly [string, Scenario, string])[]) {
+  test(`GitHub refuses the step ${refuse} (${Object.keys(scenario).join()}): the run fails and writes no other text`, async () => {
+    const { steps, error, outputs } = await run({ ...scenario, refuse });
+    assert.ok(error instanceof Error);
+    assert.equal(steps.at(-1), last);
+    assert.equal(steps.filter((step) => step === "comment").length > 1, false);
+    assert.equal(outputs["triage-applied"], undefined);
+  });
+}
+
+for (const [ignore, scenario] of [
+  ["type", {}],
+  ["status", ASK],
+  ["assign", ASK],
+  ["unassign", ANSWERED],
+  ["close", CERTAIN],
+] as const satisfies readonly (readonly [string, Scenario])[]) {
+  test(`GitHub answers the step ${ignore} without doing it: the run fails`, async () => {
+    const { steps, error } = await run({ ...scenario, ignore });
+    assert.match(error?.message ?? "", /#7/u);
+    assert.equal(steps.at(-1), ignore);
+  });
+}
+
+test("triage never adds run:implement or a label for a duplicate", async () => {
+  const { named } = await run({ data: { labels: ["run:implement", "duplicate"] } });
+  assert.deepEqual(named("labels"), []);
+});
 
 function plan(env: Record<string, string>) {
   const outputs: Record<string, string> = {};
@@ -253,25 +286,17 @@ function plan(env: Record<string, string>) {
 }
 
 test("a reopened, unchanged issue that was ready gets Todo again without an agent", async () => {
-  assert.equal(await dedup("ready", "implement"), "true");
-  assert.equal(await dedup("ready", "research"), "false");
-  assert.equal(await dedup("blocked", "hold-human"), "false");
-  assert.equal(await dedup("ready", "implement", "Changed"), "false");
-
-  const reopened = { RESTORE_TODO: "true", EVENT_ACTION: "reopened" };
+  const reopened = { RESTORE_TODO: "true", EVENT_ACTION: "reopened", TRIAGE_ADMITTED: "true" };
   assert.deepEqual(plan(reopened), {
     "run-apply": "true",
     "run-agent": "false",
     "restore-todo": "true",
   });
   assert.equal(plan({ ...reopened, EVENT_ACTION: "labeled" })["run-apply"], "false");
-  assert.equal(plan({ ...reopened, HELD: "true" })["run-apply"], "false");
+  assert.equal(plan({ ...reopened, TRIAGE_ADMITTED: "false" })["run-apply"], "false");
 
   const env = { ALREADY_TRIAGED: "true", RESTORE_TODO: "true" };
-  assert.deepEqual(statuses((await apply({ env })).patches), ["Todo"]);
-});
-
-test("a status that GitHub does not save fails the restoring job, so that it can run again", async () => {
-  const env = { ALREADY_TRIAGED: "true", RESTORE_TODO: "true" };
-  await assert.rejects(apply({ env, savedStatus: "Backlog" }), /Fix: run this job again/u);
+  assert.deepEqual((await run({ env })).writes, [["status", "Todo"]]);
+  const { error } = await run({ env, ignore: "status" });
+  assert.match(error?.message ?? "", /Fix: run this job again/u);
 });

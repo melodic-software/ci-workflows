@@ -64,7 +64,9 @@ test("listed joined tokens stay redacted in title, inline, multiline, comment an
   );
   const { elideCiLog } = await loadShared("shared/runtime/log-elision.ts");
   const presentation = await loadShared("shared/presentation/index.ts");
-  const { renderTriageComment } = await loadShared("capabilities/work-triage/triage-comment.ts");
+  const { renderActionRequiredComment } = await loadShared(
+    "capabilities/work-triage/action-required.ts",
+  );
   const { inlineText } = await load(
     ".github/actions/run-automation-core/commands/pr-verdict-report.ts",
   );
@@ -76,14 +78,10 @@ test("listed joined tokens stay redacted in title, inline, multiline, comment an
     presentation.sanitizeBoundedWorkItemComment,
     inlineText,
     (text) =>
-      renderTriageComment({
-        workItemId: "a/b#1",
-        outcome: "ready",
-        nextAction: "implement",
-        bodySha256: "0".repeat(64),
-        summary: text,
-        reasons: [text],
-        details: text,
+      renderActionRequiredComment({
+        login: "person",
+        items: [{ kind: "decision", text, recommended: text }],
+        rules: { heading: "Action required", labels: { decision: "Decision" } },
       }),
   ];
   for (const text of [...JOINED_TO_COOKIE, SPLIT_ESCAPE]) {

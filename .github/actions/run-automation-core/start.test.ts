@@ -27,9 +27,6 @@ const INPUTS_OF_COMMANDS_THAT_REFUSE_AN_EMPTY_PAYLOAD: Readonly<
   "resolve-prompt": {
     AUTOMATION_PROMPT_FILE: "packages/automation-core/src/capabilities/work-triage/work-triage.md",
   },
-  "render-triage-comment": {
-    AUTOMATION_PAYLOAD_JSON: '{"outcome":"ready","nextAction":"explore"}',
-  },
   "build-triage-investigation-handoff": { AUTOMATION_PAYLOAD_JSON: '{"nextAction":"research"}' },
 };
 

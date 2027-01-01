@@ -2,10 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { asWorkItemId } from "#shared/kernel/index.ts";
-import {
-  computeWorkItemBodySha256,
-  normalizeGitHubIssueSnapshot,
-} from "#shared/work-tracking/index.ts";
+import { normalizeGitHubIssueSnapshot } from "#shared/work-tracking/index.ts";
 
 import { readTextRules } from "../../shared/text-rules/index.ts";
 import { makeRenamedCheckout, TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
@@ -14,12 +11,13 @@ import {
   evaluateTriageInvestigationChain,
   evaluateWorkTriageAdmission,
   evaluateWorkTriageDeduplication,
+  isActionRequiredComment,
   preclassifyWorkTriage,
-  renderTriageComment,
+  renderActionRequiredComment,
   resolveTriageInvestigationHandoff,
 } from "./index.ts";
 
-test("work triage deduplicates unchanged body and linked open PRs with opaque WorkItemId", () => {
+test("work triage deduplicates unchanged content and linked open PRs with opaque WorkItemId", () => {
   const issue = normalizeGitHubIssueSnapshot({
     number: 1454,
     title: "Fix triage dedup",
@@ -30,14 +28,22 @@ test("work triage deduplicates unchanged body and linked open PRs with opaque Wo
     labels: ["run:implement"],
   });
 
-  const sha = computeWorkItemBodySha256(issue.body);
-  const unchanged = evaluateWorkTriageDeduplication({
-    workItem: issue,
-    openPullRequests: [],
-    lastTriagedBodySha: sha,
-  });
-  assert.equal(unchanged.skipTriage, true);
-  assert.equal(unchanged.reason, "body-unchanged");
+  for (const [triagedAt, changedAt, reason] of [
+    ["2027-01-01T10:00:00Z", "", "content-unchanged"],
+    ["2027-01-01T10:00:00Z", "2027-01-01T09:00:00Z", "content-unchanged"],
+    ["2027-01-01T10:00:00Z", "2027-01-01T11:00:00Z", "none"],
+    ["", "", "none"],
+    ["", "2027-01-01T09:00:00Z", "none"],
+  ] as const) {
+    const decision = evaluateWorkTriageDeduplication({
+      workItem: issue,
+      openPullRequests: [],
+      triagedAt,
+      changedAt,
+    });
+    assert.equal(decision.reason, reason, `${triagedAt} ${changedAt}`);
+    assert.equal(decision.skipTriage, reason !== "none");
+  }
 
   const activePr = evaluateWorkTriageDeduplication({
     workItem: issue,
@@ -148,27 +154,6 @@ test("work triage admission, preclassification, and handoff preserve #1454/#1456
   });
   const resolved = resolveTriageInvestigationHandoff(payload);
   assert.equal(resolved.ok, true);
-
-  const comment = renderTriageComment({
-    workItemId: issue.id,
-    outcome: "ready",
-    nextAction: "explore",
-    bodySha256: "abcdef123456",
-    summary: "Ready for exploration",
-    reasons: ["Acceptance criteria verified"],
-  });
-  assert.match(comment, /^<!-- automation-work-triage -->/m);
-  assert.match(comment, /<details>/);
-
-  const clarifyComment = renderTriageComment({
-    workItemId: issue.id,
-    outcome: "needs-clarification",
-    nextAction: "hold-human",
-    bodySha256: "abcdef123456",
-    summary: "Missing acceptance criteria",
-    reasons: ["Add verifiable acceptance checks"],
-  });
-  assert.match(clarifyComment, /<details open>/);
 });
 
 test("work triage admission accepts sentence-case Acceptance criteria, level-3 form headings, and Done when", () => {
@@ -348,4 +333,91 @@ test("work triage admission reads a bug issue by the headings, labels and states
   assert.equal(evaluateWorkTriageAdmission(before, renamed).admitted, false);
   const open = bug("How to repeat it", "Actions", "Not known");
   assert.equal(evaluateWorkTriageAdmission(open, renamed).admitted, false);
+});
+
+test("only an unchanged issue that triage found ready counts as ready", () => {
+  const triaged = { triagedAt: "2027-01-01T10:00:00Z", changedAt: "" };
+  const issue = (labels: string[], type = "Bug") =>
+    normalizeGitHubIssueSnapshot({
+      number: 7,
+      title: "Fix it",
+      body: "Body",
+      state: "open",
+      type: { name: type },
+      user: { login: "alice" },
+      labels,
+    });
+  const wasReady = (workItem: ReturnType<typeof issue>, facts: object = {}) =>
+    evaluateWorkTriageDeduplication({ workItem, openPullRequests: [], ...triaged, ...facts })
+      .wasReady;
+  assert.equal(wasReady(issue([])), true);
+  assert.equal(wasReady(issue([]), { isAnswerAwaited: true }), false);
+  assert.equal(wasReady(issue([]), { changedAt: "2027-01-01T11:00:00Z" }), false);
+  assert.equal(wasReady(issue([], "Feature")), false);
+  for (const label of ["needs-exploration", "needs-research", "explored", "researched"]) {
+    assert.equal(wasReady(issue([label])), false, label);
+  }
+});
+
+const ASK = { login: "alice", rules: TEXT_RULES.actionRequired };
+
+test("the comment for a person has the agreed form and nothing else", () => {
+  assert.equal(
+    renderActionRequiredComment({
+      ...ASK,
+      items: [
+        { kind: "decision", text: "Which limit applies?", recommended: "Three tries" },
+        { kind: "manual-step", text: "Add acceptance criteria" },
+      ],
+    }),
+    [
+      "<!-- automation-work-triage -->",
+      "## Action required",
+      "",
+      "- [ ] @alice **Decision:** Which limit applies? Recommended: Three tries.",
+      "- [ ] @alice **Manual step:** Add acceptance criteria.",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("the comment for a person takes its names from the rules", () => {
+  const { standardsDir, remove } = makeRenamedCheckout();
+  const { actionRequired } = readTextRules(standardsDir);
+  remove();
+  const body = renderActionRequiredComment({
+    login: "alice",
+    rules: actionRequired,
+    items: [{ kind: "decision", text: "Go?", recommended: "Yes" }],
+  });
+  assert.match(body, /^## Your turn$/mu);
+  assert.match(body, /\*\*Choice:\*\* Go\? Recommended: Yes\.$/mu);
+});
+
+test("text of the agent stays one line, pings nobody and adds no markup", () => {
+  for (const lineBreak of ["\r", "\n", "\r\n"]) {
+    const body = renderActionRequiredComment({
+      ...ASK,
+      items: [
+        {
+          kind: "decision",
+          text: `<b>x</b> @\u200bbob \`${lineBreak}- [ ] &commat;eve`,
+          recommended: `Bearer${lineBreak}abc~def\u200bghijklmnopqrstu`,
+        },
+      ],
+    });
+    const lines = body.split("\n");
+    assert.equal(lines.length, 5, JSON.stringify(lineBreak));
+    assert.deepEqual(body.match(/@[a-z]+/gu), ["@alice"]);
+    assert.match(body, /&lt;b&gt;x&lt;\/b&gt;/u);
+    assert.match(body, /\\` - \[ \] &amp;commat;eve/u);
+    assert.match(body, /Recommended: Bearer \[REDACTED\]/u);
+    assert.doesNotMatch(body, /defghijk/u);
+  }
+});
+
+test("only a comment that starts with the marker is a request to a person", () => {
+  const body = renderActionRequiredComment({ ...ASK, items: [{ kind: "manual-step", text: "x" }] });
+  assert.equal(isActionRequiredComment(body), true);
+  assert.equal(isActionRequiredComment(`Echoed:\n${body}`), false);
 });

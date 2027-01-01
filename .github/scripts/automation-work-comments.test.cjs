@@ -6,7 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { LANES_BOT, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
+const { LANES_BOT, LISTED_PERSON, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
 const OWNER = { __typename: "User", login: "owner" };
 
@@ -91,18 +91,28 @@ test("the work context keeps a member's comment that the member edited", async (
   );
 });
 
+test("the work context keeps a lane's comment that a listed person edited, and no other edit", async () => {
+  const body = "<!-- automation-work-triage -->\n## Action required\n\n- [x] @owner Done.";
+  const edited = (editor) => botComment(body, { editor, lastEditedAt: "2026-12-10T02:00:00Z" });
+  for (const [editor, count] of [
+    [LISTED_PERSON, 1],
+    [{ __typename: "User", login: "stranger", databaseId: 9 }, 0],
+    [{ __typename: "User", login: LISTED_PERSON.login }, 0],
+  ]) {
+    assert.equal((await stage([edited(editor)])).comments.length, count, JSON.stringify(editor));
+  }
+});
+
 test("the work context keeps the comments our lanes write on issues", async () => {
   const core = await import("#automation-core");
   const { buildIssueOutcomeComment } = await import(
     "../actions/publish-work-result/work-status.mjs"
   );
   const bodies = [
-    core.renderTriageComment({
-      workItemId: "github:acme/demo#7",
-      outcome: "ready",
-      nextAction: "implement",
-      bodySha256: "a".repeat(64),
-      summary: "Triage summary",
+    core.renderActionRequiredComment({
+      login: "owner",
+      items: [{ kind: "manual-step", text: "Triage summary" }],
+      rules: { heading: "Action required", labels: { "manual-step": "Manual step" } },
     }),
     core.renderInvestigationComment({
       workItemId: "github:acme/demo#7",

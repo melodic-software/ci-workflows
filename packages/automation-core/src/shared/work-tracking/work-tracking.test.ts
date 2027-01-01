@@ -3,8 +3,6 @@ import test from "node:test";
 
 import {
   computeWorkItemBodySha256,
-  findLatestStickyWorkComment,
-  findTrustedTriageComment,
   hasHumanHoldLabel,
   hasIssueHoldLabel,
   normalizeGitHubIssueComment,
@@ -49,7 +47,7 @@ test("session-owned holds an issue but never a pull request", () => {
   assert.equal(hasHumanHoldLabel(["session-owned"]), false);
 });
 
-test("only comments marked trusted are selected or read for a triage marker", () => {
+test("only comments marked trusted are selected", () => {
   assert.equal(hasHumanHoldLabel(["agent-ready", "needs-human"]), true);
   assert.equal(hasHumanHoldLabel(["agent-ready", "needs-session"]), true);
   assert.equal(hasHumanHoldLabel(["agent-ready"]), false);
@@ -89,13 +87,6 @@ test("only comments marked trusted are selected or read for a triage marker", ()
   assert.equal(selected[0]?.authorLogin, "github-actions[bot]");
   assert.match(selected[1]?.sanitizedBody ?? "", /ping @reviewer/);
   assert.ok(!(selected[1]?.sanitizedBody ?? "").includes("\u202E"));
-
-  const triage = findTrustedTriageComment(comments);
-  assert.equal(triage?.marker.found, true);
-  assert.equal(triage?.marker.source, "automation");
-
-  const direct = findLatestStickyWorkComment(comments, "work-triage");
-  assert.equal(direct?.comment.id, "2");
 });
 
 test("issue and comment normalizers read REST and GraphQL author and link fields", () => {
