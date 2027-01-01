@@ -39,7 +39,6 @@ before(() => {
   history = { cwd, base, reviewed, untrusted, head };
 });
 
-/** A run as GitHub lists it. `event: "workflow_run"` is the usual way a review starts. */
 function runOf({ id, event = "workflow_run", trusted = true, conclusion = "success" }) {
   const repository = { full_name: REPOSITORY };
   const isOfBase = event === "workflow_run";
@@ -78,10 +77,6 @@ const stateOf = (id, changes) => ({
   ...changes,
 });
 
-/**
- * Loads the earlier state from runs with the ids 9, 8, 7 and so on, newest first. `delays` and
- * `faults` name a read by its kind and id, such as `list 9`.
- */
 async function loadFrom(runs, { delays = {}, faults = {} } = {}) {
   const { loadStateOfAncestorReview } = await load("automation-pr-review-runs.mjs");
   const numbered = runs.map((run, index) => ({ id: 9 - index, ...run }));

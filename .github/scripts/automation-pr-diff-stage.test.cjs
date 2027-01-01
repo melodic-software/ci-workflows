@@ -16,7 +16,6 @@ const REAL_GIT = spawnSync("bash", ["-c", "command -v git"], { encoding: "utf8" 
 const commits = (cwd, file, count) =>
   Array.from({ length: count }, (_, line) => commitFiles(cwd, { [file]: `${file} ${line}\n` }));
 
-/** A pull request of three commits, and a checkout of depth 1 as actions/checkout leaves it. */
 function createPullRequest({ isBaseMoved = false } = {}) {
   const root = makeTemporaryDirectory("diff-stage-");
   const origin = path.join(root, "origin");
@@ -40,7 +39,6 @@ function createPullRequest({ isBaseMoved = false } = {}) {
   return { root, cwd, bin, oldest, mergeBase, reviewed, head, base, tip };
 }
 
-/** Runs the script. `fails` counts the fetches that are refused, `answer` is what GitHub says. */
 function stage(pull, { answer = `echo ${pull.mergeBase}`, fails = 0 } = {}) {
   const { root, cwd, bin, head, tip } = pull;
   const log = path.join(root, "calls");
@@ -88,7 +86,6 @@ exec ${REAL_GIT} "$@"`,
 
 const BRANCH = "+refs/heads/main:refs/remotes/origin/main";
 
-/** What a follow-up review needs: the commits since the earlier review, and older base commits. */
 async function assertFollowUpSeesNewCommits({ cwd, oldest, mergeBase, reviewed, head, base }) {
   const { ensureCommitAndCheckAncestor } = await import("./review-base-trust.mjs");
   const isAncestor = (older, newer) => ensureCommitAndCheckAncestor(cwd, process.env, older, newer);

@@ -27,18 +27,12 @@ const MAX_CANDIDATE_RUNS = 5;
 const MAX_READ_AHEAD_RUNS = 3;
 export const SHA_RE = /^[0-9a-f]{40}$/u;
 
-/** Starts a read that may turn out not to be needed: its failure counts only where it is awaited. */
 function startRead(read) {
   const answer = (async () => read())();
   answer.catch(() => {});
   return answer;
 }
 
-/**
- * Reads what proves a run, in the order of the candidates. At most two requests per call of
- * loadVerifiedPriorState are made in vain: the checks and jobs of the first run read if its
- * artifact list fails, or its checks if the list asks for other ones, or the lists of later runs.
- */
 function createEvidenceReader({ github, repo }, candidates) {
   const lists = new Map();
   const startList = (run) => {
