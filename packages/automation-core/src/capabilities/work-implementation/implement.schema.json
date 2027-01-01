@@ -15,7 +15,7 @@
   "properties": {
     "status": {
       "enum": ["ready", "needs-human", "harness-problem", "already-fixed"],
-      "description": "`harness-problem`: only the `harness_problems` stop the work. `needs-human`: a person has to decide something."
+      "description": "`harness-problem`: the `harness_problems` stop the work. `needs-human`: only an open decision stops it."
     },
     "summary": { "type": "string", "minLength": 1, "maxLength": 800 },
     "changed_files": {
@@ -33,7 +33,7 @@
     "escalation_reason": {
       "type": "string",
       "maxLength": 600,
-      "description": "What a person has to decide. Empty when nothing is to decide, as with `harness-problem`."
+      "description": "What a person has to decide. Empty when nothing is to decide."
     },
     "harness_problems": { "$ref": "../../shared/telemetry/harness-problems.schema.json" }
   }

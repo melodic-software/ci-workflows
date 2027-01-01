@@ -125,6 +125,18 @@ test("a gap that stops a build after its issue was closed opens a new one", asyn
   assert.match(posted[0], /#2 is closed/u);
 });
 
+test("a gap that may not be reported goes to the person, also beside one that is", async () => {
+  const { seen, build, opened } = repository();
+  const nameless = { ...GAP, subject: "***" };
+  const { status } = await build(70, { ...STOPPED, harness_problems: [GAP, nameless] });
+  assert.equal(status, "needs-human");
+  assert.equal(opened().length, 1);
+  assert.deepEqual(seen.assigned, [[70, STARTER.login]]);
+  assert.match(seen.warnings.join("\n"), /not reported in full/u);
+  const twice = await build(71, { ...STOPPED, harness_problems: [GAP, { ...GAP }] });
+  assert.equal(twice.status, "harness-problem");
+});
+
 test("a result with a gap and a decision goes to the person and still reports the gap", async () => {
   const { seen, build, opened } = repository();
   const { status, posted } = await build(70, { ...STOPPED, escalation_reason: DECISION });

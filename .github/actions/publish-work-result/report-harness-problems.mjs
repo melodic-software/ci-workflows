@@ -7,7 +7,11 @@ import { HARNESS_PROBLEM_STATUS } from "./work-status.mjs";
 
 const { asCode, reportStop } = reporter;
 
-async function openIssues({ github, context, core, issueNumber }, problems) {
+const readReports = (entries) =>
+  reportsWithFingerprint("work-implementation", entries.filter(isHarnessProblemInput));
+const isReportable = (entry) => readReports([entry]).length === 1;
+
+async function openIssues({ github, context, core }, problems) {
   const reported = [];
   for (const problem of problems) {
     try {
@@ -24,24 +28,21 @@ async function openIssues({ github, context, core, issueNumber }, problems) {
       reported.push(problem);
     }
   }
-  if (reported.length === 0 || reported.some(({ issue }) => !issue)) {
-    core.warning(
-      `What stopped the build of issue #${issueNumber} is not reported in full, so a person is needed.`,
-    );
-  }
   return reported;
 }
 
 export async function resolveHarnessStop({ status, data, ...options }) {
   if (status !== HARNESS_PROBLEM_STATUS) return { status, problems: [] };
   const listed = Array.isArray(data.harness_problems) ? data.harness_problems : [];
-  const reports = reportsWithFingerprint(
-    "work-implementation",
-    listed.filter(isHarnessProblemInput),
-  );
-  const problems = await openIssues(options, reports);
+  const problems = await openIssues(options, readReports(listed));
   const hasDecision = String(data.escalation_reason || "").trim() !== "";
-  const isTracked = problems.length > 0 && problems.every(({ issue }) => issue);
+  const isTracked =
+    problems.length > 0 && listed.every(isReportable) && problems.every(({ issue }) => issue);
+  if (!isTracked) {
+    options.core.warning(
+      `What stopped the build of issue #${options.issueNumber} is not reported in full, so a person is needed.`,
+    );
+  }
   return { status: hasDecision || !isTracked ? "needs-human" : status, problems };
 }
 
