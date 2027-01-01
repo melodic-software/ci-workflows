@@ -14,6 +14,7 @@ import {
   HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
   type HarnessProblemInput,
   isHarnessProblemInput,
+  MAX_ENVIRONMENT_PROBLEM_CHARS,
   readHarnessProblemsJsonlFile,
   sanitizeHarnessProblemLine,
   sanitizeHarnessProblemV1,
@@ -27,7 +28,6 @@ import { readOptionalPayload } from "./payload.ts";
 export { sanitizeHarnessProblemLine };
 
 export const MAX_HARNESS_PROBLEMS = 10;
-const MAX_ENVIRONMENT_PROBLEM_CHARS = 700;
 
 type RawProblem = string | HarnessProblemInput;
 
