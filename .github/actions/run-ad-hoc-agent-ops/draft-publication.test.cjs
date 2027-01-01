@@ -115,6 +115,26 @@ test("a change of an agent that stopped at its time limit becomes a draft that s
   assert.equal(result.outcome, "changes-unfinished");
 });
 
+test("a change of an agent that its limit of subagents stopped becomes a draft, and the text and the run summary name the setting", async () => {
+  const summary = path.join(makeTemporaryDirectory("ad-hoc-summary-"), "summary.md");
+  const { requests, outputs, result } = await publish({
+    report: null,
+    env: {
+      AGENT_OUTCOME: "failure",
+      AGENT_FAILURE_CLASS: "subagent-limit",
+      AGENT_HARNESS_SETTINGS: '{"claude-code":{"maxSubagents":30}}',
+      GITHUB_STEP_SUMMARY: summary,
+    },
+  });
+  const reason =
+    "## Not finished\n\n- The agent was stopped by its limit of 30 subagents, the setting `execution.harnessSettings.claude-code.maxSubagents` of `automation.json`.";
+  assert.equal(requests[0].draft, true);
+  assert.ok(requests[0].body.startsWith(reason), requests[0].body);
+  assert.ok(fs.readFileSync(summary, "utf8").includes(reason));
+  assert.equal(outputs["task-result"], "failure");
+  assert.equal(result.outcome, "changes-unfinished");
+});
+
 test("an agent that stopped at its time limit without a change opens nothing and ends as failed", async () => {
   const { requests, outputs, result } = await publish({
     report: null,

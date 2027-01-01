@@ -32,8 +32,8 @@ function createStubbedClient(t) {
 
 test("each read returns its own member of its own artifact", (t) => {
   const { gh } = createStubbedClient(t);
-  assert.equal(gh.readArtifactFile("o/r", 1, "a"), "a of repos/o/r/actions/artifacts/1/zip");
-  assert.equal(gh.readArtifactFile("o/r", 1, "b"), "b of repos/o/r/actions/artifacts/1/zip");
+  assert.equal(gh.fetchArtifactFile("o/r", 1, "a"), "a of repos/o/r/actions/artifacts/1/zip");
+  assert.equal(gh.fetchArtifactFile("o/r", 1, "b"), "b of repos/o/r/actions/artifacts/1/zip");
   assert.equal(gh.fetchArtifactFile("o/r", 2, "a"), "a of repos/o/r/actions/artifacts/2/zip");
   assert.equal(gh.fetchArtifactFile("o/x", 2, "a"), "a of repos/o/x/actions/artifacts/2/zip");
   assert.equal(gh.fetchArtifactFile("o/x", 2, "missing"), "");
@@ -43,16 +43,15 @@ test("a failed download is tried again for the next member", (t) => {
   const { gh, dir } = createStubbedClient(t);
   const offline = path.join(dir, "offline");
   writeFileSync(offline, "");
-  assert.equal(gh.readArtifactFile("o/r", 1, "a"), "");
   assert.throws(() => gh.fetchArtifactFile("o/r", 1, "a"), { status: 1 });
   rmSync(offline);
-  assert.equal(gh.readArtifactFile("o/r", 1, "b"), "b of repos/o/r/actions/artifacts/1/zip");
+  assert.equal(gh.fetchArtifactFile("o/r", 1, "b"), "b of repos/o/r/actions/artifacts/1/zip");
 });
 
 test("two members of one artifact need one download", (t) => {
   const { gh, dir } = createStubbedClient(t);
-  gh.readArtifactFile("o/r", 1, "a");
-  gh.readArtifactFile("o/r", 1, "b");
+  gh.fetchArtifactFile("o/r", 1, "a");
+  gh.fetchArtifactFile("o/r", 1, "b");
   const downloads = readFileSync(path.join(dir, "downloads"), "utf8");
   assert.equal(downloads, "repos/o/r/actions/artifacts/1/zip\n");
 });

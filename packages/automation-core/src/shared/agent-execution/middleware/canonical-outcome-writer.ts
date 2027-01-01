@@ -73,7 +73,7 @@ function resolveFailureClassification(ctx: ExecutionContext): ExecutionVerdict {
   if (ctx.schemaValidationError !== undefined && !reachedTurnCap && !atSubagentLimit) {
     return explicitFailure("error", "schema-invalid", "schema-invalid");
   }
-  if (atSubagentLimit) return explicitFailure("error", "other", "budget-exhausted");
+  if (atSubagentLimit) return explicitFailure("error", "subagent-limit", "budget-exhausted");
   if (reachedTurnCap) return explicitFailure("error", "max-turns", "max-turns");
   if (resp !== undefined && (resp.exitCode !== 0 || resp.timedOut)) {
     const classified = classifyExecutionFailure({
