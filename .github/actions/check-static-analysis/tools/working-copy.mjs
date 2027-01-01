@@ -112,6 +112,6 @@ export function withWorkingCopy(rootDir, replacedFiles, run, { isWhole = true } 
     }
     const copiedRoot = path.resolve(copy, prefix ?? "");
     fs.mkdirSync(copiedRoot, { recursive: true });
-    return namePathsOf(rootDir, copiedRoot, () => run(copiedRoot, copy));
+    return namePathsOf(rootDir, copiedRoot, () => run(copiedRoot));
   });
 }

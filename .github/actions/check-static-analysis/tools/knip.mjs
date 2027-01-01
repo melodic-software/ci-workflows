@@ -9,7 +9,7 @@ import { findingKey, judgeWithOwnAndBaseConfig, withFilesReplaced } from "./base
 import { warn } from "./baseline.mjs";
 import { listIgnoredTrackedFiles, withBaseTree } from "./git-snapshots.mjs";
 import { parseJsonConfig, parseManifest } from "./json-config.mjs";
-import { openKnipCache, openKnipResults, openRootCache } from "./knip-cache.mjs";
+import { openKnipCache, openRootCache } from "./knip-cache.mjs";
 import {
   compareKnipConfigs,
   createBaseConfigLookup,
@@ -107,13 +107,9 @@ function runKnipInPackage(rootDir, root, env, cacheDir) {
   });
 }
 
-const runAlways = (_root, run) => run();
-
-function runKnipInPackages({ rootDir, copyTop, env, cacheDir, openResults }, roots) {
-  const isolated = copyTop !== undefined;
-  const findOrRun = (isolated && openResults?.(copyTop, rootDir)) || runAlways;
+function runKnipInPackages({ rootDir, isCopy, env, cacheDir }, roots) {
   return roots.flatMap((root) =>
-    findOrRun(root, () => runKnipInPackage(rootDir, root, env, isolated ? undefined : cacheDir))
+    runKnipInPackage(rootDir, root, env, isCopy ? undefined : cacheDir)
       .map((finding) => ({ ...finding, file: path.posix.join(root, finding.file) }))
       .filter(({ file }) => findOwningRoot(roots, file) === root),
   );
@@ -176,7 +172,7 @@ function scanBaseTree(judged) {
   const files = snapshot.listBaseTreeFiles(() => true);
   const manifests = files.filter((p) => MANIFEST_PATTERN.test(p));
   if (manifests.length === 0) return [];
-  return withBaseTree(rootDir, snapshot.diffBaseRef, (baseDir, copyTop) => {
+  return withBaseTree(rootDir, snapshot.diffBaseRef, (baseDir) => {
     linkPackageFolders(baseDir, packages.onBase);
     const foldersInstalledFromBase = new Set(packages.onBase.map(({ folder }) => folder));
     for (const manifest of manifests) {
@@ -190,7 +186,7 @@ function scanBaseTree(judged) {
     }
     replaceInvalidManifests(rootDir, baseDir, manifests);
     if (judged.isConfigEdited) copyKnipConfigs(judged, baseDir, manifests);
-    const onBase = { ...judged, rootDir: baseDir, copyTop };
+    const onBase = { ...judged, rootDir: baseDir, isCopy: true };
     return runKnipInPackages(onBase, listActiveRoots(onBase, files));
   });
 }
@@ -215,14 +211,13 @@ function linkMissingPackages(judged) {
 }
 
 function canRunInPlace(judged) {
-  const { rootDir, packages, isConfigEdited, openResults } = judged;
-  if (isConfigEdited && openResults) return false;
+  const { rootDir, packages } = judged;
   const installed = [...packages.onHead, ...listPackagesInFormerFolders(judged)];
   return !installed.some((folder) => lacksPackages(rootDir, folder));
 }
 
 function withPackages(judged, run) {
-  if (judged.copyTop === undefined) {
+  if (!judged.isCopy) {
     return canRunInPlace(judged) ? run(judged) : withChangedFiles(judged, [], run);
   }
   linkMissingPackages(judged);
@@ -230,8 +225,8 @@ function withPackages(judged, run) {
 }
 
 const withChangedFiles = (judged, entries, run) =>
-  withFilesReplaced(judged.rootDir, entries, (rootDir, copyTop) =>
-    withPackages({ ...judged, rootDir, copyTop }, run),
+  withFilesReplaced(judged.rootDir, entries, (rootDir) =>
+    withPackages({ ...judged, rootDir, isCopy: true }, run),
   );
 
 const checksEveryPackage = ({ mode, maxFindings }) => mode !== "auto" || maxFindings !== undefined;
@@ -373,8 +368,7 @@ export function checkKnip(ctx) {
     { log: ctx.log, renames: snapshot.renames },
   );
   const cacheDir = isConfigEdited ? undefined : openKnipCache(ctx);
-  const openResults = openKnipResults(env, PINNED_KNIP_VERSION);
-  const checked = { ...ctx, explain, packages, cacheDir, openResults, isConfigEdited };
+  const checked = { ...ctx, explain, packages, cacheDir, isConfigEdited };
   const judge = (judged) => withPackages(judged, judgeTree);
   if (incomparable.length > 0) {
     warn(

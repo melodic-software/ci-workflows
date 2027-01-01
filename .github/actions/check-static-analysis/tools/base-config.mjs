@@ -115,12 +115,12 @@ const removalsFirst = (one, other) => Number(other.content === null) - Number(on
 
 export function withFilesReplaced(rootDir, entries, run) {
   const files = entries.map(({ file }) => file);
-  return withWorkingCopy(rootDir, files, (copyDir, copyTop) => {
+  return withWorkingCopy(rootDir, files, (copyDir) => {
     for (const entry of entries.toSorted(removalsFirst)) {
       assertNoLinkedFolder(copyDir, entry.file);
       replaceFile(path.join(copyDir, entry.file), entry);
     }
-    return run(copyDir, copyTop);
+    return run(copyDir);
   });
 }
 
@@ -178,8 +178,8 @@ function attempt(run) {
 }
 
 const judgeInCopy = (rootDir, entries, judge) =>
-  withFilesReplaced(rootDir, entries, (copyDir, copyTop) =>
-    attempt(() => namePathsOf(rootDir, copyDir, () => judge({ rootDir: copyDir, copyTop }))),
+  withFilesReplaced(rootDir, entries, (copyDir) =>
+    attempt(() => namePathsOf(rootDir, copyDir, () => judge({ rootDir: copyDir, isCopy: true }))),
   );
 
 function judgeUnchangedBase({ rootDir, snapshot, base, changed, baseCtx, judge }) {
