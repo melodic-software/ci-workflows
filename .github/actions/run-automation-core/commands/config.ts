@@ -20,6 +20,7 @@ import {
   resolveStageProviderAndHarness,
   resolveStageRuntimeSettings,
 } from "./config-resolution.ts";
+import { renderReviewPolicyDifferences } from "./review-policy.ts";
 import {
   DEFAULT_STAGE_ROUTING,
   loadWorkspaceConfig,
@@ -166,9 +167,18 @@ function handlePlanStageDag(ctx: CommandExecutionContext): CommandResult {
   };
 }
 
+function handleReportReviewPolicy(ctx: CommandExecutionContext): CommandResult {
+  const { config } = loadWorkspaceConfig(ctx);
+  return {
+    outputs: { "review-policy": JSON.stringify(config.reviewPolicy) },
+    summaryMarkdown: renderReviewPolicyDifferences(config.reviewPolicy, config.policy.path),
+  };
+}
+
 export const CONFIG_COMMANDS: readonly [string, (ctx: CommandExecutionContext) => CommandResult][] =
   [
     ["resolve-config", handleResolveConfig],
     ["resolve-prompt", handleResolvePrompt],
     ["plan-stage-dag", handlePlanStageDag],
+    ["report-review-policy", handleReportReviewPolicy],
   ];

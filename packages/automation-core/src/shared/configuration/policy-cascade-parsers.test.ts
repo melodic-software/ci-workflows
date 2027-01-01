@@ -40,37 +40,22 @@ test("only a valid mode switches the hold of the merge-risk classifier off", () 
 test("resolveSemanticClassifierConfig resolves semanticClassifier consistently from stages or execution.stages", () => {
   const fromStagesOnly = loadConfigStrict({
     schemaVersion: 1,
-    stages: {
-      "merge-risk": {
-        semanticClassifier: { enabled: true, mode: "advisory", confidenceThreshold: 0.72 },
-      },
-    },
+    stages: { "merge-risk": { semanticClassifier: { enabled: true, mode: "advisory" } } },
   });
   assert.equal(resolveSemanticClassifierConfig(fromStagesOnly)?.mode, "advisory");
-  assert.equal(resolveSemanticClassifierConfig(fromStagesOnly)?.confidenceThreshold, 0.72);
 
   const fromExecutionOnly = loadConfigStrict({
     schemaVersion: 1,
     execution: {
-      stages: {
-        "merge-risk": {
-          semanticClassifier: { enabled: true, mode: "enforcing", confidenceThreshold: 0.85 },
-        },
-      },
+      stages: { "merge-risk": { semanticClassifier: { enabled: true, mode: "enforcing" } } },
     },
   });
   assert.equal(resolveSemanticClassifierConfig(fromExecutionOnly)?.mode, "enforcing");
-  assert.equal(resolveSemanticClassifierConfig(fromExecutionOnly)?.confidenceThreshold, 0.85);
 
   const resolvedDirect = resolveSemanticClassifierConfig({
     stages: {
       "merge-risk": {
-        semanticClassifier: {
-          enabled: true,
-          mode: "advisory",
-          confidenceThreshold: 0.7,
-          allowScopeDeltaCarryForward: true,
-        },
+        semanticClassifier: { enabled: true, mode: "advisory", allowScopeDeltaCarryForward: true },
       },
     },
     execution: {
@@ -79,7 +64,6 @@ test("resolveSemanticClassifierConfig resolves semanticClassifier consistently f
           semanticClassifier: {
             enabled: true,
             mode: "enforcing",
-            confidenceThreshold: 0.9,
             allowScopeDeltaCarryForward: true,
           },
         },
@@ -87,5 +71,4 @@ test("resolveSemanticClassifierConfig resolves semanticClassifier consistently f
     },
   });
   assert.equal(resolvedDirect?.mode, "enforcing");
-  assert.equal(resolvedDirect?.confidenceThreshold, 0.9);
 });
