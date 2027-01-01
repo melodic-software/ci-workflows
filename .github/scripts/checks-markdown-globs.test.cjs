@@ -290,7 +290,11 @@ test("all check jobs add the shipped path filters to the caller's", () => {
     const detect = stepById(job(id).steps, "detect");
     assert.deepEqual(
       detect.with,
-      { filters: `\${{ inputs.filters }}`, defaults: "run-checks" },
+      {
+        filters: `\${{ inputs.filters }}`,
+        defaults: "run-checks",
+        "merge-queue-selective-ci": `\${{ vars.MERGE_QUEUE_SELECTIVE_CI_ENABLED }}`,
+      },
       id,
     );
   }
