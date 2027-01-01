@@ -24,10 +24,12 @@ target="$(mktemp -d "$RUNNER_TEMP/agent-media.XXXXXXXX")"
 cp --no-dereference --parents -- "${files[@]}" "$target/"
 
 kept=()
+recordings=()
 for file in "${files[@]}"; do
   signature="$(head -c 12 -- "$target/$file" | od -An -v -tx1 | tr -d ' \n')"
   if [[ $file != *[$'":<>|*?\r\n']* && $signature =~ ^(89504e470d0a1a0a|ffd8ff|1a45dfa3|.{8}66747970) ]]; then
     kept+=("$target/$file")
+    [[ $file != *.webm ]] || recordings+=("$target/$file")
   else
     rm -- "$target/$file"
   fi
@@ -37,6 +39,7 @@ if ((dropped > 0)); then
   echo "::warning::$dropped of the agent's videos and images are not uploaded: each is no PNG, JPEG, WebM or MP4 inside, or its path has one of the characters \" : < > | * ? or a line break." >&2
 fi
 [[ ${#kept[@]} -gt 0 ]] || exit 0
+[[ ${#recordings[@]} -eq 0 ]] || node "${BASH_SOURCE[0]%/*}/drop-padded-start.mjs" "${recordings[@]}"
 
 size_mib=$(($(cat -- "${kept[@]}" | wc -c) / 1024 / 1024))
 if ((size_mib >= limit_mib)); then

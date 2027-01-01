@@ -38,6 +38,12 @@ commit="${ARTIFACT_COMMIT:-}"
 unassociated="${ARTIFACT_UNASSOCIATED:-false}"
 repo="${ARTIFACT_REPOSITORY:-}"
 gh_bin="${GH_BIN:-gh}"
+attachments=()
+while IFS= read -r attachment; do
+  [[ -z "$attachment" ]] || attachments+=("$attachment")
+done <<<"${ARTIFACT_ATTACH:-}"
+repo_args=()
+[[ -z "$repo" ]] || repo_args=(-R "$repo")
 
 if [[ ! "$target" =~ ^[1-9][0-9]*$ ]]; then
   echo "publish-github-artifact: ARTIFACT_TARGET must be a positive integer, got '$target'" >&2
@@ -49,14 +55,30 @@ fi
 
 find_existing_issue_artifact() {
   local list_out
-  local -a list_cmd=("$gh_bin" issue artifact list "$target" --json "number,name,creator")
-  [[ -n "$repo" ]] && list_cmd+=(-R "$repo")
-  list_out="$("${list_cmd[@]}" 2>/dev/null || true)"
+  list_out="$("$gh_bin" issue artifact list "$target" --json "number,name,creator" "${repo_args[@]}" 2>/dev/null || true)"
   [[ -n "$list_out" ]] || return 0
   if command -v jq >/dev/null 2>&1; then
     jq -r --arg name "$name" \
       '[.[] | select(.name == $name and ((.creator == null) or (.creator.is_bot == true) or (.creator.login // "" | endswith("[bot]")) or (.creator.login // "" | startswith("app/"))))] | sort_by(.number) | last | .number // empty' \
       <<<"$list_out" 2>/dev/null || true
+  fi
+}
+
+upload_answer() {
+  local file="$1" type answer
+  case "$file" in
+    *.webm) type=video/webm ;;
+    *.mp4) type=video/mp4 ;;
+    *.png) type=image/png ;;
+    *) type=image/jpeg ;;
+  esac
+  if answer="$("$gh_bin" api --include --silent --method POST \
+    "repos/$repo/pulls/$target/artifacts/attachment-uploads" -f "name=${file##*/}" \
+    -F "size=$(wc -c <"$file")" -f "content_type=$type" 2>&1)"; then
+    printf 'GitHub allows the upload of %s when asked again' "${file##*/}"
+  else
+    printf 'GitHub answers a request to upload %s: ' "${file##*/}"
+    grep -iE '^(HTTP/|X-Accepted-GitHub-Permissions:|gh: )' <<<"${answer//$'\r'/}" || printf '%s' "$answer"
   fi
 }
 
@@ -68,18 +90,20 @@ case "$kind" in
     fi
     cmd=("$gh_bin" pr-artifact publish "$target" --name "$name" --body-file "$body_file")
     [[ -n "$artifact_type" ]] && cmd+=(--type "$artifact_type")
+    for attachment in "${attachments[@]}"; do
+      cmd+=(--attach "$attachment")
+    done
     if [[ "$unassociated" == "true" ]]; then
-      if [[ -n "$commit" ]]; then
-        echo "publish-github-artifact: ARTIFACT_UNASSOCIATED excludes ARTIFACT_COMMIT" >&2
-        exit 2
-      fi
       cmd+=(--commit "")
     elif [[ -n "$commit" ]]; then
       cmd+=(--commit "$commit")
     fi
-    [[ -n "$repo" ]] && cmd+=(-R "$repo")
     ;;
   issue)
+    if [[ ${#attachments[@]} -gt 0 ]]; then
+      echo "publish-github-artifact: ARTIFACT_ATTACH works only for a pull request" >&2
+      exit 2
+    fi
     if [[ -n "$artifact_type" && "$artifact_type" != "generic" && "$artifact_type" != "plan" && "$artifact_type" != "embedded_html" ]]; then
       echo "publish-github-artifact: unsupported issue ARTIFACT_TYPE '$artifact_type' (expected generic, plan, or embedded_html)" >&2
       exit 2
@@ -91,7 +115,6 @@ case "$kind" in
       cmd=("$gh_bin" issue artifact create "$target" --name "$name" --body-file "$body_file")
       [[ -n "$artifact_type" ]] && cmd+=(--type "$artifact_type")
     fi
-    [[ -n "$repo" ]] && cmd+=(-R "$repo")
     ;;
   *)
     echo "publish-github-artifact: unsupported ARTIFACT_KIND '$kind' (expected pr or issue)" >&2
@@ -99,8 +122,14 @@ case "$kind" in
     ;;
 esac
 
-if ! err="$("${cmd[@]}" 2>&1)"; then
+if ! err="$("${cmd[@]}" "${repo_args[@]}" 2>&1)"; then
+  [[ ${#attachments[@]} -eq 0 ]] || err+=$'.\n'"$(upload_answer "${attachments[0]}")"
   fail_or_skip "$kind artifact $name failed: ${err//$'\n'/ }"
 fi
 emit_published "true"
+if [[ "$kind" == "pr" && "$unassociated" == "true" && -n "$commit" ]] &&
+  ! err="$("$gh_bin" pr-artifact edit "$target" "$name" --commit "$commit" "${repo_args[@]}" 2>&1)"; then
+  printf '::warning::publish-github-artifact: %s\n' \
+    "$kind artifact $name is published, but without its commit $commit: ${err//$'\n'/ }"
+fi
 exit 0

@@ -16,6 +16,16 @@ if [[ "${1:-}" == "issue" && "${2:-}" == "artifact" && "${3:-}" == "list" ]]; th
   printf '%s\n' "${FAKE_ISSUE_ARTIFACTS_JSON:-[]}"
   exit "${FAKE_GH_LIST_EXIT:-0}"
 fi
+if [[ "${1:-} ${2:-}" == "pr-artifact edit" ]]; then
+  [[ "${FAKE_GH_EDIT_EXIT:-0}" == 0 ]] || echo "edit refused"
+  exit "${FAKE_GH_EDIT_EXIT:-0}"
+fi
+if [[ "${1:-}" == "api" ]]; then
+  printf 'HTTP/2.0 403 Forbidden\r\nDate: today\r\nX-Accepted-Github-Permissions: contents=write,pull_requests=write\r\n\r\n'
+  [[ "${FAKE_GH_API_EXIT:-0}" == 0 ]] || echo "gh: Resource not accessible by integration (HTTP 403)" >&2
+  exit "${FAKE_GH_API_EXIT:-0}"
+fi
+[[ "${FAKE_GH_EXIT:-0}" == 0 ]] || echo "publish refused"
 exit "${FAKE_GH_EXIT:-0}"
 SH
 chmod +x "$tmp/gh"
@@ -34,9 +44,45 @@ ARTIFACT_KIND=pr ARTIFACT_TARGET=42 ARTIFACT_NAME=evidence ARTIFACT_BODY_FILE="$
 [[ "$(cat "$calls")" == "pr-artifact publish 42 --name evidence --body-file $body --commit " ]]
 
 : >"$calls"
-status=0
 ARTIFACT_KIND=pr ARTIFACT_TARGET=42 ARTIFACT_NAME=evidence ARTIFACT_BODY_FILE="$body" \
-  ARTIFACT_UNASSOCIATED=true ARTIFACT_COMMIT=abc123 bash "$script_dir/publish.sh" 2>/dev/null || status=$?
+  ARTIFACT_UNASSOCIATED=true ARTIFACT_COMMIT=abc123 ARTIFACT_REPOSITORY=o/r \
+  ARTIFACT_ATTACH=$'/m/1.webm\n/m/2.png\n' bash "$script_dir/publish.sh"
+expected_attach="pr-artifact publish 42 --name evidence --body-file $body --attach /m/1.webm --attach /m/2.png --commit  -R o/r"
+[[ "$(cat "$calls")" == "$expected_attach"$'\npr-artifact edit 42 evidence --commit abc123 -R o/r' ]]
+
+: >"$calls"
+: >"$tmp/output"
+unlinked="$(FAKE_GH_EDIT_EXIT=1 ARTIFACT_KIND=pr ARTIFACT_TARGET=42 ARTIFACT_NAME=evidence \
+  ARTIFACT_BODY_FILE="$body" ARTIFACT_UNASSOCIATED=true ARTIFACT_COMMIT=abc123 \
+  GITHUB_OUTPUT="$tmp/output" bash "$script_dir/publish.sh")"
+[[ "$unlinked" == "::warning::publish-github-artifact: pr artifact evidence is published, but without its commit abc123: edit refused" ]]
+[[ "$(cat "$tmp/output")" == "published=true" ]]
+
+printf 'video' >"$tmp/1.webm"
+refuse() {
+  : >"$calls"
+  FAKE_GH_EXIT=1 FAKE_GH_API_EXIT="$1" ARTIFACT_KIND=pr ARTIFACT_TARGET=42 ARTIFACT_NAME=evidence \
+    ARTIFACT_BODY_FILE="$body" ARTIFACT_UNASSOCIATED=true ARTIFACT_COMMIT=abc123 ARTIFACT_REPOSITORY=o/r \
+    ARTIFACT_ATTACH="$tmp/1.webm" bash "$script_dir/publish.sh"
+}
+refuse 1 >"$tmp/refused"
+refused="$(cat "$tmp/refused")"
+[[ "$refused" == "::warning::publish-github-artifact: pr artifact evidence failed: publish refused"* ]]
+[[ "$refused" == *"gh: Resource not accessible by integration (HTTP 403)"* ]]
+[[ "$refused" == *"X-Accepted-Github-Permissions: contents=write,pull_requests=write"* ]]
+[[ "$refused" != *"Date:"* && "$refused" != *$'\n'* ]]
+grep -qxF "api --include --silent --method POST repos/o/r/pulls/42/artifacts/attachment-uploads -f name=1.webm -F size=5 -f content_type=video/webm" "$calls"
+if grep -q 'pr-artifact edit' "$calls"; then
+  echo "a refused artifact must not get a commit" >&2
+  exit 1
+fi
+refuse 0 >"$tmp/refused"
+grep -qF 'GitHub allows the upload of 1.webm when asked again' "$tmp/refused"
+
+: >"$calls"
+status=0
+ARTIFACT_KIND=issue ARTIFACT_TARGET=42 ARTIFACT_NAME=evidence ARTIFACT_BODY_FILE="$body" \
+  ARTIFACT_ATTACH="$tmp/1.webm" bash "$script_dir/publish.sh" 2>/dev/null || status=$?
 [[ "$status" == 2 && -z "$(cat "$calls")" ]]
 
 : >"$calls"

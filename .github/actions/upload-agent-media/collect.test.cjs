@@ -82,6 +82,23 @@ test("videos and images are collected, other files are not", () => {
   assert.equal(action.runs.steps.at(-1).with["include-hidden-files"], true);
 });
 
+test("the start of each collected WebM video is checked before the size", () => {
+  const bin = makeTemporaryDirectory("recording-node-");
+  const log = path.join(bin, "log");
+  fs.writeFileSync(
+    path.join(bin, "node"),
+    `#!/usr/bin/env bash\nshift\nprintf '%s\\n' "\${@##*/}" >"${log}"\nhead -c 1048576 /dev/zero >>"$1"\n`,
+    { mode: 0o755 },
+  );
+  const { files, stderr } = collect(
+    (checkout) => putMedia(checkout, { "a.webm": WEBM, "b.mp4": MP4, "c.png": PNG }),
+    { PATH: `${bin}:${process.env.PATH}`, MEDIA_LIMIT_MIB: "1" },
+  );
+  assert.equal(fs.readFileSync(log, "utf8"), "a.webm\n");
+  assert.deepEqual(files, []);
+  assert.match(stderr, /The limit is 1 MiB/u);
+});
+
 test("text with the name of an image or a video is not collected, and the log says so", () => {
   const disguised = { "text.png": "text", "short.webm": "", "late.mp4": `text${MP4}` };
   const mixed = collect((checkout) => putMedia(checkout, { ...disguised, "shot.png": PNG }));

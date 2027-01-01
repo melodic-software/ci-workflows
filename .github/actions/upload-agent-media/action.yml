@@ -2,10 +2,13 @@ name: Upload Agent Media
 description: >-
   Upload the videos and images that an agent left in
   `.automation-context/media` as one artifact of the run, kept 7 days, when
-  `scan-upload` finds no credential in them. `publish-evidence` keeps a copy
-  with the pull request, if there is one. The scan cannot read text in a picture. Runs after the
-  outputs of the stage were normalized, which sets `LANE_LEG_JOB_ID`, and before
-  the patch export removes the folder. Never fails the job.
+  `scan-upload` finds no credential in them. This hands them over to
+  `publish-evidence`, which attaches them to the pull request, if there is one.
+  A recording of Playwright can start with a smaller page on a gray area, which
+  players would show as its preview, so those first images are removed. The scan
+  cannot read text in a picture. Runs after the outputs of the stage were
+  normalized, which sets `LANE_LEG_JOB_ID`, and before the patch export removes
+  the folder. Never fails the job.
 
 runs:
   using: composite

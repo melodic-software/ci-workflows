@@ -4,61 +4,46 @@ set -euo pipefail
 # shellcheck source=../_shared/shell-files.sh
 source "${BASH_SOURCE[0]%/*}/../_shared/shell-files.sh"
 
-stage() {
-  : "${PR_NUMBER?}" "${HANDOVER_DIR:?}" "${SETTINGS:?}" "${GITHUB_OUTPUT:?}"
-  [[ $PR_NUMBER =~ ^[1-9][0-9]*$ && -d $HANDOVER_DIR ]] || return 0
-  local -a files=()
-  collect_paths "publish-evidence: find could not list the files of the recording; its error is above." \
-    files find -P "$HANDOVER_DIR" -type f -print0
-  [[ ${#files[@]} -gt 0 ]] || return 0
-  local file
-  for file in "${files[@]}"; do
-    if [[ ! $file =~ ^[^[:cntrl:]]+\.(webm|mp4|png|jpg|jpeg)$ ]]; then
-      echo "::warning::The recording has a file that is no video or image by its name." >&2
-      return 1
-    fi
-  done
-  local name="pr-$PR_NUMBER-evidence" path="$HANDOVER_DIR" archive=true
-  if [[ ${#files[@]} -eq 1 ]]; then
-    local extension="${files[0]##*.}"
-    [[ $extension != jpeg ]] || extension=jpg
-    path="$(mktemp -d "${RUNNER_TEMP:?}/evidence.XXXXXXXX")/$name.$extension"
-    mv -- "${files[0]}" "$path"
-    name="$name.$extension"
-    archive=false
+: "${PR_NUMBER?}" "${HANDOVER_DIR:?}" "${RUNNER_TEMP:?}" "${GITHUB_OUTPUT:?}"
+max_files=50
+max_image_bytes=$((10 * 1024 * 1024))
+
+[[ $PR_NUMBER =~ ^[1-9][0-9]*$ && -d $HANDOVER_DIR ]] || exit 0
+files=()
+collect_paths "publish-evidence: find could not list the files of the recording; its error is above." \
+  files find -P "$HANDOVER_DIR" -type f -print0
+[[ ${#files[@]} -gt 0 ]] || exit 0
+for file in "${files[@]}"; do
+  if [[ ! $file =~ ^[^[:cntrl:]]+\.(webm|mp4|png|jpg|jpeg)$ ]]; then
+    echo "::warning::The recording has a file that is no video or image by its name." >&2
+    exit 1
   fi
-  local retention_days
-  retention_days="$(jq -er '.retentionDays' <<<"$SETTINGS")"
-  printf 'name=%s\npath=%s\narchive=%s\nretention-days=%s\n' \
-    "$name" "$path" "$archive" "$retention_days" >>"$GITHUB_OUTPUT"
-}
+done
 
-document() {
-  : "${ARTIFACT_ID:?}" "${ARTIFACT_URL:?}" "${COMMIT:?}" \
-    "${RETENTION_DAYS:?}" "${REPOSITORY:?}" "${BODY_FILE:?}"
-  local expires
-  if expires="$(gh api "repos/$REPOSITORY/actions/artifacts/$ARTIFACT_ID" --jq .expires_at)" &&
-    [[ $expires =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]]; then
-    expires="${expires%%T*}"
-  else
-    echo "::warning::The expiry date of the recording could not be read with this token." >&2
-    expires="unknown (requested: $RETENTION_DAYS days after the upload)"
+target="$(mktemp -d "$RUNNER_TEMP/evidence.XXXXXXXX")"
+body="$target/evidence.md"
+echo "Recorded by the agent." >"$body"
+attachments=()
+for file in "${files[@]}"; do
+  ((${#attachments[@]} < max_files)) || break
+  label="${file#"$HANDOVER_DIR"/}"
+  label="${label//[^A-Za-z0-9 ._\/-]/_}"
+  text=""
+  if [[ $file =~ \.(png|jpg|jpeg)$ ]]; then
+    (($(wc -c <"$file") <= max_image_bytes)) || continue
+    text="$label"
   fi
-  cat >"$BODY_FILE" <<BODY
-## Evidence
-
-[Recording of the agent]($ARTIFACT_URL)
-
-- Commit shown: $COMMIT
-- Expires: $expires
-BODY
-}
-
-case "${1:-}" in
-  stage) stage ;;
-  document) document ;;
-  *)
-    echo "evidence.sh: expected stage or document" >&2
-    exit 2
-    ;;
-esac
+  attachment="$target/$((${#attachments[@]} + 1)).${file##*.}"
+  mv -- "$file" "$attachment"
+  attachments+=("$attachment")
+  printf "\n\`%s\`\n\n![%s](./%s)\n" "$label" "$text" "${attachment##*/}" >>"$body"
+done
+skipped=$((${#files[@]} - ${#attachments[@]}))
+if ((skipped > 0)); then
+  echo "::warning::$skipped of the agent's videos and images are not attached: GitHub takes at most $max_files files, and images of at most 10 MiB." >&2
+fi
+[[ ${#attachments[@]} -gt 0 ]] || exit 0
+{
+  printf 'path=%s\nbody-file=%s\nattach<<END_OF_PATHS\n' "$target" "$body"
+  printf '%s\n' "${attachments[@]}" END_OF_PATHS
+} >>"$GITHUB_OUTPUT"

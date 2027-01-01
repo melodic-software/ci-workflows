@@ -319,9 +319,18 @@ jobs:
       - parallel:
           - name: Install pinned ShellCheck for action tests
             run: node .github/scripts/install-pinned-shellcheck.mjs
+          - name: Install the ffmpeg of Playwright for the recording tests
+            timeout-minutes: 5
+            env:
+              PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+            run: |
+              npm ci --prefix vendor/playwright --ignore-scripts --no-audit --no-fund
+              vendor/playwright/node_modules/.bin/playwright install ffmpeg
           - name: Install test dependencies
             run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test composite actions
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
         run: bash .github/scripts/with-test-git-settings.sh node --test --test-shard=${{ matrix.test-shard }} '.github/actions/**/*.test.{cjs,mjs,ts}'
 
   test-scripts:

@@ -1,9 +1,10 @@
 name: Publish Evidence
 description: >-
-  Keep the videos and images that `upload-agent-media` handed over as an
-  artifact of the pull request, and publish the pull request document
-  `evidence` that links to it. Does nothing without a recording. Never fails
-  the job.
+  Attach the videos and images that `upload-agent-media` handed over to the pull
+  request artifact `evidence`, which shows them and carries the commit in its
+  own field. After a later push GitHub shows a version without that field. Does
+  nothing without a recording. Never fails the job. A refusal of GitHub is a
+  warning with its answer.
 
 inputs:
   pr-number:
@@ -15,11 +16,8 @@ inputs:
   commit:
     description: Commit SHA that the recording shows.
     required: true
-  settings:
-    description: The resolved `evidence` settings as JSON, from the `evidence` output of `resolve-config`.
-    required: true
   github-token:
-    description: Token of the pull request, with pull-requests:write.
+    description: Token of the pull request, with pull-requests:write and contents:write.
     required: true
 
 runs:
@@ -46,7 +44,7 @@ runs:
         path: ${{ runner.temp }}/evidence-handover
         merge-multiple: true
 
-    - name: Name the evidence
+    - name: Write the evidence document
       id: stage
       if: ${{ steps.download.outcome == 'success' }}
       continue-on-error: true
@@ -54,8 +52,7 @@ runs:
       env:
         PR_NUMBER: ${{ inputs.pr-number }}
         HANDOVER_DIR: ${{ runner.temp }}/evidence-handover
-        SETTINGS: ${{ inputs.settings }}
-      run: bash "$GITHUB_ACTION_PATH/evidence.sh" stage
+      run: bash "$GITHUB_ACTION_PATH/evidence.sh"
 
     - name: Scan for credentials
       id: scan
@@ -65,46 +62,19 @@ runs:
       with:
         path: ${{ steps.stage.outputs.path }}
 
-    - name: Upload the evidence
-      id: upload
-      if: ${{ steps.scan.outputs.clean == 'true' }}
-      continue-on-error: true
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      with:
-        name: ${{ steps.stage.outputs.name }}
-        path: ${{ steps.stage.outputs.path }}
-        archive: ${{ steps.stage.outputs.archive }}
-        include-hidden-files: true
-        retention-days: ${{ steps.stage.outputs.retention-days }}
-        if-no-files-found: error
-        overwrite: true
-
-    - name: Write the evidence document
-      id: document
-      if: ${{ steps.upload.outcome == 'success' }}
-      continue-on-error: true
-      shell: bash
-      env:
-        GH_TOKEN: ${{ inputs.github-token }}
-        ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
-        ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
-        COMMIT: ${{ inputs.commit }}
-        RETENTION_DAYS: ${{ steps.stage.outputs.retention-days }}
-        REPOSITORY: ${{ github.repository }}
-        BODY_FILE: ${{ runner.temp }}/evidence.md
-      run: bash "$GITHUB_ACTION_PATH/evidence.sh" document
-
-    - name: Publish the evidence document
+    - name: Publish the evidence
       id: publish
-      if: ${{ steps.document.outcome == 'success' }}
+      if: ${{ steps.scan.outputs.clean == 'true' }}
       continue-on-error: true
       uses: $/.github/actions/publish-github-artifact
       with:
         kind: pr
         target: ${{ inputs.pr-number }}
         name: evidence
+        commit: ${{ inputs.commit }}
         unassociated: "true"
-        body-file: ${{ runner.temp }}/evidence.md
+        body-file: ${{ steps.stage.outputs.body-file }}
+        attach: ${{ steps.stage.outputs.attach }}
         github-token: ${{ inputs.github-token }}
 
     - name: Warn about a failure
@@ -113,6 +83,6 @@ runs:
       env:
         STEPS: ${{ toJSON(steps) }}
       run: |
-        if jq -e 'any(.[]; .outcome == "failure")' <<<"$STEPS" >/dev/null; then
-          echo "::warning::The agent's recording could not be kept with the pull request."
+        if jq -e 'any(.[]; .outcome == "failure" or .outputs.published == "false")' <<<"$STEPS" >/dev/null; then
+          echo "::warning::The agent's recording could not be attached to the pull request. An earlier message names the reason."
         fi

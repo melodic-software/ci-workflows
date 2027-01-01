@@ -24,10 +24,19 @@ inputs:
     default: ""
   unassociated:
     description: >-
-      `true` publishes a Pull Request Artifact that is tied to no commit, so a later push does not
-      hide it. An empty `commit` alone ties it to the head commit. Excludes `commit`.
+      `true` publishes a version of a Pull Request Artifact that is tied to no commit. GitHub lists
+      it after a later push, which hides a version that is tied to a commit. With `commit`, a second
+      version with the same content is then tied to that commit. An empty `commit` alone ties the
+      artifact to the head commit.
     required: false
     default: "false"
+  attach:
+    description: >-
+      Paths of images and videos, one on each line, to upload into a Pull Request Artifact. The body
+      shows a file where it has an image link to it, else at its end. The token also needs
+      contents:write.
+    required: false
+    default: ""
   repository:
     description: Target repository in OWNER/REPO format.
     required: false
@@ -69,5 +78,6 @@ runs:
         ARTIFACT_BODY_FILE: ${{ inputs.body-file }}
         ARTIFACT_COMMIT: ${{ inputs.commit }}
         ARTIFACT_UNASSOCIATED: ${{ inputs.unassociated }}
+        ARTIFACT_ATTACH: ${{ inputs.attach }}
         ARTIFACT_REPOSITORY: ${{ inputs.repository }}
       run: bash "$GITHUB_ACTION_PATH/publish.sh"

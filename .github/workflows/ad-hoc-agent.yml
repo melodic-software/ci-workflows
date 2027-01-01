@@ -119,7 +119,6 @@ jobs:
       context-repo-ids: ${{ steps.prepare.outputs.context-repo-ids }}
       context-artifact: ${{ steps.prepare.outputs.artifact-name }}
       closes-issue: ${{ steps.prepare.outputs.closes-issue }}
-      evidence: ${{ steps.config.outputs.evidence }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
       allowed-harnesses: ${{ steps.config.outputs.allowed-harnesses }}
@@ -461,7 +460,6 @@ jobs:
           report-artifact: ${{ format('automation-ad-hoc-report-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt) }}
           structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
           commit: ${{ needs.push-ad-hoc-draft.outputs.head-sha }}
-          evidence: ${{ needs.resolve-ad-hoc.outputs.evidence }}
 
       - name: Publish ad-hoc trace telemetry
         id: emit-telemetry

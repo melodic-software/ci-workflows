@@ -115,7 +115,6 @@ jobs:
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
       config-path: ${{ steps.opts.outputs.config-path }}
-      evidence: ${{ steps.config.outputs.evidence }}
       broker-url: ${{ steps.opts.outputs.broker-url }}
       broker-audience: ${{ steps.opts.outputs.broker-audience }}
       has-broker: ${{ steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}

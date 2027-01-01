@@ -28,10 +28,6 @@ inputs:
     description: Commit SHA that the recording of the agent shows. Read by `publish`.
     required: false
     default: ""
-  evidence:
-    description: The resolved `evidence` settings as JSON. Read by `publish`.
-    required: false
-    default: ""
 
 outputs:
   should-run:
@@ -129,7 +125,7 @@ runs:
         HOLD_INPUT: ${{ inputs.hold }}
       run: node "$GITHUB_ACTION_PATH/dispatch.mjs"
 
-    - name: Keep the recording with the pull request
+    - name: Attach the recording to the pull request
       if: ${{ !cancelled() && inputs.operation == 'publish' }}
       continue-on-error: true
       uses: $/.github/actions/publish-evidence
@@ -137,7 +133,6 @@ runs:
         pr-number: ${{ steps.run.outputs.pr-number }}
         structured-output-artifact: ${{ inputs.structured-output-artifact }}
         commit: ${{ inputs.commit }}
-        settings: ${{ inputs.evidence }}
         github-token: ${{ inputs.github-token }}
 
     - name: Upload canonical ad-hoc report and evidence artifact
