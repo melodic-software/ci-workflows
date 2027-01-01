@@ -90,6 +90,12 @@ test("no recording means no upload and no document", () => {
   assert.equal(step("publish").if, expr("steps.document.outcome == 'success'"));
 });
 
+test("a run that handed no recording over is no failure of the download", () => {
+  const { name, pattern } = step("download").with;
+  assert.equal(name, undefined, "a missing artifact of an exact name is an error");
+  assert.equal(pattern, expr("steps.handover.outputs.name"));
+});
+
 test("a repeated job overwrites the upload, and a failing step only warns", () => {
   assert.equal(step("upload").with.overwrite, true);
   assert.equal(step("upload").with["retention-days"], expr("steps.stage.outputs.retention-days"));

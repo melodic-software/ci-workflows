@@ -305,7 +305,6 @@ export function aggregatePrivateActionsBilling(
       if (normalizedLookup.size === 0) {
         throw new RepositoryVisibilityLookupMissingError();
       }
-      // Why: a deleted or renamed repository keeps its usage rows but has no visibility; counting it can only trip the budget early.
       unresolvedRepos.add(item.repositoryName?.trim() || "(missing-repository)");
     }
     const rowSpend = extractRowConsumedBudgetUsd(item);

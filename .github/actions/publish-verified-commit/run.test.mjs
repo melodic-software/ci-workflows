@@ -498,6 +498,12 @@ test("createVerifiedCommit returns explicit rejectedReason when structured outpu
   assert.equal(missingStructuredRes.pushed, false);
   assert.match(missingStructuredRes.rejectedReason, /missing structured output file/u);
 
+  fs.writeFileSync(structuredPath, JSON.stringify({ status: "escalated" }), "utf8");
+  const unfixedRes = await attempt();
+  assert.equal(unfixedRes.pushed, false);
+  assert.equal(unfixedRes.rejectedReason, "");
+  assert.equal(mock.requests.length, 0);
+
   fs.writeFileSync(
     structuredPath,
     JSON.stringify({ status: "fixed", verification_passed: true }),

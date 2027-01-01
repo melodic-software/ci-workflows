@@ -120,11 +120,9 @@ async function readDecision(params) {
   const answers = approvals.filter(({ environments }) =>
     environments.some(({ name }) => name === approvalEnvironment),
   );
-  // Why: a rerun keeps the answers of earlier attempts, so one trusted answer must not vouch for another.
   const isAnswered =
     answers.every(({ user }) => trustedPeople.has(user?.id ?? 0)) &&
     answers.some(({ state }) => state === decision);
-  // Why: a job gets through an environment that lost its reviewer, also with an older answer.
   if (!decision || !isAnswered || !(await stillAsksForApproval(params))) {
     throw new Error(
       `No trusted person answered the request in the environment '${approvalEnvironment}' (job result '${result}'), so the status stays pending. Fix: check the required reviewers of the environment, then run the review again.`,
@@ -136,7 +134,6 @@ async function readDecision(params) {
 /** @param {ReportRequest & { approvalAnswer: ApprovalAnswer }} params @param {Pull} pull @returns {Promise<Verdict | null>} */
 async function decideAnswered(params, pull) {
   const [newest] = await readOwnStatuses(params, params.headSha);
-  // Why: a later review of the same commit may have ended while this request still waited.
   const isWaiting =
     newest?.state === "pending" &&
     newest.description === WAITS_FOR_APPROVAL &&
@@ -168,7 +165,6 @@ async function decideUnreviewed(params, pull) {
   if (newest && isLabelHold(newest) && params.hasPassedReview(pull)) {
     return decideReviewed("pass", pull);
   }
-  // Why: a person can start the review of an exempt pull request, and its failure or hold must stay.
   const reviewed = statuses.find((status) => !isLabelHold(status));
   if (reviewed && reviewed.state !== "success") return null;
   const reason = await findExemption({ ...params, pull });

@@ -170,6 +170,17 @@ run changes
 [[ $rc -eq 0 && $(<"$context/shared-files-changes.diff") == $'# shared-files.json\nchanges to '"$COMPARE_TO" ]] ||
   fail "changes: exit $rc ($output) $(cat -- "$context"/*)"
 rm -- "$context/shared-files-changes.diff"
+timeout_folder="$temporary_directory/timeout"
+mkdir -- "$timeout_folder"
+cat >"$timeout_folder/timeout" <<'TIMEOUT'
+#!/usr/bin/env bash
+echo "::error::the time limit is $1" >&2
+exit 124
+TIMEOUT
+chmod +x "$timeout_folder/timeout"
+PATH="$timeout_folder:$PATH" run changes
+[[ $rc -eq 1 && $output == *'the time limit is 3m'* && ! -e "$context/shared-files-changes.diff" ]] ||
+  fail "the comparison of the shared files has no time limit: exit $rc ($output)"
 COMPARE_TO="$MERGE_BASE" run changes
 [[ $rc -eq 0 && ! -e "$context/shared-files-changes.diff" ]] || fail "no changed list: exit $rc ($output)"
 

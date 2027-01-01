@@ -16,7 +16,6 @@ not_judged() {
 
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
-# Why: gitleaks obeys a .gitleaksignore at the root of what it scans, so the repository is one folder below.
 mkdir -p -- "$work/scan/repository"
 
 copy_tracked_files() {
