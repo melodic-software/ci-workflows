@@ -5,116 +5,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const {
-  now,
-  queueGithub,
-  readyIssue,
-  repoContext,
-  silentCore,
-} = require("./automation-maintenance-fixtures.cjs");
+const { now, repoContext, silentCore } = require("./automation-maintenance-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
-
-test("admission honors size:large, max-turns, exhausted attempts, cooldown, and explicit dep states", async () => {
-  const admissionOps = await import("./automation-admission-ops.mjs");
-  const tmpDir = makeTemporaryDirectory("admit-filters-");
-
-  const queuePayloadFile = path.join(tmpDir, "queue-filters.json");
-  const infos = [];
-  await admissionOps.fetchAdmissionState({
-    github: queueGithub([
-      readyIssue(10, { body: "", labels: { nodes: [{ name: "size:large" }] } }),
-      readyIssue(11, {
-        body: "",
-        comments: {
-          nodes: [
-            {
-              body: "<!-- automation-work-failure class=max-turns attempt=1 -->",
-              author: { __typename: "Bot", login: "github-actions" },
-            },
-          ],
-        },
-      }),
-      readyIssue(12, {
-        body: "",
-        comments: {
-          nodes: [
-            {
-              body: "<!-- automation-work-failure class=rate-limit attempt=1 next-after=2026-12-14T10:00:00Z -->",
-              author: { __typename: "Bot", login: "github-actions" },
-            },
-          ],
-        },
-      }),
-      readyIssue(13, { body: "Depends on #10" }),
-    ]),
-    context: repoContext({ runId: 30 }),
-    core: { setOutput: () => {}, info: (m) => infos.push(m) },
-    env: { PAYLOAD_FILE: queuePayloadFile, RUN_ATTEMPT: "1", STANDARDS_DIR },
-    now,
-  });
-
-  const queueParsed = JSON.parse(fs.readFileSync(queuePayloadFile, "utf8"));
-  assert.deepEqual(
-    queueParsed.candidates.map((c) => c.number),
-    [12, 13],
-  );
-  assert.equal(queueParsed.candidates[0].cooldownUntilIso, "2026-12-14T10:00:00Z");
-  assert.equal(queueParsed.candidates[1].blockedByCount, 1);
-  assert.ok(infos.some((m) => /#10.*large/i.test(m)));
-  assert.ok(infos.some((m) => /#11.*max-turns/i.test(m)));
-
-  const explicitClosedDepFile = path.join(tmpDir, "explicit-closed.json");
-  await admissionOps.fetchAdmissionState({
-    github: {
-      rest: {
-        pulls: { list: async () => ({ data: [] }) },
-        issues: {
-          get: async ({ issue_number }) => ({
-            data:
-              issue_number === 20
-                ? {
-                    number: 20,
-                    user: { type: "User", login: "member" },
-                    author_association: "MEMBER",
-                    state: "open",
-                    body: "Depends on #1",
-                    labels: [],
-                  }
-                : { number: 1, state: "closed", body: "", labels: [] },
-          }),
-          listComments: async () => ({ data: [] }),
-        },
-      },
-      graphql: async () => ({
-        repository: {
-          issue: {
-            number: 20,
-            issueFieldValues: { nodes: [{ name: "ready", field: { name: "Work status" } }] },
-            comments: { nodes: [] },
-          },
-        },
-      }),
-    },
-    context: repoContext({ runId: 31 }),
-    core: silentCore,
-    env: {
-      EXPLICIT_ISSUE: "20",
-      IS_MANUAL_DISPATCH: "false",
-      STANDARDS_DIR,
-      PAYLOAD_FILE: explicitClosedDepFile,
-      RUN_ATTEMPT: "1",
-    },
-    now,
-  });
-  const explicitParsed = JSON.parse(fs.readFileSync(explicitClosedDepFile, "utf8"));
-  assert.equal(explicitParsed.candidates[0].blockedByCount, 0);
-});
 
 test("publishSimplifyResult and publishTidyResult skip write APIs cleanly when OIDC broker write token is absent", async () => {
   const simplifyRun = await import("./automation-simplify-run.mjs");
   const tidyOps = await import("./automation-tidy-ops.mjs");
-  const tmpDir = makeTemporaryDirectory("admit-brokerless-");
+  const tmpDir = makeTemporaryDirectory("maintenance-brokerless-");
   const checkpointFile = path.join(tmpDir, "checkpoint.json");
   const wmFile = path.join(tmpDir, "wm.json");
   let writeApiCalled = false;
@@ -175,11 +72,10 @@ test("publishSimplifyResult and publishTidyResult skip write APIs cleanly when O
 });
 
 test("private brokerless runs avoid forbidden pulls.list calls safely across all Wave 1B workflows", async () => {
-  const admissionOps = await import("./automation-admission-ops.mjs");
   const telemetryOps = await import("./automation-telemetry-ops.mjs");
   const simplifyRun = await import("./automation-simplify-run.mjs");
   const tidyOps = await import("./automation-tidy-ops.mjs");
-  const tmpDir = makeTemporaryDirectory("admit-private-brokerless-");
+  const tmpDir = makeTemporaryDirectory("maintenance-private-brokerless-");
 
   const repo = { owner: "melodic-software", repo: "private-repo" };
   let pullsCalled = false;
@@ -203,20 +99,6 @@ test("private brokerless runs avoid forbidden pulls.list calls safely across all
       },
     },
   };
-
-  await assert.rejects(
-    admissionOps.fetchAdmissionState({
-      github: privateGithub,
-      context: { repo, runId: 1 },
-      core: silentCore,
-      env: {
-        HAS_READ_TOKEN: "false",
-        STANDARDS_DIR,
-        PAYLOAD_FILE: path.join(tmpDir, "admit.json"),
-      },
-    }),
-    /Private repositories require broker-url and broker-audience/u,
-  );
 
   await telemetryOps.collectTelemetryRuns({
     github: privateGithub,
@@ -369,20 +251,5 @@ test("publishSimplifyResult opens a pull request for pushed changes and records 
   ]) {
     const expected = { created: [], status, number: "" };
     assert.deepEqual(await publish(env), expected, JSON.stringify(env));
-  }
-});
-
-test("the work queue and admission stop without a payload file", async () => {
-  const { fetchCandidateQueue } = await import("./automation-work-queue.mjs");
-  const { fetchAdmissionState } = await import("./automation-admission-ops.mjs");
-  for (const fetchState of [fetchCandidateQueue, fetchAdmissionState]) {
-    const step = fetchState({
-      github: queueGithub([]),
-      context: repoContext(),
-      core: silentCore,
-      env: { STANDARDS_DIR },
-      now,
-    });
-    await assert.rejects(step, /PAYLOAD_FILE is required/u);
   }
 });

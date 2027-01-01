@@ -43,7 +43,6 @@ export const COMMAND_MODULE_SPECS = buildModuleIndex([
     "UNBLOCK_COMMANDS",
     ["evaluate-unblock", "render-unblock-comment", "validate-resolved-threads"],
   ],
-  ["./commands/work-admission.ts", "ADMISSION_COMMANDS", ["admit-work-items"]],
   ["./commands/simplify-code.ts", "SIMPLIFY_COMMANDS", ["simplify-code"]],
   ["./commands/tidy-code.ts", "TIDY_COMMANDS", ["tidy-code"]],
   [

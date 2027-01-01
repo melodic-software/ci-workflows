@@ -193,15 +193,6 @@ outputs:
   work-admission-scope-memory-paths:
     description: JSON array of configured scope memory paths.
     value: ${{ steps.run.outputs.work-admission-scope-memory-paths }}
-  work-admission-state:
-    description: Work-admission queue band (`below-low`, `in-band`, or `above-high`).
-    value: ${{ steps.run.outputs.work-admission-state }}
-  work-admission-should-replenish:
-    description: "`true` when ready queue is below low-water mark."
-    value: ${{ steps.run.outputs.work-admission-should-replenish }}
-  work-admission-target-batch:
-    description: Target replenishment batch count.
-    value: ${{ steps.run.outputs.work-admission-target-batch }}
   deployment-frequency:
     description: Merged deployments per day across the lookback window.
     value: ${{ steps.run.outputs.deployment-frequency }}
@@ -391,21 +382,9 @@ outputs:
   selected-issue:
     description: First allocated issue number, or empty.
     value: ${{ steps.run.outputs.selected-issue }}
-  admitted-issue:
-    description: First admitted work item identifier from `admit-work-items`, or empty.
-    value: ${{ steps.run.outputs.admitted-issue }}
   slot-id:
     description: Allocated dynamic WIP slot identifier, or empty.
     value: ${{ steps.run.outputs.slot-id }}
-  reason-code:
-    description: Machine-readable primary admission reason code from `admit-work-items`.
-    value: ${{ steps.run.outputs.reason-code }}
-  admitted-count:
-    description: Number of work items admitted in the current admission run.
-    value: ${{ steps.run.outputs.admitted-count }}
-  admitted-ids:
-    description: JSON array of admitted work item identifiers.
-    value: ${{ steps.run.outputs.admitted-ids }}
   auto-resolve-ids:
     description: JSON array of bot thread IDs cleared for auto-resolution.
     value: ${{ steps.run.outputs.auto-resolve-ids }}
