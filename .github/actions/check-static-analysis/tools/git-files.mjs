@@ -48,10 +48,11 @@ function collectStagedRepoEntries(rootDir, rawStdout) {
   return { repoFiles, symlinkFiles };
 }
 
-export function listRepoEntries(rootDir) {
+export function listRepoEntries(rootDir, env = process.env) {
   const res = spawnSync("git", ["ls-files", "-s", "-z"], {
     cwd: rootDir,
     encoding: "buffer",
+    env,
     maxBuffer: MAX_GIT_LISTING_BYTES,
   });
   if (res.status === 0 && res.stdout) {
@@ -93,21 +94,28 @@ export function listIgnoredTrackedFiles(rootDir, ignoreFile = ".gitignore") {
 
 const INDEX_PATH = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
 
-function diffWithOwnIndex(rootDir, args) {
+function addNewFiles(rootDir, newFilesList, env) {
+  const args = ["--literal-pathspecs", "add", "--intent-to-add", "--pathspec-file-nul"];
+  gitOutput(rootDir, [...args, `--pathspec-from-file=${newFilesList}`], env);
+}
+
+export function withOwnIndex(rootDir, newFilesList, run) {
+  if (repoPrefix(rootDir) === null) return run(process.env);
   return withTemporaryFolder("index", (folder) => {
     const index = gitOutput(rootDir, INDEX_PATH).replace(/\n$/u, "");
     const ownIndex = path.join(folder, "index");
     if (fs.existsSync(index)) fs.cpSync(index, ownIndex, { preserveTimestamps: true });
-    return gitOutput(rootDir, ["diff", ...args], { ...process.env, GIT_INDEX_FILE: ownIndex });
+    const env = { ...process.env, GIT_INDEX_FILE: ownIndex };
+    if (newFilesList) addNewFiles(rootDir, newFilesList, { ...env, GIT_OBJECT_DIRECTORY: folder });
+    return run(env);
   });
 }
 
-export function listChanges(rootDir, diffBaseRef) {
+export function listChanges(rootDir, diffBaseRef, env = process.env) {
   const renames = new Map();
   if (!diffBaseRef) return { changedAll: null, renames };
-  const fields = diffWithOwnIndex(rootDir, ["--name-status", "--find-renames", "-z", diffBaseRef])
-    .split("\0")
-    .values();
+  const args = ["diff", "--name-status", "--find-renames", "-z", diffBaseRef];
+  const fields = gitOutput(rootDir, args, env).split("\0").values();
   const changedAll = [];
   for (const status of fields) {
     if (status === "") break;

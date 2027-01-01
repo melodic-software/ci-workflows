@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 
-import { gitOutput, listChanges, listRepoEntries } from "./git-files.mjs";
+import { gitOutput, listChanges, listRepoEntries, withOwnIndex } from "./git-files.mjs";
 import { normalizeBaseBranchName, resolveDiffBaseRef, resolveGitBaseRef } from "./git-refs.mjs";
 
 export * from "./base-content.mjs";
@@ -93,23 +93,28 @@ export function hydrateRepoSnapshot(rootDir, serialized) {
   return buildRepoSnapshot(rootDir, { ...serialized, renames: new Map(serialized.renames) });
 }
 
-export function createRepoSnapshot(rootDir, rawBaseRef, { skippedFolders = [] } = {}) {
+export function createRepoSnapshot(
+  rootDir,
+  rawBaseRef,
+  { skippedFolders = [], newFilesList } = {},
+) {
   assertNotBareRepository(rootDir);
   const resolvedBaseRef = resolveGitBaseRef(rootDir, rawBaseRef);
   const diffBaseRef = resolveDiffBaseRef(rootDir, resolvedBaseRef);
-  const entries = listRepoEntries(rootDir);
+  const { entries, changes } = withOwnIndex(rootDir, newFilesList, (env) => ({
+    entries: listRepoEntries(rootDir, env),
+    changes: listChanges(rootDir, diffBaseRef, env),
+  }));
   const isSkipped = skipFolders(skippedFolders);
   const repoFiles = entries.repoFiles.filter((p) => !isSkipped(p));
   const symlinkFiles = entries.symlinkFiles.filter((p) => !isSkipped(p));
-  const { changedAll, renames } = listChanges(rootDir, diffBaseRef);
   return buildRepoSnapshot(rootDir, {
     baseRef: normalizeBaseBranchName(rawBaseRef),
     resolvedBaseRef,
     diffBaseRef,
     repoFiles,
     symlinkFiles,
-    changedAll,
-    renames,
+    ...changes,
     skippedFolders,
   });
 }
