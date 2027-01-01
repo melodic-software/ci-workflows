@@ -43,7 +43,7 @@ const PASS = "pass";
 const SKIP = "skip";
 const ESCALATE = "escalate";
 const SHA = /^[0-9a-f]{40}$/u;
-export const CARRIED_FORWARD_RE = /^carried-forward:[0-9a-f]{12}$/u;
+const CARRIED_FORWARD_RE = /^carried-forward:[0-9a-f]{12}$/u;
 /** @type {ReadonlySet<Stage["verdict"]>} */
 const RELEASE_VERDICTS = new Set([PASS, ESCALATE]);
 /** @param {Stage["verdict"]} code @param {Stage["verdict"]} security */
@@ -102,11 +102,11 @@ function stageRefusal(name, stage, isDependabot) {
 }
 
 /** @param {Stage | undefined} stage */
-export const skippedAsDocsOnly = (stage) =>
+const skippedAsDocsOnly = (stage) =>
   stage?.verdict === SKIP && !stage.provenance && stage.skip_reason === DOCS_ONLY_LOW_RISK_REASON;
 
 const DIGEST = /^[0-9a-f]{64}$/u;
-export const REVIEW_ID = /^([1-9]\d*)\.([1-9]\d*)\.[0-9a-f]{64}$/u;
+const REVIEW_ID = /^([1-9]\d*)\.([1-9]\d*)\.[0-9a-f]{64}$/u;
 
 /** @param {ReviewFile} state */
 export function reviewId(state) {
@@ -125,7 +125,7 @@ export function reviewId(state) {
  * @param {Stage["findings_count"]} count
  * @param {boolean} [docsOnly]
  */
-export function validReleasedVerdict(verdict, provenance, count, docsOnly = false) {
+function validReleasedVerdict(verdict, provenance, count, docsOnly = false) {
   if (docsOnly) return verdict === SKIP && !provenance && count === 0;
   if (CARRIED_FORWARD_RE.test(String(provenance))) return verdict === PASS && count === 0;
   return (
