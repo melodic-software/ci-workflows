@@ -144,6 +144,7 @@ test("a sandboxed Claude run hides the model credential from shell commands and 
     assert.equal(prepared.env.MODEL_LOGIN, "s", "Claude Code itself needs the credential");
     const denied = readArg("--settings").sandbox.credentials.envVars;
     const { env } = readArg("--mcp-config").mcpServers.github;
+    assert.equal(env.npm_config_yes, "true");
     for (const name of ["MODEL_LOGIN", "AUX_SECRET", ...STRIPPED_PROVIDER_ENV_KEYS]) {
       assert.ok(
         denied.some((entry: unknown) => isDeepStrictEqual(entry, { name, mode: "deny" })),
