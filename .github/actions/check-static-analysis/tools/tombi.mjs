@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 import { FORMAT_CODE, parseTombiGithubFindings } from "#automation-core/checks";
@@ -10,6 +9,7 @@ import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
 import { runScanner } from "./npm-provisioner.mjs";
 import { resolveUvTool } from "./pinned-tool.mjs";
 import { findInStandards } from "./standards-config.mjs";
+import { withTemporaryFolder } from "./temporary-folders.mjs";
 
 const PINNED_TOMBI_VERSION = "1.12.6";
 export const TOMBI = { binary: "tombi", version: PINNED_TOMBI_VERSION };
@@ -44,8 +44,7 @@ export function withTombiLintEnv(standardsDir, env, run) {
   const configFile = findInStandards(standardsDir, "components", "tombi", "tombi.toml");
   if (!configFile) return run(env);
   const schemasDir = findInStandards(standardsDir, "components", "tombi", "schemas");
-  const configHome = fs.mkdtempSync(path.join(os.tmpdir(), "sa-tombi-cfg-"));
-  try {
+  return withTemporaryFolder("tombi", (configHome) => {
     const tombiDir = path.join(configHome, "tombi");
     fs.mkdirSync(tombiDir, { recursive: true });
     fs.copyFileSync(configFile, path.join(tombiDir, "config.toml"));
@@ -53,9 +52,7 @@ export function withTombiLintEnv(standardsDir, env, run) {
       fs.cpSync(schemasDir, path.join(tombiDir, "schemas"), { recursive: true });
     }
     return run({ ...env, XDG_CONFIG_HOME: configHome, APPDATA: configHome });
-  } finally {
-    fs.rmSync(configHome, { recursive: true, force: true });
-  }
+  });
 }
 
 function runTombi(cwd, targets, standardsDir, env) {

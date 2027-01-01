@@ -1,8 +1,8 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 import { findConfigFolder, readOwnConfig } from "./knip-package-roots.mjs";
+import { withTemporaryFolder } from "./temporary-folders.mjs";
 
 const ANY_SOURCE_FILE = "**";
 const ALTERNATIVES = /\{([^{}]*,[^{}]*)\}/u;
@@ -116,13 +116,10 @@ export function withInheritedConfig(rootDir, folder, run) {
       `${folder} has no knip configuration of its own, and ${codeFile} above it is code, whose path patterns cannot be applied to ${folder}. Fix: delete ${codeFile} and write its settings to knip.json in the same folder. Not a fix: turning knip off`,
     );
   }
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-knip-"));
-  try {
+  return withTemporaryFolder("knip", (tmpDir) => {
     const file = path.join(tmpDir, "knip.json");
     const inherited = settingsInside(settings, path.posix.relative(configFolder, folder));
     fs.writeFileSync(file, JSON.stringify(inherited));
     return run(["--config", file]);
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
+  });
 }

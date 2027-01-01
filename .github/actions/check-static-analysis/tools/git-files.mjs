@@ -4,6 +4,8 @@ import path from "node:path";
 
 import { normalizeFindingPath } from "#automation-core/checks";
 
+import { withTemporaryFolder } from "./temporary-folders.mjs";
+
 export const LINK_MODE = "120000";
 const NEVER_COMMITTED = [".git", "node_modules"];
 const MAX_GIT_LISTING_BYTES = 16 * 1024 * 1024;
@@ -64,10 +66,11 @@ export function listRepoFiles(rootDir) {
   return listRepoEntries(rootDir).repoFiles;
 }
 
-export function gitOutput(rootDir, args) {
+export function gitOutput(rootDir, args, env = process.env) {
   const res = spawnSync("git", args, {
     cwd: rootDir,
     encoding: "utf8",
+    env,
     maxBuffer: MAX_GIT_LISTING_BYTES,
   });
   if (res.status !== 0) {
@@ -88,10 +91,21 @@ export function listIgnoredTrackedFiles(rootDir, ignoreFile = ".gitignore") {
     .filter((file) => file !== "");
 }
 
+const INDEX_PATH = ["rev-parse", "--path-format=absolute", "--git-path", "index"];
+
+function diffWithOwnIndex(rootDir, args) {
+  return withTemporaryFolder("index", (folder) => {
+    const index = gitOutput(rootDir, INDEX_PATH).replace(/\n$/u, "");
+    const ownIndex = path.join(folder, "index");
+    if (fs.existsSync(index)) fs.cpSync(index, ownIndex, { preserveTimestamps: true });
+    return gitOutput(rootDir, ["diff", ...args], { ...process.env, GIT_INDEX_FILE: ownIndex });
+  });
+}
+
 export function listChanges(rootDir, diffBaseRef) {
   const renames = new Map();
   if (!diffBaseRef) return { changedAll: null, renames };
-  const fields = gitOutput(rootDir, ["diff", "--name-status", "--find-renames", "-z", diffBaseRef])
+  const fields = diffWithOwnIndex(rootDir, ["--name-status", "--find-renames", "-z", diffBaseRef])
     .split("\0")
     .values();
   const changedAll = [];

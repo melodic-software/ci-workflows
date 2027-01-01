@@ -13,6 +13,7 @@ const execFileAsync = promisify(execFile);
 import gitFixtures from "../../scripts/git-fixtures.cjs";
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 import { makeBiomeStandards } from "./biome-fixture.mjs";
+import { listDifferences, readFolderState } from "./folder-state.mjs";
 import {
   initFixtureRepo,
   runProbe,
@@ -557,6 +558,7 @@ test("biome resolves a new test file's imports from the dependencies of the pack
       if (brokenLink) {
         fs.symlinkSync(path.join(dir, "pkg", "missing"), path.join(dir, "pkg", "node_modules"));
       }
+      const before = readFolderState(dir);
       const result = runStaticAnalysisCheck({
         tool: "biome",
         rootDir: dir,
@@ -571,10 +573,7 @@ test("biome resolves a new test file's imports from the dependencies of the pack
           RUNNER_TEMP: workDir,
         },
       });
-      assert.equal(
-        fs.lstatSync(path.join(dir, "pkg", "node_modules"), { throwIfNoEntry: false }),
-        undefined,
-      );
+      assert.deepEqual(listDifferences(before, readFolderState(dir)), []);
       return result;
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
