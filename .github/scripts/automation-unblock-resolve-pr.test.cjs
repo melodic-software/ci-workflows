@@ -410,7 +410,14 @@ test("resolveUnblockPrNumber returns none when display_title PR number returns H
 const SHA_QUEUE = "7c1f0f2f6f0a4e0a9a7be0c5d1ce6c2f0c9a5b31";
 const SHA_QUEUE_BASE = "0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b";
 
-async function resolveQueueRun({ pull = {}, env = {}, compare } = {}) {
+const QUEUE_RUN_CREATED_AT = "2026-12-31T20:00:00Z";
+
+async function resolveQueueRun({
+  pull = {},
+  env = {},
+  compare,
+  headRunCreatedAt = "2026-12-31T19:00:00Z",
+} = {}) {
   const { resolveUnblockPrNumber } = await loadOps();
   const core = { ...makeCore(), infos: [], warnings: [] };
   core.info = (message) => core.infos.push(message);
@@ -432,6 +439,12 @@ async function resolveQueueRun({ pull = {}, env = {}, compare } = {}) {
         }),
         list: async () => ({ data: [] }),
       },
+      actions: {
+        listWorkflowRunsForRepo: async ({ head_sha: headSha, created }) => {
+          const isListed = headSha === SHA_PR && `<${headRunCreatedAt}` < created;
+          return { data: { total_count: isListed ? 1 : 0 } };
+        },
+      },
       repos: {
         compareCommitsWithBasehead: async ({ basehead }) => {
           compared.push(basehead);
@@ -449,6 +462,7 @@ async function resolveQueueRun({ pull = {}, env = {}, compare } = {}) {
       WORKFLOW_RUN_EVENT: "merge_group",
       WORKFLOW_RUN_PATH: ".github/workflows/pr-require-checks.yml",
       WORKFLOW_RUN_HEAD_BRANCH: `gh-readonly-queue/main/pr-255-${SHA_MAIN}`,
+      WORKFLOW_RUN_CREATED_AT: QUEUE_RUN_CREATED_AT,
       FAILED_HEAD_SHA: SHA_QUEUE,
       ...env,
     }),
@@ -491,6 +505,11 @@ for (const [name, change, notices = []] of [
     { pull: { head: { sha: SHA_PR, repo: { full_name: "attacker/standards" } } } },
   ],
   ["a pull request into another branch", { pull: { base: { ref: "release/1" } } }],
+  [
+    "a pull request with a newer commit than the test merge",
+    { headRunCreatedAt: "2026-12-31T20:05:00Z" },
+    ["Unblock skipped pull request #255 (pushed-after-queue-run)."],
+  ],
   [
     "a run of another repository",
     {

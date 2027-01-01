@@ -154,12 +154,24 @@ async function readNewestBaseCommitInTestMerge({
   }
 }
 
+async function hadRunsBefore({ github, owner, repo, headSha, time }) {
+  const { data } = await github.rest.actions.listWorkflowRunsForRepo({
+    owner,
+    repo,
+    head_sha: headSha,
+    created: `<${time}`,
+    per_page: 1,
+  });
+  return data.total_count > 0;
+}
+
 async function resolveQueuedPr({
   github,
   core,
   owner,
   repo,
   headBranch,
+  queueRunCreatedAt,
   testMergeSha,
   eligibility,
 }) {
@@ -178,6 +190,16 @@ async function resolveQueuedPr({
     source: "merge-queue-branch",
   });
   if (resolved.prNumber === "") return resolved;
+  const isHeadInTestMerge = await hadRunsBefore({
+    github,
+    owner,
+    repo,
+    headSha: pr.head.sha,
+    time: queueRunCreatedAt,
+  });
+  if (!isHeadInTestMerge) {
+    return { ...UNRESOLVED, reason: "pushed-after-queue-run", skippedPrNumber: pr.number };
+  }
   const mergeGroupBaseSha = await readNewestBaseCommitInTestMerge({
     github,
     core,
@@ -231,6 +253,7 @@ function readWorkflowRunMeta(context, env) {
     displayTitle: String(env.WORKFLOW_RUN_DISPLAY_TITLE || workflowRun?.display_title || "").trim(),
     workflowPath: String(env.WORKFLOW_RUN_PATH || workflowRun?.path || "").trim(),
     workflowEvent: String(env.WORKFLOW_RUN_EVENT || workflowRun?.event || "").trim(),
+    createdAt: String(env.WORKFLOW_RUN_CREATED_AT || workflowRun?.created_at || "").trim(),
   };
 }
 
@@ -257,6 +280,7 @@ export async function resolveUnblockPrNumber({ github, context, core, env = proc
       owner,
       repo,
       headBranch: meta.headBranch,
+      queueRunCreatedAt: meta.createdAt,
       testMergeSha: rawFailedHeadSha,
       eligibility,
     });
