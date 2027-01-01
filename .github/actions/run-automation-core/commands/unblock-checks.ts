@@ -74,13 +74,15 @@ export function buildUnblockChecks(
   };
 }
 
-export function buildMergeGroupExtraContext(input: {
+interface MergeGroupTrigger {
   readonly triggerEvent: string;
   readonly failedRunId: string;
   readonly failedHeadSha: string;
   readonly mergeGroupBaseSha: string;
   readonly hasMergeGroupChecks: boolean;
-}): string | undefined {
+}
+
+function describeMergeGroup(input: MergeGroupTrigger): string | undefined {
   const isMergeGroup =
     input.triggerEvent.toLowerCase() === "merge_group" || input.hasMergeGroupChecks;
   if (!isMergeGroup) {
@@ -92,4 +94,18 @@ export function buildMergeGroupExtraContext(input: {
   if (input.mergeGroupBaseSha) details.push(`base=${input.mergeGroupBaseSha.slice(0, 12)}`);
   const meta = details.length > 0 ? ` (${details.join(", ")})` : "";
   return `Triggered from a merge_group failure${meta}. Failing checks tagged source: merge_group come from the merge queue's test merge of this pull request with the newest base branch and any pull requests ahead of it, so the cause can be outside this pull request.`;
+}
+
+export function buildExtraContext({
+  hasUnreadThreads,
+  ...trigger
+}: MergeGroupTrigger & { readonly hasUnreadThreads: boolean }): string {
+  return [
+    describeMergeGroup(trigger),
+    hasUnreadThreads
+      ? "Not all review threads of this pull request could be read. Threads that are missing here can still be open."
+      : undefined,
+  ]
+    .filter((note) => note !== undefined)
+    .join("\n\n");
 }

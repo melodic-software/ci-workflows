@@ -26,7 +26,7 @@ import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { nonBlankString, pickFields, readTrimmedString } from "./payload.ts";
 import { resolveRepairPolicy } from "./review-policy.ts";
 import { readPayload } from "./shared.ts";
-import { buildMergeGroupExtraContext, buildUnblockChecks } from "./unblock-checks.ts";
+import { buildExtraContext, buildUnblockChecks } from "./unblock-checks.ts";
 import { handleRenderUnblockComment } from "./unblock-comment.ts";
 import {
   extractTrustedUnblockCommentBodies,
@@ -269,16 +269,18 @@ function renderUnblockPrompt(
   rawThreads: unknown,
 ): string {
   const threadNotes = Array.isArray(rawThreads) ? rawThreads.map(describeThread) : [];
-  const extraContext = buildMergeGroupExtraContext({
+  const extraContext = buildExtraContext({
     ...unblock.trigger,
     hasMergeGroupChecks: failingChecks.some((check) => check.source === "merge_group"),
+    hasUnreadThreads: unblock.payload.reviewThreadsTruncated === true,
   });
   return buildUnblockPrompt({
     snapshot: unblock.snapshot,
     targetMode,
     failingChecks,
     ...(threadNotes.length > 0 ? { unresolvedThreadNotes: threadNotes } : {}),
-    ...omitUndefined({ extraContext, rejectionComment: unblock.rejectionComment }),
+    extraContext,
+    ...omitUndefined({ rejectionComment: unblock.rejectionComment }),
   }).promptText;
 }
 
