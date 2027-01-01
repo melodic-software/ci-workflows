@@ -31,6 +31,7 @@ const TOKENS = new Map(
 interface Entry {
   readonly body: string;
   readonly html_url: string;
+  readonly user: { readonly type: string };
 }
 
 type Outcome = "answered" | "stored without an answer" | "refused";
@@ -43,12 +44,14 @@ function createGitHub(othersInEachList = 0) {
     const list = Array.from({ length: othersInEachList }, (_, n) => ({
       body: `Another comment ${n}`,
       html_url: "",
+      user: { type: "User" },
     }));
     lists.set(path, list);
     return list;
   };
   const github = {
     outcome: "answered" as Outcome,
+    author: "Bot",
     canList: true,
     showsEntries: true,
     requests: [] as string[],
@@ -66,7 +69,11 @@ function createGitHub(othersInEachList = 0) {
       }
       if (github.outcome === "refused") return new Response("{}", { status: 500 });
       const { body } = JSON.parse(String(init?.body)) as { readonly body: string };
-      const entry = { body, html_url: `https://github.example/${list.length}` };
+      const entry = {
+        body,
+        html_url: `https://github.example/${list.length}`,
+        user: { type: github.author },
+      };
       list.push(entry);
       if (github.outcome === "stored without an answer") throw new Error("connection lost");
       return Response.json(entry, { status: 201 });
@@ -197,6 +204,20 @@ describe("a repeated id", () => {
     };
     assert.equal((await send("reviewer-1", submission)).status, 502);
     assert.deepEqual([...kv.store.keys()], before);
+  });
+
+  it("is stored again when only a person wrote its marker", async () => {
+    const github = createGitHub();
+    const { send } = createService(github);
+    github.author = "User";
+    await send("reviewer-1", { id: "a" });
+    github.author = "Bot";
+    await send("reviewer-1", { id: "a" });
+    await send("reviewer-1", { id: "a" });
+    assert.deepEqual(
+      github.entries().map(({ user }) => user.type),
+      ["User", "Bot"],
+    );
   });
 
   it("is not looked for when the request has none", async () => {
