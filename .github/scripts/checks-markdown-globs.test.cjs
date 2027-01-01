@@ -23,6 +23,7 @@ const repoCodeChecksWorkflow = parseWorkflow(
 );
 const singleChecksWorkflow = parseWorkflow(readRepo(".github/workflows/_run-checks-single.yml"));
 const markdownAction = parseWorkflow(readRepo(".github/actions/markdownlint/action.yml"));
+const lycheeAction = parseWorkflow(readRepo(".github/actions/lychee-offline/action.yml"));
 const markdownRunner = readRepo(".github/actions/markdownlint/run.sh");
 const stepById = (steps, id) => flattenSteps(steps).find((step) => step.id === id);
 const markdownStep = stepById(
@@ -31,7 +32,8 @@ const markdownStep = stepById(
 );
 const optionsJsonInput = checks.on.workflow_call.inputs["options-json"];
 
-const BASE_GLOB = "**/*.md";
+const BASE_GLOBS = ["**/*.md", "**/*.markdown"];
+const BASE_GLOB = BASE_GLOBS.join(" ");
 const DOTFILES_EXTRA = [
   "dot_claude/CLAUDE.md.tmpl",
   "dot_codex/AGENTS.md.tmpl",
@@ -766,6 +768,7 @@ async function loadResolveOptions() {
 
 test("the markdown step forwards resolved globs and repeats the composite default", () => {
   assert.equal(markdownAction.inputs.globs.default, BASE_GLOB);
+  assert.equal(lycheeAction.inputs.globs.default, BASE_GLOB);
   assert.equal(markdownStep.with.globs, `\${{ steps.opts.outputs.markdown-globs }}`);
 });
 
@@ -776,7 +779,7 @@ test("an empty extra value resolves to the composite default only", async () => 
     optionsJson: JSON.stringify({ "markdown-extra-globs": "" }),
   })["markdown-globs"];
   assert.equal(forwarded, BASE_GLOB);
-  assert.deepEqual(wordSplit(forwarded), [BASE_GLOB]);
+  assert.deepEqual(wordSplit(forwarded), BASE_GLOBS);
 });
 
 test("dotfiles template paths are appended after the composite default", async () => {
@@ -786,7 +789,7 @@ test("dotfiles template paths are appended after the composite default", async (
     optionsJson: JSON.stringify({ "markdown-extra-globs": DOTFILES_EXTRA }),
   })["markdown-globs"];
   assert.equal(forwarded, `${BASE_GLOB} ${DOTFILES_EXTRA}`);
-  assert.deepEqual(wordSplit(forwarded), [BASE_GLOB, ...DOTFILES_EXTRA.split(" ")]);
+  assert.deepEqual(wordSplit(forwarded), [...BASE_GLOBS, ...DOTFILES_EXTRA.split(" ")]);
 });
 
 test("the policies run in a private repository, or one with a runner policy file, without the workflow audit", () => {

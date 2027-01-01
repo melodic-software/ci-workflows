@@ -122,6 +122,22 @@ jobs:
         uses: $/.github/actions/dotnet-format
         with:
           project: fixtures/dotnet/good/good.csproj
+      - name: Run the .NET format check on a fixture with a whitespace mistake
+        if: ${{ !contains(inputs.skipped, ',dotnet,') }}
+        id: bad-whitespace
+        continue-on-error: true
+        uses: $/.github/actions/dotnet-format
+        with:
+          project: fixtures/dotnet/bad/bad.csproj
+      - name: Prove the whitespace mistake failed the .NET format check
+        if: ${{ !contains(inputs.skipped, ',dotnet,') }}
+        env:
+          OUTCOME: ${{ steps.bad-whitespace.outcome }}
+          JUDGED: ${{ steps.bad-whitespace.outputs.judged }}
+        run: |
+          [[ "$OUTCOME" == failure && "$JUDGED" == true ]] && exit 0
+          echo "::error::The fixture with a whitespace mistake did not fail the .NET format check (outcome: $OUTCOME, judged: $JUDGED)."
+          exit 1
       - parallel:
           - name: Type-check Python
             if: ${{ !contains(inputs.skipped, ',python,') }}

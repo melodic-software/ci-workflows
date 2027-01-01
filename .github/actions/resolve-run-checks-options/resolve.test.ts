@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 
+import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 import { CHECK_TOGGLES } from "./check-defaults.ts";
 import { CHECK_DEFAULTS_FIXTURE } from "./check-defaults-fixture.ts";
 import {
@@ -58,7 +59,7 @@ test("defaults enable standard checks, keep opt-in checks disabled, and emit sta
     assert.equal(out.typos, "true");
     assert.equal(out.gitleaks, "true");
     assert.equal(out.markdown, "true");
-    assert.equal(out["markdown-globs"], "**/*.md");
+    assert.equal(out["markdown-globs"], "**/*.md **/*.markdown");
     assert.equal(out["markdown-extra-globs"], "");
     assert.equal(out["shell-globs"], "");
     assert.equal(out["zizmor-paths"], ".");
@@ -242,7 +243,7 @@ test("precedence enforces options-json > automation.json > default and resolves 
         "a checks.tools list names what agents install and switches no check on",
       );
       assert.equal(fromAuto["comment-lint"], "false");
-      assert.equal(fromAuto["markdown-globs"], "**/*.md docs/extra.md.tmpl");
+      assert.equal(fromAuto["markdown-globs"], "**/*.md **/*.markdown docs/extra.md.tmpl");
       assert.equal(fromAuto["shell-globs"], "dot_bashrc\ndot_profile");
       assert.deepEqual(JSON.parse(fromAuto["shellcheck-options-json"] ?? "{}"), {
         "extra-globs": "dot_bashrc\ndot_profile",
@@ -504,27 +505,51 @@ test("optional repo-code checks auto-detect from repo files and honor automation
   });
 });
 
-test("a tracked PowerShell script switches psscriptanalyzer on, and automation.json can switch it off", () => {
-  const psscriptanalyzerFor = (
-    files: Readonly<Record<string, string>>,
-    untracked: Readonly<Record<string, string>> = {},
-  ): string | undefined => {
-    let enabled: string | undefined;
-    withTempRepo({ ...files, ...untracked }, (dir) => {
-      const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "ignore" });
-      git("init", "--quiet");
-      git("add", "--", ...Object.keys(files));
-      enabled = resolveRunChecksOptions({ rootDir: dir }).psscriptanalyzer;
-    });
-    return enabled;
-  };
+function checkSwitchFor(
+  check: string,
+  files: Readonly<Record<string, string>>,
+  untracked: Readonly<Record<string, string>> = {},
+): string | undefined {
+  let enabled: string | undefined;
+  withTempRepo({ ...files, ...untracked }, (dir) => {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "ignore" });
+    git("init", "--quiet");
+    git("add", "--", ...Object.keys(files));
+    enabled = resolveRunChecksOptions({ rootDir: dir })[check];
+  });
+  return enabled;
+}
+
+test("a tracked PowerShell file switches psscriptanalyzer on, and automation.json can switch it off", () => {
   const optOut = JSON.stringify({ checks: { runChecks: { psscriptanalyzer: false } } });
-  for (const script of ["a/b/c/d/bin/Deploy.ps1", "Tools.psm1", "UPPER.PS1"]) {
-    assert.equal(psscriptanalyzerFor({ [script]: "" }), "true", script);
-    assert.equal(psscriptanalyzerFor({ [script]: "", "automation.json": optOut }), "false", script);
+  for (const file of ["a/b/c/d/bin/Deploy.ps1", "Tools.psm1", "UPPER.PS1", "lib/Tools.psd1"]) {
+    assert.equal(checkSwitchFor("psscriptanalyzer", { [file]: "" }), "true", file);
+    assert.equal(
+      checkSwitchFor("psscriptanalyzer", { [file]: "", "automation.json": optOut }),
+      "false",
+      file,
+    );
   }
-  assert.equal(psscriptanalyzerFor({ "PSScriptAnalyzerSettings.psd1": "@{}" }), "false");
-  assert.equal(psscriptanalyzerFor({ "README.md": "" }, { "Generated.ps1": "" }), "false");
+  for (const [files, untracked] of [
+    [{ "PSScriptAnalyzerSettings.psd1": "@{}" }, {}],
+    [{ "README.md": "" }, { "Generated.ps1": "" }],
+  ] as const) {
+    assert.equal(checkSwitchFor("psscriptanalyzer", files, untracked), "false");
+  }
+});
+
+test("a tracked shell file switches shfmt on at any depth and without an extension", () => {
+  process.env.RUNNER_TEMP ??= makeTemporaryDirectory("resolve-runner-temp-");
+  delete process.env.STANDARDS_DIR;
+  for (const [files, untracked, expected] of [
+    [{ "a/b/c/d/e/run.sh": "" }, {}, "true"],
+    [{ "a/b/c/d/e/run.bash": "" }, {}, "true"],
+    [{ LICENSE: "MIT\n", "bin/tool": "#!/usr/bin/env bash\n" }, {}, "true"],
+    [{ LICENSE: "MIT\n", "bin/tool": "#!/usr/bin/env node\n" }, {}, "false"],
+    [{ "README.md": "" }, { "generated.sh": "", generated: "#!/bin/sh\n" }, "false"],
+  ] as const) {
+    assert.equal(checkSwitchFor("shfmt", files, untracked), expected, JSON.stringify(files));
+  }
 });
 
 for (const eventName of ["schedule", "workflow_dispatch"]) {
