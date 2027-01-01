@@ -46,10 +46,9 @@ function describeProblem({ stage, category, summary }) {
 
 function recurringBody(problem, { runs, windowDays, runsUrl }) {
   return [
-    "## Summary",
     `Agents in ${runs.length} runs within ${windowDays} days reported a problem with ${asCode(problem.subject)} in their task or environment.`,
     describeProblem(problem),
-    "## Evidence",
+    "Runs that reported it:",
     runs.map((run) => `- ${runsUrl}/${run}`).join("\n"),
   ].join("\n\n");
 }
@@ -65,6 +64,7 @@ async function openIssue({ github, context, core, problem, body, closes }) {
       ISSUE_KEY: `Fix the harness problem with ${problem.subject}`,
       ISSUE_MARKER: nameFor(problem.fingerprint),
       FAILED: "true",
+      ISSUE_GOAL: `No agent run has the problem with ${asCode(problem.subject)} any more, so that it no longer stops or slows their work.`,
       BODY: body,
     },
   });

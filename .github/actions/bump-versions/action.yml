@@ -72,6 +72,11 @@ runs:
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ inputs.python-version }}
+    - name: Set up uv for the commands of afterBump
+      if: ${{ inputs.command == 'prepare' }}
+      uses: $/.github/actions/setup-uv
+      with:
+        python-version: ${{ inputs.python-version }}
     - name: Install yq and osslsigncode
       if: ${{ inputs.command == 'prepare' }}
       shell: bash

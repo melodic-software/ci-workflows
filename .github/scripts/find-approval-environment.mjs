@@ -4,7 +4,7 @@ import { PR_LABELS } from "#automation-core/work-tracking";
 
 import { findLabel } from "./automation-pr-review-label-state.mjs";
 
-const { context: REVIEW_STATUS } = JSON.parse(
+export const { context: REVIEW_STATUS } = JSON.parse(
   readFileSync(new URL("../actions/resolve-review-status/policy.json", import.meta.url), "utf8"),
 );
 

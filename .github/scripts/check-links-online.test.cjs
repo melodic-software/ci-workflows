@@ -64,6 +64,7 @@ async function runGate({ eventName, properties, optInProperty = "link-check-onli
 
 test("the workflow is reusable only, read-only, and declares no secrets", () => {
   assert.deepEqual(Object.keys(workflow.on), ["workflow_call"]);
+  assert.equal(workflow.on.workflow_call.inputs.globs.default, "'**/*.md' '**/*.markdown'");
   assert.equal(workflow.on.workflow_call.secrets, undefined);
   assert.deepEqual(workflow.permissions, {});
   assert.deepEqual(job.permissions, { contents: "read" });

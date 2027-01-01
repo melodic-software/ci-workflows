@@ -105,7 +105,7 @@ jobs:
       - name: Collect workflow run and merged PR metrics
         id: collect
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           LOOKBACK_DAYS: ${{ inputs.lookback-days }}
           HAS_READ_TOKEN: ${{ steps.mint.outputs.token != '' }}
@@ -115,7 +115,7 @@ jobs:
           SUMMARY_OUTPUT_FILE: ${{ runner.temp }}/telemetry-summary.v1.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: telemetry:collect-runs
+          operation: telemetry:collect-runs
 
       - name: Analyze telemetry and build summary report
         id: analyze

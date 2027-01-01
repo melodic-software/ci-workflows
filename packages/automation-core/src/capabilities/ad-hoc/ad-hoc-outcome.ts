@@ -1,11 +1,16 @@
 import { type AdHocCapability, type AdHocMode, isAdHocPrMode } from "./ad-hoc-context.ts";
+import { type AdHocGaps, type AgentStop, findGaps, NO_GAPS } from "./ad-hoc-gaps.ts";
+import {
+  type AdHocStructuredOutput,
+  allChecksPassed,
+  type BenchmarkGateEvaluation,
+} from "./ad-hoc-output.ts";
 import { findExcludedPatchPaths, inspectPatchPaths } from "./ad-hoc-patch.ts";
-import type { AdHocStructuredOutput, BenchmarkGateEvaluation } from "./ad-hoc-report.ts";
 
 export type AdHocPushStatus =
   "not-applicable" | "pushed" | "not-pushed" | "failed" | "skipped" | "pr-mint-skipped";
 
-export interface EvaluateAdHocResultInput {
+export interface EvaluateAdHocResultInput extends AgentStop {
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
   readonly hold?: boolean | undefined;
@@ -13,19 +18,39 @@ export interface EvaluateAdHocResultInput {
   readonly hasNonEmptyPatch: boolean;
   readonly patchText?: string | undefined;
   readonly excludePaths?: readonly string[] | undefined;
-  readonly agentOutcome: string;
-  readonly openPrLimitReached?: boolean | undefined;
   readonly pushStatus?: AdHocPushStatus | undefined;
+  readonly rejectedReason?: string | undefined;
 }
 
+export const AD_HOC_RESULT_SCHEMA_VERSION = 2;
+
 export type AdHocOutcome =
-  "changes-proposed" | "clean" | "findings-reported" | "skipped" | "failed";
+  | "changes-proposed"
+  | "changes-unverified"
+  | "changes-unfinished"
+  | "clean"
+  | "findings-reported"
+  | "skipped"
+  | "refused"
+  | "failed";
+
+export function isFailedAdHocRun(result: {
+  readonly outcome: string;
+  readonly publishBlockedReason: string;
+}): boolean {
+  return (
+    result.outcome === "failed" ||
+    result.outcome === "changes-unfinished" ||
+    result.publishBlockedReason !== ""
+  );
+}
 
 interface AdHocPublication {
   readonly outcome: AdHocOutcome;
   readonly shouldPublishPr: boolean;
   readonly publishBlockedReason: string;
   readonly publishNextStep: string;
+  readonly gaps: AdHocGaps;
 }
 
 const READ_LOGS = "Read the log of the job that failed, then start the run again.";
@@ -37,41 +62,56 @@ function blocked(
   publishBlockedReason: string,
   publishNextStep: string,
 ): AdHocPublication {
-  return { outcome, shouldPublishPr: false, publishBlockedReason, publishNextStep };
+  return { outcome, shouldPublishPr: false, publishBlockedReason, publishNextStep, gaps: NO_GAPS };
 }
 
 function unpublished(outcome: AdHocOutcome): AdHocPublication {
   return blocked(outcome, "", "");
 }
 
-function resolveDraftPublishOutcome(
-  input: EvaluateAdHocResultInput,
-  output: AdHocStructuredOutput,
-  benchmarkGate: BenchmarkGateEvaluation,
-): AdHocPublication {
-  if (input.openPrLimitReached) {
+function published(gaps: AdHocGaps): AdHocPublication {
+  const unproven = gaps.unproven.length > 0 ? "changes-unverified" : "changes-proposed";
+  return {
+    outcome: gaps.unfinished.length > 0 ? "changes-unfinished" : unproven,
+    shouldPublishPr: true,
+    publishBlockedReason: "",
+    publishNextStep: "",
+    gaps,
+  };
+}
+
+function findStop(
+  { agentOutcome, failureClass }: AgentStop,
+  output: AdHocStructuredOutput | null,
+): AdHocPublication | undefined {
+  if (agentOutcome === "success" && output) return undefined;
+  const failure = failureClass ? ` (${failureClass})` : "";
+  const reason =
+    agentOutcome === "success"
+      ? "invalid or missing structured output"
+      : `agent stage outcome was ${agentOutcome || "unknown"}${failure}`;
+  return blocked("failed", reason, READ_LOGS);
+}
+
+function resolveWithoutPatch(output: AdHocStructuredOutput): AdHocPublication {
+  if (output.status === "clean") return unpublished("clean");
+  if (output.status === "changes-proposed") {
     return blocked(
-      "skipped",
-      "open PR cap reached for capability",
-      "Merge or close an open pull request of this capability, then start the run again.",
-    );
-  }
-  if (!input.hasNonEmptyPatch) {
-    return blocked(
-      "clean",
-      "exported patch is empty",
+      "failed",
+      "the agent reported a change, but the exported patch is empty",
       "Read the report of the run, then start the run again.",
     );
   }
-  if (!output.verification_command || !output.verification_passed) {
-    return blocked(
-      "failed",
-      "a verification_command and verification_passed=true are required",
-      APPLY_BY_HAND,
-    );
-  }
-  if (!benchmarkGate.passed) {
-    return blocked("clean", benchmarkGate.reason, APPLY_BY_HAND);
+  return blocked(
+    output.status,
+    `the agent reported ${output.status} and proposed no change`,
+    "Read the report of the run, then decide what to change.",
+  );
+}
+
+function findPolicyStop(input: EvaluateAdHocResultInput): AdHocPublication | undefined {
+  if (input.agentOutcome !== "success" && input.failureClass === "policy-denied") {
+    return blocked("failed", "the agent broke a rule of its sandbox (policy-denied)", READ_LOGS);
   }
   const excludePaths = input.excludePaths ?? [];
   if (excludePaths.length > 0 && inspectPatchPaths(input.patchText ?? "").unparsedBlocks > 0) {
@@ -89,29 +129,60 @@ function resolveDraftPublishOutcome(
       "Start the run again with instructions that avoid these paths, or change exclude_paths.",
     );
   }
-  if (input.pushStatus === "failed") {
+  return undefined;
+}
+
+function findPushStop(pushStatus: AdHocPushStatus | undefined): AdHocPublication | undefined {
+  if (pushStatus === "failed") {
     return blocked("failed", "branch push job failed or patch was rejected", READ_LOGS);
   }
-  if (input.pushStatus === "pr-mint-skipped") {
+  if (pushStatus === "pr-mint-skipped") {
     return blocked(
       "skipped",
-      "verified branch was pushed, but draft PR token mint was skipped or unavailable",
+      "the branch was pushed, but the pull request token was skipped or unavailable",
       "Open the pull request from the pushed branch.",
     );
   }
-  if (input.pushStatus === "not-pushed" || input.pushStatus === "skipped") {
+  if (pushStatus === "not-pushed" || pushStatus === "skipped") {
     return blocked(
       "skipped",
-      "verified branch was not pushed (broker disabled or kill switch active)",
+      "the branch was not pushed (broker disabled or kill switch active)",
       "Turn the lane token broker on, then start the run again.",
     );
   }
-  return {
-    outcome: "changes-proposed",
-    shouldPublishPr: true,
-    publishBlockedReason: "",
-    publishNextStep: "",
-  };
+  return undefined;
+}
+
+function findReadinessStop(
+  output: AdHocStructuredOutput,
+  benchmarkGate: BenchmarkGateEvaluation,
+): AdHocPublication | undefined {
+  if (output.status !== "changes-proposed") {
+    return blocked(
+      "failed",
+      `the agent reported ${output.status} but exported a change`,
+      APPLY_BY_HAND,
+    );
+  }
+  if (output.remaining_work.length > 0) {
+    return blocked("failed", "the agent reported work that is left to do", APPLY_BY_HAND);
+  }
+  if (!allChecksPassed(output)) {
+    return blocked(
+      "failed",
+      "mode pr needs at least one check, and every check must pass",
+      `${APPLY_BY_HAND} Mode draft-pr publishes a change whose checks did not pass.`,
+    );
+  }
+  return benchmarkGate.passed ? undefined : blocked("failed", benchmarkGate.reason, APPLY_BY_HAND);
+}
+
+function resolveReportOutcome(mode: AdHocMode, output: AdHocStructuredOutput): AdHocOutcome {
+  const isUnverifiedClean =
+    mode === "verify" && output.status === "clean" && !allChecksPassed(output);
+  return output.status === "changes-proposed" || isUnverifiedClean
+    ? "findings-reported"
+    : output.status;
 }
 
 export function resolveOutcomeAndPublish(
@@ -119,33 +190,26 @@ export function resolveOutcomeAndPublish(
   output: AdHocStructuredOutput | null,
   benchmarkGate: BenchmarkGateEvaluation,
 ): AdHocPublication {
-  if (input.agentOutcome !== "success" || !output) {
-    const reason =
-      input.agentOutcome === "success"
-        ? "invalid or missing structured output"
-        : `agent stage outcome was ${input.agentOutcome || "unknown"}`;
-    return blocked("failed", reason, READ_LOGS);
-  }
-  if (!isAdHocPrMode(input.mode)) {
-    const unverifiedClean =
-      input.mode === "verify" &&
-      output.status === "clean" &&
-      (!output.verification_passed || output.verification_command.trim() === "");
-    const outcome =
-      output.status === "changes-proposed" || unverifiedClean ? "findings-reported" : output.status;
-    return unpublished(outcome);
-  }
-  if (output.status === "clean") {
-    return input.hasNonEmptyPatch
-      ? blocked("clean", "the agent reported clean but exported a change", APPLY_BY_HAND)
-      : unpublished("clean");
-  }
-  if (output.status !== "changes-proposed") {
+  if (input.rejectedReason) {
     return blocked(
-      output.status,
-      `the agent reported ${output.status} and proposed no change`,
-      "Read the report of the run, then decide what to change.",
+      "failed",
+      `Nothing was pushed: ${input.rejectedReason}`,
+      "Start the run again with instructions that avoid the finding.",
     );
   }
-  return resolveDraftPublishOutcome(input, output, benchmarkGate);
+  const keepsUnprovenChange = input.mode === "draft-pr" && input.hasNonEmptyPatch;
+  const stop = findStop(input, output);
+  if (stop && !keepsUnprovenChange) return stop;
+  if (output && !isAdHocPrMode(input.mode)) {
+    return unpublished(resolveReportOutcome(input.mode, output));
+  }
+  if (output && !input.hasNonEmptyPatch) return resolveWithoutPatch(output);
+  const notReady =
+    output && input.mode === "pr" ? findReadinessStop(output, benchmarkGate) : undefined;
+  return (
+    notReady ??
+    findPolicyStop(input) ??
+    findPushStop(input.pushStatus) ??
+    published(findGaps(input, output, benchmarkGate))
+  );
 }

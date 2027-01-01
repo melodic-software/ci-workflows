@@ -6,12 +6,15 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import actionsExpression from "../../scripts/actions-expression.cjs";
 import gitFixtures from "../../scripts/git-fixtures.cjs";
 import tempDirs from "../../scripts/temporary-directories.cjs";
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
 import { findContentRejection } from "./content-scan.mjs";
 import { createVerifiedCommit, formatCommitSummary } from "./run.mjs";
+import { prepareStagedChanges } from "./staging.mjs";
 
+const { evaluate } = actionsExpression;
 const { makeTemporaryDirectory } = tempDirs;
 const actionPath = (relative) => fileURLToPath(new URL(relative, import.meta.url));
 
@@ -704,7 +707,7 @@ test("a clean patch is rejected when the scanner or its rules are missing", () =
     [{ PATH: binWithoutGitleaks }, /gitleaks does not run/u],
     [{ STANDARDS_DIR: "" }, /standards rules .* are missing/u],
     [{ STANDARDS_DIR: toolsDir }, /standards rules .* are missing/u],
-    [{ STANDARDS_DIR: incompleteRules }, /config missing/u],
+    [{ STANDARDS_DIR: incompleteRules }, /gitleaks-content\.toml is missing/u],
   ]) {
     const { outputs, pendingChanges } = publishStagedFiles(cleanFiles, overrides);
     assert.match(outputs, /^pushed=false$/mu);
@@ -714,24 +717,76 @@ test("a clean patch is rejected when the scanner or its rules are missing", () =
   }
 });
 
-for (const [file, jobId] of [
-  ["implement-work-item.yml", "push-work"],
-  ["simplify-code.yml", "push-simplification"],
-  ["tidy-code.yml", "push-tidying"],
-]) {
-  test(`${file} reports a rejected patch and fails its push job`, () => {
-    const { jobs } = workflowYaml.parseWorkflow(
-      fs.readFileSync(actionPath(`../../workflows/${file}`), "utf8"),
+test("a file too large for the push is rejected with its name, although the scan reads its added lines", () => {
+  const line = `${"x".repeat(99)}\n`;
+  const { dir } = createGitRepo({ "data.txt": line.repeat(170_000) });
+  fs.appendFileSync(path.join(dir, "data.txt"), "one more line\n");
+  execFileSync("git", ["add", "data.txt"], { cwd: dir });
+  const staged = prepareStagedChanges({ cwd: dir, standardsDir });
+  assert.equal(staged.ready, false);
+  assert.match(
+    staged.rejectedReason,
+    /^data\.txt is over \d+ bytes, so it cannot be pushed\. Fix: /u,
+  );
+  assert.equal(execFileSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" }), "");
+});
+
+const PUSH_JOBS = [
+  ["implement-work-item.yml", "push-work", "implement-issue"],
+  ["simplify-code.yml", "push-simplification", "simplify-code"],
+  ["tidy-code.yml", "push-tidying", "tidy-code"],
+  ["unblock-pull-request.yml", "push-unblock", "unblock-pr"],
+];
+
+const readJobs = (file) =>
+  workflowYaml.parseWorkflow(fs.readFileSync(actionPath(`../../workflows/${file}`), "utf8")).jobs;
+
+function assertStops(step, reason) {
+  assert.equal(step.if, `\${{ ${reason} != '' }}`);
+  assert.equal(step.env.REJECTED_REASON, `\${{ ${reason} }}`);
+  const run = spawnSync("bash", ["-c", step.run], {
+    encoding: "utf8",
+    env: { ...process.env, REJECTED_REASON: "a.txt:1: rule" },
+  });
+  assert.equal(run.status, 1);
+  assert.match(run.stdout, /^::error::Nothing was pushed: a\.txt:1: rule$/mu);
+}
+
+function readPushContexts(job, agentJob, reason) {
+  const open = { outputs: { "can-publish": "true", "selected-issue": "7", mode: "draft-pr" } };
+  const selectors = Object.fromEntries(job.needs.map((name) => [name, open]));
+  const outputs = { "patch-artifact": "", "patch-rejected-reason": reason };
+  return { needs: { ...selectors, [agentJob]: { outputs } } };
+}
+
+test("ad-hoc-agent.yml starts no push for a change that the export refused, and stops when the push refuses it", () => {
+  const job = readJobs("ad-hoc-agent.yml")["push-ad-hoc-draft"];
+  const contexts = readPushContexts(job, "run-ad-hoc-agent", "a.txt:1: rule");
+  assert.equal(evaluate(job.if, contexts), false);
+  const pushAt = job.steps.findIndex(({ id }) => id === "push");
+  assertStops(job.steps[pushAt + 1], "steps.push.outputs.rejected-reason");
+});
+
+for (const [file, jobId, agentJob] of PUSH_JOBS) {
+  test(`${file} gives the same message and pushes nothing when the export or the push refuses the change`, () => {
+    const job = readJobs(file)[jobId];
+    const exportReason = `needs.${agentJob}.outputs.patch-rejected-reason`;
+    const stopAt = job.steps.findIndex(
+      ({ name }) => name === "Stop when the change was not stored",
     );
-    const { steps } = jobs[jobId];
-    const stop = steps[steps.findIndex(({ id }) => id === "push") + 1];
-    assert.equal(stop.if, `\${{ steps.push.outputs.rejected-reason != '' }}`);
-    assert.equal(stop.env.REJECTED_REASON, `\${{ steps.push.outputs.rejected-reason }}`);
-    const run = spawnSync("bash", ["-c", stop.run], {
-      encoding: "utf8",
-      env: { ...process.env, REJECTED_REASON: "a.txt:1: rule" },
-    });
-    assert.equal(run.status, 1);
-    assert.match(run.stdout, /^::error::.*a\.txt:1: rule$/mu);
+    const mintAt = job.steps.findIndex(({ id }) => id === "mint");
+    const pushAt = job.steps.findIndex(({ id }) => id === "push");
+    assert.ok(stopAt !== -1 && stopAt < mintAt && mintAt < pushAt);
+    assertStops(job.steps[stopAt], exportReason);
+    for (const at of [mintAt, pushAt]) {
+      assert.doesNotMatch(job.steps[at].if ?? "", /always\(\)|cancelled\(\)|failure\(\)/u);
+    }
+    if (file !== "unblock-pull-request.yml") {
+      assertStops(job.steps[pushAt + 1], "steps.push.outputs.rejected-reason");
+    }
+
+    const refused = readPushContexts(job, agentJob, "a.txt:1: rule");
+    assert.equal(evaluate(job.if, refused), true, job.if);
+    assert.equal(evaluate(job.if, readPushContexts(job, agentJob, "")), false, job.if);
   });
 }

@@ -23,6 +23,10 @@ on:
         description: Flat semicolon-delimited stage flags (`primary=<bool>;metered=<bool>;partitions=<n>;provider=<id>`).
         type: string
         default: "primary=true;metered=false;partitions=1"
+      retry-outcome:
+        description: Outcome of a primary unit that gets a fallback although its job ended green, `failure` or `none`. With `failure`, the patch, `patch-kind`, `failure-class` and `structured-output-artifact` come from the unit whose patch is used, or from the last unit that ran when there is no patch.
+        type: string
+        default: none
       install-packages:
         description: Install locked repository packages even when `export-patch` is false (for example `verify` mode).
         type: boolean
@@ -58,16 +62,31 @@ on:
         value: ${{ jobs.run-fallback.outputs.outcome || jobs.run-primary.outputs.outcome }}
       failure-class:
         description: Classified failure class from the winning unit, or empty.
-        value: ${{ jobs.run-fallback.outputs.failure-class || jobs.run-primary.outputs.failure-class }}
+        value: >-
+          ${{ (inputs.retry-outcome == 'failure' && jobs.run-fallback.outputs.outcome != 'success' && !jobs.run-fallback.outputs.patch-artifact && (jobs.run-primary.outputs.patch-artifact || !jobs.run-fallback.outputs.outcome)
+          && jobs.run-primary || jobs.run-fallback).outputs['failure-class']
+          || inputs.retry-outcome != 'failure' && jobs.run-primary.outputs.failure-class || '' }}
       structured-output-artifact:
         description: Structured output artifact name from the winning unit when single-partition.
-        value: ${{ jobs.run-fallback.outputs.structured-output-artifact || jobs.run-primary.outputs.structured-output-artifact }}
+        value: >-
+          ${{ (inputs.retry-outcome == 'failure' && jobs.run-fallback.outputs.outcome != 'success' && !jobs.run-fallback.outputs.patch-artifact && (jobs.run-primary.outputs.patch-artifact || !jobs.run-fallback.outputs.outcome)
+          && jobs.run-primary || jobs.run-fallback).outputs['structured-output-artifact']
+          || inputs.retry-outcome != 'failure' && jobs.run-primary.outputs.structured-output-artifact || '' }}
       patch-artifact:
         description: Exported patch artifact name from the winning unit when `export-patch` is true.
         value: ${{ jobs.run-fallback.outputs.patch-artifact || (jobs.run-fallback.outputs.outcome != 'success' && jobs.run-primary.outputs.patch-artifact || '') }}
       patch-kind:
-        description: Exported patch classification (`final`, `checkpoint`, or `none`) from the winning unit.
-        value: ${{ jobs.run-fallback.outputs.patch-artifact != '' && jobs.run-fallback.outputs.patch-kind || (jobs.run-fallback.outputs.outcome != 'success' && jobs.run-primary.outputs.patch-artifact != '' && jobs.run-primary.outputs.patch-kind || jobs.run-fallback.outputs.patch-kind || jobs.run-primary.outputs.patch-kind) }}
+        description: Exported patch classification (`final`, `checkpoint`, `none`, or `rejected` when the content scan withheld the change) from the winning unit.
+        value: >-
+          ${{ (jobs.run-fallback.outputs.outcome != 'success' && !jobs.run-fallback.outputs.patch-artifact && (jobs.run-primary.outputs.patch-artifact || !jobs.run-fallback.outputs.outcome)
+          && jobs.run-primary || jobs.run-fallback).outputs['patch-kind']
+          || inputs.retry-outcome != 'failure' && jobs.run-primary.outputs.patch-kind || '' }}
+      patch-rejected-reason:
+        description: Reason why the content scan withheld the change of the winning unit, or empty.
+        value: >-
+          ${{ (jobs.run-fallback.outputs.outcome != 'success' && !jobs.run-fallback.outputs.patch-artifact && (jobs.run-primary.outputs.patch-artifact || !jobs.run-fallback.outputs.outcome)
+          && jobs.run-primary || jobs.run-fallback).outputs['patch-rejected-reason']
+          || inputs.retry-outcome != 'failure' && !jobs.run-fallback.outputs.patch-kind && jobs.run-primary.outputs.patch-rejected-reason || '' }}
       has-structured-success:
         description: "`true` when a structured output artifact was produced with a successful outcome."
         value: ${{ (jobs.run-fallback.outputs.structured-output-artifact || jobs.run-primary.outputs.structured-output-artifact) != '' && (jobs.run-fallback.outputs.outcome || jobs.run-primary.outputs.outcome) == 'success' }}
@@ -130,7 +149,8 @@ jobs:
         || needs.run-primary.result != 'success'
         || needs.run-primary.outputs.failure-class == 'rate-limit'
         || needs.run-primary.outputs.failure-class == 'credit-stop'
-        || needs.run-primary.outputs.handoff == 'true') }}
+        || needs.run-primary.outputs.handoff == 'true'
+        || needs.run-primary.outputs.outcome == inputs.retry-outcome) }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
@@ -165,7 +185,7 @@ jobs:
 
       - name: Select pending fallback partitions
         id: plan
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           STAGE: ${{ inputs.stage }}
           STAGE_FLAGS: ${{ inputs.stage-flags }}
@@ -177,7 +197,7 @@ jobs:
           HAS_GEMINI_KEY: ${{ needs.run-primary.outputs.has-gemini-key }}
           EFFECTIVE_PROVIDER: ${{ needs.run-primary.outputs.provider }}
           PRIOR_LEG: primary
-          PRIOR_RESULT: ${{ (needs.run-primary.outputs.failure-class == 'rate-limit' || needs.run-primary.outputs.failure-class == 'credit-stop') && needs.run-primary.outputs.handoff != 'true' && 'failure' || needs.run-primary.result }}
+          PRIOR_RESULT: ${{ (needs.run-primary.outputs.outcome == inputs.retry-outcome || ((needs.run-primary.outputs.failure-class == 'rate-limit' || needs.run-primary.outputs.failure-class == 'credit-stop') && needs.run-primary.outputs.handoff != 'true')) && 'failure' || needs.run-primary.result }}
           PRIOR_HANDOFF: ${{ needs.run-primary.outputs.handoff }}
           PRIOR_HANDOFF_REASON: ${{ needs.run-primary.outputs.handoff-reason }}
           PRIOR_FAILURE_CLASS: ${{ needs.run-primary.outputs.failure-class }}
@@ -187,7 +207,7 @@ jobs:
           OTEL_DIR: ${{ runner.temp }}/primary-otel
           RUN_ATTEMPT: ${{ github.run_attempt }}
         with:
-          script: partitioned-stage:select-pending
+          operation: partitioned-stage:select-pending
 
   run-fallback:
     name: Run Fallback

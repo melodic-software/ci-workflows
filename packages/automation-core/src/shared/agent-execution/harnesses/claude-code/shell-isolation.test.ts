@@ -7,6 +7,18 @@ import { isolatedSandbox, makeInvocation } from "../../harnesses.fixture.ts";
 import { HARNESS_DRIVERS } from "../../index.ts";
 import { writeLimits } from "./shell-isolation.ts";
 
+const STARTUP_FILES = [
+  ".bash_login",
+  ".bash_profile",
+  ".bashrc",
+  ".gitconfig",
+  ".profile",
+  ".zlogin",
+  ".zprofile",
+  ".zshenv",
+  ".zshrc",
+];
+
 test("the shell cannot change what Claude Code reads outside the sandbox", () => {
   const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
     invocation: makeInvocation({ sandbox: isolatedSandbox("bwrap") }),
@@ -21,10 +33,7 @@ test("the shell cannot change what Claude Code reads outside the sandbox", () =>
     const { HOME = "", XDG_CONFIG_HOME = "" } = prepared.env;
     const home = fs.realpathSync(HOME);
     for (const target of [
-      path.join(home, ".gitconfig"),
-      path.join(home, ".profile"),
-      path.join(home, ".bashrc"),
-      path.join(home, ".zshrc"),
+      ...STARTUP_FILES.map((name) => path.join(home, name)),
       path.join(home, ".claude"),
       path.join(home, ".claude.json"),
       fs.realpathSync(XDG_CONFIG_HOME),
@@ -32,8 +41,12 @@ test("the shell cannot change what Claude Code reads outside the sandbox", () =>
     ]) {
       assert.ok(denied.includes(target), target);
     }
-    for (const name of [".bashrc", ".gitconfig"]) {
-      assert.equal(fs.readFileSync(path.join(home, name), "utf8"), "", name);
+    for (const name of STARTUP_FILES) {
+      assert.equal(
+        fs.readFileSync(path.join(home, name), "utf8"),
+        "",
+        `${name} is readable, or Bash prints an error for each command and Git stops`,
+      );
     }
     assert.equal(
       denied.includes(home),

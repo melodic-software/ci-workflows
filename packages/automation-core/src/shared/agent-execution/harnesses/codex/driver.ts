@@ -13,12 +13,14 @@ import {
 import {
   assertHostedRunnerOnly,
   buildStageLimits,
+  standardsVariables,
   WORKSPACE_WRITE_EFFECTS,
 } from "../driver-common.ts";
 import {
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,
   harnessTempBase,
+  MISSING_COMMAND_VARIABLES,
 } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
 import {
@@ -40,6 +42,11 @@ const CLAUDE_MODEL_PATTERN = /^(?:haiku|sonnet|opus|best|claude-)/iu;
 const TRUSTED_OAUTH_FILE_STAGES: ReadonlySet<string> = new Set(["work-implementation"]);
 
 const PERMISSION_PROFILE = "automation";
+
+const RUNNER_VARIABLES_OF_THE_SHELL: ReadonlySet<string> = new Set([
+  "GITHUB_ACTIONS",
+  "PLAYWRIGHT_BROWSERS_PATH",
+]);
 
 type CodexPermissionBase = ":read-only" | ":workspace";
 
@@ -348,8 +355,11 @@ export const codexDriver: HarnessDriver = Object.freeze({
           ],
           shellVariables: {
             ...deadlineVariable,
-            ...(env.GITHUB_ACTIONS === undefined ? {} : { GITHUB_ACTIONS: env.GITHUB_ACTIONS }),
-            ...(standardsDir === undefined ? {} : { STANDARDS_DIR: standardsDir }),
+            ...MISSING_COMMAND_VARIABLES,
+            ...Object.fromEntries(
+              Object.entries(env).filter(([name]) => RUNNER_VARIABLES_OF_THE_SHELL.has(name)),
+            ),
+            ...(standardsDir === undefined ? {} : standardsVariables(standardsDir)),
           },
         }),
       );

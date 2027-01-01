@@ -74,7 +74,6 @@ runs:
         STICKY_COMMENT_FILE: ${{ runner.temp }}/${{ inputs.mode }}-sticky.md
         EVAL_PAYLOAD: ${{ runner.temp }}/${{ inputs.mode }}-eval-input.json
       with:
-        runner: bash
         script: stage-workflow-payload:${{ inputs.mode }}-eval-payload
 
     - name: Evaluate cleanup output and render briefing

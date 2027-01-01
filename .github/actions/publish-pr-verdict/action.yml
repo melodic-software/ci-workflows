@@ -89,16 +89,15 @@ runs:
       id: owner-release
       if: ${{ !cancelled() && inputs.mint-skip-status == '' && steps.opts.outputs.ctx-result == 'success' }}
       continue-on-error: true
-      uses: $/.github/actions/run-automation-script
+      uses: $/.github/actions/run-github-operation
       env:
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ steps.opts.outputs.head-sha }}
         OWNER_RELEASE_OUT: ${{ runner.temp }}/owner-release-evidence.json
       with:
         github-token: ${{ inputs.github-token }}
-        script: pr-review:collect-owner-release
+        operation: pr-review:collect-owner-release
 
-    # Why: only a full review writes the status, and without the required status a pending one blocks no merge.
     - name: Check that the review status is required
       id: review-status
       if: ${{ !cancelled() && steps.opts.outputs.stage == 'all' && steps.opts.outputs.ctx-result == 'success' }}
@@ -117,15 +116,14 @@ runs:
       id: approval
       if: ${{ !cancelled() && steps.opts.outputs.approval-environment != '' && steps.review-status.outputs.required == 'true' }}
       continue-on-error: true
-      uses: $/.github/actions/run-automation-script
+      uses: $/.github/actions/run-github-operation
       env:
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ steps.opts.outputs.head-sha }}
         APPROVAL_ENVIRONMENT: ${{ steps.opts.outputs.approval-environment }}
       with:
-        # Why: the lane token cannot read environments; the job's own token can.
         github-token: ${{ github.token }}
-        script: pr-review:find-approval-environment
+        operation: pr-review:find-approval-environment
 
     - name: Stage reduction input and poll Codex fallback
       id: prepare-reduce
@@ -182,7 +180,6 @@ runs:
         APPROVAL_ENVIRONMENT: ${{ steps.approval.outputs.approval-environment }}
         REDUCE_PAYLOAD: ${{ runner.temp }}/reduce-verdicts-payload.json
       with:
-        runner: bash
         script: stage-workflow-payload:pr-reduce-payload
 
     - name: Await Codex fallback review when triggered
@@ -211,7 +208,7 @@ runs:
     - name: Publish PR verdict comment and auto-resolve bot threads
       id: publish
       if: ${{ !cancelled() && inputs.mint-skip-status == '' }}
-      uses: $/.github/actions/run-automation-script
+      uses: $/.github/actions/run-github-operation
       env:
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ steps.opts.outputs.head-sha }}
@@ -236,7 +233,7 @@ runs:
         VERDICT_ENV_OUTPUT: "true"
       with:
         github-token: ${{ inputs.github-token }}
-        script: pr-review:publish-verdict
+        operation: pr-review:publish-verdict
 
     - name: Upload review state artifact
       if: ${{ !cancelled() && inputs.mint-skip-status == '' && steps.publish.outputs.pipeline-outcome == 'pass' }}

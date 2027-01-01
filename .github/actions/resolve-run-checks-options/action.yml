@@ -1,9 +1,10 @@
 name: Resolve Run Checks Options
 description: >-
   Resolve effective run-checks options by merging options-json,
-  automation.json, and defaults into flat step outputs. With a base branch,
-  automation.json is read there too and the stricter setting of the two wins,
-  so a change cannot switch off or loosen the checks that judge it. On
+  automation.json, and the defaults of melodic-software/standards into flat
+  step outputs. With a base branch, automation.json is read there too and the
+  stricter setting of the two wins, so a change cannot switch off or loosen the
+  checks that judge it. On
   `schedule` and `workflow_dispatch`, which have no change to judge, the comment
   lint reads the whole repository and `osv-scanner` in `auto` mode enforces.
 
@@ -195,6 +196,9 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Download standards for the check defaults
+      id: standards
+      uses: $/.github/actions/download-standards
     - name: Fetch the base branch's settings
       if: ${{ inputs.base-ref != '' }}
       shell: bash
@@ -216,4 +220,5 @@ runs:
         EXECUTION_MODE: ${{ inputs.execution-mode }}
         BASE_REF: ${{ inputs.base-ref }}
         IS_PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       run: node "$GITHUB_ACTION_PATH/resolve.ts"

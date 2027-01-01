@@ -252,6 +252,10 @@ test("one issue follows the canary from its first failure to the next promotion"
   const [issue] = issues;
   assert.equal(issue.title, TITLE);
   assert.deepEqual(issue.labels, ["recurring"]);
+  assert.match(
+    issue.body,
+    /^## Goal\n\n`v1` is on the newest commit of `main` that passes the canary/u,
+  );
   assert.match(issue.body, /did not pass\. `v1` is on \[`1111111`\]/u);
   assert.match(issue.body, /^- `check-sandbox`: failure$/mu);
   assert.match(issue.body, new RegExp(`^Sandbox commit: .+/commit/${SANDBOX}\\)\\.$`, "mu"));

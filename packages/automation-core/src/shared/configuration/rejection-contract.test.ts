@@ -136,13 +136,6 @@ test("a capability and its activities take exactly the keys of the schema, and b
   }
 });
 
-test("checks.tools accepts the tools for GDScript and SQL", () => {
-  const tools = ["gdtoolkit", "sqruff"];
-  const config = { schemaVersion: 1, checks: { tools } };
-  assert.equal(compileAutomationSchema()(config), true);
-  assert.deepEqual(loadConfigStrict(config).checks.tools, tools);
-});
-
 test("values the schema forbids are rejected by name instead of falling back to the default", () => {
   assert.deepEqual(
     rejectionsFor({
@@ -167,9 +160,6 @@ test("values the schema forbids are rejected by name instead of falling back to 
   );
   assert.deepEqual(rejectionsFor({ secrets: { credentialModes: "oauth-secret" } }), [
     "secrets.credentialModes | Expected credentialModes to be an object, found a value that is hidden because it may be a secret. Fix: write its settings in braces, as schemas/v1/automation.schema.json in melodic-software/ci-workflows names them. Not a fix: deleting it, because none of its settings then apply | invalid-object",
-  ]);
-  assert.deepEqual(rejectionsFor({ checks: { tools: ["not-a-tool", "ty"] } }), [
-    'checks.tools[0] | Invalid tool for agent runs: found "not-a-tool". Fix: use one of shfmt, typos, ruff, shellcheck, zip, markdownlint-cli2, pyright, pytest, biome, ast-grep, golangci-lint, osv-scanner, knip, actionlint, zizmor, gitleaks, ty, hadolint, yamllint, tombi, gdtoolkit, sqruff, complexipy, check-jsonschema, editorconfig-checker, or delete the entry if agent runs do not need it. Not a fix: switching a check on or off here, because this list only names what agent runs install | invalid-enum',
   ]);
   assert.deepEqual(rejectionsFor({ simplification: { cadence: [] } }), [
     "simplification.cadence | Expected cadence to be an object, found a list with 0 item(s). Fix: write its settings in braces, as schemas/v1/automation.schema.json in melodic-software/ci-workflows names them. Not a fix: deleting it, because none of its settings then apply | invalid-object",
@@ -252,6 +242,12 @@ test("no message repeats a value from a place where a secret can be pasted", () 
     server({ envSecretRefs: pasted }),
     server({ envSecretRefs: [pasted] }),
     server({ envSecretRefs: [pasted, pasted] }),
+    server({ headers: { A: pasted } }),
+    server({ transport: "http", headers: pasted }),
+    server({ transport: "http", headers: { [`A: ${pasted}`]: "x" } }),
+    server({ transport: "http", headers: { A: [pasted] } }),
+    server({ transport: "http", headers: { A: `${pasted}\n` } }),
+    server({ transport: "http", headers: { A: `\${${pasted}}` } }),
   ]) {
     const messages = messagesOf({ schemaVersion: 1, ...config });
     assert.notDeepEqual(messages, []);

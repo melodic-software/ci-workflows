@@ -22,7 +22,6 @@ jobs:
     timeout-minutes: 5
     cache-mode: none
     steps:
-      # Why: GitHub starts no merge_group run for a pull request that github.token queues, and no caller has another token.
-      # https://docs.github.com/en/actions/concepts/security/github_token
+      # Events of github.token: https://docs.github.com/en/actions/concepts/security/github_token
       - name: Leave the arming to the bump run
         run: echo "::notice::The next run of the version bump arms this pull request with its App token. To arm it now, start that workflow."

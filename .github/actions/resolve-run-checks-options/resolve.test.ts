@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,12 +7,15 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
+import { STANDARDS_ROOT } from "#scripts/standards-checkout-fixture.cjs";
 
+import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 import { CHECK_TOGGLES } from "./check-defaults.ts";
 import { CHECK_DEFAULTS_FIXTURE } from "./check-defaults-fixture.ts";
 import {
   formatGithubOutput,
   REPO_CODE_CHECKS,
+  type ResolvedRunChecks,
   type ResolveRunChecksParams,
   resolveRunChecks,
   STANDARDS_READING_CHECKS,
@@ -20,7 +23,7 @@ import {
 
 const RESOLVE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "resolve.ts");
 
-const resolveRunChecksOptions = (params: ResolveRunChecksParams): Record<string, string> =>
+const resolveRunChecksOptions = (params: Partial<ResolveRunChecksParams>): Record<string, string> =>
   resolveRunChecks({ checkDefaults: CHECK_DEFAULTS_FIXTURE, ...params }).outputs;
 
 function withTempRepo(files: Readonly<Record<string, string>>, fn: (dir: string) => void): void {
@@ -58,7 +61,7 @@ test("defaults enable standard checks, keep opt-in checks disabled, and emit sta
     assert.equal(out.typos, "true");
     assert.equal(out.gitleaks, "true");
     assert.equal(out.markdown, "true");
-    assert.equal(out["markdown-globs"], "**/*.md");
+    assert.equal(out["markdown-globs"], "**/*.md **/*.markdown");
     assert.equal(out["markdown-extra-globs"], "");
     assert.equal(out["shell-globs"], "");
     assert.equal(out["zizmor-paths"], ".");
@@ -206,7 +209,6 @@ test("precedence enforces options-json > automation.json > default and resolves 
       "automation.json": JSON.stringify({
         schemaVersion: 1,
         checks: {
-          tools: ["shfmt"],
           ratchets: { mode: "advisory" },
           staticAnalysis: {
             mode: "advisory",
@@ -236,13 +238,8 @@ test("precedence enforces options-json > automation.json > default and resolves 
       const fromAuto = resolveRunChecksOptions({ rootDir: dir });
       assert.equal(fromAuto["config-path"], "automation.json");
       assert.equal(fromAuto.traceparent, "");
-      assert.equal(
-        fromAuto.shfmt,
-        "false",
-        "a checks.tools list names what agents install and switches no check on",
-      );
       assert.equal(fromAuto["comment-lint"], "false");
-      assert.equal(fromAuto["markdown-globs"], "**/*.md docs/extra.md.tmpl");
+      assert.equal(fromAuto["markdown-globs"], "**/*.md **/*.markdown docs/extra.md.tmpl");
       assert.equal(fromAuto["shell-globs"], "dot_bashrc\ndot_profile");
       assert.deepEqual(JSON.parse(fromAuto["shellcheck-options-json"] ?? "{}"), {
         "extra-globs": "dot_bashrc\ndot_profile",
@@ -504,27 +501,109 @@ test("optional repo-code checks auto-detect from repo files and honor automation
   });
 });
 
-test("a tracked PowerShell script switches psscriptanalyzer on, and automation.json can switch it off", () => {
-  const psscriptanalyzerFor = (
-    files: Readonly<Record<string, string>>,
-    untracked: Readonly<Record<string, string>> = {},
-  ): string | undefined => {
-    let enabled: string | undefined;
-    withTempRepo({ ...files, ...untracked }, (dir) => {
-      const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "ignore" });
-      git("init", "--quiet");
-      git("add", "--", ...Object.keys(files));
-      enabled = resolveRunChecksOptions({ rootDir: dir }).psscriptanalyzer;
-    });
-    return enabled;
-  };
+function resolveInRepository(
+  files: Readonly<Record<string, string>>,
+  untracked: Readonly<Record<string, string>> = {},
+  baseRef = "",
+): ResolvedRunChecks {
+  let resolved: ResolvedRunChecks | undefined;
+  withTempRepo({ ...files, ...untracked }, (dir) => {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "ignore" });
+    git("init", "--quiet");
+    git("add", "--", ...Object.keys(files));
+    if (baseRef !== "") {
+      const author = ["-c", "user.name=Fixture", "-c", "user.email=fixture@noreply.github.com"];
+      git(...author, "commit", "--no-gpg-sign", "--quiet", "--message", "base");
+      git("update-ref", `refs/remotes/origin/${baseRef}`, "HEAD");
+    }
+    resolved = resolveRunChecks({ checkDefaults: CHECK_DEFAULTS_FIXTURE, rootDir: dir, baseRef });
+  });
+  assert.ok(resolved);
+  return resolved;
+}
+
+const checkSwitchFor = (
+  check: string,
+  ...repository: Parameters<typeof resolveInRepository>
+): string | undefined => resolveInRepository(...repository).outputs[check];
+
+test("a tracked PowerShell file switches psscriptanalyzer on, and automation.json can switch it off", () => {
   const optOut = JSON.stringify({ checks: { runChecks: { psscriptanalyzer: false } } });
-  for (const script of ["a/b/c/d/bin/Deploy.ps1", "Tools.psm1", "UPPER.PS1"]) {
-    assert.equal(psscriptanalyzerFor({ [script]: "" }), "true", script);
-    assert.equal(psscriptanalyzerFor({ [script]: "", "automation.json": optOut }), "false", script);
+  for (const file of ["a/b/c/d/bin/Deploy.ps1", "Tools.psm1", "UPPER.PS1", "lib/Tools.psd1"]) {
+    assert.equal(checkSwitchFor("psscriptanalyzer", { [file]: "" }), "true", file);
+    assert.equal(
+      checkSwitchFor("psscriptanalyzer", { [file]: "", "automation.json": optOut }),
+      "false",
+      file,
+    );
   }
-  assert.equal(psscriptanalyzerFor({ "PSScriptAnalyzerSettings.psd1": "@{}" }), "false");
-  assert.equal(psscriptanalyzerFor({ "README.md": "" }, { "Generated.ps1": "" }), "false");
+  for (const [files, untracked] of [
+    [{ "PSScriptAnalyzerSettings.psd1": "@{}" }, {}],
+    [{ "README.md": "" }, { "Generated.ps1": "" }],
+  ] as const) {
+    assert.equal(checkSwitchFor("psscriptanalyzer", files, untracked), "false");
+  }
+});
+
+test("a tracked shell file switches shfmt on at any depth and without an extension", () => {
+  const checkout = makeTemporaryDirectory("resolve-standards-");
+  const rule = "components/lefthook/lib/shell-files.sh";
+  fs.mkdirSync(path.join(checkout, path.dirname(rule)), { recursive: true });
+  fs.copyFileSync(path.join(STANDARDS_ROOT, rule), path.join(checkout, rule));
+  fs.mkdirSync(path.join(checkout, ".git"));
+  process.env.STANDARDS_DIR = checkout;
+  for (const [files, untracked, expected] of [
+    [{ "a/b/c/d/e/run.sh": "" }, {}, "true"],
+    [{ "a/b/c/d/e/run.bash": "" }, {}, "true"],
+    [{ LICENSE: "MIT\n", "bin/tool": "#!/usr/bin/env bash\n" }, {}, "true"],
+    [{ LICENSE: "MIT\n", "bin/tool": "#!/usr/bin/env node\n" }, {}, "false"],
+    [{ "README.md": "" }, { "generated.sh": "", generated: "#!/bin/sh\n" }, "false"],
+  ] as const) {
+    assert.equal(checkSwitchFor("shfmt", files, untracked), expected, JSON.stringify(files));
+  }
+});
+
+test("the rule for shell files never comes from the judged repository", () => {
+  const given = process.env.STANDARDS_DIR;
+  const files = {
+    LICENSE: "MIT\n",
+    "components/lefthook/lib/shell-files.sh": "echo planted >&2\n",
+  };
+  const onlyLicense = { "src/LICENSE": "MIT\n" };
+  try {
+    for (const standards of [undefined, "", ".", makeTemporaryDirectory("resolve-empty-")]) {
+      if (standards === undefined) delete process.env.STANDARDS_DIR;
+      else process.env.STANDARDS_DIR = standards;
+      assert.throws(
+        () => checkSwitchFor("shfmt", onlyLicense, files),
+        /holds no components.*Fix: /u,
+      );
+    }
+  } finally {
+    if (given === undefined) delete process.env.STANDARDS_DIR;
+    else process.env.STANDARDS_DIR = given;
+  }
+});
+
+test("a setting for shfmt is used without reading standards", () => {
+  const given = process.env.STANDARDS_DIR;
+  const notAFolder = path.join(makeTemporaryDirectory("resolve-no-standards-"), "file");
+  fs.writeFileSync(notAFolder, "");
+  process.env.STANDARDS_DIR = notAFolder;
+  try {
+    for (const shfmt of [true, false]) {
+      const setting = JSON.stringify({ checks: { runChecks: { shfmt, tsc: false } } });
+      const files = { LICENSE: "MIT\n", "automation.json": setting };
+      for (const baseRef of ["", "main"]) {
+        const { outputs, baseWarning } = resolveInRepository(files, {}, baseRef);
+        assert.deepEqual([outputs.shfmt, baseWarning], [String(shfmt), ""], baseRef);
+      }
+    }
+    assert.throws(() => checkSwitchFor("shfmt", { LICENSE: "MIT\n" }));
+  } finally {
+    if (given === undefined) delete process.env.STANDARDS_DIR;
+    else process.env.STANDARDS_DIR = given;
+  }
 });
 
 for (const eventName of ["schedule", "workflow_dispatch"]) {
@@ -628,6 +707,7 @@ test("CLI writes single-line and multiline outputs cleanly to GITHUB_OUTPUT", ()
           CONFIG_PATH: "automation.json",
           GITHUB_EVENT_NAME: "schedule",
           OPTIONS_JSON: JSON.stringify({ hadolint: false }),
+          STANDARDS_DIR: STANDARDS_ROOT,
         },
         encoding: "utf8",
       });
@@ -670,4 +750,41 @@ test("a toggle takes its shared default, an input switches it on, and options-js
     assert.equal(overridden["managed-files-guard"], "false");
     assert.equal(overridden.zizmor, "false");
   });
+});
+
+test("a changed default in the standards checkout changes the resolved options, and a missing file stops the run", () => {
+  const DEFAULTS_FILE = "components/check-defaults/check-defaults.json";
+  const defaultsWith = (typos: boolean): string =>
+    JSON.stringify({
+      ...CHECK_DEFAULTS_FIXTURE,
+      runChecks: { ...CHECK_DEFAULTS_FIXTURE.runChecks, typos },
+    });
+  const resolveWith = (standards: Readonly<Record<string, string>>) => {
+    let result = { status: -1 as number | null, stderr: "", written: "" };
+    withTempRepo({ "output.txt": "" }, (dir) => {
+      withTempRepo(standards, (standardsRoot) => {
+        const outputFile = path.join(dir, "output.txt");
+        const { status, stderr } = spawnSync(process.execPath, [RESOLVE_PATH], {
+          env: {
+            PATH: process.env.PATH,
+            GITHUB_WORKSPACE: dir,
+            GITHUB_OUTPUT: outputFile,
+            STANDARDS_DIR: standardsRoot,
+          },
+          encoding: "utf8",
+        });
+        result = { status, stderr, written: fs.readFileSync(outputFile, "utf8") };
+      });
+    });
+    return result;
+  };
+  for (const typos of [true, false]) {
+    const { status, stderr, written } = resolveWith({ [DEFAULTS_FILE]: defaultsWith(typos) });
+    assert.equal(status, 0, stderr);
+    assert.match(written, new RegExp(`^typos=${String(typos)}$`, "mu"));
+  }
+  const missing = resolveWith({ "README.md": "" });
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /^::error::resolve-run-checks-options: cannot read .*Not a fix: /mu);
+  assert.equal(missing.written, "");
 });

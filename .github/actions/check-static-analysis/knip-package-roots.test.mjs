@@ -556,18 +556,26 @@ test("a change can delete a package whose package.json was invalid", (t) => {
   assert.equal(check({ mode: "auto" }).result.ok, true);
 });
 
-test("a workspace is compared with the configuration that the base branch gained after the branch point", (t) => {
+test("a workspace is compared with the configuration that the change removes, not with one that only the base branch gained", (t) => {
+  const IMPORTS_SETTINGS = { "one/knip.js": 'import "./settings.mjs";\nexport default {};\n' };
   const { dir, git, check } = openRepo(t, {
     ...cleanPackage("one"),
     "package.json": JSON.stringify({ name: "root", workspaces: ["one"] }),
   });
+  const isCompared = () =>
+    check({ snapshot: createRepoSnapshot(dir, "main") })
+      .logs.join("\n")
+      .includes("the configuration on main cannot be used in one,");
   git("checkout", "-q", "-b", "change");
   git("commit", "-q", "--allow-empty", "-m", "change");
   git("checkout", "-q", "main");
-  writeFiles(dir, { "one/knip.js": 'import "./settings.mjs";\nexport default {};\n' });
+  writeFiles(dir, IMPORTS_SETTINGS);
   git("add", ".");
   git("commit", "-q", "-m", "configure one");
   git("checkout", "-q", "change");
-  const { logs } = check({ snapshot: createRepoSnapshot(dir, "main") });
-  assert.match(logs.join("\n"), /the configuration on main cannot be used in one,/u);
+  assert.equal(isCompared(), false);
+
+  git("merge", "-q", "main");
+  git("rm", "-q", "one/knip.js");
+  assert.equal(isCompared(), true);
 });

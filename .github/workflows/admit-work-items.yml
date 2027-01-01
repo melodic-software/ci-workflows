@@ -124,7 +124,7 @@ jobs:
 
       - name: Collect open work queue and occupancy state
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           EXPLICIT_ISSUE: ${{ inputs.issue-number || inputs.work-item-id }}
           AUTOMATION_CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
@@ -139,7 +139,7 @@ jobs:
           STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: admission:fetch-state
+          operation: admission:fetch-state
 
       - name: Evaluate deterministic work admission FSM
         id: evaluate
@@ -158,13 +158,13 @@ jobs:
           && steps.evaluate.outputs.admitted-count != '0'
           && steps.evaluate.outputs.admitted-count != ''
           && steps.mint.outputs.token != '' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           ADMITTED_IDS_JSON: ${{ steps.evaluate.outputs.admitted-ids }}
           AUTOMATION_CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
         with:
           github-token: ${{ steps.mint.outputs.token }}
-          script: admission:promote-admitted
+          operation: admission:promote-admitted
 
       - name: Publish work admission telemetry
         id: emit-telemetry
