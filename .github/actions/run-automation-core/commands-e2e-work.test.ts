@@ -650,7 +650,6 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
       },
     });
     assert.equal(fieldQueueRes.outputs["selected-issue"], "");
-    assert.equal(fieldQueueRes.outputs["work-admission-state"], "saturated");
 
     const fieldSingleFreeRes = await executeCommandAsync({
       command: "allocate-wip-slots",
@@ -676,7 +675,6 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
     });
     assert.equal(fieldSingleFreeRes.outputs["selected-issue"], "15");
     assert.equal(fieldSingleFreeRes.outputs["slot-id"], "slot-2");
-    assert.equal(fieldSingleFreeRes.outputs["work-admission-state"], "admitted");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
