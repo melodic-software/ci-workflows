@@ -188,6 +188,7 @@ test("a run that asks for more subagents than its limit is stopped with a clear 
   );
   assert.equal(runResult.status, "error");
   assert.equal(runResult.stopReason, "budget-exhausted");
+  assert.equal(runResult.failureClass, "subagent-limit");
   assert.match(
     JSON.stringify(outcome.harnessProblems),
     /stopped because it asked for more than 2 subagents, the limit in execution\.harnessSettings\.claude-code\.maxSubagents of automation\.json/u,
@@ -206,11 +207,13 @@ test("the limit holds when the stored output is full, a line is too long or the 
     liveLogWriter: (text) => shown.push(text),
   });
   assert.equal(full.runResult.stopReason, "budget-exhausted");
+  assert.equal(full.runResult.failureClass, "subagent-limit");
   assert.equal(full.transcript.includes("workflow_progress"), false);
   assert.equal(shown.join("").includes("hello"), false, "the live log keeps the same size limit");
 
   const long = await run([RESULT], true, { firstLineBytes: MAX_STDOUT_LINE_BYTES });
   assert.equal(long.runResult.stopReason, "budget-exhausted");
+  assert.equal(long.runResult.failureClass, "subagent-limit");
   assert.match(JSON.stringify(long.outcome.harnessProblems), /too long to count its subagents/u);
 
   let failed = false;
@@ -222,6 +225,7 @@ test("the limit holds when the stored output is full, a line is too long or the 
   const mute = await run([hello, ...tooMany], true, { liveLog: true, liveLogWriter });
   assert.equal(failed, true);
   assert.equal(mute.runResult.stopReason, "budget-exhausted");
+  assert.equal(mute.runResult.failureClass, "subagent-limit");
 });
 
 test("a run that sends work to a cloud session is stopped and hands over nothing", async () => {
@@ -339,6 +343,7 @@ test("a run keeps its result and its stop reason when the workflow transcripts c
   );
   const stopped = await run([progress("w", [1, 2, 3])], true);
   assert.equal(stopped.runResult.stopReason, "budget-exhausted");
+  assert.equal(stopped.runResult.failureClass, "subagent-limit");
   assert.match(JSON.stringify(stopped.outcome.harnessProblems), /maxSubagents/u);
 });
 

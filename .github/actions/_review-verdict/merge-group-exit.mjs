@@ -1,7 +1,7 @@
 // @ts-check
 import { ghGraphql, readQueueNodes } from "./merge-queue.mjs";
 
-/** @import { GraphAnswer, PullQuery, Gh } from "./types.ts" */
+/** @import { GraphAnswer, PullQuery, MergeGroupReader } from "./types.ts" */
 
 /** @param {number} prNumber */
 const pullRequestStateQuery = (prNumber) => `query($o: String!, $r: String!) {
@@ -38,7 +38,7 @@ function readState(answer) {
   return { isMerged: state === "MERGED", isInMergeQueue };
 }
 
-/** @param {PullQuery & { gh: Gh, queuePayload: GraphAnswer, branch: string }} options */
+/** @param {PullQuery & { gh: MergeGroupReader, queuePayload: GraphAnswer, branch: string }} options */
 export function requireMergeGroupExit({ gh, queuePayload, owner, repo, branch, prNumber }) {
   const own = `#${prNumber}`;
   const nodes = readQueueNodes(queuePayload);

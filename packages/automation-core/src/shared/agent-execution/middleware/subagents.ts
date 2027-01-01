@@ -1,3 +1,5 @@
+import { MAX_SUBAGENTS_SETTING } from "#shared/kernel/index.ts";
+
 import { DEFAULT_OUTPUT_MAX_BYTES, MAX_STDOUT_LINE_BYTES } from "../constants.ts";
 import type { SubagentSupport } from "../harnesses/types.ts";
 import type { ExecutionContext, ExecutionMiddleware } from "./types.ts";
@@ -10,7 +12,7 @@ interface StopReasons {
 function limitProblemIn(ctx: ExecutionContext, line: string, started: number): string | undefined {
   const limit = ctx.invocation.maxSubagents;
   if (limit === undefined) return undefined;
-  const setting = `the limit in execution.harnessSettings.${ctx.harness}.maxSubagents of automation.json`;
+  const setting = `the limit in ${MAX_SUBAGENTS_SETTING} of automation.json`;
   if (started > limit) {
     return `the run was stopped because it asked for more than ${limit} subagents, ${setting}`;
   }
