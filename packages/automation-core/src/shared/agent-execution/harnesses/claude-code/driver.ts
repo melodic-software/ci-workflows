@@ -354,7 +354,6 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
           ...standards.env,
           ...envScrub(invocation, sandboxEnabled),
           ...subagentEnv(invocation.maxSubagents, input.timeoutMs),
-          // Why: an artifact is a page that the agent publishes itself.
           CLAUDE_CODE_DISABLE_ARTIFACT: "1",
           CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",
           // 1-hour writes cost more and help only past 5 idle minutes: https://code.claude.com/docs/en/prompt-caching#cache-lifetime

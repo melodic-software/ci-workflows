@@ -84,12 +84,14 @@ for (const file of LANES) {
     }
     const others = resolve({ OPENAI_PROVIDER_DISABLED: "true", GOOGLE_PROVIDER_DISABLED: "true" });
     assert.equal(others.output("stage-enabled"), unset.output("stage-enabled"));
+    assert.equal(others.output("kill-switch"), "");
   });
 
   test(`${file} does not start while its provider is off, and says why`, () => {
     for (const env of [{}, { AUTOMATION_WRITE_SUMMARY: "false" }]) {
       const { output, summary } = resolve({ ANTHROPIC_PROVIDER_DISABLED: "true", ...env });
       assert.equal(output("stage-enabled"), "false");
+      assert.equal(output("kill-switch"), KILL_SWITCH);
       assert.equal(output("investigation-enabled"), "false");
       assert.match(summary, /ANTHROPIC_PROVIDER_DISABLED/u);
     }
@@ -177,7 +179,20 @@ const PLANS_ONLY = "automation-investigation-plan-phases.sh";
 const PURE_LOCAL_SCRIPTS = new Set([PLANS_ONLY, "unblock:finalize-resolution", "work-triage:plan"]);
 const PICKS_WORK = ["allocate-wip-slots", "simplify-code", "tidy-code"];
 const RUNS_UNLESS_STAGE_IS_OFF = "publish-unblock";
-const isRequired = (condition, gate) => !condition.includes("||") && condition.includes(gate);
+const REPORTS_WITHOUT_TOKEN = "report-outcome";
+const canOnlyReport = ({ permissions, secrets }) =>
+  !secrets && JSON.stringify(permissions) === '{"contents":"read","issues":"write"}';
+const isRequired = (condition, gate) => {
+  const conjunction = condition.replaceAll(/&& \([^()]*\)/gu, "");
+  return !conjunction.includes("||") && conjunction.includes(gate);
+};
+
+test("a gate counts only when nothing beside it can start the job", () => {
+  assert.ok(isRequired("gate && (one || two)", "gate"));
+  for (const condition of ["gate || one", "one && (gate || two)", "(gate || one) && two", "one"]) {
+    assert.ok(!isRequired(condition, "gate"), condition);
+  }
+});
 
 test("the gates cover every lane that runs an agent", () => {
   assert.deepEqual(Object.keys(GATES), LANES);
@@ -198,9 +213,10 @@ for (const [file, gates] of Object.entries(GATES)) {
       .slice(at + 1)
       .filter(({ uses, with: inputs }) => {
         const acts =
-          /request-lane-token|run-automation-script|collect-investigation-context/u.test(uses) ||
-          PICKS_WORK.includes(inputs?.command);
-        return acts && !PURE_LOCAL_SCRIPTS.has(inputs?.script);
+          /request-lane-token|run-automation-script|run-github-operation|collect-investigation-context/u.test(
+            uses,
+          ) || PICKS_WORK.includes(inputs?.command);
+        return acts && !PURE_LOCAL_SCRIPTS.has(inputs?.script ?? inputs?.operation);
       })
       .map((step) => step.if ?? "");
     assert.equal(conditions.length, gates.steps.length);
@@ -224,6 +240,7 @@ for (const [file, gates] of Object.entries(GATES)) {
     const ungated = jobNames
       .slice(resolverAt + 1)
       .filter((job) => job !== RUNS_UNLESS_STAGE_IS_OFF && !agentGatedJobNames.has(job))
+      .filter((job) => job !== REPORTS_WITHOUT_TOKEN || !canOnlyReport(jobs[job]))
       .filter(
         (job) => !Object.values(gates.jobs).some((gate) => (jobs[job].if ?? "").includes(gate)),
       );
@@ -451,6 +468,6 @@ test("a disabled unblock stage is skipped: no round, no write token, no comment,
     },
   });
   assert.equal(outputs["should-post"], "false");
-  assert.equal(outputs["needs-human-label"], "false");
+  assert.equal(outputs["escalation-label"], "");
   assert.equal(outputs["round-marker"], "");
 });

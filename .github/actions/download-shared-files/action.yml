@@ -8,14 +8,14 @@ description: >-
   home fails before anything is fetched. A repository without a list needs nothing and downloads
   nothing. No login is used, so every home must be public.
   With `compare-to`, it fetches no files into the checkout, but writes what
-  changes in them between the checked-out lists and the lists at that commit.
+  changes in them between the lists at `merge-base` and the lists at that commit.
 
 inputs:
   compare-to:
-    description: Commit whose changed lists are compared with the checked-out ones, instead of fetching their files.
+    description: Commit whose changed lists are compared with those at `merge-base`, instead of fetching their files.
     default: ""
   merge-base:
-    description: Commit that `compare-to` branched from; only lists changed since then are compared. Required with `compare-to`.
+    description: Commit that `compare-to` branched from; the comparison starts there. Required with `compare-to`.
     default: ""
   target-dirs:
     description: Newline-separated directories that get `shared-files-changes.diff` when a list changed. Required with `compare-to`.

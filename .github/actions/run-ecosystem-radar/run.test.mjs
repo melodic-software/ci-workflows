@@ -29,14 +29,17 @@ const prints = (value) => succeeds(JSON.stringify(value));
 function fakeRun(results) {
   const calls = [];
   const ghCalls = [];
+  const bodies = [];
   const run = (cmd, args) => {
     calls.push([cmd, args]);
+    const bodyFile = args[args.indexOf("--body-file") + 1];
+    if (args.includes("--body-file")) bodies.push(fs.readFileSync(bodyFile, "utf8"));
     const step = cmd === process.execPath ? "scan" : args[1];
     if (step !== "scan") ghCalls.push(args);
     if (!Object.hasOwn(results, step)) throw new Error(`unexpected gh args: ${args.join(" ")}`);
     return results[step];
   };
-  return { run, calls, ghCalls };
+  return { run, calls, ghCalls, bodies };
 }
 
 test("fails when standardsRoot is given without check-ecosystem-radar.mjs, and skips when standardsRoot is omitted", () => {
@@ -67,11 +70,11 @@ test("does not open an issue when hasFindings is false", () => {
 });
 
 test("creates a new tracking issue when findings fire and none is open", () => {
-  const { run, ghCalls } = fakeRun({
+  const { run, ghCalls, bodies } = fakeRun({
     scan: prints({
       hasFindings: true,
       findings: [{ tool: "node", signal: "eol", message: "Node 24 EOL soon" }],
-      markdown: "- **node**: EOL approaching",
+      markdown: "# Quarterly Ecosystem & Tooling Radar\n\n- **node**: EOL approaching",
     }),
     list: prints([]),
     create: succeeds("https://github.com/melodic-software/ci-workflows/issues/4200\n"),
@@ -87,6 +90,8 @@ test("creates a new tracking issue when findings fire and none is open", () => {
   assert.equal(result.issueNumber, "4200");
   assert.equal(ghCalls.length, 2);
   assert.ok(ghCalls[1].includes("Quarterly Ecosystem & Tooling Radar (2026-Q4)"));
+  assert.match(bodies[0], /^<!-- ecosystem-radar-rollup -->\n\n## Goal\n\nEach tool /u);
+  assert.match(bodies[0], /\n\n## Context\n\n- \*\*node\*\*: EOL approaching\n$/u);
 });
 
 test("updates existing rollup issue when marker matches, and respects dryRun", () => {

@@ -6,6 +6,7 @@ import {
   replaceDisallowedControls,
 } from "./ad-hoc-artifacts.ts";
 import { parseExcludePaths } from "./ad-hoc-exclude-paths.ts";
+import type { AdHocNamedIssue } from "./ad-hoc-named-issues.ts";
 import { parseContextRepos, parsePrefetchUrls } from "./ad-hoc-prefetch.ts";
 
 export const AD_HOC_CAPABILITIES = Object.freeze([
@@ -130,6 +131,7 @@ export interface AdHocContextEnvelope {
     readonly min_samples: number;
   };
   readonly branch_diff?: AdHocBranchDiff;
+  readonly named_issues?: readonly AdHocNamedIssue[];
 }
 
 export interface AdHocPrepareDecision {
@@ -210,7 +212,7 @@ function collectPrepareValidationErrors(params: {
   }
   if (params.instructions.length > MAX_TASK_INSTRUCTIONS_CHARS) {
     errors.push(
-      `task-instructions has ${params.instructions.length} characters, more than the limit of ${MAX_TASK_INSTRUCTIONS_CHARS}. Shorten it, or put the details in an issue artifact and pass issue-artifact-ref`,
+      `task-instructions has ${params.instructions.length} characters, more than the limit of ${MAX_TASK_INSTRUCTIONS_CHARS}. Name the issue or pull request that has the details (\`#123\`) and do not copy its text: the agent gets it as a file`,
     );
   }
   return errors;

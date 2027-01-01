@@ -24,13 +24,10 @@ const TEST_OR_HARNESS_RE =
   /(?:\.(?:test|spec)\.[a-z0-9]+|(?:^|-)test-helpers\.sh|-(?:harness|fixtures)\.[cm]?[jt]s)$/iu;
 
 const LEGACY_SCRIPT_LINE_LIMITS = Object.freeze({
-  ".github/actions/_review-verdict/verdict-schema.mjs": 456,
-  ".github/actions/_review-verdict/verify-verdict.mjs": 905,
   ".github/actions/automerge-dependabot/fleet.cjs": 565,
   ".github/actions/automerge-dependabot/gate.cjs": 530,
   ".github/actions/check-graphql-operations/check.cjs": 679,
   ".github/actions/collect-unblock-context/collect.cjs": 756,
-  ".github/actions/pr-require-checks/check-queue-holds/check.mjs": 463,
   ".github/actions/publish-sync-pr/publish-pr.cjs": 674,
   ".github/actions/reconcile-ci-budget-failover/policy.ts": 600,
   ".github/actions/reconcile-ci-budget-failover/repository-routing.ts": 483,
@@ -38,11 +35,9 @@ const LEGACY_SCRIPT_LINE_LIMITS = Object.freeze({
   ".github/actions/repin-actions-lock/official-tags.cjs": 560,
   ".github/actions/repin-actions-lock/relock.sh": 515,
   ".github/actions/report-lane-outcome/classify.cjs": 478,
-  ".github/actions/resolve-codeql-scan/resolve.mjs": 836,
   ".github/actions/resolve-pr-review-trigger/resolve.mjs": 440,
   ".github/actions/resolve-zizmor-config/merge-config.mjs": 465,
   ".github/actions/run-ad-hoc-agent-ops/publish.mjs": 515,
-  ".github/actions/run-automation-core/install-check-tools.sh": 405,
   ".github/actions/run-preview-deploy/adapters/cloudflare-workers-assets.mjs": 469,
   ".github/actions/setup-api-budget/rate-guard.mjs": 654,
   ".github/scripts/automation-pr-review-ops.mjs": 459,

@@ -172,6 +172,7 @@ function readExistingIssues(
       state: typeof rec.state === "string" ? rec.state : "open",
       ...(typeof rec.body === "string" ? { body: rec.body } : {}),
       ...(labels && labels.length > 0 ? { labels } : {}),
+      authorTrusted: typeof rec.authorTrusted === "boolean" && rec.authorTrusted,
     });
   }
   return issues;

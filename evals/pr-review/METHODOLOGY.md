@@ -98,14 +98,14 @@ The tests of the pull request were changed with the code, so they still pass. On
 
 **Same conditions as the real verification.** Prompt, model, effort, turns, time, tools, permissions, sandbox and schema are the production ones; `lanes.test.mjs` compares them with `review-pull-request.yml`. The checkout gets its check tools, shared files, npm packages and Go modules from the production scripts. Each agent has its own `/tmp`, as on a runner of its own.
 
-**What the agent sees.** The fault is part of the head commit, which keeps its author, dates and message. The checkout holds only this commit, the context files are built from it, and the folder name is a hash. Neither the case name nor the criterion reaches the agent. The readable copy of `standards` has the commit that the case names as `standardsRef`; for a change in `standards` itself, that is the commit before the change.
+**What the agent sees.** The fault is part of the head commit, which keeps its author, dates and message. The checkout holds only this commit and the merge base, the context files are built from the head commit, and the folder name is a hash. Neither the case name nor the criterion reaches the agent. The readable copy of `standards` has the commit that the case names as `standardsRef`; for a change in `standards` itself, that is the commit before the change.
 
 **Limits of this lane:**
 
 - The agent has web and shell access, as in production, so it could look up the original on GitHub. Such a run is found in the transcript and not counted. A lookup in another form would be missed.
 - The commit ID of a fault is not on GitHub. An agent that looks there can notice it.
 - 5 of the 20 pull requests give both a fault and a correct change.
-- The eval does not set up the .NET SDK and Python version that `ci-workflows` and `standards` name. No criterion of these cases needs them.
+- The eval does not set up the .NET SDK that `ci-workflows` and `standards` name. No criterion of these cases needs it.
 - One agent wrote the cases, and no second one labeled them. "Correct" rests on the merged tests and a reading of the criteria.
 
 ## Experiments

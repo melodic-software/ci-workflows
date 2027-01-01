@@ -152,6 +152,16 @@ jobs:
         run: npm ci
       - name: Install Claude Code
         uses: $/.github/actions/install-claude-code
+      - name: Install the system packages of the shared checks
+        if: ${{ matrix.lane == 'spec-verify' }}
+        continue-on-error: true
+        uses: $/.github/actions/setup-check-tools
+        with: { part: system-packages }
+      - name: Set up uv
+        if: ${{ matrix.lane == 'spec-verify' }}
+        uses: $/.github/actions/setup-uv
+        with:
+          python-version: "3.14.11"
       - name: Install subprocess isolation
         uses: $/.github/actions/install-subprocess-isolation
         with:
@@ -169,6 +179,7 @@ jobs:
         timeout-minutes: 85
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.EVALS_CLAUDE_CODE_OAUTH_TOKEN }}
+          AUTOMATION_INVOKE_STANDARDS_DIR: ${{ steps.standards.outputs.path }}
           AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH: ${{ steps.standards.outputs.path }}/components/global-agent-instructions/instructions.md
           GH_TOKEN: ${{ github.token }}
           LANE: ${{ matrix.lane }}

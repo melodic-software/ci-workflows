@@ -7,8 +7,8 @@ const MAX_PROBLEMS_PER_RUN = 5;
 const FINGERPRINT = /^[0-9a-f]{16}$/u;
 
 function run({ core, env = process.env }) {
-  const takenInTurnFromEachFile = fs
-    .readdirSync(env.REPORTS_DIR)
+  const files = fs.existsSync(env.REPORTS_DIR) ? fs.readdirSync(env.REPORTS_DIR) : [];
+  const takenInTurnFromEachFile = files
     .sort()
     .map((file) => JSON.parse(fs.readFileSync(path.join(env.REPORTS_DIR, file), "utf8")))
     .flatMap((reports) => reports.map((problem, position) => ({ problem, position })))
@@ -22,7 +22,7 @@ function run({ core, env = process.env }) {
   }
   const listed = [...problems.values()].slice(0, MAX_PROBLEMS_PER_RUN);
   if (listed.length < problems.size) {
-    core.warning(
+    core.info(
       `This run counts ${listed.length} of ${problems.size} harness problems, the most for one run.`,
     );
   }

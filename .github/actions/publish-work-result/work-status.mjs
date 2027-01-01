@@ -2,6 +2,7 @@ import { DEFAULT_MAX_FAILURE_ATTEMPTS } from "#automation-core/capabilities/work
 import { RUN_IMPLEMENT_LABEL, STATUS_FIELD_PLACEHOLDER } from "#automation-core/work-tracking";
 
 import { TODO_STATUS } from "../../scripts/issue-status.mjs";
+import { buildPatchCommands } from "../publish-agent-output/patch-recovery.mjs";
 
 export const OUTCOME_COMMENT_MARKER = "<!-- automation-work-outcome -->";
 export const CHECKPOINT_COMMENT_MARKER = "<!-- automation-checkpoint:v1 -->";
@@ -151,6 +152,7 @@ export function buildCheckpointComment({
   branch,
   patchArtifact,
   failureClass,
+  repository,
   runId,
   runUrl,
   pushed,
@@ -179,8 +181,7 @@ export function buildCheckpointComment({
     lines.push(`- **Run:** ${runUrl}`);
   }
   if (runId && safePatch && !safeRejected) {
-    const safeRunId = String(runId).replace(/[^0-9]/gu, "");
-    const safeFile = safePatch.replace(/[^A-Za-z0-9._-]/gu, "");
+    const commands = buildPatchCommands({ repository, runId, artifactName: safePatch });
     lines.push(
       "",
       "#### Resume Locally",
@@ -188,8 +189,8 @@ export function buildCheckpointComment({
       "Read the downloaded patch before you apply it:",
       "",
       "```bash",
-      `gh run download ${safeRunId} -n ${safeFile}`,
-      `git apply --stat ${safeFile} && git apply ${safeFile}`,
+      commands.download,
+      commands.apply,
       "```",
     );
   }

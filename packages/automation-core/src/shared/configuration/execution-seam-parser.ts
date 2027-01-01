@@ -59,6 +59,7 @@ const MCP_SERVER_KEYS: ReadonlySet<string> = new Set([
   "args",
   "url",
   "envSecretRefs",
+  "headers",
   "allowedStages",
 ] satisfies (keyof McpServerConfig)[]);
 
@@ -106,6 +107,85 @@ function readServerUrl(value: unknown, path: string, rejections: Rejection[]): s
   );
 }
 
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u;
+
+function refersOnlyTo(value: string, names: readonly string[]): boolean {
+  return value
+    .split(`\${`)
+    .slice(1)
+    .every((rest) => rest.includes("}") && names.includes(rest.slice(0, rest.indexOf("}"))));
+}
+
+function readHeaderValue(
+  value: unknown,
+  path: string,
+  secretNames: readonly string[],
+  rejections: Rejection[],
+): string | undefined {
+  const reject = (expected: string, fix: string, notAFix: string) =>
+    rejectFound(value, path, { expected, fix, notAFix, code: "invalid-header" }, rejections);
+  if (typeof value !== "string") {
+    return reject("text", "write the value in quotes", "deleting a header that the server needs");
+  }
+  if (/[\r\n]/u.test(value)) {
+    return reject("text on one line", "remove the line break", "writing a second header into it");
+  }
+  if (!refersOnlyTo(value, secretNames)) {
+    return reject(
+      `each \${NAME} to name a secret that envSecretRefs lists`,
+      "add the name to envSecretRefs of this server, or correct the reference",
+      "writing the secret itself into the file",
+    );
+  }
+  return value;
+}
+
+function readServerHeaders(
+  value: unknown,
+  path: string,
+  server: {
+    readonly transport: McpServerConfig["transport"];
+    readonly secretNames: readonly string[];
+  },
+  rejections: Rejection[],
+): McpServerConfig["headers"] {
+  if (value === undefined) return undefined;
+  if (server.transport === "stdio") {
+    return rejectFound(
+      value,
+      path,
+      {
+        expected: "no headers on a stdio server",
+        fix: "delete headers, because a stdio server reads its secrets from the environment",
+        notAFix: "changing the transport of a server that runs as a command",
+        code: "invalid-header",
+      },
+      rejections,
+    );
+  }
+  if (!acceptsObject(value, path, "headers", rejections)) return undefined;
+  const headers: [string, string][] = [];
+  for (const [name, raw] of Object.entries(value)) {
+    if (!HEADER_NAME.test(name)) {
+      rejectFound(
+        name,
+        path,
+        {
+          expected: "a header name, such as Authorization",
+          fix: "write only the name before the colon, and the rest as its value",
+          notAFix: "deleting a header that the server needs",
+          code: "invalid-header",
+        },
+        rejections,
+      );
+      continue;
+    }
+    const text = readHeaderValue(raw, `${path}.${name}`, server.secretNames, rejections);
+    if (text !== undefined) headers.push([name, text]);
+  }
+  return Object.fromEntries(headers);
+}
+
 function parseMcpServerList(raw: unknown, rejections: Rejection[]): readonly McpServerConfig[] {
   if (raw === undefined) {
     return DEFAULT_AUTOMATION_CONFIG.execution.mcpServers;
@@ -137,11 +217,17 @@ function parseMcpServerList(raw: unknown, rejections: Rejection[]): readonly Mcp
     const envSecretRefs = readOptionalStringArray(item, "envSecretRefs", path, rejections, {
       item: SECRET_NAME,
     });
+    const headers = readServerHeaders(
+      item.headers,
+      `${path}.headers`,
+      { transport, secretNames: envSecretRefs ?? [] },
+      rejections,
+    );
     const allowedStages = readOptionalStringArray(item, "allowedStages", path, rejections);
     result.push({
       name,
       transport,
-      ...definedOptions({ command, args, url, envSecretRefs, allowedStages }),
+      ...definedOptions({ command, args, url, envSecretRefs, headers, allowedStages }),
     });
   }
   return result;

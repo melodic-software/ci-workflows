@@ -9,6 +9,8 @@ const {
   isTrustedAccount,
   readTrustedList,
 } = require("./codex-request.mjs");
+const { readReviewThreads } = require("./review-threads.cjs");
+const { readRejectionComment } = require("../resolve-review-status/approval.mjs");
 
 const MARKER_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
 const FAILING_CONCLUSIONS = new Set(["failure", "timed_out", "action_required"]);
@@ -38,13 +40,6 @@ const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number
             messageHeadline
             author { name user { login } }
           }
-        }
-      }
-      reviewThreads(first: 100) {
-        pageInfo { hasNextPage }
-        nodes {
-          id isResolved path line
-          comments(first: 1) { nodes { author { __typename login ... on User { databaseId } } authorAssociation body pullRequestReview { submittedAt } } }
         }
       }
     }
@@ -477,7 +472,6 @@ async function collectFeedback({
   context,
   core,
   effectiveEnv,
-  pr,
   prNumber,
   headSha,
   authorLogin,
@@ -503,8 +497,14 @@ async function collectFeedback({
         per_page: 100,
       })
     : [];
+  const { reviewThreads, reviewThreadsTruncated } = await readReviewThreads({
+    github,
+    repo: context.repo,
+    core,
+    prNumber,
+  });
   const requested = await keepRequestedCodexReviews({
-    threads: pr?.reviewThreads?.nodes || [],
+    threads: reviewThreads,
     reviews: allReviews,
     authorLogin,
     github,
@@ -525,7 +525,24 @@ async function collectFeedback({
     feedbackBots,
     people,
   );
-  return { configuredBots, comments, reviewFindings, unresolvedThreads };
+  const rejectionComment = await readRejectionComment({
+    get: async (route) => (await github.request(`GET ${route}`)).data,
+    repository: `${context.repo.owner}/${context.repo.repo}`,
+    workflowRun: context.payload?.workflow_run,
+    trustedPeople: people,
+  });
+  const rejection =
+    rejectionComment === undefined
+      ? {}
+      : { rejectionComment, rejectedRunId: String(context.payload.workflow_run.id) };
+  return {
+    configuredBots,
+    comments,
+    reviewFindings,
+    unresolvedThreads,
+    reviewThreadsTruncated,
+    rejection,
+  };
 }
 
 function triggerDetails(effectiveEnv) {
@@ -605,12 +622,18 @@ async function collectUnblockContext({ github, context, core, env }) {
     return;
   }
 
-  const { configuredBots, comments, reviewFindings, unresolvedThreads } = await collectFeedback({
+  const {
+    configuredBots,
+    comments,
+    reviewFindings,
+    unresolvedThreads,
+    reviewThreadsTruncated,
+    rejection,
+  } = await collectFeedback({
     github,
     context,
     core,
     effectiveEnv,
-    pr,
     prNumber,
     headSha,
     authorLogin,
@@ -656,6 +679,7 @@ async function collectUnblockContext({ github, context, core, env }) {
       isBreakGlassPr,
       triggerEvent: effectiveEnv.TRIGGER_EVENT || "",
       ...trigger,
+      ...rejection,
       headCommitTimestamp: headCommitMeta.headCommitTimestamp,
       headCommitAuthorLogin: headCommitMeta.headCommitAuthorLogin,
       headCommitAuthorIsBot: headCommitMeta.headCommitAuthorIsBot,
@@ -663,6 +687,7 @@ async function collectUnblockContext({ github, context, core, env }) {
       ciStatusFailed: failingChecks.length > 0,
       pipelineOutcome,
       unresolvedThreadCount: unresolvedThreads.length,
+      reviewThreadsTruncated,
       configuredReviewerBots: [...configuredBots],
       failingChecks,
       reviewFindings,

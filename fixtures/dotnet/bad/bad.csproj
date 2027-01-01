@@ -1,0 +1,3 @@
+<Project>
+  <Import Project="../good/good.csproj" />
+</Project>

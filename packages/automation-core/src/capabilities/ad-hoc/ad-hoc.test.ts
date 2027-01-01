@@ -252,48 +252,6 @@ test("ad-hoc-draft grants write effects in Claude driver while ad-hoc stays stri
   );
 });
 
-test("reports and PR bodies distinguish unrun verification from a failed command", () => {
-  const context = { capability: "custom", mode: "readonly" } as const;
-  for (const [command, passed, expected] of [
-    ["", false, "`not run`"],
-    ["npm test", false, "`npm test` (`fail`)"],
-    ["npm test", true, "`npm test` (`pass`)"],
-  ] as const) {
-    const { output, reportMarkdown, outcome } = evaluateAdHocResult({
-      ...context,
-      agentOutcome: "success",
-      hasNonEmptyPatch: false,
-      rawOutput: {
-        status: "clean",
-        summary: "Checked the parser.",
-        verification_command: command,
-        verification_passed: passed,
-      },
-    });
-    assert.equal(outcome, "clean");
-    assert.ok(reportMarkdown.includes(`**Verification:** ${expected}`), reportMarkdown);
-    assert.ok(renderAdHocPrBody({ ...context, output }).includes(`- ${expected}`));
-  }
-});
-
-test("a draft cannot publish without a verification command, even with a claimed pass", () => {
-  for (const passed of [false, true]) {
-    const result = evaluateAdHocResult({
-      capability: "custom",
-      mode: "draft-pr",
-      agentOutcome: "success",
-      hasNonEmptyPatch: true,
-      rawOutput: {
-        status: "changes-proposed",
-        summary: "Changed the parser.",
-        verification_command: "   ",
-        verification_passed: passed,
-      },
-    });
-    assert.equal(result.shouldPublishPr, false);
-  }
-});
-
 test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block patches touching exclude_paths", () => {
   const patch = [
     "diff --git a/src/ok.ts b/src/ok.ts",
@@ -385,10 +343,11 @@ test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block pa
       capability: "simplify-code",
       mode: "draft-pr",
       summary: "Simplified helper.",
+      changes: [],
       findings: [],
       files_changed: ["src/ok.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     },
   });
@@ -408,10 +367,11 @@ test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block pa
       capability: "simplify-code",
       mode: "draft-pr",
       summary: "Simplified helper (omitted excluded file from files_changed).",
+      changes: [],
       findings: [],
       files_changed: ["src/ok.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     },
   });
@@ -441,7 +401,8 @@ test("an excluded folder covers a file whose name holds a line break", () => {
 });
 
 test("only a named closes-issue number closes an issue in the PR body", () => {
-  const context = { capability: "custom", mode: "draft-pr", output: null } as const;
+  const gaps = { unfinished: [], unproven: [] };
+  const context = { capability: "custom", mode: "draft-pr", gaps, output: null } as const;
   const closing = (params: Parameters<typeof renderAdHocPrBody>[0]) =>
     extractClosingIssueNumbers(renderAdHocPrBody(params));
 
@@ -487,6 +448,31 @@ test("closes_issue accepts an issue number and is refused when a merge could not
   );
 });
 
+test("the text of the agent stays as written where it names no issue", () => {
+  const command = "npm run lint:fix -- src/fix";
+  const summary = "Closes the file in src/fix/close.ts";
+  const context = { capability: "custom", mode: "draft-pr" } as const;
+  const { gaps, output } = evaluateAdHocResult({
+    ...context,
+    agentOutcome: "success",
+    hasNonEmptyPatch: true,
+    rawOutput: {
+      ...context,
+      status: "changes-proposed",
+      summary,
+      changes: [],
+      findings: [],
+      files_changed: ["src/fix/close.ts"],
+      checks: [{ command, result: "passed", detail: "" }],
+      remaining_work: [],
+      harness_problems: [],
+    },
+  });
+  const lines = renderAdHocPrBody({ ...context, gaps, output }).split("\n");
+  assert.ok(lines.includes(`- \`${command}\`: passed`));
+  assert.ok(lines.includes(summary));
+});
+
 const ISSUE_URL = "https://github.com/acme/demo/issues/9";
 for (const text of [
   "Closes #9",
@@ -509,22 +495,27 @@ for (const text of [
     const output = {
       status: "changes-proposed",
       capability: "custom",
-      mode: "pr",
-      summary: text,
+      mode: "draft-pr",
+      summary: `${text}\n\n- ${text}\n\n${text.replace(" ", "\n")}`,
+      changes: [text],
       findings: [{ severity: "low", path: text, title: text, detail: text }],
-      files_changed: [],
-      verification_command: text,
-      verification_passed: true,
+      files_changed: [text],
+      checks: [
+        { command: text, result: "passed", detail: text },
+        { command: text, result: "failed", detail: text },
+        { command: text, result: "not-run", detail: text },
+      ],
+      remaining_work: [text],
       harness_problems: [text],
     } as const;
-    const context = { capability: "custom", mode: "pr" } as const;
-    const { reportMarkdown } = evaluateAdHocResult({
+    const context = { capability: "custom", mode: "draft-pr" } as const;
+    const { reportMarkdown, gaps } = evaluateAdHocResult({
       ...context,
       agentOutcome: "success",
       hasNonEmptyPatch: true,
       rawOutput: output,
     });
-    const prBody = renderAdHocPrBody({ ...context, output, closesIssueNumber: 7 });
+    const prBody = renderAdHocPrBody({ ...context, gaps, output, closesIssueNumber: 7 });
     assert.match(prBody, /^Closes #7$/mu);
     for (const markdown of [reportMarkdown, prBody.replace("Closes #7", "")]) {
       const read = markdown.replaceAll(/[*_\u{AD}]|<[^>]*>/gu, "");
@@ -532,25 +523,3 @@ for (const text of [
     }
   });
 }
-
-test("the text of the agent stays as written where it names no issue", () => {
-  const summary = "Fixes the reader. Closes the file in src/fix/close.ts";
-  const body = renderAdHocPrBody({
-    capability: "custom",
-    mode: "pr",
-    output: {
-      status: "changes-proposed",
-      capability: "custom",
-      mode: "pr",
-      summary,
-      findings: [],
-      files_changed: ["src/fix/close.ts"],
-      verification_command: "npm run lint:fix -- src/fix",
-      verification_passed: true,
-      harness_problems: [],
-    },
-  });
-  for (const text of [summary, "`src/fix/close.ts`", "`npm run lint:fix -- src/fix`"]) {
-    assert.ok(body.includes(text), text);
-  }
-});

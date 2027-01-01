@@ -158,13 +158,12 @@ export function resolveStageRuntimeSettings(params: {
       params.stageExec?.prePushSimplify ??
       (params.canonicalStage === "work-implementation" &&
         params.config.implementation.inlineRefine.enabled),
-    activeAuthorCooldownMinutes:
-      params.stageExec?.activeAuthorCooldownMinutes ??
-      params.stagePolicy?.activeAuthorCooldownMinutes,
-    incrementalConfig:
-      params.stageExec?.incremental ??
-      params.stagePolicy?.incremental ??
-      DEFAULT_STAGE_INCREMENTAL_CONFIG,
+    incrementalConfig: {
+      ...(params.stageExec?.incremental ??
+        params.stagePolicy?.incremental ??
+        DEFAULT_STAGE_INCREMENTAL_CONFIG),
+      convergeAfterRound: params.config.reviewPolicy.convergeAfterRound,
+    },
     effectiveMode:
       params.nestedClassifier?.mode ?? params.stageExec?.mode ?? params.stagePolicy?.mode ?? "",
   };
@@ -189,10 +188,7 @@ export function buildResolvedConfigOutputs(params: {
   readonly incrementalConfig: unknown;
   readonly prePushSimplify: boolean;
   readonly setup: TrustedSetup;
-  readonly activeAuthorCooldownMinutes: number | undefined;
-  readonly nestedClassifier:
-    | { readonly confidenceThreshold: number; readonly allowScopeDeltaCarryForward: boolean }
-    | undefined;
+  readonly nestedClassifier: { readonly allowScopeDeltaCarryForward: boolean } | undefined;
 }): Record<string, string> {
   const resolvedStageConfig = {
     stage: params.canonicalStage,
@@ -209,20 +205,18 @@ export function buildResolvedConfigOutputs(params: {
     ...(params.modelLevel === undefined ? {} : { modelLevel: params.modelLevel }),
     prompt: params.prompt,
     incremental: params.incrementalConfig,
+    ...(params.canonicalStage === "merge-risk-classifier"
+      ? { confidenceThreshold: params.config.reviewPolicy.riskConfidence }
+      : {}),
     ...(params.nestedClassifier === undefined
       ? {}
-      : {
-          confidenceThreshold: params.nestedClassifier.confidenceThreshold,
-          allowScopeDeltaCarryForward: params.nestedClassifier.allowScopeDeltaCarryForward,
-        }),
-    ...(params.activeAuthorCooldownMinutes === undefined
-      ? {}
-      : { activeAuthorCooldownMinutes: params.activeAuthorCooldownMinutes }),
+      : { allowScopeDeltaCarryForward: params.nestedClassifier.allowScopeDeltaCarryForward }),
   };
 
   return {
     "result-json": JSON.stringify(params.config),
     "stage-enabled": String(params.enabled),
+    "kill-switch": params.killSwitch ?? "",
     "stage-mode": params.effectiveMode,
     provider: params.providerMeta.id,
     harness: params.harness,
@@ -271,14 +265,10 @@ export function buildResolvedConfigOutputs(params: {
       ? JSON.stringify(params.config.telemetry.harnessProblemIssues)
       : "",
     "reviewers-trusted-bots": JSON.stringify(params.config.reviewers.trustedBots),
-    "check-tools": JSON.stringify(params.config.checks.tools),
     "setup-pre-sandbox-command": params.setup.preSandboxCommand,
     "setup-pre-sandbox-script-sha256": params.setup.scriptSha256,
     "setup-trusted-ref": params.setup.trustedRef,
     "setup-install-playwright": String(params.setup.installPlaywright),
-    "active-author-cooldown-minutes":
-      params.activeAuthorCooldownMinutes === undefined
-        ? ""
-        : String(params.activeAuthorCooldownMinutes),
+    "review-policy": JSON.stringify(params.config.reviewPolicy),
   };
 }

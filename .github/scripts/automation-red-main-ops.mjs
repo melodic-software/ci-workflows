@@ -11,8 +11,10 @@ import {
   extractRedMainRevertCulprit,
   GITHUB_MAX_PAGE_SIZE,
   isFailedRunConclusion,
+  isTrustedAutomationBotComment,
   POST_MERGE_REVERTED_LABEL,
   planSignedRevert,
+  renderIssueBody,
   resolveRedMainRecoveryConfig,
 } from "#automation-core";
 
@@ -173,9 +175,7 @@ async function ensureDemotionIssue({
   if (match) return match.number;
 
   const outcome = failed ? "failed" : "has unknown status";
-  const body = [
-    `${DEMOTION_MARKER_PREFIX}${headSha} -->`,
-    "",
+  const text = [
     `Default branch check \`${workflowName}\` ${outcome} on \`${headSha.slice(0, 12)}\`.`,
     "",
     `- Evidence: ${evidence}`,
@@ -184,11 +184,15 @@ async function ensureDemotionIssue({
     `- Attributed culprit: ${culpritSha ? `\`${culpritSha.slice(0, 12)}\`` : "unattributed"}`,
     `- Recovery decision: \`${decision}\`${reasons.length > 0 ? ` (${reasons.join("; ")})` : ""}`,
   ].join("\n");
+  const body = renderIssueBody({
+    goal: `The default branch passes \`${workflowName}\` again, so that changes can merge onto a working state.`,
+    text,
+  });
 
   const created = await github.rest.issues.create({
     ...repo,
-    title: `chore(red-main): ${workflowName} ${outcome} on ${headSha.slice(0, 12)}`,
-    body,
+    title: `Fix the default branch: ${workflowName} ${outcome} on ${headSha.slice(0, 12)}`,
+    body: `${DEMOTION_MARKER_PREFIX}${headSha} -->\n\n${body}`,
   });
   return created.data.number;
 }
@@ -229,6 +233,11 @@ function listPullsCreatedSince(github, repo, sinceMs) {
   );
 }
 
+const isOwnRevert = (pr, { owner, repo }) =>
+  isTrustedAutomationBotComment(pr) &&
+  pr.head?.repo?.full_name === `${owner}/${repo}` &&
+  REVERT_BRANCH_RE.test(pr.head.ref);
+
 async function evaluateCulpritPlan({
   github,
   repo,
@@ -251,11 +260,12 @@ async function evaluateCulpritPlan({
     repo,
     Math.min(cutoffMs, Date.parse(culpritCommit?.committedAt) || cutoffMs),
   );
-  const revertsInLast24h = pulls.filter(
+  const ownReverts = pulls.filter((pr) => isOwnRevert(pr, repo));
+  const revertsInLast24h = ownReverts.filter(
     (pr) =>
       Date.parse(pr.created_at) > cutoffMs && Boolean(extractRedMainRevertCulprit(pr.body || "")),
   ).length;
-  const alreadyDecided = pulls.some(
+  const alreadyDecided = ownReverts.some(
     (pr) => extractRedMainRevertCulprit(pr.body || "") === culpritSha,
   );
   const culprit = {

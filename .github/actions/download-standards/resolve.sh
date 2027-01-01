@@ -36,9 +36,5 @@ recorded="$root/recorded-$sha"
 if [[ ! -e $recorded ]]; then
   : >"$recorded"
   echo "download-standards: melodic-software/standards $ref is $sha" >&2
-  if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
-    printf "Standards: melodic-software/standards at [\`%s\`](https://github.com/melodic-software/standards/tree/%s) (ref \`%s\`).\n" \
-      "$sha" "$sha" "$ref" >>"$GITHUB_STEP_SUMMARY"
-  fi
 fi
 printf '%s\n' "$sha"

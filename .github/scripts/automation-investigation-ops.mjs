@@ -15,7 +15,7 @@ import {
 import { readLabelNames } from "./automation-work-markers.mjs";
 import { downloadIssueArtifacts } from "./automation-work-ops.mjs";
 import { fetchIssueComments } from "./automation-work-queue.mjs";
-import { selectWebContext } from "./research-web-context.mjs";
+import { selectTrustedContext } from "./research-web-context.mjs";
 
 export { stageInvestigationFiles } from "./automation-investigation-files.mjs";
 
@@ -65,22 +65,15 @@ export async function stageInvestigationContext({
   const rawComments = await fetchIssueComments(github, context.repo, issueNumber);
   const trustedList = readTrustedList(env, (message) => core.warning(message));
   const kind = readInvestigationKind(env);
-  const web =
+  const trusted =
     kind === "research"
-      ? await selectWebContext({
-          github,
-          repo: context.repo,
-          visibility: context.payload?.repository?.visibility,
-          issue: { ...issue, number: issueNumber },
-          comments: rawComments,
-          corePkg,
-          trustedList,
-        })
+      ? selectTrustedContext({ issue, comments: rawComments, corePkg, trustedList })
       : null;
-  if (web) core.setOutput("trusted-issue-context", String(web.allowed));
-  if (web && !web.allowed) return;
+  if (trusted) core.setOutput("trusted-issue-context", String(trusted.allowed));
+  if (trusted && !trusted.allowed) return;
   const selectedRawComments = (
-    web?.comments ?? selectReporterContextComments(rawComments, issue.user, corePkg, trustedList)
+    trusted?.comments ??
+    selectReporterContextComments(rawComments, issue.user, corePkg, trustedList)
   ).slice(-MAX_COMMENTS);
   const comments = selectedRawComments.map((c) => {
     const author = c.author ?? c.user;
@@ -93,7 +86,7 @@ export async function stageInvestigationContext({
     };
   });
   fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
-  const stagedArtifacts = web?.botText
+  const stagedArtifacts = trusted
     ? downloadIssueArtifacts({
         issueNumber,
         repo: context.repo,
@@ -116,7 +109,7 @@ export async function stageInvestigationContext({
     command_label: env.COMMAND_LABEL,
     ...(env.INVESTIGATION_BRANCH ? { investigation_branch: env.INVESTIGATION_BRANCH } : {}),
     ...readIssueText(corePkg, issue, core, trustedList),
-    ...(web && !web.botText ? {} : { labels: readLabelNames(issue.labels) }),
+    labels: readLabelNames(issue.labels),
     comments,
     comments_not_shown: rawComments.length - comments.length,
     ...(stagedArtifacts.length > 0 ? { staged_artifacts: stagedArtifacts } : {}),

@@ -10,9 +10,9 @@ test("the issue is opened, updated and closed in words that fit a passing run", 
   const { issues, comments, client } = issueTracker();
   const report = (found, body) => run({ ...client, env: { FOUND: String(found), BODY: body } });
 
-  await report(true, "## Summary\n\nOne.");
+  await report(true, "One.");
   assert.equal(issues[0].title, "Remove lint suppressions that hide no finding");
-  assert.ok(issues[0].body.startsWith("## Summary\n\nOne."));
+  assert.match(issues[0].body, /^## Goal\n\nEvery lint suppression .+\n\n## Context\n\nOne\.\n/u);
   assert.ok(issues[0].body.includes(`\n\nReported by run: ${RUN_URL}\n\n`));
 
   await report(true, "Two.");

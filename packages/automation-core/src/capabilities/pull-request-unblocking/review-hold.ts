@@ -41,6 +41,19 @@ export function isReviewOnHold(
   );
 }
 
+export function findRejectionBlocker(rejection: {
+  readonly comment: string;
+  readonly rejectedSha: string;
+  readonly headSha: string;
+}): string | undefined {
+  if (rejection.rejectedSha.toLowerCase() !== rejection.headSha.toLowerCase()) {
+    return "The merge was rejected for a commit that is no longer the head";
+  }
+  return rejection.comment.trim() === ""
+    ? "The merge was rejected without a comment. Push a change, or reject with a comment to start a repair."
+    : undefined;
+}
+
 export function isReviewVerdictCheck(checkName: string): boolean {
   for (const name of EXACT_VERDICT_CHECKS) {
     if (checkName === name || checkName.endsWith(` / ${name}`)) return true;

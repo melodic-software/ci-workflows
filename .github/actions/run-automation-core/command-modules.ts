@@ -1,14 +1,19 @@
-export interface LazyModuleSpec {
+interface CommandTraits {
+  readonly needsPackages?: true;
+  readonly runsAgent?: true;
+}
+
+export interface LazyModuleSpec extends CommandTraits {
   readonly specifier: string;
   readonly exportName: string;
 }
 
 function buildModuleIndex(
-  groups: readonly (readonly [string, string, readonly string[]])[],
+  groups: readonly (readonly [string, string, readonly string[], CommandTraits?])[],
 ): Readonly<Record<string, LazyModuleSpec>> {
   const index: Record<string, LazyModuleSpec> = {};
-  for (const [specifier, exportName, commands] of groups) {
-    const spec = Object.freeze({ specifier, exportName });
+  for (const [specifier, exportName, commands, traits] of groups) {
+    const spec = Object.freeze({ specifier, exportName, ...traits });
     for (const command of commands) {
       index[command] = spec;
     }
@@ -20,7 +25,7 @@ export const COMMAND_MODULE_SPECS = buildModuleIndex([
   [
     "./commands/config.ts",
     "CONFIG_COMMANDS",
-    ["resolve-config", "resolve-prompt", "plan-stage-dag"],
+    ["resolve-config", "resolve-prompt", "plan-stage-dag", "report-review-policy"],
   ],
   ["./commands/pr-diff.ts", "PR_DIFF_COMMANDS", ["select-diff-paths", "partition-pr-diff"]],
   [
@@ -38,7 +43,6 @@ export const COMMAND_MODULE_SPECS = buildModuleIndex([
     "UNBLOCK_COMMANDS",
     ["evaluate-unblock", "render-unblock-comment", "validate-resolved-threads"],
   ],
-  ["./commands/work-admission.ts", "ADMISSION_COMMANDS", ["admit-work-items"]],
   ["./commands/simplify-code.ts", "SIMPLIFY_COMMANDS", ["simplify-code"]],
   ["./commands/tidy-code.ts", "TIDY_COMMANDS", ["tidy-code"]],
   [
@@ -92,6 +96,11 @@ export const COMMAND_MODULE_SPECS = buildModuleIndex([
   ],
   ["./commands/adapters.ts", "ADAPTER_SYNC_COMMANDS", ["resolve-adapter"]],
   ["./commands/telemetry.ts", "TELEMETRY_ASYNC_COMMANDS", ["emit-telemetry"]],
-  ["./commands/adapters.ts", "ADAPTER_ASYNC_COMMANDS", ["invoke-agent-adapter"]],
+  [
+    "./commands/adapters.ts",
+    "ADAPTER_ASYNC_COMMANDS",
+    ["invoke-agent-adapter"],
+    { needsPackages: true, runsAgent: true },
+  ],
   ["./commands/pr-verdicts.ts", "PR_VERDICT_ASYNC_COMMANDS", ["await-codex-fallback"]],
 ]);

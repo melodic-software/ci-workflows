@@ -3,6 +3,9 @@ import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
+import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
+import { renderIssueBody } from "#automation-core/presentation";
+
 import { budgetedClient } from "../_shared/github-rest.mjs";
 
 export const RECURRING = "recurring";
@@ -18,15 +21,15 @@ const ID = /^[A-Za-z0-9._-]+$/u;
 export const issueTitle = (row) => row.title;
 
 export function issueBody(row) {
-  return [
-    "## Context",
-    "",
-    `Schedule row \`${row.id}\` (cadence ${row.cadence}) in \`.github/recurring-schedule.json\` came due on ${row.next_due}. Complete the check, update \`last_checked\` and \`next_due\` in \`.github/recurring-schedule.json\`, and close this issue.`,
-    "",
-    ...(row.notes ? [row.notes, ""] : []),
-    ...(row.precondition?.prompt ? ["## Precondition", "", row.precondition.prompt, ""] : []),
-    `<!-- recurring-schedule id=${row.id} -->`,
-  ].join("\n");
+  const body = renderIssueBody({
+    goal: `The recurring check "${row.title}" that came due on ${row.next_due} is complete, so that what it covers stays up to date.`,
+    constraints: row.precondition?.prompt ? `Precondition: ${row.precondition.prompt}` : "",
+    text: [
+      `Schedule row \`${row.id}\` (cadence ${row.cadence}) in \`.github/recurring-schedule.json\` came due on ${row.next_due}. Complete the check, update \`last_checked\` and \`next_due\` in \`.github/recurring-schedule.json\`, and close this issue.`,
+      ...(row.notes ? [row.notes] : []),
+    ].join("\n\n"),
+  });
+  return `${body}\n\n<!-- recurring-schedule id=${row.id} -->`;
 }
 
 function parseOptionalOutputMode(value, { allowEmpty = false } = {}) {
@@ -104,7 +107,8 @@ function classifyRow({ row, today, scheduleMode, inputMode }) {
 
 async function loadCoveredIssues({ call, repo }) {
   const covered = new Map();
-  for (const issue of await listOpenRecurring({ call, repo })) {
+  const issues = await listOpenRecurring({ call, repo });
+  for (const issue of issues.filter((one) => isTrustedAutomationBotComment(one))) {
     for (const id of scheduleIds(issue.body)) {
       if (!covered.has(id)) covered.set(id, issue.number);
     }

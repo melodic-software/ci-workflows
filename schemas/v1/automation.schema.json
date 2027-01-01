@@ -88,40 +88,6 @@
             ]
           }
         },
-        "tools": {
-          "description": "The tools that agent lanes install. Without a list, they follow from `languages`. A list does not switch a check on; `runChecks` does.",
-          "type": "array",
-          "uniqueItems": true,
-          "items": {
-            "enum": [
-              "shfmt",
-              "typos",
-              "ruff",
-              "shellcheck",
-              "zip",
-              "markdownlint-cli2",
-              "pyright",
-              "pytest",
-              "biome",
-              "ast-grep",
-              "golangci-lint",
-              "osv-scanner",
-              "knip",
-              "actionlint",
-              "zizmor",
-              "gitleaks",
-              "ty",
-              "hadolint",
-              "yamllint",
-              "tombi",
-              "gdtoolkit",
-              "sqruff",
-              "complexipy",
-              "check-jsonschema",
-              "editorconfig-checker"
-            ]
-          }
-        },
         "staticAnalysis": {
           "type": "object",
           "additionalProperties": false,
@@ -153,7 +119,6 @@
           }
         },
         "runChecks": { "$ref": "#/$defs/runChecksConfig" },
-        "codeql": { "$ref": "#/$defs/codeqlConfig" },
         "prContract": { "$ref": "./pr-contract.schema.json" },
         "affectedTestCommand": { "type": "string", "pattern": "\\S" },
         "prePrCommand": {
@@ -244,11 +209,20 @@
                   "description": "the name of a secret in capital letters, such as API_TOKEN"
                 }
               },
+              "headers": {
+                "type": "object",
+                "description": "HTTP headers of a hosted (http or sse) server. A value may contain ${NAME} for a name listed in envSecretRefs.",
+                "propertyNames": { "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" },
+                "additionalProperties": { "type": "string", "pattern": "^[^\\r\\n]*$" }
+              },
               "allowedStages": {
                 "type": "array",
                 "uniqueItems": true,
                 "items": { "type": "string", "pattern": "\\S" }
               }
+            },
+            "dependentSchemas": {
+              "headers": { "properties": { "transport": { "enum": ["http", "sse"] } } }
             }
           }
         },
@@ -406,6 +380,49 @@
         }
       }
     },
+    "reviewPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Limits of AI review and repair that differ here from the defaults in `packages/automation-core/src/shared/configuration/review-policy.json` of melodic-software/ci-workflows. Name only the values that differ.",
+      "properties": {
+        "maxRepairRounds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "Rounds of automatic repair per pull request. 0 switches automatic repair off."
+        },
+        "authorCooldownMinutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440,
+          "description": "Minutes after a commit of a person during which no automatic repair starts. A start by hand does not wait. 0 switches the wait off."
+        },
+        "maxPushFailuresPerCommit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "Failed repairs of one commit after which the pull request waits for a session."
+        },
+        "riskConfidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Confidence from which a finding of the merge risk classifier holds a pull request. A change of the review rules themselves always needs at least 0.7."
+        },
+        "dependabotReviewsPerDay": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Dependabot commits that get an AI review in 24 hours. The variable DEPENDABOT_REVIEW_ENABLED switches these reviews off."
+        },
+        "convergeAfterRound": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Review round from which a follow-up review reports blocking findings only, unless `followUpMode` of the stage is `full`."
+        }
+      }
+    },
     "policyCascade": { "$ref": "./policy-cascade.schema.json" },
     "conventions": { "$ref": "./conventions.schema.json" }
   },
@@ -484,12 +501,6 @@
           "type": "string",
           "enum": ["full", "delta-focused", "blocking-only"],
           "default": "delta-focused"
-        },
-        "convergeAfterRound": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 20,
-          "default": 2
         }
       }
     },
@@ -502,12 +513,6 @@
           "type": "string",
           "enum": ["off", "advisory", "enforcing"],
           "default": "enforcing"
-        },
-        "confidenceThreshold": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "default": 0.7
         },
         "allowScopeDeltaCarryForward": { "type": "boolean", "default": true }
       }
@@ -566,14 +571,7 @@
         "escalateOn": { "$ref": "#/$defs/escalateOn" },
         "skipPaths": { "$ref": "#/$defs/skipPaths" },
         "incremental": { "$ref": "#/$defs/stageIncrementalConfig" },
-        "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" },
-        "activeAuthorCooldownMinutes": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1440,
-          "default": 20,
-          "description": "Minutes after a non-bot head commit during which automatic pull-request-unblocking runs skip with active-session-cooldown (bypassed on explicit workflow_dispatch). Set to 0 to disable."
-        }
+        "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" }
       }
     },
     "specVerifyMode": {
@@ -641,13 +639,6 @@
         "skipPaths": { "$ref": "#/$defs/skipPaths" },
         "incremental": { "$ref": "#/$defs/stageIncrementalConfig" },
         "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" },
-        "activeAuthorCooldownMinutes": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1440,
-          "default": 20,
-          "description": "Minutes after a non-bot head commit during which automatic pull-request-unblocking runs skip with active-session-cooldown (bypassed on explicit workflow_dispatch). Set to 0 to disable."
-        },
         "prePushSimplify": { "type": "boolean" }
       }
     },
@@ -892,35 +883,12 @@
         "gltf": { "type": "boolean" },
         "gltfMode": { "enum": ["auto", "enforcing", "advisory"] },
         "tsc": { "$ref": "#/$defs/checkSwitch" },
-        "pyright": { "$ref": "#/$defs/checkSwitch" },
         "shfmt": { "$ref": "#/$defs/checkSwitch" },
         "psscriptanalyzer": { "$ref": "#/$defs/checkSwitch" },
         "dotnetFormat": { "$ref": "#/$defs/checkSwitch" },
         "goTest": {
           "$ref": "#/$defs/checkSwitch",
           "description": "Tests of the changed Go packages that `gh preflight` runs at a push, as the check `go-test` in `melodic-software/standards`. `run-checks` runs no Go tests, so CI does not read this setting."
-        }
-      }
-    },
-    "codeqlConfig": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "languages": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "enum": ["actions", "csharp", "go", "javascript-typescript", "python"]
-          }
-        },
-        "minRateLimitRemaining": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "maxAgeDays": {
-          "type": "number",
-          "exclusiveMinimum": 0
         }
       }
     }

@@ -119,6 +119,7 @@ async function upsertCheckpointComment({ issueClient, context, issueNumber, env,
     branch: env.BRANCH || "",
     patchArtifact: env.PATCH_ARTIFACT || "",
     failureClass,
+    repository: `${context.repo.owner}/${context.repo.repo}`,
     runId: context?.runId || "",
     runUrl: buildRunUrl(context),
     pushed: env.PUSHED === "true",
@@ -256,6 +257,7 @@ function readPublishState(env) {
 
 async function publishFailure({
   pushWorkFailed,
+  resolveOutcome,
   isCheckpoint,
   env,
   issueClient,
@@ -265,7 +267,7 @@ async function publishFailure({
   now,
 }) {
   const failureClass =
-    pushWorkFailed && !isCheckpoint
+    pushWorkFailed && !isCheckpoint && resolveOutcome !== "failure"
       ? "push-work"
       : normalizeFailureClass(env.RESOLVE_FAILURE_CLASS);
   const recorded = await recordWorkFailure({
@@ -341,6 +343,7 @@ export async function publishWork({
   } else if (issueNumber !== null && (pushWorkFailed || resolveOutcome !== "skipped")) {
     const recorded = await publishFailure({
       pushWorkFailed,
+      resolveOutcome,
       isCheckpoint,
       env,
       issueClient,

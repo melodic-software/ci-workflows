@@ -79,6 +79,7 @@ ast-grep:
   **/*.cs
   **/*.sh
   **/*.bash
+  **/*.lua
   **/.github/workflows/*.y*ml
   **/.github/actions/**/action.y*ml
   automation.json

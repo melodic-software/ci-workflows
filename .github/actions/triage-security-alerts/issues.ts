@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { renderIssueBody } from "#automation-core/presentation";
+
 import { type Alert, type Scan, type Source, scanWorkflow, sources } from "./alerts.ts";
 import { identifier } from "./safety.ts";
 
@@ -76,11 +78,20 @@ export function previousEvidence(identity: Identity, issues: Issue[]) {
   };
 }
 
+function issueBody(snapshot: Snapshot, text: string, acceptanceCriteria = "") {
+  const body = renderIssueBody({
+    goal: `Every open ${sources[snapshot.source].name} finding has a decision, so that no known weakness stays open unnoticed.`,
+    acceptanceCriteria,
+    text,
+  });
+  return `${marker(snapshot)}\n\n${body}`;
+}
+
 function publicBody(snapshot: Snapshot) {
   const message = snapshot.alerts.length
     ? "Open post-merge security alerts require maintainer triage in the repository"
     : "See the repository";
-  return `${marker(snapshot)}\n\n${message} [Security tab](${evidenceLinks(snapshot).alerts}).`;
+  return issueBody(snapshot, `${message} [Security tab](${evidenceLinks(snapshot).alerts}).`);
 }
 
 function privateBody(snapshot: Snapshot) {
@@ -91,20 +102,20 @@ function privateBody(snapshot: Snapshot) {
   const lines = [...unique.values()]
     .sort((a, b) => a.number - b.number)
     .map(({ number, details }) => `- [Alert ${number}](${url}/${number}) ${details}`.trimEnd());
-  const body = [marker(snapshot), "", "## Context", ""];
+  const text: string[] = [];
   if (lines.length) {
-    body.push(
+    text.push(
       `[Open ${name} alerts](${url}) (${lines.length})`,
       "",
       ...lines.slice(0, displayLimit),
       "",
     );
     if (lines.length > displayLimit)
-      body.push(`See the alert list for ${lines.length - displayLimit} more.`, "");
+      text.push(`See the alert list for ${lines.length - displayLimit} more.`, "");
   }
   if (scan?.count) {
-    body.push(`[Private scan summaries](${scanUrl}) · ${scan.count} possible findings`, "");
-    if (!scan.complete) body.push("This scan reported errors. Check its coverage.", "");
+    text.push(`[Private scan summaries](${scanUrl}) · ${scan.count} possible findings`, "");
+    if (!scan.complete) text.push("This scan reported errors. Check its coverage.", "");
   }
   if (scan?.count || lines.length > displayLimit) {
     const digest = createHash("sha256")
@@ -112,14 +123,13 @@ function privateBody(snapshot: Snapshot) {
       .digest("hex");
     const parts: string[] = [];
     for (let i = 0; i < digest.length; i += chunkSize) parts.push(digest.slice(i, i + chunkSize));
-    body.push(`<!-- snapshot ${parts.join(" ")} -->`, "");
+    text.push(`<!-- snapshot ${parts.join(" ")} -->`, "");
   }
-  body.push(
-    "## Acceptance criteria",
-    "",
+  return issueBody(
+    snapshot,
+    text.join("\n"),
     "- Resolve or dismiss each finding and verify that the next scan is clean.",
   );
-  return body.join("\n");
 }
 
 export function plan(snapshot: Snapshot): Decision {

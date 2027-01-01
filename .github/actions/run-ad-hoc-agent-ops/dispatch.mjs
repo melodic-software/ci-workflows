@@ -2,6 +2,9 @@
 
 import process from "node:process";
 
+import workflowCommands from "#scripts/workflow-commands";
+
+import { runReportOutcome } from "./outcome.mjs";
 import { runPrepare } from "./prepare.mjs";
 import { runPublish } from "./publish.mjs";
 import { runStageRepos } from "./stage-repos.mjs";
@@ -21,10 +24,17 @@ async function main() {
     await runPublish();
     return;
   }
+  if (operation === "report-outcome") {
+    const { isFailed } = await runReportOutcome();
+    if (isFailed) process.exitCode = 1;
+    return;
+  }
   throw new Error(`Unsupported run-ad-hoc-agent-ops operation: ${operation}`);
 }
 
 main().catch((error) => {
-  process.stderr.write(`::error::${error instanceof Error ? error.message : String(error)}\n`);
+  process.stderr.write(
+    `::error::${workflowCommands.escapeData(error instanceof Error ? error.message : String(error))}\n`,
+  );
   process.exitCode = 1;
 });

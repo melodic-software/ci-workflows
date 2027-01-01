@@ -98,8 +98,26 @@ const revert = (extra, failingChecks) =>
   }).prBody;
 
 const adHoc = (extra) =>
-  renderAdHocPrBody({ capability: "custom", mode: "draft-pr", output: null, ...extra });
-const adHocOutput = { ...agentOutput(), findings: [], files_changed: ["src/a.ts"] };
+  renderAdHocPrBody({
+    capability: "custom",
+    mode: "draft-pr",
+    output: null,
+    gaps: { unfinished: [], unproven: [] },
+    ...extra,
+  });
+const adHocOutput = {
+  status: "changes-proposed",
+  summary: "Removes a duplicate helper.",
+  changes: ["Removes the helper."],
+  checks: [{ command: "npm test", result: "passed", detail: "" }],
+  remaining_work: [],
+  findings: [],
+  files_changed: ["src/a.ts"],
+};
+const adHocGaps = {
+  unfinished: ["The agent stopped at its time limit."],
+  unproven: ["Checks not run: the agent reported none."],
+};
 
 function syncBody({ refs = "", mappings = "- `a` -> `b`" }) {
   const directory = fs.mkdtempSync(path.join(temporary, "sync-"));
@@ -178,7 +196,8 @@ const GENERATORS = {
       adHoc({ output: adHocOutput, closesIssueNumber: 5 }),
       adHoc({ output: adHocOutput, relatedIssueNumber: 5 }),
       adHoc({ output: adHocOutput }),
-      adHoc({}),
+      adHoc({ output: adHocOutput, gaps: adHocGaps }),
+      adHoc({ gaps: adHocGaps }),
     ],
   },
   ".github/actions/run-automation-core/commands/work-simplify.ts": {
@@ -244,7 +263,6 @@ const WRITES_A_BODY = new RegExp(
   "gm",
 );
 
-const ISSUE_TEXT = "writes issue text, not a pull request body";
 const RUN_ABOVE = "a generator in GENERATORS";
 const CARRIES = "sends or passes on a body that a generator above wrote";
 
@@ -252,12 +270,8 @@ const KNOWN_SITES = {
   ".github/actions/build-sync-pr-body/build-body.sh": [2, RUN_ABOVE],
   ".github/actions/bump-versions/github_pr.py": [3, RUN_ABOVE],
   ".github/actions/bump-versions/publish.py": [2, CARRIES],
-  ".github/actions/detect-dead-suppressions/report.mjs": [1, ISSUE_TEXT],
-  ".github/actions/file-dead-links/update-rollup.sh": [1, ISSUE_TEXT],
   ".github/actions/publish-sync-pr/publish-pr.cjs": [3, CARRIES],
   ".github/actions/publish-work-result/ready-work.mjs": [1, CARRIES],
-  ".github/actions/report-failure-issue/report.cjs": [1, ISSUE_TEXT],
-  ".github/actions/report-harness-problem/report.cjs": [1, ISSUE_TEXT],
   ".github/actions/run-ad-hoc-agent-ops/prepare.mjs": [1, "only reads pull requests"],
   ".github/actions/run-ad-hoc-agent-ops/publish.mjs": [2, CARRIES],
   ".github/actions/run-automation-core/commands/policy-classifier.ts": [1, CARRIES],
@@ -270,7 +284,7 @@ const KNOWN_SITES = {
   ".github/workflows/maintenance-sync-upstream-prompts.yml": [1, CARRIES],
   ".github/workflows/sync-standards.yml": [1, CARRIES],
   "packages/automation-core/scripts/run-upstream-prompt-sync-step.mjs": [2, RUN_ABOVE],
-  "packages/automation-core/src/capabilities/ad-hoc/ad-hoc-report.ts": [4, RUN_ABOVE],
+  "packages/automation-core/src/capabilities/ad-hoc/ad-hoc-report.ts": [1, RUN_ABOVE],
   "packages/automation-core/src/capabilities/code-simplification/simplify-result.ts": [
     1,
     RUN_ABOVE,
@@ -281,7 +295,6 @@ const KNOWN_SITES = {
     RUN_ABOVE,
   ],
   "packages/automation-core/src/shared/code-hosting/github-comments.ts": [2, CARRIES],
-  "packages/automation-core/src/shared/presentation/issue-body.ts": [1, ISSUE_TEXT],
   "packages/automation-core/src/shared/presentation/pr-briefing.ts": [
     1,
     "the renderer that the generators share",

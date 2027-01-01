@@ -5,7 +5,7 @@ import { HEAD_SHA, type ReviewLane, reduceReviewLane } from "./reduce-lane.ts";
 
 const BOT = { id: 7, login: "codex-bot[bot]", type: "Bot" };
 const SUMMARY = "<!-- codex-pull-request-review-summary -->";
-const LIMIT_TEXT = "waits (AI providers rate-limited/credit-stopped and fallback unavailable)";
+const LIMIT_TEXT = "waits (AI providers down and fallback unavailable)";
 
 function degradedReasons(lane: ReviewLane, body: string | null) {
   const legs = [{ leg: "primary", result: "failure", failureClass: "rate-limit" }];

@@ -138,7 +138,6 @@ jobs:
           STAGE_ENABLED: ${{ steps.config.outputs.stage-enabled }}
           INVESTIGATION_ENABLED: ${{ steps.config.outputs.investigation-enabled }}
         with:
-          runner: bash
           script: automation-investigation-plan-phases.sh
 
       - name: Mint OIDC pre-check read token
@@ -171,7 +170,7 @@ jobs:
           token: ${{ steps.mint.outputs.token }}
 
   explore-issue:
-    name: Explore Issue
+    name: Investigate
     needs: resolve-config
     if: ${{ needs.resolve-config.outputs.run-explore == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && needs.resolve-config.outputs.skip-status != 'skipped-kill-switch' }}
     permissions:
@@ -228,6 +227,13 @@ jobs:
           issue-number: ${{ needs.resolve-config.outputs.issue-number }}
           traceparent: ${{ needs.resolve-config.outputs.traceparent }}
           options-json: ${{ format('{{"command-label":{0},"existing-fix-pivot":{1},"explore-artifact":{2},"explore-outcome":{3},"explore-failure-class":{4},"run-explore":{5}}}', toJSON(needs.resolve-config.outputs.command-label), toJSON(needs.resolve-config.outputs.existing-fix-pivot), toJSON(needs.explore-issue.outputs.structured-output-artifact), toJSON(needs.explore-issue.outputs.outcome || (needs.explore-issue.result == 'failure' && 'failure' || '')), toJSON(needs.explore-issue.outputs.failure-class), toJSON(needs.resolve-config.outputs.run-explore)) }}
+
+      - name: Report environment problems
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/report-agent-leftovers
+        with:
+          environment-problems: ${{ needs.explore-issue.outputs.environment-problems }}
 
       - name: Revoke investigation lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

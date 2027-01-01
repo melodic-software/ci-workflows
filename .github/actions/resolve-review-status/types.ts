@@ -24,7 +24,11 @@ export interface Policy {
   exemptions: Record<string, Exemption>;
 }
 
-export type Pull = DependabotPull & { changed_files: number; labels: { name: string }[] };
+export type Pull = DependabotPull & {
+  changed_files: number;
+  labels: { name: string }[];
+  auto_merge?: object | null;
+};
 export type PullReader = Reader & { standardsDir: string; pull: Pull };
 export interface CommitStatus {
   target_url?: string | null;
@@ -33,6 +37,26 @@ export interface CommitStatus {
   description: string | null;
   creator: User | null;
 }
+/** As GraphQL returns it: `state` is in capitals. */
+export interface EarlierStatus {
+  state: string;
+  description: string | null;
+  createdAt: string;
+  creator: { databaseId?: number | null } | null;
+}
+interface EarlierCommit {
+  oid: string;
+  status: { context: EarlierStatus | null } | null;
+}
+interface EarlierReviews {
+  repository: {
+    pullRequest: {
+      commits: { nodes: { commit: EarlierCommit }[]; pageInfo: { hasPreviousPage: boolean } };
+      timelineItems: { nodes: { createdAt: string }[] };
+    };
+  };
+}
+export type GraphqlQuery = (query: string, variables: object) => Promise<EarlierReviews>;
 export interface Verdict {
   state: State;
   description: string;
@@ -40,18 +64,33 @@ export interface Verdict {
 }
 export interface RunApproval {
   state: string;
+  comment?: string | null;
   user: User | null;
   environments: { name: string }[];
 }
+interface ApprovalReader {
+  get: (route: string) => Promise<RunApproval[]>;
+  repository: string;
+  trustedPeople: ReadonlySet<number>;
+}
+export type AnswerRequest = ApprovalReader & { runId: string | number; environment: string };
+export type RejectionRequest = ApprovalReader & {
+  workflowRun: { id: number; path: string } | undefined;
+};
 export interface ApprovalAnswer {
   runId: string;
   result: string;
 }
 export type Report = Verdict & { prNumber: number; sha: string };
 export type ReportRequest = Reader & {
+  graphql: GraphqlQuery;
   reviewOutcome: string;
   headSha: string;
+  /** Why no review starts: workflows are paused, or AI reviews are switched off. */
+  noReview: "" | "paused" | "off";
   approvalEnvironment: string;
+  /** Whether a change that the review left waiting is security-sensitive. */
+  needsApproval: boolean;
   approvalAnswer: ApprovalAnswer | null;
   trustedPeople: ReadonlySet<number>;
   mergeGroup: { ref: string; sha: string } | null;

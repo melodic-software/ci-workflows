@@ -63,7 +63,11 @@ async function assignForTriage(options, ask) {
 export async function applyTriageResult(options, result) {
   if (result.kind === "person") return assignForTriage(options, result.ask);
   if (result.kind === "ready") {
-    return { saved: (await restoreTodoStatus(options)) !== "unset" };
+    if ((await restoreTodoStatus(options)) !== "unset") return { saved: true };
+    return {
+      saved: false,
+      line: "This issue is ready, but its status could not be set to Todo; next run will retry",
+    };
   }
   return { saved: result.kind !== "held", line: result.note };
 }

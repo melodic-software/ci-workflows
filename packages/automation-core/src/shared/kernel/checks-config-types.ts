@@ -61,21 +61,12 @@ export interface RunChecksConfig extends StaticAnalysisToolSwitches, StaticAnaly
   readonly policyRatchetsMode?: StaticAnalysisMode | undefined;
   readonly biomeIncludePlugins?: boolean | undefined;
   readonly tsc?: boolean | undefined;
-  readonly pyright?: boolean | undefined;
   readonly shfmt?: boolean | undefined;
   readonly psscriptanalyzer?: boolean | undefined;
   readonly dotnetFormat?: boolean | undefined;
   readonly goTest?: boolean | undefined;
   readonly commentLintScope?: "diff" | "repo" | undefined;
   readonly commentLintMaxFindings?: string | number | undefined;
-}
-
-export type CodeqlLanguage = "actions" | "csharp" | "go" | "javascript-typescript" | "python";
-
-export interface CodeqlChecksConfig {
-  readonly languages?: readonly CodeqlLanguage[] | undefined;
-  readonly minRateLimitRemaining?: number | undefined;
-  readonly maxAgeDays?: number | undefined;
 }
 
 export type PrContractDraftPolicy = "allow" | "refuse";

@@ -6,6 +6,7 @@ import type {
   HarnessProblemEntry,
   StopReason,
 } from "#shared/kernel/index.ts";
+import { DOWN_FAILURE_CLASSES } from "#shared/kernel/index.ts";
 import { buildRunResult } from "#shared/telemetry/index.ts";
 
 import { formatCanonicalTranscriptJsonl } from "../canonical-transcript.ts";
@@ -39,7 +40,7 @@ function stoppedAtLimitAfterRefusedDocument(
   classified: ClassifiedExecutionFailure,
 ): boolean {
   return (
-    (classified.failureClass === "rate-limit" || classified.failureClass === "credit-stop") &&
+    DOWN_FAILURE_CLASSES.has(classified.failureClass) &&
     (Boolean(ctx.parsedStream?.documentRefused) ||
       ctx.parsedStream?.structuredOutput !== undefined) &&
     ctx.validatedStructuredOutput === undefined &&
@@ -67,13 +68,13 @@ function resolveFailureClassification(ctx: ExecutionContext): ExecutionVerdict {
   const resp = ctx.transportResponse;
   const atSubagentLimit = ctx.subagentLimitProblem !== undefined;
   const reachedTurnCap = ctx.parsedStream?.stopReasonHint === "max-turns" && !resp?.timedOut;
-  if (ctx.schemaValidationError !== undefined && !reachedTurnCap && !atSubagentLimit) {
-    return explicitFailure("error", "schema-invalid", "schema-invalid");
-  }
   if (ctx.policyViolations.length > 0) {
     return explicitFailure("fail", "policy-denied", "policy-blocked");
   }
-  if (atSubagentLimit) return explicitFailure("error", "other", "budget-exhausted");
+  if (ctx.schemaValidationError !== undefined && !reachedTurnCap && !atSubagentLimit) {
+    return explicitFailure("error", "schema-invalid", "schema-invalid");
+  }
+  if (atSubagentLimit) return explicitFailure("error", "subagent-limit", "budget-exhausted");
   if (reachedTurnCap) return explicitFailure("error", "max-turns", "max-turns");
   if (resp !== undefined && (resp.exitCode !== 0 || resp.timedOut)) {
     const classified = classifyExecutionFailure({

@@ -1,6 +1,4 @@
 import type {
-  CodeqlChecksConfig,
-  CodeqlLanguage,
   PrContractChecksConfig,
   PrContractDraftPolicy,
   PrContractLinkageMode,
@@ -24,8 +22,6 @@ import type {
 } from "./domain-values.ts";
 
 export type {
-  CodeqlChecksConfig,
-  CodeqlLanguage,
   PrContractChecksConfig,
   PrContractDraftPolicy,
   PrContractLinkageMode,
@@ -50,6 +46,8 @@ export interface McpServerConfig {
   readonly args?: readonly string[] | undefined;
   readonly url?: string | undefined;
   readonly envSecretRefs?: readonly string[] | undefined;
+  /** Hosted servers only. A value may name a secret of `envSecretRefs` as `${NAME}`. */
+  readonly headers?: Readonly<Record<string, string>> | undefined;
   readonly allowedStages?: readonly string[] | undefined;
 }
 
@@ -78,10 +76,8 @@ export interface ArchitectureScanningConfig {
 
 export interface ChecksConfig {
   readonly languages: readonly string[];
-  readonly tools: readonly string[];
   readonly staticAnalysis?: StaticAnalysisChecksConfig | undefined;
   readonly runChecks?: RunChecksConfig | undefined;
-  readonly codeql?: CodeqlChecksConfig | undefined;
   readonly prContract?: PrContractChecksConfig | undefined;
   readonly affectedTestCommand?: string | undefined;
   readonly prePrCommand?: string | undefined;
@@ -122,15 +118,25 @@ export interface StageIncrementalConfig {
   readonly carryForwardSecurityOnNonSensitiveDelta: boolean;
   readonly allowTestOnlyDelta: boolean;
   readonly followUpMode: IncrementalFollowUpMode;
+}
+
+export interface ReviewPolicy {
+  readonly maxRepairRounds: number;
+  readonly authorCooldownMinutes: number;
+  readonly maxPushFailuresPerCommit: number;
+  readonly riskConfidence: number;
+  readonly dependabotReviewsPerDay: number;
   readonly convergeAfterRound: number;
 }
+
+export type ResolvedIncrementalConfig = StageIncrementalConfig &
+  Pick<ReviewPolicy, "convergeAfterRound">;
 
 export type SemanticClassifierMode = "off" | "advisory" | "enforcing";
 
 export interface SemanticClassifierConfig {
   readonly enabled: boolean;
   readonly mode: SemanticClassifierMode;
-  readonly confidenceThreshold: number;
   readonly allowScopeDeltaCarryForward: boolean;
 }
 
@@ -201,7 +207,6 @@ export interface StageExecutionConfig extends ArchitectureScanningConfig {
   readonly skipPaths?: readonly string[] | undefined;
   readonly incremental?: StageIncrementalConfig | undefined;
   readonly semanticClassifier?: SemanticClassifierConfig | undefined;
-  readonly activeAuthorCooldownMinutes?: number | undefined;
   readonly prePushSimplify?: boolean | undefined;
 }
 
@@ -228,7 +233,6 @@ export interface StagePolicyEntry extends ArchitectureScanningConfig {
   readonly skipPaths?: readonly string[] | undefined;
   readonly incremental?: StageIncrementalConfig | undefined;
   readonly semanticClassifier?: SemanticClassifierConfig | undefined;
-  readonly activeAuthorCooldownMinutes?: number | undefined;
 }
 
 export interface CapabilityActivityPolicy {
@@ -331,6 +335,7 @@ export interface ResolvedAutomationConfig {
   readonly telemetry: TelemetryConfig;
   readonly dependabot: DependabotConfig;
   readonly reviewers: ReviewersConfig;
+  readonly reviewPolicy: ReviewPolicy;
   readonly policyCascade?: PolicyCascadeConfig | undefined;
   readonly conventions?: ConventionsConfig | undefined;
   readonly extensions: Readonly<Record<string, unknown>>;

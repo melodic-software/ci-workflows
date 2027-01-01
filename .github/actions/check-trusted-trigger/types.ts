@@ -32,7 +32,7 @@ export interface TrustedList {
   logins: Map<string, number>;
 }
 
-type Repository = { id?: number; full_name: string; default_branch?: string };
+type Repository = { id?: number; full_name: string; default_branch?: string; private?: boolean };
 type Branch = { ref: string; sha: string };
 export interface TriggerPull {
   number: number;

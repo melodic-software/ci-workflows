@@ -256,7 +256,7 @@ async function stageFault(t, criterion = "The greeting is 2.") {
   return { original, staged, partition: staged.partitions[0] };
 }
 
-test("the verification gets the change with the fault as the only commit, and no trace of the original", async (t) => {
+test("the verification gets the change with the fault and the merge base, and no trace of the original", async (t) => {
   const { original, staged, partition } = await stageFault(t);
   const inPartition = { cwd: partition.workingDir };
   const read = async (...args) => (await git(args, inPartition)).toString().trim();
@@ -264,6 +264,9 @@ test("the verification gets the change with the fault as the only commit, and no
   assert.notEqual(staged.headSha, original.headSha);
   assert.equal(await read("rev-list", "--all", "HEAD"), staged.headSha);
   assert.equal(await read("show", "HEAD:src/a.js"), "export const greeting = 3;");
+  const { merge_base: mergeBase } = JSON.parse(readContext(partition, "pr-context.json"));
+  assert.equal(await read("show", `${mergeBase}:src/a.js`), "export const greeting = 1;");
+  await assert.rejects(read("cat-file", "-e", `${mergeBase}^`));
   await assert.rejects(read("cat-file", "-e", original.headSha));
   assert.match(readContext(partition, "pr.diff"), /\+export const greeting = 3;/u);
   assert.equal(JSON.parse(readContext(partition, "pr-context.json")).head_sha, staged.headSha);

@@ -18,12 +18,6 @@ function toWorkItemId(raw: unknown): WorkItemId | undefined {
   return text.trim() === "" ? undefined : asWorkItemId(text);
 }
 
-export function candidateWorkItemId(
-  rec: Readonly<Record<string, unknown>>,
-): WorkItemId | undefined {
-  return toWorkItemId(rec.workItemId ?? rec.number ?? rec.id);
-}
-
 function normalizePriority(raw: unknown): WipCandidateWorkItem["priority"] | undefined {
   if (typeof raw !== "string") return undefined;
   const lower = raw.trim().toLowerCase();
@@ -41,7 +35,7 @@ function normalizePriority(raw: unknown): WipCandidateWorkItem["priority"] | und
 
 export function normalizeWipCandidates(raw: unknown): readonly WipCandidateWorkItem[] {
   return readRecords(raw, (rec) => {
-    const workItemId = candidateWorkItemId(rec);
+    const workItemId = toWorkItemId(rec.workItemId ?? rec.number ?? rec.id);
     if (workItemId === undefined) return undefined;
     return {
       workItemId,

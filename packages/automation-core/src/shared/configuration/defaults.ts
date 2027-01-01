@@ -1,7 +1,7 @@
-import { toolsForLanguages } from "./agent-tools.ts";
 import { DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING } from "./defaults-routing.ts";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "./extension-stage-parsers.ts";
 import { DEFAULT_POLICY_CASCADE_CONFIG } from "./policy-cascade-parsers.ts";
+import { DEFAULT_REVIEW_POLICY } from "./review-policy.ts";
 import type { ResolvedAutomationConfig } from "./types.ts";
 
 export const DEFAULT_CONFIG_PATH = "automation.json";
@@ -28,7 +28,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     harnessRunners: {},
   },
   setup: { installPlaywright: true },
-  checks: { languages: ["typescript"], tools: toolsForLanguages(["typescript"]), customChecks: [] },
+  checks: { languages: ["typescript"], customChecks: [] },
   execution: {
     defaultHarness: "claude-code",
     harnesses: ["claude-code"],
@@ -83,6 +83,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   reviewers: {
     trustedBots: ["github-actions[bot]", "dependabot[bot]", "chatgpt-codex-connector[bot]"],
   },
+  reviewPolicy: DEFAULT_REVIEW_POLICY,
   policyCascade: DEFAULT_POLICY_CASCADE_CONFIG,
   extensions: {},
 };

@@ -16,6 +16,7 @@ import { readPartitionSummary } from "./pr-verdict-artifacts.ts";
 import {
   buildFindingLines,
   buildHoldReleaseLines,
+  buildOutageLines,
   buildPolicyReasonLines,
   buildUnseenFileLines,
   codexAdvisorySummary,
@@ -51,7 +52,6 @@ function buildDetailLines(
   ctx: NormalizedCommentContext,
 ): readonly string[] {
   return [
-    ...buildPolicyReasonLines(reduced),
     ...ctx.highRiskFiles.map((filePath) => `- High-risk file: ${inlineText(filePath)}`),
     ...ctx.overlaps.map(formatOverlapLine),
     ...buildFindingLines(reduced),
@@ -99,7 +99,6 @@ function buildStickyDetailLines(
   const listedFindings = [...blockingFindings, ...warnings];
   const pointerParts = buildArtifactPointerParts(reduced, ctx, listedFindings.length);
   return [
-    ...buildPolicyReasonLines(reduced),
     ...listedFindings.map(formatFindingLine),
     ...ctx.unseenFileLines.slice(0, MAX_UNSEEN_FILE_LINES),
     ...(pointerParts.length > 0
@@ -146,7 +145,8 @@ export function verdictCommentMeta(
   outcome: string,
 ): Readonly<Record<string, string>> {
   const advisory = asRecord(verdict.codexAdvisory);
-  const resetsAt = asRecord(verdict.waiting)?.resetsAt;
+  const waiting = asRecord(verdict.waiting);
+  const resetsAt = waiting?.resetsAt;
   return {
     sha: sha || "unknown",
     outcome,
@@ -199,7 +199,7 @@ function renderStickyCommentBody(options: {
   hold: HoldContext;
 }): string {
   const { reduced, headSha, ctx, judgeProvenance, hasArtifactOutput, hold } = options;
-  const summary = [
+  const stages = [
     `code=${reduced.codeVerdict}${reviewerBadge(reduced.codeProvenance)}`,
     `security=${reduced.securityVerdict}${reviewerBadge(reduced.securityProvenance)}`,
     `spec=${reduced.specStatus}`,
@@ -208,6 +208,7 @@ function renderStickyCommentBody(options: {
     ...codexAdvisorySummary(reduced.codexAdvisory),
   ].join(" | ");
   const detailLines = [
+    ...buildPolicyReasonLines(reduced),
     ...buildHoldReleaseLines(reduced, headSha, hold),
     ...(hasArtifactOutput ? buildStickyDetailLines(reduced, ctx) : buildDetailLines(reduced, ctx)),
   ];
@@ -220,7 +221,7 @@ function renderStickyCommentBody(options: {
       ...releaseMeta(reduced, offersRelease(reduced, headSha, hold)),
     },
     ...(headSha === "" ? {} : { sha: headSha }),
-    summary,
+    summary: [...buildOutageLines(reduced, hold.approval), stages].join("\n"),
     ...(judgeProvenance === undefined ? {} : { judgeProvenance }),
     ...(detailLines.length > 0
       ? { detailsSummary: "Details", detailsBody: detailLines.join("\n") }
@@ -270,6 +271,7 @@ export function renderVerdictCommentIfRequested(
         reduced,
         headSha,
         ctx,
+        approval: hold.approval,
         ...(judgeProvenance === undefined ? {} : { judgeProvenance }),
       }),
     );

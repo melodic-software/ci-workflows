@@ -66,7 +66,7 @@ test("agent-stage-apply-prior-patch.sh blocks retargeted symlinks and applies a 
   fs.writeFileSync(path.join(patchDir, "symlink.patch"), symlinkPatch);
   runApplyPriorPatch(repoDir, patchDir, "symlink.patch");
   assert.equal(fs.readlinkSync(path.join(repoDir, "tracked-link")), "app.txt");
-  assert.equal(git("status", "--porcelain"), "");
+  assert.equal(git("status", "--porcelain", "--", ".", ":!.automation-context"), "");
 
   fs.writeFileSync(path.join(repoDir, "AGENTS.md"), "new instructions\n");
   const instructionPatch = `${git("diff", "HEAD")}\n`;
@@ -95,7 +95,7 @@ test("agent-stage-export-patch.sh emits patch-kind=none when workspace has no di
       RUNNER_TEMP: tempDir,
       STAGE: "work-implementation",
       LEG_ID: "p01-primary",
-      RUN_ATTEMPT: "1",
+      GITHUB_RUN_ATTEMPT: "1",
       BASE_SHA: baseSha,
       STAGE_OUTCOME: "success",
     },

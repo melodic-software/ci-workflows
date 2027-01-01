@@ -145,7 +145,6 @@ test("unblock:sync-stale-base and stageUnblockPublish handle merged, already-cur
     });
     assert.equal(synced.outputs["unblock-status"], "unblocked");
     assert.equal(synced.outputs["should-post"], "false");
-    assert.equal(synced.outputs["needs-human-label"], "false");
     assert.equal(synced.outputs["escalation-label"], "");
     assert.equal(synced.summary.metrics.pushed, true);
     assert.equal(synced.summary.metrics.headSha, mergedSha.slice(0, 12));
@@ -162,7 +161,6 @@ test("unblock:sync-stale-base and stageUnblockPublish handle merged, already-cur
     });
     assert.equal(escalated.outputs["unblock-status"], "needs-session");
     assert.equal(escalated.outputs["should-post"], "true");
-    assert.equal(escalated.outputs["needs-human-label"], "false");
     assert.equal(escalated.outputs["escalation-label"], "needs-session");
     assert.equal(escalated.comment.escalationReason, "Merge conflict in README.md");
 
@@ -176,7 +174,6 @@ test("unblock:sync-stale-base and stageUnblockPublish handle merged, already-cur
     assert.equal(staleMergeFailed.outputs["unblock-status"], "push-failed");
     assert.equal(staleMergeFailed.outputs["should-post"], "false");
     assert.equal(staleMergeFailed.outputs["round-marker"], "");
-    assert.equal(staleMergeFailed.outputs["needs-human-label"], "false");
     assert.equal(staleMergeFailed.outputs["escalation-label"], "");
     assert.equal(staleMergeFailed.summary.status, "fail");
     assert.match(staleMergeFailed.summary.summary, /stale-base merge failed/iu);
@@ -271,7 +268,7 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
     "automation-unblock-ops.mjs",
   );
   const { dispatchAutomationScript } = await loadEsm(
-    "../actions/run-automation-script/dispatch.mjs",
+    "../actions/run-github-operation/dispatch.mjs",
   );
 
   for (const [label, overrides, [eligible, evalStatus, shouldEscalate, shouldPublish]] of [

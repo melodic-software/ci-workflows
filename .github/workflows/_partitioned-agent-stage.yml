@@ -23,6 +23,10 @@ on:
         description: Flat semicolon-delimited stage flags (`primary=<bool>;metered=<bool>;partitions=<n>;provider=<id>`).
         type: string
         default: "primary=true;metered=false;partitions=1"
+      retry-outcome:
+        description: Outcome of a primary unit that gets a fallback although its job ended green, `failure` or `none`. With `failure`, the patch, `patch-kind`, `failure-class` and `structured-output-artifact` come from the unit whose patch is used, or from the last unit that ran when there is no patch.
+        type: string
+        default: none
       install-packages:
         description: Install locked repository packages even when `export-patch` is false (for example `verify` mode).
         type: boolean
@@ -58,16 +62,31 @@ on:
         value: ${{ jobs.run-fallback.outputs.outcome || jobs.run-primary.outputs.outcome }}
       failure-class:
         description: Classified failure class from the winning unit, or empty.
-        value: ${{ jobs.run-fallback.outputs.failure-class || jobs.run-primary.outputs.failure-class }}
+        value: >-
+          ${{ (inputs.retry-outcome == 'failure' && jobs.run-fallback.outputs.outcome != 'success' && !jobs.run-fallback.outputs.patch-artifact && (jobs.run-primary.outputs.patch-artifact || !jobs.run-fallback.outputs.outcome)
+          && jobs.run-primary || jobs.run-fallback).outputs['failure-class']
+          || inputs.retry-outcome != 'failure' && jobs.run-primary.outputs.failure-class || '' }}
       structured-output-artifact:
         description: Structured output artifact name from the winning unit when single-partition.
-        value: ${{ jobs.run-fallback.outputs.structured-output-artifact || jobs.run-primary.outputs.structured-output-artifact }}
+        value: >-
+          ${{ (inputs.retry-outcome == 'failure' && jobs.run-fallback.outputs.outcome != 'success' && !jobs.run-fallback.outputs.patch-artifact && (jobs.run-primary.outputs.patch-artifact || !jobs.run-fallback.outputs.outcome)
+          && jobs.run-primary || jobs.run-fallback).outputs['structured-output-artifact']
+          || inputs.retry-outcome != 'failure' && jobs.run-primary.outputs.structured-output-artifact || '' }}
       patch-artifact:
         description: Exported patch artifact name from the winning unit when `export-patch` is true.
         value: ${{ jobs.run-fallback.outputs.patch-artifact || (jobs.run-fallback.outputs.outcome != 'success' && jobs.run-primary.outputs.patch-artifact || '') }}
       patch-kind:
-        description: Exported patch classification (`final`, `checkpoint`, or `none`) from the winning unit.
-        value: ${{ jobs.run-fallback.outputs.patch-artifact != '' && jobs.run-fallback.outputs.patch-kind || (jobs.run-fallback.outputs.outcome != 'success' && jobs.run-primary.outputs.patch-artifact != '' && jobs.run-primary.outputs.patch-kind || jobs.run-fallback.outputs.patch-kind || jobs.run-primary.outputs.patch-kind) }}
+        description: Exported patch classification (`final`, `checkpoint`, `none`, or `rejected` when the content scan withheld the change) from the winning unit.
+        value: >-
+          ${{ (jobs.run-fallback.outputs.outcome != 'success' && !jobs.run-fallback.outputs.patch-artifact && (jobs.run-primary.outputs.patch-artifact || !jobs.run-fallback.outputs.outcome)
+          && jobs.run-primary || jobs.run-fallback).outputs['patch-kind']
+          || inputs.retry-outcome != 'failure' && jobs.run-primary.outputs.patch-kind || '' }}
+      patch-rejected-reason:
+        description: Reason why the content scan withheld the change of the winning unit, or the files of it that are not in the patch, or empty.
+        value: >-
+          ${{ (jobs.run-fallback.outputs.outcome != 'success' && !jobs.run-fallback.outputs.patch-artifact && (jobs.run-primary.outputs.patch-artifact || !jobs.run-fallback.outputs.outcome)
+          && jobs.run-primary || jobs.run-fallback).outputs['patch-rejected-reason']
+          || inputs.retry-outcome != 'failure' && !jobs.run-fallback.outputs.patch-kind && jobs.run-primary.outputs.patch-rejected-reason || '' }}
       has-structured-success:
         description: "`true` when a structured output artifact was produced with a successful outcome."
         value: ${{ (jobs.run-fallback.outputs.structured-output-artifact || jobs.run-primary.outputs.structured-output-artifact) != '' && (jobs.run-fallback.outputs.outcome || jobs.run-primary.outputs.outcome) == 'success' }}
@@ -89,6 +108,9 @@ on:
       harness-problems-json:
         description: JSON array of bounded, redacted harness problems from the winning unit.
         value: ${{ jobs.run-fallback.outputs.outcome != '' && (jobs.run-fallback.outputs.harness-problems-json || '[]') || jobs.run-primary.outputs.harness-problems-json || '[]' }}
+      environment-problems:
+        description: JSON array of arrays with the harness problems of the primary and the fallback units in full, for the page of the run. Of several partitions it holds the last one that reported any.
+        value: ${{ format('[{0},{1}]', jobs.run-primary.outputs.environment-problems || '[]', jobs.run-fallback.outputs.environment-problems || '[]') }}
       has-harness-problem-reports:
         description: "`true` when any unit uploaded harness problem reports with a fingerprint, else empty."
         value: ${{ jobs.run-fallback.outputs.has-harness-problem-reports || jobs.run-primary.outputs.has-harness-problem-reports }}
@@ -98,7 +120,7 @@ permissions:
 
 jobs:
   run-primary:
-    name: Run Primary
+    name: Primary
     if: ${{ !contains(inputs.stage-flags, 'primary=false') }}
     strategy:
       fail-fast: false
@@ -126,11 +148,9 @@ jobs:
     needs: run-primary
     if: >-
       ${{ !cancelled()
-      && (!contains(format(';{0};', inputs.stage-flags), ';partitions=1;')
-        || needs.run-primary.result != 'success'
-        || needs.run-primary.outputs.failure-class == 'rate-limit'
-        || needs.run-primary.outputs.failure-class == 'credit-stop'
-        || needs.run-primary.outputs.handoff == 'true') }}
+      && (needs.run-primary.result != 'success'
+        || needs.run-primary.outputs.needs-fallback == 'true'
+        || needs.run-primary.outputs.outcome == inputs.retry-outcome) }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
@@ -165,7 +185,7 @@ jobs:
 
       - name: Select pending fallback partitions
         id: plan
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           STAGE: ${{ inputs.stage }}
           STAGE_FLAGS: ${{ inputs.stage-flags }}
@@ -177,7 +197,7 @@ jobs:
           HAS_GEMINI_KEY: ${{ needs.run-primary.outputs.has-gemini-key }}
           EFFECTIVE_PROVIDER: ${{ needs.run-primary.outputs.provider }}
           PRIOR_LEG: primary
-          PRIOR_RESULT: ${{ (needs.run-primary.outputs.failure-class == 'rate-limit' || needs.run-primary.outputs.failure-class == 'credit-stop') && needs.run-primary.outputs.handoff != 'true' && 'failure' || needs.run-primary.result }}
+          PRIOR_RESULT: ${{ (needs.run-primary.outputs.outcome == inputs.retry-outcome || (contains(' rate-limit credit-stop auth overloaded ', format(' {0} ', needs.run-primary.outputs.failure-class || 'none')) && needs.run-primary.outputs.handoff != 'true')) && 'failure' || needs.run-primary.result }}
           PRIOR_HANDOFF: ${{ needs.run-primary.outputs.handoff }}
           PRIOR_HANDOFF_REASON: ${{ needs.run-primary.outputs.handoff-reason }}
           PRIOR_FAILURE_CLASS: ${{ needs.run-primary.outputs.failure-class }}
@@ -187,7 +207,7 @@ jobs:
           OTEL_DIR: ${{ runner.temp }}/primary-otel
           RUN_ATTEMPT: ${{ github.run_attempt }}
         with:
-          script: partitioned-stage:select-pending
+          operation: partitioned-stage:select-pending
 
   run-fallback:
     name: Run Fallback
@@ -206,7 +226,7 @@ jobs:
       leg-id: p${{ matrix.partition.id }}-fallback
       fallback-reason: ${{ needs.select-fallback-partitions.outputs.fallback-reason }}
       install-packages: ${{ inputs.install-packages }}
-      options-json: ${{ format('{{"defaults":{{"tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch","allowed-tools":"Read\nGrep\nGlob","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":{5},"provider":{6},"model":{7},"tool-profile":{8},"context-artifact":{1},"context-subdir":{2},"max-turns":{3},"prior-patch-artifact":{4}}}', inputs.options-json || '{}', toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || ''), toJSON(contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && needs.run-primary.outputs.patch-artifact || ''), toJSON(needs.select-fallback-partitions.outputs.fallback-credential-kind), toJSON(needs.select-fallback-partitions.outputs.fallback-provider), toJSON(needs.select-fallback-partitions.outputs.fallback-model), toJSON(needs.select-fallback-partitions.outputs.fallback-tool-profile)) }}
+      options-json: ${{ format('{{"defaults":{{"tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch","allowed-tools":"Read\nGrep\nGlob","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":{5},"provider":{6},"model":{7},"tool-profile":{8},"context-artifact":{1},"context-subdir":{2},"max-turns":{3},"prior-patch-artifact":{4},"failure-class":{9}}}', inputs.options-json || '{}', toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || ''), toJSON(contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && !needs.run-primary.outputs.patch-rejected-reason && needs.run-primary.outputs.patch-artifact || ''), toJSON(needs.select-fallback-partitions.outputs.fallback-credential-kind), toJSON(needs.select-fallback-partitions.outputs.fallback-provider), toJSON(needs.select-fallback-partitions.outputs.fallback-model), toJSON(needs.select-fallback-partitions.outputs.fallback-tool-profile), toJSON(needs.run-primary.outputs.failure-class || '')) }}
     secrets:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.select-fallback-partitions.outputs.fallback-credential-kind == 'fallback' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN || '' }}
       GEMINI_API_KEY: ${{ needs.select-fallback-partitions.outputs.fallback-credential-kind == 'api-key' && vars.METERED_API_KEYS_ENABLED == 'true' && secrets.GEMINI_API_KEY || '' }}

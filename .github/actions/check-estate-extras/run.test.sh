@@ -116,11 +116,16 @@ unit_status=0
 unit_out="$(cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh")" || unit_status=$?
 [[ "$unit_status" == 1 ]]
 [[ "$unit_out" == "::error file=demo.service,title=estate-extras systemd::demo.service:3: Unknown key%0AFix: "*"Not a fix: "* ]]
-make_stub "$bins" systemd-analyze 'exit 1'
-if (cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh" >/dev/null); then
-  echo "expected a systemd-analyze failure without output to fail" >&2
-  exit 1
-fi
+for failure in '1|Failed to initialize manager: No medium found' '1|Failed to setup working directory: No space left on device' '1|' \
+  '127|systemd-analyze: error while loading shared libraries: libsystemd-shared.so'; do
+  exit_code="${failure%%|*}" message="${failure#*|}"
+  make_stub "$bins" systemd-analyze "echo '$message'; exit $exit_code"
+  : >"$tmp/output"
+  start_status=0
+  start_out="$(cd "$repo3" && PATH="$bins:$PATH" GITHUB_OUTPUT="$tmp/output" CHECKS=systemd MODE=enforcing bash "$run_sh")" || start_status=$?
+  [[ "$start_status" == 1 && ! -s "$tmp/output" ]]
+  [[ "$start_out" == *"::error title=estate-extras systemd::systemd-analyze judged no unit (exit $exit_code), so the systemd unit files were not checked: ${message:-no message}. Fix: "* ]]
+done
 printf '[Unit]\nDescription=Template\n' >"$repo3/demo@.service"
 git -C "$repo3" add 'demo@.service'
 make_stub "$bins" systemd-analyze 'printf "%s\n" "/usr/lib/systemd/system/apt-daily.service:12: Unknown key" "Unit demo@i.service has a bad unit file setting."; exit 1'

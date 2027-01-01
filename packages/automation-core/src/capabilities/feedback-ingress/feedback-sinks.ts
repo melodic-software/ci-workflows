@@ -11,7 +11,11 @@ import {
   type LocalFileSystemPort,
   type SanitizedFeedbackRecord,
 } from "./feedback-contract.ts";
-import { feedbackMarkerStart, renderUntrustedFeedbackMarkdown } from "./feedback-markdown.ts";
+import {
+  feedbackMarkerStart,
+  renderFeedbackIssueBody,
+  renderUntrustedFeedbackMarkdown,
+} from "./feedback-markdown.ts";
 
 const DEFAULT_GITHUB_API_BASE = "https://api.github.com";
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -69,6 +73,11 @@ function buildFeedbackIssueTitle(record: SanitizedFeedbackRecord): string {
 function readText(entry: unknown, field: "body" | "html_url"): string {
   const value = (entry as Readonly<Record<string, unknown>> | null)?.[field];
   return typeof value === "string" ? value : "";
+}
+
+function isByBot(entry: unknown): boolean {
+  const { user } = entry as { readonly user?: { readonly type?: string } | null };
+  return user?.type === "Bot";
 }
 
 export interface GitHubIssueSinkConfig {
@@ -162,18 +171,23 @@ export class GitHubIssueSink implements FeedbackSink {
       const endpoint = `${this.endpointFor(record)}?per_page=${GITHUB_PAGE_SIZE}&page=${page}&since=${since}${filter}`;
       const entries = await this.request("GET", endpoint);
       if (!Array.isArray(entries)) throw new Error(`GitHubIssueSink GET ${endpoint} gave no list`);
-      const entry = entries.find((one: unknown) => readText(one, "body").startsWith(start));
+      const entry = entries.find(
+        (one: unknown) => readText(one, "body").startsWith(start) && isByBot(one),
+      );
       if (entry) return this.resultFor(record, entry);
       if (entries.length < GITHUB_PAGE_SIZE) return null;
     }
   }
 
   async persist(record: SanitizedFeedbackRecord): Promise<FeedbackSinkResult> {
-    const body = renderUntrustedFeedbackMarkdown(record);
     const payload =
       record.targetNumber === null
-        ? { title: buildFeedbackIssueTitle(record), body, labels: [...this.defaultLabels] }
-        : { body };
+        ? {
+            title: buildFeedbackIssueTitle(record),
+            body: renderFeedbackIssueBody(record),
+            labels: [...this.defaultLabels],
+          }
+        : { body: renderUntrustedFeedbackMarkdown(record) };
     return this.resultFor(record, await this.request("POST", this.endpointFor(record), payload));
   }
 }

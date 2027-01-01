@@ -68,15 +68,12 @@ test("collectUnblockContext leaves a pull request into another branch alone, bec
     const check = { id: 1, name: "CI Status", conclusion: "failure" };
     await collectUnblockContext({
       github: {
-        graphql: async (query) => {
-          assert.match(query, /defaultBranchRef \{ name \}/u);
-          return {
-            repository: {
-              defaultBranchRef: { name: "main" },
-              pullRequest: { headRefOid: SHA_A, baseRefName, state: "OPEN" },
-            },
-          };
-        },
+        graphql: async () => ({
+          repository: {
+            defaultBranchRef: { name: "main" },
+            pullRequest: pullRequestNode({ baseRefName }),
+          },
+        }),
         paginate: async () => [],
         rest: {
           issues: {},
@@ -95,6 +92,7 @@ test("collectUnblockContext leaves a pull request into another branch alone, bec
     });
     return { notes, ...JSON.parse(fs.readFileSync(payloadFile, "utf8")) };
   };
+  assert.match(PR_UNBLOCK_CONTEXT_QUERY, /defaultBranchRef \{ name \}/u);
   const stacked = await evaluate("feat/parent");
   assert.equal(stacked.unblockEnabled, false);
   assert.match(stacked.notes.join(), /targets feat\/parent and not main/u);

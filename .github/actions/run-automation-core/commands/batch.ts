@@ -20,6 +20,7 @@ export interface ExecutedBatchStep {
   readonly command: string;
   readonly outputs: Readonly<Record<string, string>>;
   readonly summaryMarkdown: string;
+  readonly logText?: string;
   readonly alwaysSummarize?: boolean;
 }
 
@@ -48,6 +49,7 @@ export interface CommandExecutionContext {
 export interface CommandResult {
   readonly outputs: Readonly<Record<string, string>>;
   readonly summaryMarkdown: string;
+  readonly logText?: string;
   readonly alwaysSummarize?: boolean;
 }
 
@@ -151,6 +153,7 @@ export function finalizeBatchResult(executed: readonly ExecutedBatchStep[]): Com
   return {
     outputs: { ...mergedOutputs, "result-json": JSON.stringify({ results }) },
     summaryMarkdown: summaries.length > 0 ? `${summaries.join("\n\n")}\n` : "",
+    logText: executed.flatMap(({ logText }) => (logText ? [logText] : [])).join("\n"),
     alwaysSummarize: executed.some((item) => item.alwaysSummarize),
   };
 }

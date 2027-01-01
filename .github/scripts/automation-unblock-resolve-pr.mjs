@@ -4,6 +4,7 @@ import { REVIEW_CALLER_PATH } from "#automation-core/code-hosting";
 import { findBlockingPrLabel } from "#automation-core/work-tracking";
 
 import { parseMergeGroupRef } from "../actions/_review-verdict/merge-queue.mjs";
+import { findReviewDoubt } from "./automation-unblock-reviewed-head.mjs";
 
 const POSITIVE_INT_RE = /^[1-9][0-9]*$/u;
 const SHA_RE = /^[0-9a-f]{40}$/u;
@@ -217,6 +218,7 @@ async function resolvePrByHeadSha({
   repo,
   targetSha,
   headBranch,
+  requireHeadBranch,
   source,
   eligibility,
 }) {
@@ -234,16 +236,24 @@ async function resolvePrByHeadSha({
   }
   const outcomes = pulls
     .filter((pr) => pr?.head?.sha === targetSha && isUnblockTarget(pr, eligibility))
+    .filter((pr) => !requireHeadBranch || pr.head.ref === headBranch)
     .map((pr) =>
       resolveUnlessHeld(pr, { prNumber: String(pr.number), headSha: targetSha, source }),
     );
   return outcomes.find(({ prNumber }) => prNumber !== "") ?? outcomes[0] ?? UNRESOLVED;
 }
 
+async function resolveOnlyReviewedHead({ resolved, ...source }) {
+  if (resolved.prNumber === "") return resolved;
+  const reason = await findReviewDoubt({ ...source, headSha: resolved.headSha });
+  return reason ? { ...UNRESOLVED, reason, skippedPrNumber: resolved.prNumber } : resolved;
+}
+
 function readWorkflowRunMeta(context, env) {
   const workflowRun = context?.payload?.workflow_run;
   return {
     workflowRun,
+    runId: String(env.WORKFLOW_RUN_ID || workflowRun?.id || "").trim(),
     conclusion: String(env.WORKFLOW_RUN_CONCLUSION || workflowRun?.conclusion || "").trim(),
     repoId: String(env.REPO_ID ?? context?.payload?.repository?.id ?? "").trim(),
     defaultBranch: String(
@@ -255,6 +265,34 @@ function readWorkflowRunMeta(context, env) {
     workflowEvent: String(env.WORKFLOW_RUN_EVENT || workflowRun?.event || "").trim(),
     createdAt: String(env.WORKFLOW_RUN_CREATED_AT || workflowRun?.created_at || "").trim(),
   };
+}
+
+async function resolveFailedRunPr({ github, owner, repo, meta, failedHeadSha, eligibility }) {
+  const titleTarget = resolveTitleTarget(meta);
+  if (titleTarget?.kind === "pr") {
+    return resolvePrByTitleNumber({
+      github,
+      owner,
+      repo,
+      candidateNumber: titleTarget.prNumber,
+      eligibility,
+      requireHeadMatch: titleTarget.requireHeadMatch,
+      expectedHeadBranch: meta.headBranch,
+      expectedHeadSha: failedHeadSha,
+    });
+  }
+  if (meta.workflowEvent === "workflow_dispatch") return UNRESOLVED;
+  const isTitleSha = titleTarget?.kind === "sha";
+  return resolvePrByHeadSha({
+    github,
+    owner,
+    repo,
+    targetSha: isTitleSha ? titleTarget.sha : failedHeadSha,
+    headBranch: isTitleSha ? "" : meta.headBranch,
+    requireHeadBranch: meta.workflowEvent === "pull_request",
+    source: isTitleSha ? "display-title-sha" : "failed-head-sha",
+    eligibility,
+  });
 }
 
 export async function resolveUnblockPrNumber({ github, context, core, env = process.env }) {
@@ -286,31 +324,16 @@ export async function resolveUnblockPrNumber({ github, context, core, env = proc
     });
     return emitResolvedPr(core, resolved);
   }
-  const titleTarget = resolveTitleTarget(meta);
-  if (titleTarget?.kind === "pr") {
-    const resolved = await resolvePrByTitleNumber({
-      github,
-      owner,
-      repo,
-      candidateNumber: titleTarget.prNumber,
-      eligibility,
-      requireHeadMatch: titleTarget.requireHeadMatch,
-      expectedHeadBranch: meta.headBranch,
-      expectedHeadSha: rawFailedHeadSha,
-    });
-    return emitResolvedPr(core, resolved);
-  }
-  const isTitleSha = titleTarget?.kind === "sha";
-  const resolved = await resolvePrByHeadSha({
-    github,
-    owner,
-    repo,
-    targetSha: isTitleSha ? titleTarget.sha : rawFailedHeadSha,
-    headBranch: isTitleSha ? "" : meta.headBranch,
-    source: isTitleSha ? "display-title-sha" : "failed-head-sha",
-    eligibility,
-  });
-  return emitResolvedPr(core, resolved);
+  const target = { github, owner, repo, meta, failedHeadSha: rawFailedHeadSha, eligibility };
+  const resolved = await resolveFailedRunPr(target);
+  const isReviewOnRequest =
+    meta.workflowPath === REVIEW_CALLER_PATH && meta.workflowEvent !== "workflow_run";
+  return emitResolvedPr(
+    core,
+    isReviewOnRequest
+      ? await resolveOnlyReviewedHead({ github, core, owner, repo, runId: meta.runId, resolved })
+      : resolved,
+  );
 }
 
 export const ALLOWED_PRIVATE_BUDGET_TIERS = new Set(["", "tier-0-ghec"]);

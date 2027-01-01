@@ -284,7 +284,13 @@ function standardsReaders(steps, downloadCondition) {
     (downloadsItself(step) ||
       step.with?.["standards-root"] === `\${{ steps.standards.outputs.path }}` ||
       actionTexts(step).some((text) => text.includes("/download-standards/")));
-  assert.deepEqual(flattenSteps(steps.slice(0, downloadAt + 1)).filter(readsStandards), []);
+  assert.deepEqual(
+    flattenSteps(steps.slice(0, downloadAt + 1))
+      .filter(readsStandards)
+      .map((step) => [step.id, downloadsItself(step)]),
+    [["opts", true]],
+    "only the resolver reads standards before the pre-warm, and it downloads them itself",
+  );
   const readers = flattenSteps(steps.slice(downloadAt + 1)).filter(readsStandards);
   const gateAt = waveOf((s) => s.id === "opts");
   const gate = findStep((s) => s.id === "opts");
@@ -302,13 +308,18 @@ test("run-checks.yml pre-warms standards in each job exactly when a check of tha
   const { REPO_CODE_CHECKS, resolveRunChecksOptions, STANDARDS_READING_CHECKS } = await import(
     pathToFileURL(path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts")).href
   );
+  const { CHECK_DEFAULTS_FIXTURE: checkDefaults } = await import(
+    pathToFileURL(path.join(ACTIONS_DIR, "resolve-run-checks-options", "check-defaults-fixture.ts"))
+      .href
+  );
   assert.ok(STANDARDS_READING_CHECKS.length >= 7);
   const dir = makeTemporaryDirectory("standards-gate-");
   const allOff = Object.fromEntries(STANDARDS_READING_CHECKS.map((name) => [name, false]));
   const needed = (on) => {
     const opts = { ...allOff };
     for (const name of on) opts[name] = true;
-    const out = resolveRunChecksOptions({ rootDir: dir, optionsJson: JSON.stringify(opts) });
+    const optionsJson = JSON.stringify(opts);
+    const out = resolveRunChecksOptions({ checkDefaults, rootDir: dir, optionsJson });
     return {
       "run-checks": out["needs-standards"],
       "run-repo-code-checks": out["repo-code-needs-standards"],
@@ -329,6 +340,7 @@ test("run-checks.yml pre-warms standards in each job exactly when a check of tha
   });
   for (const name of STANDARDS_READING_CHECKS) {
     const out = resolveRunChecksOptions({
+      checkDefaults,
       rootDir: dir,
       optionsJson: JSON.stringify({ ...allOff, [name]: true }),
       executionMode: "single",
@@ -336,7 +348,7 @@ test("run-checks.yml pre-warms standards in each job exactly when a check of tha
     assert.equal(out["needs-standards"], "true", `${name} in single mode`);
   }
   assert.throws(
-    () => resolveRunChecksOptions({ rootDir: dir, executionMode: "invalid" }),
+    () => resolveRunChecksOptions({ checkDefaults, rootDir: dir, executionMode: "invalid" }),
     /execution-mode must be single or split/u,
   );
 });
@@ -725,12 +737,23 @@ test("the files that decide on a review verdict exist and are protected paths", 
   const { touchesProtectedPath } = await import("#automation-core/capabilities/merge-risk-policy");
   const source = "packages/automation-core/src";
   for (const file of [
+    `${source}/capabilities/merge-risk-classifier/classifier-verdict.ts`,
+    `${source}/capabilities/merge-risk-classifier/merge-risk-classifier.md`,
     `${source}/capabilities/merge-risk-policy/owner-release.ts`,
+    `${source}/capabilities/pull-request-review/codex-comment-parser.ts`,
+    `${source}/capabilities/pull-request-review/codex-fallback.ts`,
     `${source}/capabilities/pull-request-review/degradation.ts`,
     `${source}/capabilities/pull-request-review/owner-release-match.ts`,
     `${source}/capabilities/pull-request-review/partition-verdict.ts`,
+    `${source}/capabilities/pull-request-review/review-stage-verdicts.ts`,
+    `${source}/capabilities/pull-request-review/review-wait.ts`,
+    `${source}/capabilities/pull-request-review/semantic-classifier-routing.ts`,
     `${source}/capabilities/pull-request-review/verdict-reducer.ts`,
+    `${source}/shared/agent-execution/failure-classifier.ts`,
+    `${source}/shared/agent-execution/harnesses/claude-code/stream-claude.ts`,
+    `${source}/shared/agent-execution/middleware/canonical-outcome-writer.ts`,
     `${source}/shared/kernel/hard-billing-paths.ts`,
+    `${source}/shared/kernel/limit-refusal.ts`,
     `${source}/shared/kernel/routine-paths.ts`,
     "vendor/yaml.min.cjs",
   ]) {

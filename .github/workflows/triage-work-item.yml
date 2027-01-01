@@ -174,7 +174,7 @@ jobs:
       - name: Fetch issue context and check deduplication
         id: stage
         if: ${{ steps.config.outputs.stage-enabled == 'true' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number || inputs.work-item-id }}
           AUTOMATION_CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
@@ -189,7 +189,7 @@ jobs:
           SCOPE_MEMORY_PATHS: ${{ steps.config.outputs.work-admission-scope-memory-paths }}
           STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
-          script: work-triage:stage-context
+          operation: work-triage:stage-context
 
       - name: Evaluate work triage deduplication
         id: dedup
@@ -220,7 +220,7 @@ jobs:
 
       - name: Plan triage jobs
         id: plan
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           ALREADY_TRIAGED: ${{ steps.dedup.outputs.already-triaged }}
           DETERMINISTIC_FEATURE: ${{ steps.preclassify.outputs.deterministic-feature }}
@@ -232,7 +232,7 @@ jobs:
           RESTORE_TODO: ${{ steps.dedup.outputs.restore-todo }}
           SCOPE_EXCLUDED: ${{ steps.admission.outputs.scope-excluded }}
         with:
-          script: work-triage:plan
+          operation: work-triage:plan
 
       - name: Upload triage context artifact
         if: ${{ steps.plan.outputs.run-agent == 'true' && steps.stage.outputs.artifact-name != '' }}
@@ -245,7 +245,7 @@ jobs:
           overwrite: false
 
   triage-work-item:
-    name: Run Triage
+    name: Run
     needs: resolve-config
     if: ${{ needs.resolve-config.outputs.run-agent == 'true' }}
     permissions:
@@ -320,7 +320,7 @@ jobs:
       - name: Apply triage labels and prepare payloads
         id: apply
         if: ${{ steps.mint.outputs.skip-status == '' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           ISSUE_NUMBER: ${{ needs.resolve-config.outputs.issue-number }}
           AUTOMATION_CONFIG_PATH: ${{ needs.resolve-config.outputs.config-path }}
@@ -349,7 +349,7 @@ jobs:
           HANDOFF_OUT: ${{ runner.temp }}/automation-triage-handoff/triage-handoff.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: work-triage:apply
+          operation: work-triage:apply
 
       - name: Render triage comment
         if: ${{ steps.apply.outputs.should-comment == 'true' }}
@@ -361,14 +361,14 @@ jobs:
 
       - name: Post or update sticky triage comment
         if: ${{ steps.apply.outputs.should-comment == 'true' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           ISSUE_NUMBER: ${{ needs.resolve-config.outputs.issue-number }}
           EXISTING_COMMENT_ID: ${{ needs.resolve-config.outputs.existing-comment-id }}
           COMMENT_OUT: ${{ runner.temp }}/triage-comment.md
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: work-triage:post-comment
+          operation: work-triage:post-comment
 
       - name: Build triage investigation handoff artifact
         id: handoff
@@ -404,6 +404,13 @@ jobs:
         uses: $/.github/actions/publish-stage-telemetry
         with:
           options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"triage-work-item","task-name":"work-triage","stage":"work-triage","capability":"work-triage","task-result":{0},"entity-kind":"issue","entity-id":{1},"parent-traceparent":{2},"artifact-name":{3},"file-stem":{4},"include-rollup":"true","retention-days":"7"}}', toJSON(steps.mint.outputs.skip-status == 'skipped-kill-switch' && 'skipped' || ((steps.apply.outputs.triage-applied == 'true' || (needs.resolve-config.outputs.restore-todo == 'true' && steps.apply.outcome == 'success')) && 'success' || 'failure')), toJSON(needs.resolve-config.outputs.issue-number), toJSON(needs.resolve-config.outputs.traceparent), toJSON(format('automation-otel-triage-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('triage-{0}-{1}', github.run_id, github.run_attempt))) }}
+
+      - name: Report environment problems
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/report-agent-leftovers
+        with:
+          environment-problems: ${{ needs.triage-work-item.outputs.environment-problems }}
 
       - name: Revoke triage write lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

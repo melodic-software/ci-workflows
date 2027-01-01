@@ -22,6 +22,10 @@ const ACCEPTED_READS = new Map([
     "imports shared artifact helper whose artifact reads are gated on explicit artifact inputs",
   ],
   [
+    "ad-hoc-agent.yml: resolve-ad-hoc / Stage the issues and pull requests that the task names: ad-hoc:stage-named-issues needs actions: read",
+    "imports the shared comment reader, whose module also looks up workflow runs for other operations",
+  ],
+  [
     `maintenance-sync-upstream-prompts.yml: sync / Open or update the sync pull request: publish-sync-pr uses unrecognized token '\${{ steps.app-token.outputs.token }}'`,
     "dedicated plugin-release App token minted for opening and updating upstream prompt sync PRs",
   ],
@@ -55,19 +59,19 @@ const ACCEPTED_READS = new Map([
   ],
   [
     "pr-review-resolve-trigger.yml: resolve-review-trigger / Evaluate review trigger and resolve head SHA: resolve-pr-review-trigger needs checks: read",
-    "passed-review.mjs imports shared _review-verdict helpers whose check-run lookups run only in pass-file verification",
+    "prove-review.mjs imports only ZIP extraction from automation-pr-review-state.mjs, never its check-run lookup",
   ],
   [
     "pr-review-resolve-trigger.yml: resolve-workflow-run-review / Resolve the pull request whose checks passed: resolve-pr-review-trigger needs checks: read",
-    "passed-review.mjs imports shared _review-verdict helpers whose check-run lookups run only in pass-file verification",
+    "prove-review.mjs imports only ZIP extraction from automation-pr-review-state.mjs, never its check-run lookup",
   ],
   [
     "pr-review-resolve-trigger.yml: resolve-dependabot-review / Resolve the update that Dependabot pushed: resolve-pr-review-trigger needs checks: read",
-    "passed-review.mjs imports shared _review-verdict helpers whose check-run lookups run only in pass-file verification",
+    "prove-review.mjs imports only ZIP extraction from automation-pr-review-state.mjs, never its check-run lookup",
   ],
   [
     "pr-review-resolve-trigger.yml: resolve-dispatch-review / Evaluate review trigger and resolve head SHA: resolve-pr-review-trigger needs checks: read",
-    "passed-review.mjs imports shared _review-verdict helpers whose check-run lookups run only in pass-file verification",
+    "prove-review.mjs imports only ZIP extraction from automation-pr-review-state.mjs, never its check-run lookup",
   ],
   [
     `release-tag-stable.yml: promote-stable-tag / Move the stable tag to this commit: promote-stable-tag uses unrecognized token '\${{ steps.app-token.outputs.token }}'`,
@@ -80,6 +84,10 @@ const ACCEPTED_READS = new Map([
   [
     `sync-standards.yml: sync / Open or update reviewed sync PR: publish-sync-pr uses unrecognized token '\${{ steps.token.outputs.token }}'`,
     "dedicated standards-sync App token minted for opening and updating target repository sync PRs",
+  ],
+  [
+    `sync-standards.yml: sync / Arm auto-merge on the sync PR: enable-sync-automerge uses unrecognized token '\${{ steps.token.outputs.token }}'`,
+    "dedicated standards-sync App token; it reads the comments of the pull request that it opened",
   ],
   [
     "triage-work-item.yml: resolve-config / Fetch issue context and check deduplication: work-triage:stage-context needs pull-requests: read",
@@ -154,8 +162,8 @@ for (const [label, job, expected] of [
       steps: [
         {
           name: "Assess",
-          uses: "$/.github/actions/run-automation-script",
-          with: { "github-token": JOB_TOKEN, script: "red-main:assess" },
+          uses: "$/.github/actions/run-github-operation",
+          with: { "github-token": JOB_TOKEN, operation: "red-main:assess" },
         },
       ],
     },
@@ -174,20 +182,6 @@ for (const [label, job, expected] of [
       ],
     },
     ["collect / Resolve: resolve-pr-review-trigger needs checks: read"],
-  ],
-  [
-    "reads in a nested composite action without checks permission",
-    {
-      permissions: { actions: "read", checks: "none", "pull-requests": "read", issues: "read" },
-      steps: [
-        {
-          name: "Verdict",
-          uses: "$/.github/actions/pr-require-checks/require-review-verdict",
-          with: { "github-token": JOB_TOKEN },
-        },
-      ],
-    },
-    ["collect / Verdict: pr-require-checks/require-review-verdict needs checks: read"],
   ],
   [
     "reads through a dynamic import() chain",
@@ -210,8 +204,8 @@ for (const [label, job, expected] of [
       steps: [
         {
           name: "Publish",
-          uses: "$/.github/actions/run-automation-script",
-          with: { "github-token": JOB_TOKEN, script: "unblock:publish-update" },
+          uses: "$/.github/actions/run-github-operation",
+          with: { "github-token": JOB_TOKEN, operation: "unblock:publish-update" },
         },
       ],
     },

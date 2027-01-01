@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -16,37 +15,10 @@ import path from "node:path";
 import test from "node:test";
 
 import { RELEASE_SIGNER_FINGERPRINT } from "../install-claude-code/install.cjs";
+import { COMPILE_CACHE_FOLDER, createCleanRunnerTree } from "./test-helpers.ts";
 
 const ACTION_DIR = path.resolve(import.meta.dirname);
 const REPO_ROOT = path.resolve(ACTION_DIR, "../../..");
-
-function createCleanRunnerTree(tmp: string): string {
-  const cleanRoot = path.join(tmp, "repo");
-  mkdirSync(path.join(cleanRoot, ".github", "actions"), { recursive: true });
-  mkdirSync(path.join(cleanRoot, "packages", "automation-core"), { recursive: true });
-  cpSync(path.join(REPO_ROOT, "package.json"), path.join(cleanRoot, "package.json"));
-  cpSync(path.join(REPO_ROOT, "package-lock.json"), path.join(cleanRoot, "package-lock.json"));
-  cpSync(
-    path.join(REPO_ROOT, "packages", "automation-core", "package.json"),
-    path.join(cleanRoot, "packages", "automation-core", "package.json"),
-  );
-  cpSync(
-    path.join(REPO_ROOT, "packages", "automation-core", "src"),
-    path.join(cleanRoot, "packages", "automation-core", "src"),
-    { recursive: true },
-  );
-  cpSync(ACTION_DIR, path.join(cleanRoot, ".github", "actions", "run-automation-core"), {
-    recursive: true,
-  });
-  mkdirSync(path.join(cleanRoot, ".github", "scripts"), { recursive: true });
-  for (const script of ["merge-action-options.mts", "workflow-commands.cjs"]) {
-    cpSync(
-      path.join(REPO_ROOT, ".github", "scripts", script),
-      path.join(cleanRoot, ".github", "scripts", script),
-    );
-  }
-  return cleanRoot;
-}
 
 function lockHashOf(cleanRoot: string): string {
   return createHash("sha256")
@@ -294,6 +266,7 @@ test("run-cli.sh provisions and resolves Ajv runtime deps on clean runners witho
     };
     delete invokeEnv.NODE_PATH;
     delete invokeEnv.AUTOMATION_CORE_DEPS_DIR;
+    delete invokeEnv.NODE_DISABLE_COMPILE_CACHE;
 
     const bareOut = path.join(tmp, "github-output-bare.txt");
     const bareRes = spawnSync(process.execPath, [path.join(cleanActionDir, "cli.ts")], {
@@ -310,6 +283,7 @@ test("run-cli.sh provisions and resolves Ajv runtime deps on clean runners witho
       encoding: "utf8",
     });
     assert.equal(wrappedRes.status, 0, wrappedRes.stderr);
+    assert.equal(existsSync(path.join(tmp, COMPILE_CACHE_FOLDER)), false);
 
     const outText = readFileSync(ghOut, "utf8");
     assert.match(outText, /^outcome=success$/mu);

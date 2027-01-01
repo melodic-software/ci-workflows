@@ -1,4 +1,5 @@
 import { readOptionalStringArray } from "./list-readers.ts";
+import { movedSettingMessage } from "./review-policy.ts";
 import type {
   PolicyCascadeConfig,
   Rejection,
@@ -8,12 +9,12 @@ import type {
 import {
   acceptsObject,
   DEFAULT_THEN_APPLIES,
-  NUMBER_IN_RANGE,
   readOptionalBoolean,
   readOptionalEnumValue,
   readOptionalString,
-  rejectFound,
+  rejectKeysOutside,
   rejectUnknownKeys,
+  unknownKeyMessage,
 } from "./validators.ts";
 
 const POLICY_CASCADE_KNOWN_KEYS = new Set([
@@ -26,12 +27,7 @@ const POLICY_CASCADE_KNOWN_KEYS = new Set([
   "breakGlassLabels",
 ]);
 
-const SEMANTIC_CLASSIFIER_KNOWN_KEYS = new Set([
-  "enabled",
-  "mode",
-  "confidenceThreshold",
-  "allowScopeDeltaCarryForward",
-]);
+const SEMANTIC_CLASSIFIER_KNOWN_KEYS = new Set(["enabled", "mode", "allowScopeDeltaCarryForward"]);
 
 const SEMANTIC_CLASSIFIER_MODES: readonly SemanticClassifierMode[] = [
   "off",
@@ -52,7 +48,6 @@ export const DEFAULT_POLICY_CASCADE_CONFIG: PolicyCascadeConfig = Object.freeze(
 export const DEFAULT_SEMANTIC_CLASSIFIER_CONFIG: SemanticClassifierConfig = Object.freeze({
   enabled: true,
   mode: "enforcing",
-  confidenceThreshold: 0.7,
   allowScopeDeltaCarryForward: true,
 });
 
@@ -62,24 +57,6 @@ export function resolveSemanticClassifierMode(value: unknown): SemanticClassifie
     SEMANTIC_CLASSIFIER_MODES.find((mode) => mode === value) ??
     DEFAULT_SEMANTIC_CLASSIFIER_CONFIG.mode
   );
-}
-
-function readOptionalUnitInterval(
-  raw: Readonly<Record<string, unknown>>,
-  key: string,
-  pathPrefix: string,
-  rejections: Rejection[],
-): number | undefined {
-  const value = raw[key];
-  if (value === undefined) return undefined;
-  return typeof value === "number" && value >= 0 && value <= 1
-    ? value
-    : rejectFound(
-        value,
-        `${pathPrefix}.${key}`,
-        { ...NUMBER_IN_RANGE, expected: "a number from 0 to 1", code: "out-of-range" },
-        rejections,
-      );
 }
 
 export function parsePolicyCascadeConfig(
@@ -128,7 +105,13 @@ export function parseSemanticClassifierConfig(
   if (raw === undefined) return base;
   const scPath = `${pathPrefix}.semanticClassifier`;
   if (!acceptsObject(raw, scPath, "semanticClassifier", rejections)) return base;
-  rejectUnknownKeys(raw, SEMANTIC_CLASSIFIER_KNOWN_KEYS, scPath, rejections);
+  rejectKeysOutside(
+    raw,
+    SEMANTIC_CLASSIFIER_KNOWN_KEYS,
+    scPath,
+    rejections,
+    (key) => movedSettingMessage(key) ?? unknownKeyMessage("configuration property", key),
+  );
   const fallback = base ?? DEFAULT_SEMANTIC_CLASSIFIER_CONFIG;
   const mode =
     readOptionalEnumValue(
@@ -147,9 +130,6 @@ export function parseSemanticClassifierConfig(
   return Object.freeze({
     enabled,
     mode: enabled ? mode : "off",
-    confidenceThreshold:
-      readOptionalUnitInterval(raw, "confidenceThreshold", scPath, rejections) ??
-      fallback.confidenceThreshold,
     allowScopeDeltaCarryForward:
       readOptionalBoolean(raw, "allowScopeDeltaCarryForward", scPath, rejections) ??
       fallback.allowScopeDeltaCarryForward,

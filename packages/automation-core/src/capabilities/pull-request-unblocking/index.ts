@@ -24,7 +24,7 @@ export {
   planAllowScriptsPinFix,
   planPipGroupParityFix,
 } from "./dependabot-deterministic-fix.ts";
-export { isReviewOnHold, isReviewVerdictCheck } from "./review-hold.ts";
+export { findRejectionBlocker, isReviewOnHold, isReviewVerdictCheck } from "./review-hold.ts";
 export {
   type BranchMergeHttpResponse,
   type BranchMergePort,
@@ -61,9 +61,7 @@ export {
   type AttemptKeyInput,
   type BaseBranchHealth,
   computeAttemptKey,
-  DEFAULT_ACTIVE_AUTHOR_COOLDOWN_MINUTES,
   DEFAULT_KNOWN_BOT_LOGINS,
-  DEFAULT_MAX_UNBLOCK_ATTEMPTS,
   evaluateActiveAuthorCooldown,
   evaluateUnblockEligibility,
   isStartedByHand,

@@ -1,9 +1,10 @@
-import type {
-  FailureClass,
-  HandoffReason,
-  HarnessId,
-  HarnessProblemEntry,
-  StopReason,
+import {
+  DOWN_FAILURE_CLASSES,
+  type FailureClass,
+  type HandoffReason,
+  type HarnessId,
+  type HarnessProblemEntry,
+  type StopReason,
 } from "#shared/kernel/index.ts";
 import { formatHarnessProblemText } from "#shared/telemetry/index.ts";
 
@@ -115,6 +116,10 @@ const CLASS_BY_API_STATUS: ReadonlyMap<number, FailureClass> = new Map([
   [402, "auth"],
   [403, "auth"],
   [429, "rate-limit"],
+  [500, "overloaded"],
+  [502, "overloaded"],
+  [503, "overloaded"],
+  [504, "overloaded"],
   [529, "overloaded"],
 ]);
 
@@ -178,7 +183,8 @@ function reportedRule(report: HarnessReport): ClassificationRule | undefined {
   if (
     report.outputCut &&
     !hasStructuredSignal &&
-    (reported === "rate-limit" || reported === "credit-stop")
+    reported !== undefined &&
+    DOWN_FAILURE_CLASSES.has(reported)
   ) {
     return undefined;
   }

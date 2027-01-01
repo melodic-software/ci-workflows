@@ -68,6 +68,23 @@ test("a single check that judged no code reaches the evaluation under its step i
   assert.deepEqual(outcomes, Array(singleChecks.length).fill("not-judged"));
 });
 
+test("the lockfile check runs in every repository with a lockfile, and only there", () => {
+  const settings = { opts: { outputs: { zizmor: "true" } }, detect: { outputs: { skipped: "" } } };
+  for (const file of ["workflows/run-checks.yml", "workflows/_run-checks-single.yml"]) {
+    const { if: condition } = Object.values(readYaml(file).jobs)
+      .flatMap(({ steps = [] }) => steps)
+      .flatMap((step) => step.parallel ?? [step])
+      .find(({ id }) => id === "actions_lock");
+    for (const [hash, expected] of [
+      ["'abc'", true],
+      ["''", false],
+    ]) {
+      const known = condition.replace("hashFiles('.github/workflows/actions.lock')", () => hash);
+      assert.equal(evaluate(known, { steps: settings }), expected, file);
+    }
+  }
+});
+
 test("shared files that were not downloaded count as a failed check, and no analysis runs without them", async () => {
   const { stageWorkflowPayload } = await import("./stage-workflow-payload.mjs");
   const payload = path.join(makeTemporaryDirectory("shared-files-payload-"), "payload.json");
@@ -152,6 +169,9 @@ test("a static-analysis step that stops before it judged any code fails the run 
   const { resolveRunChecksOptions } = await import(
     "../actions/resolve-run-checks-options/resolve.ts"
   );
+  const { readCheckDefaults } = await import(
+    "../actions/resolve-run-checks-options/check-defaults.ts"
+  );
   const { outputs } = readYaml("actions/check-static-analysis/action.yml");
   const repository = makeTemporaryDirectory("stopped-analysis-");
   const runChecks = {
@@ -163,7 +183,11 @@ test("a static-analysis step that stops before it judged any code fails the run 
     path.join(repository, "automation.json"),
     JSON.stringify({ schemaVersion: 1, checks: { runChecks } }),
   );
-  const opts = { outcome: "success", outputs: resolveRunChecksOptions({ rootDir: repository }) };
+  const checkDefaults = readCheckDefaults(STANDARDS_ROOT);
+  const opts = {
+    outcome: "success",
+    outputs: resolveRunChecksOptions({ rootDir: repository, checkDefaults }),
+  };
   const payload = path.join(repository, "payload.json");
   const toolsThatAreOn = STATIC_ANALYSIS_TOOLS.filter(
     (tool) => !["osv-scanner", "jq"].includes(tool),

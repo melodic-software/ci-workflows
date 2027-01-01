@@ -282,7 +282,10 @@ test("verifyPriorReviewRun needs the resolve check for a pull_request run that d
     assert.equal(verified.valid, true, conclusion);
     assert.equal(verified.artifactKind, "non-pass-state");
     assert.equal(verified.reviewedHeadSha, PRIOR_HEAD_SHA);
-    const refused = verifyWithCheck("Review Pull Request / Review Code / Run Agent", conclusion);
+    const refused = verifyWithCheck(
+      "Review Pull Request / Review Code / Primary / Agent",
+      conclusion,
+    );
     assert.equal(refused.valid, false, conclusion);
     assert.match(refused.reason, /no passing github-actions Resolve PR Context/u);
   }
