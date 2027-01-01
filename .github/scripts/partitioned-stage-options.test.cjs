@@ -187,6 +187,65 @@ test("a fallback names a limit only when a limit stopped the primary run", async
   }
 });
 
+test("the second attempt is told the true reason why the first attempt stopped", async () => {
+  const { jobs } = readWorkflow("_partitioned-agent-stage.yml");
+  const plan = jobs["select-fallback-partitions"].steps.find((step) => step.id === "plan");
+  const applyStep = readWorkflow("_execute-agent.yml").jobs["run-agent"].steps.find(
+    (step) => step.name === "Apply prior checkpoint patch",
+  );
+  const { resolveWorkflowOptions } = await loadScript(
+    "../actions/resolve-workflow-options/resolve.ts",
+  );
+  const stageFlags = "primary=true;metered=false;partitions=1;provider=claude";
+  const inputs = { "stage-flags": stageFlags, "options-json": "{}", "retry-outcome": "failure" };
+  const told = {};
+  const expected = {
+    timeout: "timeout",
+    overloaded: "overloaded",
+    "no-execution": "no-execution",
+    "sandbox-unavailable": "sandbox-unavailable",
+    "schema-invalid": "schema-invalid",
+    other: "other",
+    "rate-limit": "limit-stop",
+    "credit-stop": "credit-stop",
+    auth: "auth",
+    "": "",
+  };
+  for (const failureClass of Object.keys(expected)) {
+    const primary = {
+      result: "success",
+      outputs: {
+        ...readAgentOutputs({
+          outcome: "failure",
+          handoff: "false",
+          "failure-class": failureClass,
+        }),
+        "patch-artifact": "prior.patch",
+      },
+    };
+    const planned = await selectPending({
+      STAGE_FLAGS: stageFlags,
+      PRIOR_RESULT: render(plan.env.PRIOR_RESULT, { inputs, needs: { "run-primary": primary } }),
+      PRIOR_FAILURE_CLASS: primary.outputs["failure-class"],
+    });
+    assert.equal(planned.run, "true", failureClass);
+    const contexts = {
+      inputs,
+      needs: { "run-primary": primary, "select-fallback-partitions": { outputs: planned } },
+    };
+    const { with: fallback } = jobs["run-fallback"];
+    const options = resolveWorkflowOptions({
+      optionsJson: render(fallback["options-json"], contexts),
+    });
+    assert.equal(options["prior-patch-artifact"], "prior.patch");
+    told[failureClass] = evaluate(applyStep.env.FALLBACK_REASON, {
+      inputs: { "fallback-reason": render(fallback["fallback-reason"], contexts) },
+      steps: { opts: { outputs: options } },
+    });
+  }
+  assert.deepEqual(told, expected);
+});
+
 test("a selected fallback always carries a matrix", async () => {
   const expected = {
     run: "true",
