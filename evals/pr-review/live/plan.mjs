@@ -9,7 +9,7 @@ import { PR_LABELS } from "#automation-core/work-tracking";
 
 import { readBaseline } from "./baseline.mjs";
 import { readLaneCases } from "./cases.mjs";
-import { LANES } from "./lanes.mjs";
+import { ALL_LANES, LANES, SPEC_LANE } from "./lanes.mjs";
 import { findLanesThatStartDifferently } from "./start.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
@@ -18,6 +18,7 @@ const SCHEMA_FILE = "schemas/v1/live-review-eval.schema.json";
 const WORKFLOW_FILE = "maintenance-run-review-evals.yml";
 const BASE_OF_MERGE_COMMIT = "HEAD^1";
 const DEFAULT_REPS = 3;
+const SPEC_REPS = 1;
 const MAX_REPS = 5;
 const WITHOUT_RESULT = new Set(["cancelled", "skipped"]);
 
@@ -57,10 +58,10 @@ function parseReps(text) {
 const caseIds = (lane) => readLaneCases(lane).map(({ id }) => id);
 
 function planDispatch({ lanes: requested, reps, cases }) {
-  if (!["none", "all", ...LANES].includes(requested)) {
+  if (!["none", "all", ...ALL_LANES].includes(requested)) {
     throw new Error(`Unknown lane "${requested}"`);
   }
-  const lanes = LANES.filter((lane) => ["all", lane].includes(requested));
+  const lanes = requested === "all" ? LANES : ALL_LANES.filter((lane) => lane === requested);
   const wanted = cases
     .split(",")
     .map((id) => id.trim())
@@ -100,7 +101,7 @@ export function planLanes({
   }
   return plan.map(({ lane, reps, cases = [] }) => ({
     lane,
-    reps: reps ?? baselines[lane]?.reps ?? DEFAULT_REPS,
+    reps: reps ?? baselines[lane]?.reps ?? (lane === SPEC_LANE ? SPEC_REPS : DEFAULT_REPS),
     cases: cases.join(","),
     baseline: baselines[lane] ? `${BASELINE_DIR}/${lane}.json` : "",
   }));
