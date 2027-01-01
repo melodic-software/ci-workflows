@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { main, resolveReviewTrigger } from "./resolve.mjs";
+import { isAlreadyReviewed } from "./workflow-run-review.mjs";
 
 const require = createRequire(import.meta.url);
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
@@ -421,8 +422,9 @@ test("deduplicates real melodic-automation-lanes[bot] verdict comments including
     comments: [{ user: { login: "melodic-automation-lanes[bot]" }, body: VERDICT }],
   });
   assert.deepEqual(direct.decision, { proceed: false, reason: "already-reviewed" });
+  assert.equal(direct.routes.length, 3);
   assert.equal(
-    direct.routes.some((route) => route.includes("/actions/workflows/")),
+    direct.routes.some((route) => route.includes("/jobs")),
     false,
   );
 
@@ -570,6 +572,61 @@ test("does not treat degraded or pre-AI verdict comments as already reviewed", a
     }
   }
 });
+
+const LANES_VERDICT = { user: { login: "melodic-automation-lanes[bot]" }, body: VERDICT };
+const WAITING_VERDICT = {
+  user: { login: "melodic-automation-lanes[bot]" },
+  body: VERDICT.replace("outcome=pass", "outcome=waiting"),
+};
+
+/** Answers the comments and the runs in the given order, and only after both were asked for. */
+async function readTogether({ comments = [], runs = [], late }) {
+  const answers = { comments, runs };
+  const waiting = {};
+  const arrive = (name) => waiting[name]();
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const request = async (route) => {
+    if (route.includes("/jobs")) return Response.json({ jobs: [VERDICT_JOB] });
+    const name = route.includes("/comments") ? "comments" : "runs";
+    await new Promise((resolve) => {
+      waiting[name] = resolve;
+    });
+    if (answers[name] instanceof Error) throw answers[name];
+    return Response.json(name === "runs" ? { workflow_runs: runs } : comments);
+  };
+  const reviewed = isAlreadyReviewed({
+    request,
+    repository: REPO,
+    prNumber: 42,
+    headSha: HEAD,
+    runId: RUN_ID,
+  }).catch((error) => error.message);
+  assert.deepEqual(Object.keys(waiting), ["comments", "runs"]);
+  arrive(late === "comments" ? "runs" : "comments");
+  await settle();
+  arrive(late);
+  return reviewed;
+}
+
+for (const late of ["comments", "runs"]) {
+  test(`comments and runs are read together and decide the same when the ${late} arrive late`, async () => {
+    const reviewed = [makeReviewRun()];
+    const failed = (status) => new Error(`HTTP ${status}`);
+    for (const [answers, expected] of [
+      [{}, false],
+      [{ runs: reviewed }, true],
+      [{ comments: [LANES_VERDICT] }, true],
+      [{ comments: [WAITING_VERDICT], runs: reviewed }, false],
+      [{ runs: failed(502) }, "HTTP 502"],
+      [{ comments: failed(503), runs: reviewed }, "HTTP 503"],
+      [{ comments: failed(503), runs: failed(502) }, "HTTP 503"],
+      [{ comments: [LANES_VERDICT], runs: failed(502) }, true],
+      [{ comments: [WAITING_VERDICT], runs: failed(502) }, false],
+    ]) {
+      assert.equal(await readTogether({ ...answers, late }), expected, JSON.stringify(answers));
+    }
+  });
+}
 
 test("main() writes pr-author and head-ref for workflow_run proceed and empty strings on stop", async (t) => {
   const dir = makeTemporaryDirectory("workflow-run-main-");

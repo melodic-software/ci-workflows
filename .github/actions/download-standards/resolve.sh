@@ -7,6 +7,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 
 ref="${STANDARDS_REF:-main}"
 url="${STANDARDS_URL:-https://github.com/melodic-software/standards.git}"
+into="${1:-}"
 root="${STANDARDS_DIR:-${RUNNER_TEMP:?RUNNER_TEMP is not set}/ci-workflows-standards}"
 
 [[ ! -e $root/.git ]] ||
@@ -22,11 +23,16 @@ else
   [[ ! -f $memo ]] || sha="$(<"$memo")"
   if [[ ! $sha =~ ^[0-9a-f]{40}$ ]]; then
     export WANT="refs/heads/$ref"
+    [[ -z $into ]] || sha="$(standards_fetch_branch "$into" "$url" "$ref")"
+  fi
+  if [[ ! $sha =~ ^[0-9a-f]{40}$ ]]; then
     listing="$(standards_retry 15 "git ls-remote of standards $ref" git --git-dir=/dev/null ls-remote "$url" "$WANT")"
     # ls-remote matches a pattern as a ref's tail, so only an exact name counts:
     # https://git-scm.com/docs/git-ls-remote
     sha="$(awk '$2 == ENVIRON["WANT"] { print $1 }' <<<"$listing")"
     [[ $sha =~ ^[0-9a-f]{40}$ ]] || standards_fail "melodic-software/standards has no branch $ref"
+  fi
+  if [[ ! -f $memo || "$(<"$memo")" != "$sha" ]]; then
     printf '%s\n' "$sha" >"$memo.$$"
     mv -f -- "$memo.$$" "$memo"
   fi
