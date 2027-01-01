@@ -33,7 +33,7 @@ export async function readDependabotReviewsPerDay(params) {
   const found = await readDefaultBranchConfig(params);
   if (!found && params.isPrivate) {
     process.stdout.write(
-      "::warning::automation.json of this private repository was not read, so the default daily limit for Dependabot reviews applies. Fix, when the file sets reviewPolicy.dependabotReviewsPerDay: let the job that resolves the Dependabot review read contents. Not a fix: a second place for the limit.\n",
+      "::warning::This job may not read automation.json in a private repository, so the default daily limit for Dependabot reviews applies, and reviewPolicy.dependabotReviewsPerDay has no effect here.\n",
     );
   }
   return loadConfig(found ?? {}).reviewPolicy.dependabotReviewsPerDay;

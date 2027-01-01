@@ -351,7 +351,10 @@ test("a file that cannot be read never turns into the default without a word", a
   t.mock.restoreAll();
   assert.deepEqual([missing, silent, hidden], ["dependabot-review", 0, "dependabot-review"]);
   assert.equal(lines.length, 1);
-  assert.match(lines[0], /^::warning::automation\.json of this private repository was not read/u);
+  assert.match(
+    lines[0],
+    /^::warning::This job may not read automation\.json in a private repository/u,
+  );
   await assert.rejects(resolve({ config: httpError(403) }), /403/u);
   await assert.rejects(resolve({ isPrivate: true, config: httpError(502) }), /502/u);
 });
