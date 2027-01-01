@@ -123,25 +123,21 @@ run_systemd() {
   fi
   local file output status unit_name escaped_unit
   local missing_here=': (Command .+ is not executable: No such file or directory|service .+ not loaded, socket cannot be started\.)$'
-  local never_started='^Failed to (initialize manager|set unit load path): '
+  local any_unit='\.(service|socket|timer|target|mount|automount|swap|path|slice|scope|device)([^[:alnum:]]|$)'
   for file in "${files[@]}"; do
     [[ -f "$file" ]] || continue
     status=0
     output="$(LC_ALL=C systemd-analyze verify --man=no --recursive-errors=no "$file" 2>&1)" || status=$?
     ((status != 0)) || continue
-    if ((status != 1)) || grep -Eq "$never_started" <<<"$output"; then
-      record_setup_failure systemd "systemd-analyze did not run (exit $status), so the systemd unit files were not checked: $output"
+    if ! grep -Eq "$any_unit" <<<"$output"; then
+      record_setup_failure systemd "systemd-analyze judged no unit (exit $status), so the systemd unit files were not checked: ${output:-no message}"
       return 0
     fi
-    if [[ -z "$output" ]]; then
-      output="systemd-analyze rejects $file"
-    else
-      unit_name="${file##*/}"
-      escaped_unit="$(printf '%s' "$unit_name" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
-      escaped_unit="${escaped_unit//@\\./@[^/[:space:]]*\\.}"
-      output="$(grep -E "(^|[/[:space:]'\"\`])${escaped_unit}([:[:space:]'\"\`]|$)" <<<"$output")" || continue
-      output="$(grep -Ev "$missing_here" <<<"$output")" || continue
-    fi
+    unit_name="${file##*/}"
+    escaped_unit="$(printf '%s' "$unit_name" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
+    escaped_unit="${escaped_unit//@\\./@[^/[:space:]]*\\.}"
+    output="$(grep -E "(^|[/[:space:]'\"\`])${escaped_unit}([:[:space:]'\"\`]|$)" <<<"$output")" || continue
+    output="$(grep -Ev "$missing_here" <<<"$output")" || continue
     record_finding systemd "$output
 Fix: correct the setting or section that systemd-analyze names in $file. Not a fix: removing the setting when the unit needs it, or renaming the file." "$file"
   done
