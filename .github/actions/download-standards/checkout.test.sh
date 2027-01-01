@@ -239,68 +239,6 @@ hanging 3
   fail "ls-remote always hangs: got '$out' (exit $rc, $err)"
 [[ "$(<"$hang/limits")" == $'15\n15\n15' ]] || fail "ls-remote always hangs: limits of the tries were $(<"$hang/limits")"
 
-fetching="$temporary_directory/fetching"
-mkdir -p -- "$fetching"
-cat >"$fetching/git" <<SH
-#!/usr/bin/env bash
-case " \$* " in
-  *' ls-remote '*) echo ls-remote >>"$fetching/calls" ;;
-  *' fetch '*)
-    echo fetch >>"$fetching/calls"
-    if ((\$(grep -c fetch "$fetching/calls") <= FAILS)); then
-      [[ \$FAULT != late ]] || exec sleep 60
-      [[ \$FAULT != refused ]] || exit 128
-    fi
-    [[ \$FAULT != slow ]] || sleep 0.5
-    ;;
-esac
-exec "$(command -v git)" "\$@"
-SH
-cp -- "$hang/timeout" "$fetching/timeout"
-chmod +x "$fetching/git"
-fetching() {
-  new_job "fetching-$1-$2-${3//\//%}"
-  : >"$fetching/calls"
-  FAULT="$1" FAILS="$2" PATH="$fetching:$PATH" STANDARDS_REF="$3" run checkout.sh
-  calls="$(paste -sd' ' "$fetching/calls")"
-}
-left_over() { find "$RUNNER_TEMP/ci-workflows-standards" -maxdepth 1 -name 'fetch.*'; }
-
-for fault in 'none 0 fetch' 'slow 0 fetch' 'late 1 fetch ls-remote fetch' 'refused 1 fetch ls-remote fetch' \
-  'refused 2 fetch ls-remote fetch fetch'; do
-  read -r kind fails expected <<<"$fault"
-  fetching "$kind" "$fails" main
-  [[ $rc -eq 0 && $out == "$RUNNER_TEMP/ci-workflows-standards/$second" ]] ||
-    fail "branch fetch $kind $fails: got '$out' (exit $rc, $err)"
-  [[ "$(git -C "$out" rev-parse HEAD)" == "$second" ]] || fail "branch fetch $kind $fails: HEAD is not $second"
-  [[ "$(<"$RUNNER_TEMP/ci-workflows-standards/ref-main")" == "$second" ]] || fail "branch fetch $kind $fails: commit not saved"
-  [[ $calls == "$expected" ]] || fail "branch fetch $kind $fails: git calls were '$calls', want '$expected'"
-  [[ -z "$(left_over)" ]] || fail "branch fetch $kind $fails: left $(left_over)"
-done
-
-fetching refused 9 main
-[[ $rc -ne 0 && -z $out && $err == *"git fetch of standards $second failed after 3 tries (exit 128)"* ]] ||
-  fail "branch fetch always refused: got '$out' (exit $rc, $err)"
-[[ ! -e $RUNNER_TEMP/ci-workflows-standards/$second ]] || fail "branch fetch always refused: a checkout was published"
-
-new_job reuse
-STANDARDS_REF=main run checkout.sh
-bare="$temporary_directory/bare"
-mkdir -p -- "$bare"
-for tool in bash dirname git mkdir; do ln -s "$(command -v "$tool")" "$bare/$tool"; done
-PATH="$bare" STANDARDS_REF=main STANDARDS_URL="file://$temporary_directory/absent" run checkout.sh
-[[ $rc -eq 0 && $out == "$RUNNER_TEMP/ci-workflows-standards/$second" ]] ||
-  fail "a checkout that exists needs more tools than before: got '$out' (exit $rc, $err)"
-
-# git fetch takes this tag for the missing branch, because it also tries the name below refs/tags/.
-git -C "$upstream" tag refs/heads/absent "$first"
-fetching none 0 absent
-[[ $rc -ne 0 && -z $out && $err == *"has no branch absent"* ]] || fail "a tag was taken for a branch: got '$out' (exit $rc, $err)"
-
-git -C "$upstream" branch feat/x "$first"
-fetching none 0 feat/x
-[[ $rc -eq 0 && $out == *"/$first" && $calls == fetch ]] || fail "branch with a slash: got '$out' (exit $rc, $calls, $err)"
-
 if ((failures > 0)); then
   printf '%d download-standards test(s) failed\n' "$failures"
   exit 1

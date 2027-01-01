@@ -579,7 +579,6 @@ const WAITING_VERDICT = {
   body: VERDICT.replace("outcome=pass", "outcome=waiting"),
 };
 
-/** Answers the comments and the runs in the given order, and only after both were asked for. */
 async function readTogether({ comments = [], runs = [], late }) {
   const answers = { comments, runs };
   const waiting = {};

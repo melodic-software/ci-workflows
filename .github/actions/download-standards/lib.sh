@@ -18,27 +18,6 @@ standards_retry() {
   done
 }
 
-standards_init() {
-  mkdir -- "$1" || standards_fail "cannot create $1"
-  git -c init.defaultBranch=standards init -q "$1"
-}
-
-# Prints the fetched commit, or nothing when the caller has to ask for the commit first.
-standards_fetch_branch() {
-  local work="$1" url="$2" ref="$3" sha=""
-  # A short name can match another ref, so only the full name of the branch counts:
-  # https://git-scm.com/docs/git-fetch
-  if standards_init "$work" &&
-    timeout 60 git -C "$work" fetch -q --depth 1 --no-tags "$url" "refs/heads/$ref" &&
-    [[ "$(<"$work/.git/FETCH_HEAD")" == [0-9a-f]*$'\t\t'"branch '$ref' of "* ]] &&
-    sha="$(git -C "$work" rev-parse --verify 'FETCH_HEAD^{commit}')"; then
-    printf '%s\n' "$sha"
-    return 0
-  fi
-  echo "::warning::download-standards: git fetch of standards $ref failed; asking for its commit first" >&2
-  rm -rf -- "$work"
-}
-
 standards_own_file() {
   local source="$1" checkout
   checkout="$(bash "${BASH_SOURCE[0]%/*}/checkout.sh")" || return 2

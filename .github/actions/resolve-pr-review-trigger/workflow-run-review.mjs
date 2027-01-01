@@ -217,13 +217,17 @@ export async function hasPassedChecksRun({ request, repository, headSha }) {
   return runs.some((run) => run?.head_sha === headSha && run?.conclusion === "success");
 }
 
+/** @template T @param {Promise<T>} promise */
+function failOnlyWhenAwaited(promise) {
+  promise.catch(() => {});
+  return promise;
+}
+
 /** @param {HeadRequest & { prNumber: number | string, runId: number }} params */
 export async function isAlreadyReviewed({ request, repository, prNumber, headSha, runId }) {
   /** @type {Promise<PullComment[]>} */
   const commentsRead = readAll(request, `/repos/${repository}/issues/${prNumber}/comments`);
-  const runsRead = listReviewRuns({ request, repository });
-  // The comments alone can decide, so a failed list of runs counts only where it is awaited below.
-  runsRead.catch(() => {});
+  const runsRead = failOnlyWhenAwaited(listReviewRuns({ request, repository }));
   const comments = await commentsRead;
   const summary = summarizeVerdictComments(comments, headSha);
   if (summary.hasRealLanesVerdict) return true;

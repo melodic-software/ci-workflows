@@ -28,12 +28,8 @@ if [[ ! "$base_sha" =~ ^[0-9a-f]{40}$ ]]; then
   base_sha="$CHECKED_OUT_SHA"
 fi
 
-ask_merge_base() {
-  gh api "repos/$REPO/compare/$base_sha...$HEAD_SHA" --jq .merge_base_commit.sha 2>/dev/null || true
-}
-fetch_commits() {
-  git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$@"
-}
+ask_merge_base=(gh api "repos/$REPO/compare/$base_sha...$HEAD_SHA" --jq .merge_base_commit.sha)
+fetch_commits=(git fetch --quiet --no-tags --depth=1 --filter=blob:none origin)
 
 fetch_refs=("$HEAD_SHA")
 default_branch_prefetched="false"
@@ -42,23 +38,19 @@ if [[ -n "${DEFAULT_BRANCH:-}" && "$DEFAULT_BRANCH" != -* ]] && git check-ref-fo
   default_branch_prefetched="true"
 fi
 
-# A shallow clone cannot find the merge base itself, so GitHub names it first and one fetch gets both commits.
-# The base commit stays apart: git gets it with its history, which the trust check of earlier reviews walks.
-asked="false"
 answer=""
 if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
-  asked="true"
-  answer="$(ask_merge_base)"
+  answer="$("${ask_merge_base[@]}" 2>/dev/null || true)"
 fi
 joined="false"
-if [[ "$answer" =~ ^[0-9a-f]{40}$ ]] && fetch_commits "${fetch_refs[@]}" "$answer"; then
+if [[ "$answer" =~ ^[0-9a-f]{40}$ ]] && "${fetch_commits[@]}" "${fetch_refs[@]}" "$answer"; then
   joined="true"
-elif ! fetch_commits "${fetch_refs[@]}"; then
+elif ! "${fetch_commits[@]}" "${fetch_refs[@]}"; then
   default_branch_prefetched="false"
-  fetch_commits "$HEAD_SHA"
+  "${fetch_commits[@]}" "$HEAD_SHA"
 fi
 if ! git cat-file -e "$base_sha^{commit}" 2>/dev/null; then
-  fetch_commits "$base_sha"
+  "${fetch_commits[@]}" "$base_sha"
 fi
 
 merge_base="$(git merge-base "$base_sha" "$HEAD_SHA" 2>/dev/null || true)"
@@ -67,10 +59,9 @@ if [[ -z "$merge_base" ]]; then
   merge_base="$(git merge-base "$base_sha" "$HEAD_SHA" 2>/dev/null || true)"
 fi
 if [[ -z "$merge_base" ]]; then
-  [[ "$asked" == "true" ]] || answer="$(ask_merge_base)"
-  merge_base="$answer"
+  merge_base="${answer:-$("${ask_merge_base[@]}" 2>/dev/null || true)}"
   if [[ "$merge_base" =~ ^[0-9a-f]{40}$ && "$joined" == "false" ]]; then
-    fetch_commits "$merge_base"
+    "${fetch_commits[@]}" "$merge_base"
   fi
 fi
 if [[ ! "$merge_base" =~ ^[0-9a-f]{40}$ ]]; then
