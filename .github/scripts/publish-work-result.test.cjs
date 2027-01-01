@@ -50,7 +50,7 @@ async function failedWorkAction(failureClass, client) {
   return issueAction;
 }
 
-async function publishResult(github, result, env = {}) {
+async function publishResult(github, result, env = {}, actionCore = core) {
   const { publishWork } = await loadPublish();
   const dir = makeTemporaryDirectory("work-result-");
   fs.writeFileSync(path.join(dir, "result.json"), JSON.stringify(result));
@@ -58,7 +58,7 @@ async function publishResult(github, result, env = {}) {
   return publishWork({
     github,
     context,
-    core,
+    core: actionCore,
     env: {
       SELECTED_ISSUE: "7",
       ARTIFACT_NAME: "result.json",
@@ -179,6 +179,34 @@ test("a build that ends with a pull request takes the label back", async () => {
   assert.deepEqual(removed, [
     { owner: "acme", repo: "demo", issue_number: 7, name: "run:implement" },
   ]);
+});
+
+test("the number of a new pull request is reported before the update of the issue, which fails", async () => {
+  const outputs = {};
+  let reportedBeforeUpdate;
+  const client = issueClient({
+    removeLabel: async () => {
+      reportedBeforeUpdate = outputs["pr-number"];
+      throw Object.assign(new Error("refused"), { status: 502 });
+    },
+  });
+  client.rest.pulls = {
+    list: async () => ({ data: [] }),
+    create: async () => ({ data: { number: 6 } }),
+  };
+  await publishResult(
+    client,
+    { status: "ready" },
+    { PUSHED: "true", BRANCH: "work/7" },
+    {
+      ...core,
+      setOutput: (name, value) => {
+        outputs[name] = value;
+      },
+    },
+  );
+  assert.equal(reportedBeforeUpdate, "6");
+  assert.equal(outputs["pr-number"], "6");
 });
 
 test("a build that closes an already fixed issue takes the label back", async () => {

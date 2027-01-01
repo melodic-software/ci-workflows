@@ -316,6 +316,7 @@ export async function publishWork({
         data,
         rawSummary: summary,
       }));
+      core.setOutput("pr-number", prNumber);
     }
     const harnessStop = await resolveHarnessStop({
       status,
@@ -359,7 +360,6 @@ export async function publishWork({
   const effectiveProblemsCount = merged.count;
 
   core.setOutput("work-status", status);
-  core.setOutput("pr-number", prNumber);
   core.setOutput("harness-problems", String(effectiveProblemsCount ?? ""));
   core.setOutput("harness-problems-json", merged.json);
 
