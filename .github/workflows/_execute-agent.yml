@@ -63,7 +63,7 @@ on:
         description: "`true` when caller should invoke next credential fallback."
         value: ${{ jobs.run-agent.outputs.handoff }}
       needs-fallback:
-        description: "`true` when the agent handed off or a usage or credit limit refused it, else empty, so that the output of a matrix keeps the `true` of any unit."
+        description: "`true` when the agent handed off or its AI provider is down, else empty, so that the output of a matrix keeps the `true` of any unit."
         value: ${{ jobs.run-agent.outputs.needs-fallback }}
       handoff-reason:
         description: Closed handoff reason (`credit-stop`, `limit-stop`, or `auth`).
@@ -126,7 +126,7 @@ jobs:
       outcome: ${{ steps.normalize.outputs.outcome }}
       failure-class: ${{ steps.review-outcome.outputs.failure-class || steps.normalize.outputs.failure-class }}
       handoff: ${{ steps.normalize.outputs.handoff }}
-      needs-fallback: ${{ (steps.normalize.outputs.handoff == 'true' || (steps.review-outcome.outputs.failure-class || steps.normalize.outputs.failure-class) == 'rate-limit' || (steps.review-outcome.outputs.failure-class || steps.normalize.outputs.failure-class) == 'credit-stop') && 'true' || '' }}
+      needs-fallback: ${{ (steps.normalize.outputs.handoff == 'true' || contains(' rate-limit credit-stop auth overloaded ', format(' {0} ', steps.review-outcome.outputs.failure-class || steps.normalize.outputs.failure-class || 'none'))) && 'true' || '' }}
       handoff-reason: ${{ steps.normalize.outputs.handoff-reason }}
       credential-resets: ${{ steps.normalize.outputs.credential-resets }}
       credential: ${{ steps.normalize.outputs.credential }}

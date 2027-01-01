@@ -86,6 +86,10 @@ const ACCEPTED_READS = new Map([
     "dedicated standards-sync App token minted for opening and updating target repository sync PRs",
   ],
   [
+    `sync-standards.yml: sync / Arm auto-merge on the sync PR: enable-sync-automerge uses unrecognized token '\${{ steps.token.outputs.token }}'`,
+    "dedicated standards-sync App token; it reads the comments of the pull request that it opened",
+  ],
+  [
     "triage-work-item.yml: resolve-config / Fetch issue context and check deduplication: work-triage:stage-context needs pull-requests: read",
     "imports shared triage module whose sibling operations inspect pull requests",
   ],

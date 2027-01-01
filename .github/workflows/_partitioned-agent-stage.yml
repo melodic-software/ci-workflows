@@ -197,7 +197,7 @@ jobs:
           HAS_GEMINI_KEY: ${{ needs.run-primary.outputs.has-gemini-key }}
           EFFECTIVE_PROVIDER: ${{ needs.run-primary.outputs.provider }}
           PRIOR_LEG: primary
-          PRIOR_RESULT: ${{ (needs.run-primary.outputs.outcome == inputs.retry-outcome || ((needs.run-primary.outputs.failure-class == 'rate-limit' || needs.run-primary.outputs.failure-class == 'credit-stop') && needs.run-primary.outputs.handoff != 'true')) && 'failure' || needs.run-primary.result }}
+          PRIOR_RESULT: ${{ (needs.run-primary.outputs.outcome == inputs.retry-outcome || (contains(' rate-limit credit-stop auth overloaded ', format(' {0} ', needs.run-primary.outputs.failure-class || 'none')) && needs.run-primary.outputs.handoff != 'true')) && 'failure' || needs.run-primary.result }}
           PRIOR_HANDOFF: ${{ needs.run-primary.outputs.handoff }}
           PRIOR_HANDOFF_REASON: ${{ needs.run-primary.outputs.handoff-reason }}
           PRIOR_FAILURE_CLASS: ${{ needs.run-primary.outputs.failure-class }}

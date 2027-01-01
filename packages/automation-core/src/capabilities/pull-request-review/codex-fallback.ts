@@ -1,7 +1,7 @@
 import {
+  DOWN_FAILURE_CLASSES,
   failureClassOf,
   hasFailed,
-  LIMIT_FAILURE_CLASSES,
   SHA_PATTERN,
 } from "#shared/kernel/index.ts";
 
@@ -35,7 +35,7 @@ export {
 
 export const CODEX_FALLBACK_PROVENANCE = "codex-fallback";
 
-export const CODEX_ELIGIBLE_FAILURE_CLASSES = LIMIT_FAILURE_CLASSES;
+export const CODEX_ELIGIBLE_FAILURE_CLASSES = DOWN_FAILURE_CLASSES;
 
 export interface CodexFallbackEligibilityResult {
   readonly eligible: boolean;
@@ -86,11 +86,11 @@ function eligible(trigger: string, reason: string): CodexFallbackEligibilityResu
 function checkDisabledEligibility(
   executedLegs: readonly StageLegOutcomeInput[],
 ): CodexFallbackEligibilityResult {
-  const nonQuota = executedLegs.find(
+  const otherFailure = executedLegs.find(
     (leg) => hasFailed(leg) && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(failureClassOf(leg)),
   );
-  if (nonQuota) {
-    return ineligible(`non-quota leg failure '${failureClassOf(nonQuota) || "unknown"}'`);
+  if (otherFailure) {
+    return ineligible(`other leg failure '${failureClassOf(otherFailure) || "unknown"}'`);
   }
   return eligible("claude-lanes-disabled", "Claude review skipped by automation/provider switch");
 }
@@ -104,7 +104,7 @@ function checkMultiPartitionEligibility(
     const token = String(partitionFailureClasses[partitionId] ?? "").trim();
     if (!CODEX_ELIGIBLE_FAILURE_CLASSES.has(token)) {
       return ineligible(
-        `partition ${partitionId} failure class '${token || "unknown"}' is not rate-limit/credit-stop`,
+        `partition ${partitionId} failure class '${token || "unknown"}' does not mean that the provider is down`,
       );
     }
     triggers.add(token);
@@ -123,7 +123,7 @@ function checkFailedLegsEligibility(
   const bad = tokens.find((t) => !CODEX_ELIGIBLE_FAILURE_CLASSES.has(t));
   if (bad !== undefined) {
     return ineligible(
-      `Claude leg failure class '${bad || "unknown"}' is not rate-limit/credit-stop`,
+      `Claude leg failure class '${bad || "unknown"}' does not mean that the provider is down`,
     );
   }
   const unique = [...new Set(tokens)].sort((a, b) => a.localeCompare(b));
@@ -139,7 +139,7 @@ function checkSinglePartitionEligibility(
     const token = String(partitionFailureClasses[partitionId] ?? "").trim();
     if (token !== "" && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(token)) {
       return ineligible(
-        `partition ${partitionId} failure class '${token}' is not rate-limit/credit-stop`,
+        `partition ${partitionId} failure class '${token}' does not mean that the provider is down`,
       );
     }
     if (CODEX_ELIGIBLE_FAILURE_CLASSES.has(token)) {
@@ -157,7 +157,7 @@ function checkSinglePartitionEligibility(
   }
 
   return ineligible(
-    `Claude failure class '${lastToken || "unknown"}' is not rate-limit/credit-stop`,
+    `Claude failure class '${lastToken || "unknown"}' does not mean that the provider is down`,
   );
 }
 

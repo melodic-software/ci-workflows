@@ -6,6 +6,7 @@ import type {
   HarnessProblemEntry,
   StopReason,
 } from "#shared/kernel/index.ts";
+import { DOWN_FAILURE_CLASSES } from "#shared/kernel/index.ts";
 import { buildRunResult } from "#shared/telemetry/index.ts";
 
 import { formatCanonicalTranscriptJsonl } from "../canonical-transcript.ts";
@@ -39,7 +40,7 @@ function stoppedAtLimitAfterRefusedDocument(
   classified: ClassifiedExecutionFailure,
 ): boolean {
   return (
-    (classified.failureClass === "rate-limit" || classified.failureClass === "credit-stop") &&
+    DOWN_FAILURE_CLASSES.has(classified.failureClass) &&
     (Boolean(ctx.parsedStream?.documentRefused) ||
       ctx.parsedStream?.structuredOutput !== undefined) &&
     ctx.validatedStructuredOutput === undefined &&

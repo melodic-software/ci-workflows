@@ -8,8 +8,8 @@ case "${SOFT_FAIL:-}:$FAILURE_CLASS" in
     echo "::warning::stage=$STAGE class=$FAILURE_CLASS (unit=$LEG_ID, advisory soft-fail)"
     exit 0
     ;;
-  limit:rate-limit | limit:credit-stop)
-    echo "::warning::stage=$STAGE class=$FAILURE_CLASS (unit=$LEG_ID): a usage or credit limit refused this stage. The review waits for quota."
+  down:rate-limit | down:credit-stop | down:auth | down:overloaded)
+    echo "::warning::stage=$STAGE class=$FAILURE_CLASS (unit=$LEG_ID): the AI provider of this stage is down (limit, refused login or outage). The review starts again later."
     exit 0
     ;;
   *) ;;
