@@ -1,14 +1,21 @@
-export interface LazyModuleSpec {
+interface CommandTraits {
+  /** The command imports npm packages, so they are installed before it starts. */
+  readonly needsPackages?: true;
+  /** The command runs an agent, so it gets no compile cache and no place in a batch. */
+  readonly runsAgent?: true;
+}
+
+export interface LazyModuleSpec extends CommandTraits {
   readonly specifier: string;
   readonly exportName: string;
 }
 
 function buildModuleIndex(
-  groups: readonly (readonly [string, string, readonly string[]])[],
+  groups: readonly (readonly [string, string, readonly string[], CommandTraits?])[],
 ): Readonly<Record<string, LazyModuleSpec>> {
   const index: Record<string, LazyModuleSpec> = {};
-  for (const [specifier, exportName, commands] of groups) {
-    const spec = Object.freeze({ specifier, exportName });
+  for (const [specifier, exportName, commands, traits] of groups) {
+    const spec = Object.freeze({ specifier, exportName, ...traits });
     for (const command of commands) {
       index[command] = spec;
     }
@@ -17,11 +24,7 @@ function buildModuleIndex(
 }
 
 export const COMMAND_MODULE_SPECS = buildModuleIndex([
-  [
-    "./commands/config.ts",
-    "CONFIG_COMMANDS",
-    ["resolve-config", "resolve-prompt", "plan-stage-dag"],
-  ],
+  ["./commands/config.ts", "CONFIG_COMMANDS", ["resolve-config", "resolve-prompt"]],
   ["./commands/pr-diff.ts", "PR_DIFF_COMMANDS", ["select-diff-paths", "partition-pr-diff"]],
   [
     "./commands/pr-verdicts.ts",
@@ -92,6 +95,11 @@ export const COMMAND_MODULE_SPECS = buildModuleIndex([
   ],
   ["./commands/adapters.ts", "ADAPTER_SYNC_COMMANDS", ["resolve-adapter"]],
   ["./commands/telemetry.ts", "TELEMETRY_ASYNC_COMMANDS", ["emit-telemetry"]],
-  ["./commands/adapters.ts", "ADAPTER_ASYNC_COMMANDS", ["invoke-agent-adapter"]],
+  [
+    "./commands/adapters.ts",
+    "ADAPTER_ASYNC_COMMANDS",
+    ["invoke-agent-adapter"],
+    { needsPackages: true, runsAgent: true },
+  ],
   ["./commands/pr-verdicts.ts", "PR_VERDICT_ASYNC_COMMANDS", ["await-codex-fallback"]],
 ]);

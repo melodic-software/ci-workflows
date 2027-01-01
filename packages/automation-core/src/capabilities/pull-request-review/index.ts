@@ -141,11 +141,6 @@ export {
 } from "./soundness-guards.ts";
 export { reduceSpecVerifyStage } from "./spec-verify-degradation.ts";
 export {
-  DEFAULT_PR_STAGE_ORDER,
-  planStageExecution,
-  type StageExecutionPlan,
-} from "./stage-dag.ts";
-export {
   normalizeReviewedPath,
   reducePrPipelineVerdicts,
   validatePartitionReviewOutput,

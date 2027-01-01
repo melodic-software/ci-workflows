@@ -1,4 +1,6 @@
+import { cpSync } from "node:fs";
 import { createRequire } from "node:module";
+import path from "node:path";
 import process from "node:process";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -35,4 +37,27 @@ export async function captureStderr<T>(run: () => Promise<T>) {
   } finally {
     process.stderr.write = write;
   }
+}
+
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
+
+export const COMPILE_CACHE_FOLDER = "automation-core-compile-cache";
+
+/** A copy of this repository's own code, without any installed npm package. */
+export function createCleanRunnerTree(tmp: string): string {
+  const cleanRoot = path.join(tmp, "repo");
+  for (const entry of [
+    "package.json",
+    "package-lock.json",
+    "packages/automation-core/package.json",
+    "packages/automation-core/src",
+    ".github/actions",
+    ".github/scripts",
+  ]) {
+    cpSync(path.join(REPO_ROOT, entry), path.join(cleanRoot, entry), {
+      recursive: true,
+      filter: (source) => path.basename(source) !== "node_modules",
+    });
+  }
+  return cleanRoot;
 }

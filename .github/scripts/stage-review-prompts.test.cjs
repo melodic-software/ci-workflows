@@ -235,7 +235,6 @@ async function promptFilesOfTheJobs() {
     "resolve-pr-context"
   ];
   const plan = runPrPayloadAction("pr-plan-stages", {
-    DAG_PAYLOAD: path.join(makeTemporaryDirectory("review-prompts-plan-"), "dag.json"),
     CLASSIFIER_STAGE_CONFIG: JSON.stringify({ enabled: true, prompt: "other.md" }),
   });
   return {

@@ -178,24 +178,25 @@ test("reconcile.mjs fetchState paginates reviewThreads beyond 100", async () => 
   assert.equal(saved.pullRequest.reviewThreads.nodes[100].isResolved, false);
 });
 
-test("stage-workflow-payload stages pr-plan-stages DAG payloads cleanly", async () => {
+test("pr-plan-stages plans the enabled stages, without spec-verify for a Dependabot review", async () => {
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const tmpDir = makeTemporaryDirectory("stage-payload-");
-  const dagOut = path.join(tmpDir, "dag.json");
   const ghOut2 = path.join(tmpDir, "gh2.out");
   fs.writeFileSync(ghOut2, "", "utf8");
   stageWorkflowPayload("pr-plan-stages", {
     ...PLAN_ALL_STAGES,
     DEPENDABOT_TIER: "review",
-    DAG_PAYLOAD: dagOut,
     GITHUB_OUTPUT: ghOut2,
   });
-  assert.match(fs.readFileSync(ghOut2, "utf8"), /^run-spec-verify=false$/mu);
-  assert.deepEqual(JSON.parse(fs.readFileSync(dagOut, "utf8")).enabledStages, [
-    "code-review",
-    "security-review",
-    "bugbot-triage",
-  ]);
+  const planned = fs.readFileSync(ghOut2, "utf8");
+  for (const line of [
+    "run-code-review=true",
+    "run-security-review=true",
+    "run-spec-verify=false",
+    "run-bugbot-triage=true",
+  ]) {
+    assert.match(planned, new RegExp(`^${line}$`, "mu"));
+  }
 });
 
 test("pr-plan-stages computes policySelfEdit from RUNNER_TEMP/pr-raw.tsv and fails closed when missing", async () => {
@@ -296,7 +297,6 @@ test("pr-plan-stages turns spec-verify off for every Dependabot review tier and 
     stageWorkflowPayload("pr-plan-stages", {
       ...PLAN_ALL_STAGES,
       DEPENDABOT_TIER: tier,
-      DAG_PAYLOAD: path.join(tmpDir, `${tier}.json`),
       GITHUB_OUTPUT: ghOut,
     });
     const outputs = fs.readFileSync(ghOut, "utf8");
@@ -874,7 +874,6 @@ test("pr-plan-stages skips review stages on pull_request when the caller workflo
 
   const runCase = (name, rawContent, overrides = {}) => {
     const rawFile = path.join(tmpDir, `${name}.raw`);
-    const dagFile = path.join(tmpDir, `${name}.dag.json`);
     const ghOut = path.join(tmpDir, `${name}.out`);
     fs.writeFileSync(rawFile, rawContent, "utf8");
     fs.writeFileSync(ghOut, "", "utf8");
@@ -882,68 +881,62 @@ test("pr-plan-stages skips review stages on pull_request when the caller workflo
       ...baseEnv,
       EVENT_NAME: "pull_request",
       RAW_FILE: rawFile,
-      DAG_PAYLOAD: dagFile,
       GITHUB_OUTPUT: ghOut,
       ...overrides,
     });
-    return {
-      out: fs.readFileSync(ghOut, "utf8"),
-      dag: JSON.parse(fs.readFileSync(dagFile, "utf8")),
-    };
+    return fs.readFileSync(ghOut, "utf8");
   };
 
   const modified = runCase(
     "modified",
     ":100644 100644 aaaa bbbb M\0.github/workflows/pr-review.yml\0",
   );
-  assert.match(modified.out, /^workflow-modified-skip=true$/mu);
-  assert.match(modified.out, /^run-code-review=false$/mu);
-  assert.match(modified.out, /^run-security-review=false$/mu);
-  assert.match(modified.out, /^run-spec-verify=false$/mu);
-  assert.match(modified.out, /^run-bugbot-triage=false$/mu);
-  assert.match(modified.out, /^run-auto-merge=false$/mu);
-  assert.deepEqual(modified.dag.enabledStages, []);
+  assert.match(modified, /^workflow-modified-skip=true$/mu);
+  assert.match(modified, /^run-code-review=false$/mu);
+  assert.match(modified, /^run-security-review=false$/mu);
+  assert.match(modified, /^run-spec-verify=false$/mu);
+  assert.match(modified, /^run-bugbot-triage=false$/mu);
+  assert.match(modified, /^run-auto-merge=false$/mu);
 
   const renamed = runCase(
     "renamed",
     ":100644 100644 aaaa bbbb R100\0.github/workflows/pr-review.yml\0.github/workflows/pr-review-v2.yml\0",
   );
-  assert.match(renamed.out, /^workflow-modified-skip=true$/mu);
-  assert.deepEqual(renamed.dag.enabledStages, []);
+  assert.match(renamed, /^workflow-modified-skip=true$/mu);
+  for (const stage of ["code-review", "security-review", "spec-verify", "bugbot-triage"]) {
+    assert.match(renamed, new RegExp(`^run-${stage}=false$`, "mu"));
+  }
 
   const copied = runCase(
     "copied",
     ":100644 100644 aaaa aaaa C100\0.github/workflows/pr-review.yml\0.github/workflows/pr-review-copy.yml\0",
   );
-  assert.match(copied.out, /^workflow-modified-skip=false$/mu);
-  assert.match(copied.out, /^run-code-review=true$/mu);
+  assert.match(copied, /^workflow-modified-skip=false$/mu);
+  assert.match(copied, /^run-code-review=true$/mu);
 
   const dispatched = runCase(
     "dispatched",
     ":100644 100644 aaaa bbbb M\0.github/workflows/pr-review.yml\0",
     { EVENT_NAME: "workflow_dispatch" },
   );
-  assert.match(dispatched.out, /^workflow-modified-skip=false$/mu);
-  assert.match(dispatched.out, /^run-code-review=true$/mu);
-  assert.deepEqual(dispatched.dag.enabledStages, [
-    "code-review",
-    "security-review",
-    "spec-verify",
-    "bugbot-triage",
-  ]);
+  assert.match(dispatched, /^workflow-modified-skip=false$/mu);
+  assert.match(dispatched, /^run-code-review=true$/mu);
+  for (const stage of ["security-review", "spec-verify", "bugbot-triage"]) {
+    assert.match(dispatched, new RegExp(`^run-${stage}=true$`, "mu"));
+  }
 
   const unrelated = runCase(
     "unrelated",
     ":100644 100644 aaaa bbbb M\0.github/workflows/pr-require-checks.yml\0",
   );
-  assert.match(unrelated.out, /^workflow-modified-skip=false$/mu);
-  assert.match(unrelated.out, /^run-code-review=true$/mu);
+  assert.match(unrelated, /^workflow-modified-skip=false$/mu);
+  assert.match(unrelated, /^run-code-review=true$/mu);
 
   const noBroker = runCase(
     "no-broker",
     ":100644 100644 aaaa bbbb M\0.github/workflows/pr-review.yml\0",
     { BROKER_URL: "" },
   );
-  assert.match(noBroker.out, /^workflow-modified-skip=false$/mu);
-  assert.match(noBroker.out, /^run-code-review=true$/mu);
+  assert.match(noBroker, /^workflow-modified-skip=false$/mu);
+  assert.match(noBroker, /^run-code-review=true$/mu);
 });

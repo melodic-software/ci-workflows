@@ -65,9 +65,6 @@ on:
       head-ref:
         description: Resolved pull request head branch name when trigger resolution ran inline.
         value: ${{ jobs.resolve-pr-context.outputs.head-ref }}
-      pipeline-execution-mode:
-        description: Resolved PR review execution mode (`parallel` or `sync`).
-        value: ${{ jobs.resolve-pr-context.outputs.execution-mode }}
       merge-risk-tier:
         description: Deterministic merge-risk tier (`low`, `medium`, `high`, or `critical`).
         value: ${{ jobs.resolve-pr-context.outputs.merge-risk-tier }}

@@ -115,8 +115,8 @@ jobs:
     environment: ${{ inputs.environment }}
     timeout-minutes: 90
     cache-mode: none
-    permissions:
-      contents: read
+    permissions: { contents: read }
+    env: { NODE_DISABLE_COMPILE_CACHE: "1" }
     outputs:
       has-gemini-key: ${{ runner.environment == 'github-hosted' && secrets.GEMINI_API_KEY != '' }}
       provider: ${{ steps.prepare.outputs.provider }}

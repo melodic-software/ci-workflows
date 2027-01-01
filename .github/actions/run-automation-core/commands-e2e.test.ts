@@ -35,7 +35,7 @@ function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test("config, prompt, dag, and batch subcommands execute end-to-end", async () => {
+test("config, prompt, and batch subcommands execute end-to-end", async () => {
   const res = await executeCommandAsync({
     command: "batch",
     workspaceDir: process.cwd(),
@@ -48,11 +48,6 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
         jsonSchemaFile:
           "packages/automation-core/src/capabilities/work-triage/work-triage.schema.json",
       },
-      {
-        id: "dag",
-        command: "plan-stage-dag",
-        payload: { enabledStages: ["code-review", "spec-verify"] },
-      },
       { id: "adp", command: "resolve-adapter", stage: "code-review" },
     ],
   });
@@ -60,7 +55,6 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
   assert.equal(parsed.results.cfg.outputs["stage-enabled"], "true");
   assert.notEqual(parsed.results.cfg.outputs.model, "");
   assert.match(parsed.results.prm.outputs["resolved-prompt-file"], /work-triage\.md$/);
-  assert.match(parsed.results.dag.outputs["pipeline-waves"], /code-review/);
   assert.ok(["anthropic", "claude"].includes(parsed.results.adp.outputs.provider));
 
   const specBatchDir = makeTempDir("resolve-spec-tools-");

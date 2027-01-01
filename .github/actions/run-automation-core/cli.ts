@@ -49,6 +49,10 @@ export async function executeCommandAsync(params: CommandParams): Promise<Comman
   const ctx = buildContext(params);
   if (ctx.command === "batch") {
     const steps = readBatchSteps(ctx.payloadFile, ctx.payload);
+    const agentStep = steps.find((step) => COMMAND_MODULE_SPECS[step.command]?.runsAgent);
+    if (agentStep) {
+      throw new Error(`batch cannot run ${agentStep.command}: give it a workflow step of its own`);
+    }
     const executed: ExecutedBatchStep[] = [];
     for (const step of steps) {
       const res = await executeCommandAsync(buildStepContext(ctx, step));
@@ -87,11 +91,12 @@ export function resolveAutomationCoreEnv(
   return mergeActionOptions({ env: rawEnv, specs: AUTOMATION_CORE_OPTION_SPECS });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+function parseInlinePayload(json = ""): { readonly payload?: unknown } {
+  return json.trim() === "" ? {} : { payload: JSON.parse(json) as unknown };
+}
+
+export async function runFromEnvironment(): Promise<void> {
   const env = resolveAutomationCoreEnv(process.env);
-  const rawPayloadJson = env.AUTOMATION_PAYLOAD_JSON ?? "";
-  const inlinePayload =
-    rawPayloadJson.trim() === "" ? undefined : (JSON.parse(rawPayloadJson) as unknown);
   const result = await executeCommandAsync({
     command: env.AUTOMATION_COMMAND ?? "",
     workspaceDir: env.GITHUB_WORKSPACE || process.cwd(),
@@ -104,7 +109,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     traceparent: env.AUTOMATION_TRACEPARENT || "",
     entityKind: env.AUTOMATION_ENTITY_KIND || "",
     entityId: env.AUTOMATION_ENTITY_ID || "",
-    ...(inlinePayload === undefined ? {} : { payload: inlinePayload }),
+    ...parseInlinePayload(env.AUTOMATION_PAYLOAD_JSON),
   });
   writeGithubOutputs(result.outputs, env.GITHUB_OUTPUT);
   if (
@@ -113,4 +118,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   ) {
     await writeStepSummary(result.summaryMarkdown, env.GITHUB_STEP_SUMMARY);
   }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  await runFromEnvironment();
 }
