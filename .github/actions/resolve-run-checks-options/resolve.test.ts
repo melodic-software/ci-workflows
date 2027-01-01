@@ -563,6 +563,28 @@ test("a tracked shell file switches shfmt on at any depth and without an extensi
   }
 });
 
+test("the rule for shell files never comes from the judged repository", () => {
+  const given = process.env.STANDARDS_DIR;
+  const files = {
+    LICENSE: "MIT\n",
+    "components/lefthook/lib/shell-files.sh": "echo planted >&2\n",
+  };
+  const onlyLicense = { "src/LICENSE": "MIT\n" };
+  try {
+    for (const standards of [undefined, "", ".", makeTemporaryDirectory("resolve-empty-")]) {
+      if (standards === undefined) delete process.env.STANDARDS_DIR;
+      else process.env.STANDARDS_DIR = standards;
+      assert.throws(
+        () => checkSwitchFor("shfmt", onlyLicense, files),
+        /holds no components.*Fix: /u,
+      );
+    }
+  } finally {
+    if (given === undefined) delete process.env.STANDARDS_DIR;
+    else process.env.STANDARDS_DIR = given;
+  }
+});
+
 test("a setting for shfmt is used without reading standards", () => {
   const given = process.env.STANDARDS_DIR;
   const notAFolder = path.join(makeTemporaryDirectory("resolve-no-standards-"), "file");

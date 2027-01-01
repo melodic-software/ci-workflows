@@ -128,7 +128,13 @@ function hasShellFile(rootDir: string): boolean {
   if (files.some((file) => SHELL_SCRIPT.test(file))) return true;
   const extensionless = files.filter((file) => !path.basename(file).includes("."));
   if (extensionless.length === 0) return false;
-  const rule = path.join(process.env.STANDARDS_DIR ?? "", SHELL_FILE_RULE);
+  const standards = process.env.STANDARDS_DIR ?? "";
+  const rule = path.join(standards, SHELL_FILE_RULE);
+  if (!path.isAbsolute(standards) || !fs.existsSync(rule)) {
+    throw new Error(
+      `STANDARDS_DIR ("${standards}") holds no ${SHELL_FILE_RULE}, which says which files are shell files. Fix: set it to the absolute path of a checkout of melodic-software/standards, or restore the file there. Not a fix: turning shfmt off.`,
+    );
+  }
   const shellFiles = execFileSync(
     "bash",
     ["-c", KEEP_SHELL_FILES, "bash", rule, SHELL_FILE_FINDER],
