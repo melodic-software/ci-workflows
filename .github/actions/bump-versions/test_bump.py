@@ -3,7 +3,6 @@ from __future__ import annotations
 import datetime as dt
 import importlib.util
 import json
-import os
 import sys
 import tempfile
 import unittest
@@ -765,16 +764,6 @@ class HookTest(unittest.TestCase):
             json.loads(args.kwargs["env"]["VERSION_BUMP_READY"]),
             [{"name": "a", "version": "1.1", "tool": {"file": "f"}}],
         )
-
-    def test_a_hook_cannot_request_an_oidc_token(self) -> None:
-        show = "import json, os; print(json.dumps(dict(os.environ)))"
-        oidc = dict.fromkeys(runtime.OIDC_REQUEST_VARIABLES, "secret")
-        with mock.patch.dict(os.environ, {**oidc, "KEPT": "yes"}):
-            seen = json.loads(
-                runtime.run([sys.executable, "-c", show], env={"ADDED": "yes"})
-            )
-        self.assertEqual(set(oidc) & set(seen), set())
-        self.assertEqual((seen["KEPT"], seen["ADDED"]), ("yes", "yes"))
 
     def test_no_hooks_is_a_no_op(self) -> None:
         ready = [({"tool": "a", "target": "1.1"}, {"file": "f"}, [])]

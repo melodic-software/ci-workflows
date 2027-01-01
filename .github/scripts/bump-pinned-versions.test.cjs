@@ -333,7 +333,7 @@ test("issues outside the line are touched only after a full run that got through
     assert.equal(groups.with[name], `\${{ needs.bump.outputs.${name} }}`);
 });
 
-test("no process of the engine step holds the variables that request an OIDC token", () => {
+test("no process of the engine step can request an OIDC token or change the environment of a later step", () => {
   const engineStep = readYaml("actions/bump-versions/action.yml").runs.steps.find(
     (candidate) => candidate.id === "run",
   );
@@ -341,7 +341,7 @@ test("no process of the engine step holds the variables that request an OIDC tok
   const findHolders = [
     "pid=$$",
     "while ((pid > 1)); do",
-    '  if grep -qa oidc-marker "/proc/$pid/environ"; then echo "holder=$pid" >>"$GITHUB_OUTPUT"; fi',
+    '  if grep -qa withheld-marker "/proc/$pid/environ"; then echo "holder=$pid" >>"$GITHUB_OUTPUT"; fi',
     '  if ((pid == TOP)); then echo "reached=top" >>"$GITHUB_OUTPUT"; exit 0; fi',
     `  pid="$(awk '{ print $4 }' "/proc/$pid/stat")"`,
     "done",
@@ -350,8 +350,10 @@ test("no process of the engine step holds the variables that request an OIDC tok
   const holders = (command) => {
     fs.writeFileSync(path.join(folder, "step.sh"), command);
     return runBash(["-e", path.join(folder, "step.sh")], {
-      ACTIONS_ID_TOKEN_REQUEST_TOKEN: "oidc-marker",
-      ACTIONS_ID_TOKEN_REQUEST_URL: "oidc-marker",
+      ACTIONS_ID_TOKEN_REQUEST_TOKEN: "withheld-marker",
+      ACTIONS_ID_TOKEN_REQUEST_URL: "withheld-marker",
+      GITHUB_ENV: "withheld-marker",
+      GITHUB_PATH: "withheld-marker",
       GITHUB_ACTION_PATH: folder,
       TOP: String(process.pid),
     }).outputs;

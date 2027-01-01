@@ -96,7 +96,7 @@ runs:
         BUMP_PR_DELAY_SECONDS: "0"
         OPTIONS_JSON: ${{ inputs.options-json }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      run: exec env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL bash "$GITHUB_ACTION_PATH/run.sh"
+      run: exec env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL -u GITHUB_ENV -u GITHUB_PATH bash "$GITHUB_ACTION_PATH/run.sh"
     - name: Upload the measurement
       if: ${{ !cancelled() && steps.run.outputs.results != '' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
