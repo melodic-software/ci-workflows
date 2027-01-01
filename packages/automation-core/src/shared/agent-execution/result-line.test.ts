@@ -84,6 +84,12 @@ test("a result after the size limit is used, and a cut output without one stays 
     ["claude", "claude-code", [filler(), claudeResult(pass)], "pass"],
     ["last claude", "claude-code", [filler(), claudeResult(fail), claudeResult(pass)], "pass"],
     ["claude, more after it", "claude-code", [filler(), claudeResult(pass), filler()], "pass"],
+    [
+      "last claude, equal to an earlier one",
+      "claude-code",
+      [claudeResult(pass), claudeResult(fail), filler(), claudeResult(pass)],
+      "pass",
+    ],
     ["no claude result", "claude-code", [filler(), filler()], undefined],
     [
       "claude prose",

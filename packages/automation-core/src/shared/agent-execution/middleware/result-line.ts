@@ -2,11 +2,16 @@ import { MAX_RESULT_LINE_BYTES } from "../constants.ts";
 import type { TransportResponse } from "../transport.ts";
 import type { ExecutionMiddleware } from "./types.ts";
 
-function addResultLine(response: TransportResponse, resultLine: string): TransportResponse {
+function addResultLine(
+  response: TransportResponse,
+  resultLine: string,
+  isResultLine: (line: string) => boolean,
+): TransportResponse {
   const { stdout } = response;
+  const lastStored = stdout.split("\n").findLast((line) => isResultLine(line));
   return Object.freeze({
     ...response,
-    stdout: stdout.includes(resultLine) ? stdout : `${stdout}\n${resultLine}\n`,
+    stdout: lastStored === resultLine ? stdout : `${stdout}\n${resultLine}\n`,
     lastResult: "kept",
   });
 }
@@ -30,5 +35,5 @@ export const withResultLine: ExecutionMiddleware = async (ctx, next) => {
   ctx.transportResponse =
     last.resultLine === undefined
       ? Object.freeze({ ...ctx.transportResponse, lastResult: "lost" })
-      : addResultLine(ctx.transportResponse, last.resultLine);
+      : addResultLine(ctx.transportResponse, last.resultLine, isResultLine);
 };
