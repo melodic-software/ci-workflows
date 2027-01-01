@@ -51,6 +51,7 @@ interface Setup {
   readonly draft?: boolean;
   readonly sync?: boolean;
   readonly pushedAt?: string;
+  readonly staleBaseSync?: string;
   readonly failedRun?: FailedRun;
 }
 
@@ -58,6 +59,7 @@ interface FailedRun {
   readonly approvals: readonly object[];
   readonly path?: string;
   readonly headSha?: string;
+  readonly passesRunId?: boolean;
 }
 
 async function unblock({
@@ -71,6 +73,7 @@ async function unblock({
   draft = false,
   sync = false,
   pushedAt = "",
+  staleBaseSync = "",
   failedRun,
 }: Setup) {
   const tmp: string = makeTemporaryDirectory("unblock-hold-");
@@ -138,7 +141,8 @@ async function unblock({
       EVAL_PAYLOAD_FILE: payloadFile,
       STANDARDS_DIR,
       ...(failedRun && {
-        FAILED_RUN_ID: String(RUN_ID),
+        ...(failedRun.passesRunId === false ? {} : { FAILED_RUN_ID: String(RUN_ID) }),
+        STALE_BASE_SYNC: staleBaseSync,
         FAILED_HEAD_SHA: failedRun.headSha ?? HEAD,
         TRIGGER_EVENT: "workflow_run",
       }),
@@ -177,6 +181,7 @@ async function unblock({
   const agentContext = JSON.parse(readFileSync(payloadFile, "utf8"));
   return {
     starts: outputs["unblock-eligible"] === "true",
+    mergesBase: outputs["stale-base-should-merge"],
     reason: outputs["unblock-reason"] ?? "",
     round: outputs["unblock-round"],
     prompt: outputs["unblock-prompt"] ?? "",
@@ -527,6 +532,27 @@ test("a rejected run gets one round, and the next rejected run on the commit get
   const next = await unblockRejected([rejected], { comments: [{ user: BOT, body: otherRun }] });
   assert.equal(next.starts, true);
   assert.equal(next.round, "2");
+});
+
+test("the round counts for the rejected run, also when the caller does not pass its id", async () => {
+  const { marker } = await unblockRejected([rejected]);
+  const withoutId = await unblockRejected([rejected], {
+    failedRun: { approvals: [rejected], passesRunId: false },
+  });
+  assert.equal(withoutId.marker, marker);
+});
+
+test("a rejection is handled before a merge of the base, which would lose it", async () => {
+  const withoutRejection = await unblock({
+    comments: [],
+    threads: [THREAD],
+    staleBaseSync: "merge",
+    failedRun: { approvals: [] },
+  });
+  assert.equal(withoutRejection.mergesBase, "true", "control");
+  const result = await unblockRejected([rejected], { staleBaseSync: "merge" });
+  assert.equal(result.mergesBase, "false");
+  assert.equal(result.starts, true);
 });
 
 test("a rejection does not count for a newer commit", async () => {

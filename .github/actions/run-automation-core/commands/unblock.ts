@@ -245,6 +245,9 @@ function decideUnblock(unblock: UnblockCase): UnblockVerdict {
 
 function planStaleBaseSync(unblock: UnblockCase) {
   const { payload, snapshot, trigger, staleBaseSyncMode, conflictAction } = unblock;
+  if (unblock.rejectionComment !== undefined) {
+    return { shouldMerge: false, reason: "the comment of the rejection comes before a base merge" };
+  }
   return evaluateStaleBaseSyncPlan({
     syncMode: staleBaseSyncMode,
     conflictAction,
@@ -255,7 +258,6 @@ function planStaleBaseSync(unblock: UnblockCase) {
     isInMergeQueue: Boolean(payload.isInMergeQueue),
     prNumber: snapshot.number,
     hasAgentWork:
-      unblock.rejectionComment !== undefined ||
       snapshot.checks.some((check) => check.state === "FAILURE") ||
       snapshot.mergeable === "CONFLICTING" ||
       snapshot.unresolvedThreads.length > 0,
@@ -306,7 +308,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
 
   const trigger = readTrigger(payload);
   const { triggerEvent, failedHeadSha } = trigger;
-  const rejectedRunId = rejectionComment === undefined ? undefined : trigger.failedRunId;
+  const rejectedRunId = readString(payload.rejectedRunId);
   const attemptKey = computeAttemptKey({ headSha, failedHeadSha, triggerEvent, rejectedRunId });
   const rounds = readRounds(payload);
   const { priorRounds, maxRounds } = rounds;

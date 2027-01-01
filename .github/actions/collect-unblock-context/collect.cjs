@@ -532,7 +532,11 @@ async function collectFeedback({
     workflowRun: context.payload?.workflow_run,
     trustedPeople: people,
   });
-  return { configuredBots, comments, reviewFindings, unresolvedThreads, rejectionComment };
+  const rejection =
+    rejectionComment === undefined
+      ? {}
+      : { rejectionComment, rejectedRunId: String(context.payload.workflow_run.id) };
+  return { configuredBots, comments, reviewFindings, unresolvedThreads, rejection };
 }
 
 function triggerDetails(effectiveEnv) {
@@ -612,7 +616,7 @@ async function collectUnblockContext({ github, context, core, env }) {
     return;
   }
 
-  const { configuredBots, comments, reviewFindings, unresolvedThreads, rejectionComment } =
+  const { configuredBots, comments, reviewFindings, unresolvedThreads, rejection } =
     await collectFeedback({
       github,
       context,
@@ -664,7 +668,7 @@ async function collectUnblockContext({ github, context, core, env }) {
       isBreakGlassPr,
       triggerEvent: effectiveEnv.TRIGGER_EVENT || "",
       ...trigger,
-      rejectionComment,
+      ...rejection,
       headCommitTimestamp: headCommitMeta.headCommitTimestamp,
       headCommitAuthorLogin: headCommitMeta.headCommitAuthorLogin,
       headCommitAuthorIsBot: headCommitMeta.headCommitAuthorIsBot,
