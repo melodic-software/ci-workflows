@@ -10,6 +10,7 @@ case "$AUTOMATION_SCRIPT" in
     agent-stage-empty-workspace.sh | \
     agent-stage-exclude-context.sh | \
     agent-stage-export-patch.sh | \
+    agent-stage-fetch-merge-base.sh | \
     agent-stage-normalize-outputs.sh | \
     agent-stage-remove-unignored-setup-outputs.sh | \
     automation-investigation-plan-phases.sh | \

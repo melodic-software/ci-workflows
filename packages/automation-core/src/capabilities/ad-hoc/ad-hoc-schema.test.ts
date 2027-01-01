@@ -14,10 +14,11 @@ const OUTPUT = {
   mode: "draft-pr",
   status: "changes-proposed",
   summary: "Reject duplicate keys.",
+  changes: [],
   findings: [],
   files_changed: ["parser.ts"],
-  verification_command: "npm test",
-  verification_passed: true,
+  checks: [{ command: "npm test", result: "passed", detail: "" }],
+  remaining_work: [],
   harness_problems: [],
 };
 
