@@ -16,8 +16,6 @@ if (needsPackages) {
   if (depsDir) process.env.AUTOMATION_CORE_DEPS_DIR = depsDir;
 }
 
-// A later step would run what an agent writes to this cache. So a job that runs an agent sets
-// NODE_DISABLE_COMPILE_CACHE, which also turns the cache off for the steps after the agent.
 if (!runsAgent && process.env.RUNNER_TEMP) {
   enableCompileCache(path.join(process.env.RUNNER_TEMP, "automation-core-compile-cache"));
 }

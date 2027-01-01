@@ -1,7 +1,5 @@
 interface CommandTraits {
-  /** The command imports npm packages, so they are installed before it starts. */
   readonly needsPackages?: true;
-  /** The command runs an agent, so it gets no compile cache and no place in a batch. */
   readonly runsAgent?: true;
 }
 
