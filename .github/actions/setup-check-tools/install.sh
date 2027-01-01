@@ -21,6 +21,10 @@ run_clean() {
     timeout --kill-after=10 "$seconds" "$@"
 }
 
+put_tools_first() {
+  [[ ! -d "$bin" ]] || printf '%s\n' "$bin" >>"${GITHUB_PATH:?}"
+}
+
 install_tools() {
   local packages installed preflight="$tools/share/gh/extensions/gh-preflight/gh-preflight"
   cd "$tools" || return
@@ -35,7 +39,7 @@ install_tools() {
     printf 'the packages of standards\tnpm ci failed, so checks that need them cannot run\n' >>"$missing"
 
   [[ ! -x "$preflight" ]] || ln -sfn "$preflight" "$bin/gh-preflight"
-  [[ ! -d "$bin" ]] || printf '%s\n' "$bin" >>"${GITHUB_PATH:?}"
+  put_tools_first
   printf 'AUTOMATION_CHECK_TOOLS_DIR=%s\n' "$tools" >>"${GITHUB_ENV:?}"
 }
 
@@ -55,6 +59,7 @@ name_author() {
 
 install_git_hooks() {
   local repository writable writable_paths=()
+  put_tools_first
   repository="$(git rev-parse --path-format=absolute --git-common-dir)" || {
     printf 'git-hooks\tthe git folder of the checkout was not found\n' >>"$missing"
     return
