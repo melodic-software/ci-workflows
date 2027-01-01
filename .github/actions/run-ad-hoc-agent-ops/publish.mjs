@@ -11,7 +11,7 @@ import {
   renderAdHocPrBody,
 } from "#automation-core/capabilities/ad-hoc";
 import { buildGithubApiHeaders } from "#automation-core/code-hosting";
-import { writeGithubOutputs } from "#automation-core/runtime";
+import { withBoundedRetry, writeGithubOutputs } from "#automation-core/runtime";
 
 import { evaluateReport, recordPublishFailure } from "./report.mjs";
 
@@ -37,13 +37,21 @@ function resolveRelatedIssueRef(env) {
   return `${targetRepo}#${parsed.ref.issueNumber}`;
 }
 
+async function describeRefusal(action, response) {
+  const detail = await response.text();
+  return Object.assign(
+    new Error(`Failed to ${action} (HTTP ${response.status}): ${detail.slice(0, 300)}`),
+    { status: response.status, headers: response.headers },
+  );
+}
+
 async function findExistingOpenPr({ apiUrl, token, owner, repo, headBranch, fetchImpl = fetch }) {
   const headQuery = encodeURIComponent(`${owner}:${headBranch}`);
   const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=open&head=${headQuery}&per_page=1`;
   const response = await fetchImpl(url, {
     headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
   });
-  if (!response.ok) return null;
+  if (!response.ok) throw await describeRefusal("look for an open PR", response);
   const pulls = await response.json();
   if (!Array.isArray(pulls) || pulls.length === 0) return null;
   return {
@@ -281,10 +289,7 @@ export async function ensureDraftPullRequest({
       draft: Boolean(draft),
     }),
   });
-  if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`Failed to open PR (HTTP ${response.status}): ${detail.slice(0, 300)}`);
-  }
+  if (!response.ok) throw await describeRefusal("open PR", response);
   const created = await response.json();
   const pr = {
     number: String(created.number ?? ""),
@@ -346,7 +351,11 @@ async function maybeOpenDraftPr({ env, capability, mode, hold, evaluation, title
   });
 }
 
-export async function runPublish({ env = process.env, openDraftPr = ensureDraftPullRequest } = {}) {
+export async function runPublish({
+  env = process.env,
+  openDraftPr = ensureDraftPullRequest,
+  retryOptions,
+} = {}) {
   const capability = (env.CAPABILITY ?? "simplify-code").trim();
   const mode = (env.MODE ?? "readonly").trim();
   const hold = parseHoldEnv(env);
@@ -361,7 +370,7 @@ export async function runPublish({ env = process.env, openDraftPr = ensureDraftP
       hold,
       evaluation,
       title: baseOutputs["pr-title"],
-      openDraftPr,
+      openDraftPr: (request) => withBoundedRetry(() => openDraftPr(request), retryOptions),
     });
   } catch (error) {
     recordPublishFailure({ reportDir, evaluation, env, error });
