@@ -111,12 +111,13 @@ done
 
 covered="$temp/composite-run-shellcheck-covered.txt"
 bash "$check" >"$covered" 2>&1
+actions="$(git ls-files -- '.github/actions/*/action.yml')"
 while IFS= read -r action; do
   if ! grep -Fq "visit $action" "$covered"; then
     echo "Discovery never reached $action." >&2
     exit 1
   fi
-done < <(git ls-files -- '.github/actions/*/action.yml')
+done <<<"$actions"
 
 empty="$temp/composite-run-shellcheck-empty.txt"
 expect_check_failure "$empty" \
