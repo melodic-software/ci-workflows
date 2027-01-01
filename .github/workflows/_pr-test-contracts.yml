@@ -60,7 +60,6 @@ jobs:
             with:
               budget-seconds: "240"
       - name: Ensure Node for the embedded-script check and the naming tests
-        if: ${{ !contains(inputs.skipped, ',actionlint,') || !contains(inputs.skipped, ',workflow-naming,') }}
         run: bash .github/actions/setup-pinned-node/ensure-node.sh
       - name: Build .NET contract fixture
         if: ${{ !contains(inputs.skipped, ',dotnet,') }}
