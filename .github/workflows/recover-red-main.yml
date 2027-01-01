@@ -49,7 +49,7 @@ concurrency:
 
 jobs:
   assess-red-main:
-    name: Assess Red Main
+    name: Assess
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'

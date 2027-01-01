@@ -245,7 +245,7 @@ jobs:
           overwrite: false
 
   triage-work-item:
-    name: Run Triage
+    name: Run
     needs: resolve-config
     if: ${{ needs.resolve-config.outputs.run-agent == 'true' }}
     permissions:

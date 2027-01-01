@@ -113,7 +113,7 @@ permissions:
 
 jobs:
   run-agent:
-    name: Run Agent
+    name: Agent
     runs-on: ${{ vars.RUNNER_ROLE_AGENT || 'ubuntu-24.04' }}
     environment: ${{ inputs.environment }}
     timeout-minutes: 90

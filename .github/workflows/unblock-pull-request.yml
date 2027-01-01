@@ -53,7 +53,7 @@ concurrency:
 
 jobs:
   resolve-pr:
-    name: Resolve PR Number
+    name: PR Number
     if: ${{ vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' && github.event_name == 'workflow_run' && inputs.pr-number == '' && (github.event.workflow_run.path == '.github/workflows/on-pull-request-review.yml' || github.event.workflow_run.event == 'merge_group') && vars.WORKFLOWS_DISABLED != 'true' }}
     permissions:
       actions: read

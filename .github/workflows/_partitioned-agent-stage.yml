@@ -117,7 +117,7 @@ permissions:
 
 jobs:
   run-primary:
-    name: Run Primary
+    name: Primary
     if: ${{ !contains(inputs.stage-flags, 'primary=false') }}
     strategy:
       fail-fast: false

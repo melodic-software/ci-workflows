@@ -171,7 +171,7 @@ jobs:
           token: ${{ steps.mint.outputs.token }}
 
   research-issue:
-    name: Research Issue
+    name: Investigate
     needs: resolve-config
     if: ${{ needs.resolve-config.outputs.run-research == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && needs.resolve-config.outputs.trusted-issue-context == 'true' && needs.resolve-config.outputs.skip-status != 'skipped-kill-switch' }}
     permissions:

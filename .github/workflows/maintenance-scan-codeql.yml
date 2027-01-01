@@ -28,7 +28,7 @@ permissions: {}
 
 jobs:
   resolve:
-    name: Resolve CodeQL Scan
+    name: Resolve
     if: ${{ github.event.repository.private != true && github.event.repository.visibility != 'private' && github.event.repository.visibility != 'internal' && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     cache-mode: none
