@@ -158,3 +158,20 @@ test("the answer of an approval request is recorded, a withdrawn request is not"
     );
   }
 });
+
+test("a repository without the token service ends the report without a token", () => {
+  const { jobs } = readWorkflow("pr-review-report-status.yml");
+  for (const id of ["report-review-status", "record-approval"]) {
+    const stepOf = (wanted) => jobs[id].steps.find(({ name }) => name === wanted);
+    const mints = (state, url) =>
+      evaluate(stepOf("Mint status token").if, {
+        steps: { status: { outputs: { state } } },
+        vars: { LANES_BROKER_URL: url },
+      });
+    assert.equal(mints("pending", "https://broker.example"), true, id);
+    assert.equal(mints("pending", ""), false, id);
+    assert.equal(mints("", "https://broker.example"), false, id);
+    const withoutToken = { steps: { mint: { outputs: { token: "" } } } };
+    assert.equal(evaluate(stepOf("Write review status").if, withoutToken), false, id);
+  }
+});

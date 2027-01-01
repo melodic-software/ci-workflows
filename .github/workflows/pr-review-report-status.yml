@@ -65,7 +65,7 @@ jobs:
 
       - name: Mint status token
         id: mint
-        if: ${{ steps.status.outputs.state != '' }}
+        if: ${{ steps.status.outputs.state != '' && vars.LANES_BROKER_URL != '' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ vars.LANES_BROKER_URL }}
@@ -149,7 +149,7 @@ jobs:
 
       - name: Mint status token
         id: mint
-        if: ${{ steps.status.outputs.state != '' }}
+        if: ${{ steps.status.outputs.state != '' && vars.LANES_BROKER_URL != '' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ vars.LANES_BROKER_URL }}
