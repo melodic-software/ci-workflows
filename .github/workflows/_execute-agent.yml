@@ -296,7 +296,7 @@ jobs:
         env:
           PATCH_DIR: ${{ runner.temp }}/prior-patch
           PATCH_NAME: ${{ steps.opts.outputs.prior-patch-artifact }}
-          FALLBACK_REASON: ${{ inputs.fallback-reason }}
+          FALLBACK_REASON: ${{ inputs.fallback-reason || steps.opts.outputs.failure-class }}
         with:
           script: agent-stage-apply-prior-patch.sh
 

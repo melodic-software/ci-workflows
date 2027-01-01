@@ -136,6 +136,9 @@ outputs:
   ad-hoc-allow-verify-shell:
     description: "`true` unless capabilities.ad-hoc-agent.allowVerifyShell is explicitly false."
     value: ${{ steps.run.outputs.ad-hoc-allow-verify-shell }}
+  harness-problem-issues:
+    description: Resolved `telemetry.harnessProblemIssues` settings as JSON, or empty while they are off.
+    value: ${{ steps.run.outputs.harness-problem-issues }}
   simplify-trigger:
     description: Configured simplification cadence trigger.
     value: ${{ steps.run.outputs.simplify-trigger }}

@@ -7,7 +7,7 @@ const { test } = require("node:test");
 
 const helper = path.join(__dirname, "test-abilities.cjs");
 
-function runTestThatNeeds(isPresent, CI) {
+function runTestThatNeeds(isPresent, variables) {
   const script = `
     const assert = require("node:assert/strict");
     const { test } = require("node:test");
@@ -16,29 +16,36 @@ function runTestThatNeeds(isPresent, CI) {
       assert.ok(${isPresent}, "cannot fly");
     });
   `;
-  const { NODE_TEST_CONTEXT: _context, ...env } = process.env;
+  const { CI: _ci, GITHUB_RUN_ID: _run, NODE_TEST_CONTEXT: _context, ...env } = process.env;
   const { status, stdout } = spawnSync(process.execPath, ["--test-reporter=tap", "-e", script], {
     encoding: "utf8",
-    env: { ...env, CI },
+    env: { ...env, ...variables },
   });
   return { status, stdout };
 }
 
-test("a missing ability skips the test and is named in the reason", () => {
-  const { status, stdout } = runTestThatNeeds(false, "");
-  assert.equal(status, 0, stdout);
-  assert.match(stdout, /^ok 1 - planted # SKIP this computer cannot fly$/mu);
-});
+const checkRun = { CI: "true", GITHUB_RUN_ID: "1" };
 
-test("a missing ability fails the test in CI", () => {
-  const { status, stdout } = runTestThatNeeds(false, "true");
+for (const [place, variables] of [
+  ["on a computer", {}],
+  ["in the shell of a cloud agent", { CI: "true", GITHUB_ACTIONS: "true" }],
+]) {
+  test(`a missing ability skips the test ${place} and is named in the reason`, () => {
+    const { status, stdout } = runTestThatNeeds(false, variables);
+    assert.equal(status, 0, stdout);
+    assert.match(stdout, /^ok 1 - planted # SKIP this computer cannot fly$/mu);
+  });
+}
+
+test("a missing ability fails the test in a check run", () => {
+  const { status, stdout } = runTestThatNeeds(false, checkRun);
   assert.equal(status, 1, stdout);
   assert.match(stdout, /^not ok 1 - planted$/mu);
 });
 
 test("a present ability runs the test", () => {
-  for (const CI of ["", "true"]) {
-    const { status, stdout } = runTestThatNeeds(true, CI);
+  for (const variables of [{}, checkRun]) {
+    const { status, stdout } = runTestThatNeeds(true, variables);
     assert.equal(status, 0, stdout);
     assert.match(stdout, /^ok 1 - planted$/mu);
   }

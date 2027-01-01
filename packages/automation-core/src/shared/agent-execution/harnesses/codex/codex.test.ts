@@ -188,7 +188,7 @@ test("codexDriver names the runner and the standards checkout for the shell and 
   const before = readConfig().trimEnd();
   assert.match(
     before,
-    /\[shell_environment_policy\.set\]\nnpm_config_yes = "false"\nGITHUB_ACTIONS = "true"\nPLAYWRIGHT_BROWSERS_PATH = "\/opt\/browsers"$/u,
+    /\[shell_environment_policy\.set\]\nCI = "true"\nnpm_config_yes = "false"\nGITHUB_ACTIONS = "true"\nPLAYWRIGHT_BROWSERS_PATH = "\/opt\/browsers"$/u,
   );
   assert.equal(
     readConfig("/runner/standards").trimEnd(),
