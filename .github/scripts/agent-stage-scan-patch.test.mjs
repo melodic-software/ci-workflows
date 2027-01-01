@@ -114,6 +114,50 @@ test("only a file over the size limit of the scan is left out, and the reason na
   }
 });
 
+function moveFile([oldContent, newContent], files, baseFiles = {}) {
+  const change = startWithChange(files, { "old/a.bin": oldContent, ...baseFiles });
+  fs.rmSync(path.join(change.repo, "old/a.bin"));
+  writeFiles(change.repo, { "new/[b] c.bin": newContent });
+  return change;
+}
+
+test("a moved file that the scan did not read stays at its old path, and the reason names both paths", () => {
+  const image = `\0${"x\n".repeat(OVER_LIMIT / 2)}`;
+  const longText = LARGE_TEXT.repeat(2);
+  for (const [contents, baseFiles] of [
+    [[image, image], {}],
+    [[image, `${image}more\n`], {}],
+    [[longText, `${longText}${"added line\n".repeat(OVER_LIMIT / 10)}`], {}],
+    [[image, image], { "new/[b] c.bin": `\0${"small\n".repeat(200)}` }],
+  ]) {
+    const change = moveFile(
+      contents,
+      { "notes.txt": "clean\n" },
+      { "gone.txt": "unwanted\n", ...baseFiles },
+    );
+    fs.rmSync(path.join(change.repo, "gone.txt"));
+    const { log, outputs, patch } = exportPatch(change, { stage: DRAFT, standardsDir });
+    assert.equal(outputs["patch-kind"], "final", log);
+    assert.deepEqual(
+      [...patch.matchAll(/^diff --git a\/(.*) b\//gmu)].map(([, name]) => name),
+      ["gone.txt", "notes.txt"],
+    );
+    for (const text of [outputs["patch-rejected-reason"], log]) {
+      assert.match(text, /new\/\[b\] c\.bin \(\d+ bytes\) is over .*old\/a\.bin stays/u);
+      assert.doesNotMatch(text, /gone\.txt/u);
+    }
+  }
+  assertNothingStored(exportPatch(moveFile([image, image], {}), { stage: DRAFT, standardsDir }));
+});
+
+test("a moved large text that the scan read is stored as a move", () => {
+  const change = moveFile([LARGE_TEXT, `${LARGE_TEXT}more\n`], {});
+  const { log, outputs, patch } = exportPatch(change, { stage: DRAFT, standardsDir });
+  assert.equal(outputs["patch-kind"], "final", log);
+  assert.equal(outputs["patch-rejected-reason"], undefined);
+  assert.match(patch, /^rename from old\/a\.bin$/mu);
+});
+
 test("every stage stores a change without the file that the scan did not read and gives the reason", () => {
   for (const stage of STAGES.slice(1)) {
     const change = startWithChange({ "table.txt": LARGE_TEXT, "notes.txt": "clean\n" });

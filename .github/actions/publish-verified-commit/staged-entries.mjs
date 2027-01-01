@@ -49,17 +49,35 @@ export function checkStagedChange({ cwd, standardsDir }) {
   return { entries, hasExecutableModeChange, rejection, unreadFiles };
 }
 
+function findOldPaths(cwd, entries) {
+  const fields = readGit(
+    cwd,
+    ["diff", "--cached", "--name-status", "-z", "-M", "-B", "-l0", "--diff-filter=R"],
+    "utf8",
+  ).split("\0");
+  const deleted = new Set(entries.filter(({ status }) => status === "D").map(({ path }) => path));
+  const oldPaths = new Map();
+  for (let at = 0; at + 2 < fields.length; at += 3) {
+    const [, oldPath, newPath] = fields.slice(at, at + 3);
+    if (deleted.has(oldPath)) oldPaths.set(newPath, oldPath);
+  }
+  return oldPaths;
+}
+
 export function leaveOutUnreadFiles({ cwd, standardsDir }) {
   const whole = checkStagedChange({ cwd, standardsDir });
   if (whole.unreadFiles.length === 0) return { rejection: whole.rejection, omission: "" };
-  const omission = describeUnreadFiles(
-    whole.unreadFiles.map(({ file, limit }) => ({
-      file,
-      limit,
-      size: readGit(cwd, ["cat-file", "-s", `:0:${file}`], "utf8").trim(),
-    })),
-  );
-  const names = whole.unreadFiles.map(({ file }) => file).join("\0");
+  const oldPaths = findOldPaths(cwd, whole.entries);
+  const leftOut = whole.unreadFiles.map(({ file, limit }) => ({
+    file,
+    limit,
+    size: readGit(cwd, ["cat-file", "-s", `:0:${file}`], "utf8").trim(),
+    oldPath: oldPaths.get(file),
+  }));
+  const omission = describeUnreadFiles(leftOut);
+  const names = leftOut
+    .flatMap(({ file, oldPath }) => (oldPath ? [file, oldPath] : [file]))
+    .join("\0");
   readGit(
     cwd,
     ["reset", "--quiet", "--pathspec-from-file=-", "--pathspec-file-nul"],

@@ -49,7 +49,8 @@ function findUnreadFiles(report, files) {
 
 export function describeUnreadFiles(unreadFiles) {
   const names = unreadFiles.map(
-    ({ file, size, limit }) => `${file} (${String(size)} bytes) is over ${limit}`,
+    ({ file, size, limit, oldPath }) =>
+      `${file} (${String(size)} bytes) is over ${limit}${oldPath ? `, so its old path ${oldPath} stays` : ""}`,
   );
   return `left out of the patch, because the content scan did not read it: ${names.join("; ")}. Fix: ${UNREAD_FILE_FIX}`;
 }

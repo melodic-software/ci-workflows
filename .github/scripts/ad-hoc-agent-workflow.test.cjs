@@ -454,6 +454,33 @@ for (const [name, primary, fallback, isFallbackUsed] of [
   });
 }
 
+test("a fallback starts from the base when a file was left out of the patch of the primary, so its empty reason is true", () => {
+  const fallback = agent("success", "fallback.patch", "f.json");
+  const { with: call } = readStage().jobs["run-fallback"];
+  for (const mode of ["draft-pr", "pr"]) {
+    const inputs = readStageInputs(mode);
+    for (const [reason, handedOver] of [
+      ["image.bin is left out", ""],
+      ["", "primary.patch"],
+    ]) {
+      const primary = { ...STOPPED, "patch-rejected-reason": reason };
+      const options = evaluate(
+        call["options-json"]
+          .replaceAll("\\", "\\\\")
+          .replaceAll("matrix.partition", "inputs.partition"),
+        { inputs: { ...inputs, partition: {} }, needs: { "run-primary": { outputs: primary } } },
+      );
+      assert.equal(JSON.parse(options)["prior-patch-artifact"], handedOver, mode);
+      const used = readUnitOutputs(mode, primary, fallback);
+      assert.equal(used["patch-artifact"], "fallback.patch");
+      assert.equal(used["patch-rejected-reason"], "");
+      const unused = readUnitOutputs(mode, primary, agent("failure", "", "", "timeout"));
+      assert.equal(unused["patch-artifact"], "primary.patch");
+      assert.equal(unused["patch-rejected-reason"], reason);
+    }
+  }
+});
+
 test("outside of a draft, a fallback without a report keeps the report of the primary", () => {
   const actual = readUnitOutputs("pr", STOPPED, agent("success", "fallback.patch", ""));
   assert.equal(actual["patch-artifact"], "fallback.patch");
