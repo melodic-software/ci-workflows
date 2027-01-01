@@ -191,7 +191,6 @@ jobs:
         if: ${{ steps.config.outputs.stage-enabled == 'true' }}
         uses: $/.github/actions/run-ad-hoc-agent-ops
         env:
-          EVENT_NAME: ${{ github.event_name }}
           CAPABILITY: ${{ inputs.capability }}
           MODE: ${{ inputs.mode }}
           TASK_INSTRUCTIONS: ${{ inputs.task-instructions }}
@@ -409,6 +408,7 @@ jobs:
       pr-number: ${{ steps.publish.outputs.pr-number }}
       branch: ${{ needs.push-ad-hoc-draft.outputs.pushed == 'true' && needs.push-ad-hoc-draft.outputs.branch || '' }}
       report-artifact: ${{ format('automation-ad-hoc-report-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt) }}
+      report-url: ${{ steps.publish.outputs.report-url }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-ad-hoc.outputs.traceparent }}
     steps:
       - name: Check out target revision and download ad-hoc artifacts
@@ -452,7 +452,6 @@ jobs:
           PUSH_RESULT: ${{ needs.push-ad-hoc-draft.result }}
           PUSH_REJECTED_REASON: ${{ needs.run-ad-hoc-agent.outputs.patch-rejected-reason || needs.push-ad-hoc-draft.outputs.rejected-reason }}
           MINT_SKIP_STATUS: ${{ steps.mint.outputs.skip-status }}
-          FINAL_REPORT: "true"
           TARGET_BRANCH: ${{ needs.push-ad-hoc-draft.outputs.branch || needs.resolve-ad-hoc.outputs.target-branch }}
           BASE_BRANCH: ${{ needs.resolve-ad-hoc.outputs.base-branch }}
         with:
@@ -484,7 +483,8 @@ jobs:
 
   report-outcome:
     name: Report Outcome
-    needs: [verify-trigger, resolve-ad-hoc, publish-ad-hoc-result]
+    needs:
+      [verify-trigger, resolve-ad-hoc, run-ad-hoc-agent, push-ad-hoc-draft, publish-ad-hoc-result]
     if: >-
       ${{ !cancelled() && (needs.verify-trigger.result != 'skipped'
       || (github.event_name == 'workflow_dispatch' && vars.WORKFLOWS_DISABLED != 'true'
@@ -497,3 +497,4 @@ jobs:
       mode: ${{ inputs.mode }}
       outcome: ${{ needs.publish-ad-hoc-result.outputs.outcome || (needs.publish-ad-hoc-result.result == 'skipped' && contains('success skipped', needs.verify-trigger.result) && contains('success skipped', needs.resolve-ad-hoc.result) && 'refused') || 'failed' }}
       results-json: ${{ toJSON(needs) }}
+      stored-report: ${{ needs.publish-ad-hoc-result.outputs.report-url != '' && needs.publish-ad-hoc-result.outputs.report-artifact || '' }}

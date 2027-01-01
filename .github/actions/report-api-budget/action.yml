@@ -5,7 +5,7 @@ description: >
   Octokit's, through api-budget.cjs's watch, and the `gh api -i` output files
   named in `responses` (route `other`). Tokens with zero calls are suppressed.
   Non-zero tokens emit plain `api-calls`, `api-routes`, and `api-budget:`
-  lines to stdout and the step summary (no `::notice::` annotations) plus
+  lines to stdout only (no `::notice::` annotations, no step summary) plus
   `<name>-cost=N` outputs; no rate-limit endpoint is read, so the step spends
   no request and never fails the job.
 

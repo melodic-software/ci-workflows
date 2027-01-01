@@ -247,6 +247,13 @@ jobs:
           traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
           options-json: ${{ format('{{"ctx":{0},"ctx-result":{1},"verify-spec-result":{2},"code-legs":{3},"sec-legs":{4},"spec-legs":{5},"classifier-legs":{6}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(needs.resolve-pr-context.result), toJSON(needs.verify-spec.outputs.outcome || needs.verify-spec.result), toJSON(needs.review-code.outputs.partition-outcomes || ''), toJSON(needs.review-security.outputs.partition-outcomes || ''), toJSON((needs.verify-spec.outputs.outcome != '' && needs.verify-spec.outputs.partition-outcomes) || format('spec-verify,{0},{1},{2},', needs.verify-spec.result || 'skipped', needs.verify-spec.outputs.failure-class, needs.verify-spec.outputs.failure-class)), toJSON(needs.assess-merge-risk.outputs.partition-outcomes || '')) }}
 
+      - name: Report environment problems
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/report-agent-leftovers
+        with:
+          environment-problems: ${{ format('[{0},{1},{2},{3}]', needs.review-code.outputs.environment-problems || '[]', needs.review-security.outputs.environment-problems || '[]', needs.verify-spec.outputs.environment-problems || '[]', needs.assess-merge-risk.outputs.environment-problems || '[]') }}
+
       - name: Revoke review verdict lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true

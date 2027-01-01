@@ -368,8 +368,8 @@ fi
   [[ -z "$mint_id" ]] || printf 'mint-id=%s\n' "$mint_id"
 } >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 
-if [[ -n "$GITHUB_STEP_SUMMARY" && (-n "$EFFECT" || -n "$mint_id" || -n "$expires") ]]; then
-  printf -- '- Lane token minted: effect `%s`, mint `%s`, expires `%s`\n' "${EFFECT:-unspecified}" "${mint_id:-none}" "${expires:-unknown}" >>"$GITHUB_STEP_SUMMARY"
+if [[ -n "$EFFECT" || -n "$mint_id" || -n "$expires" ]]; then
+  echo "Lane token minted: effect ${EFFECT:-unspecified}, mint ${mint_id:-none}, expires ${expires:-unknown}"
 fi
 
 issued=""
@@ -384,9 +384,6 @@ if [[ $quota =~ ^([0-9]{1,9})\ ([0-9]{1,9})\ ([0-9]{1,12})$ ]] &&
   limit="${BASH_REMATCH[2]}"
   resets="$(jq -rn --argjson s "${BASH_REMATCH[3]}" '$s | todate')" || resets=unknown
   echo "api-budget: mint lanes-app core remaining=${remaining} used=$((limit - remaining)) limit=${limit} reset=${resets}"
-  if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
-    printf -- '- Lanes App REST quota at mint: `%s` of `%s` remaining, resets `%s`\n' "$remaining" "$limit" "$resets" >>"$GITHUB_STEP_SUMMARY"
-  fi
 elif [[ -n "$quota" ]]; then
   echo "::warning::lane-token-quota-unread: the broker's rate_limit is not remaining, limit and reset as whole numbers, remaining at most limit"
 fi
