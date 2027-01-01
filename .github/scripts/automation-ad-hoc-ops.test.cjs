@@ -214,6 +214,45 @@ test("a pull request comes with its review comments and their place", async () =
   assert.match(pull.left_out.join("\n"), /^2 comment\(s\) are not shown: the author may not/mu);
 });
 
+test("comments that GitHub returns empty or that show no text hide no other comment", async () => {
+  const result = await stage({
+    task: "#20",
+    items: { 20: item(20, { pull_request: {} }) },
+    pull: {
+      comments: listOf([
+        comment(LANES_BOT, "The verdict"),
+        comment(LANES_BOT, "<!-- marker -->"),
+        null,
+      ]),
+      reviews: listOf([null, comment(LISTED_PERSON, "Please change this", { state: "COMMENTED" })]),
+      reviewThreads: listOf([null, { path: "a.ts", line: 1, comments: listOf([null]) }]),
+    },
+  });
+  const pull = result.read(20);
+  assert.deepEqual(
+    [...pull.comments, ...pull.review_comments].map(({ body }) => body),
+    ["The verdict", "Please change this"],
+  );
+  assert.deepEqual(pull.left_out.slice(0, -1), [
+    "1 comments were not read.",
+    "1 reviews were not read.",
+    "1 review threads were not read.",
+    "1 replies in review threads were not read.",
+  ]);
+  assert.match(pull.left_out.at(-1), /^1 comment\(s\) are not shown: .* it shows no text/u);
+});
+
+test("the file keeps to its limit together with the notes on what was left out", async () => {
+  for (let extra = 0; extra < 600; extra += 50) {
+    const result = await stage({
+      task: "#12",
+      items: { 12: item(12, { body: "x".repeat(40_000), body_text: "x".repeat(40_000) }) },
+      comments: Array.from({ length: 24 }, () => comment(LISTED_PERSON, "x".repeat(2600 + extra))),
+    });
+    assert.match(result.read(12).left_out.join("\n"), /cut off after/u);
+  }
+});
+
 test("a failed read is named and does not stop the others", async () => {
   const result = await stage({ task: "#404 and #12", items: { 12: item(12) } });
   const [failed, read] = result.context.named_issues;

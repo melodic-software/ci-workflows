@@ -50,7 +50,10 @@ fragment Text on Comment {
 }`;
 
 const hasText = ({ body }) => body.trim() !== "";
-const countUnread = ({ totalCount, nodes }) => totalCount - nodes.length;
+const readNodes = ({ totalCount, nodes }) => {
+  const read = nodes.filter(Boolean);
+  return { nodes: read, unread: totalCount - read.length };
+};
 const sizeOf = (document) => Buffer.byteLength(JSON.stringify(document, null, 2));
 const withoutControls = (text) => text.replace(/[^\P{Cc}\n\r\t]/gu, " ");
 
@@ -86,19 +89,25 @@ async function fetchPullConversation(github, repo, number) {
   );
   const pull = data?.repository?.pullRequest;
   if (!pull) throw new Error("GitHub returned no pull request");
-  const { comments, reviews, reviewThreads } = pull;
+  const comments = readNodes(pull.comments);
+  const reviews = readNodes(pull.reviews);
+  const threads = readNodes(pull.reviewThreads);
+  const replies = threads.nodes.map(({ comments: thread, ...place }) => ({
+    ...readNodes(thread),
+    place,
+  }));
   const reviewComments = [
     ...reviews.nodes
       .filter(hasText)
       .map(({ state, ...review }) => ({ ...review, place: { review_state: state } })),
-    ...reviewThreads.nodes.flatMap(({ comments: thread, path: file, line, ...state }) =>
-      thread.nodes.map((comment) => ({
+    ...replies.flatMap(({ nodes, place }) =>
+      nodes.map((comment) => ({
         ...comment,
         place: {
-          path: file,
-          line: line ?? null,
-          resolved: state.isResolved,
-          outdated: state.isOutdated,
+          path: place.path,
+          line: place.line ?? null,
+          resolved: place.isResolved,
+          outdated: place.isOutdated,
         },
       })),
     ),
@@ -107,13 +116,10 @@ async function fetchPullConversation(github, repo, number) {
     comments: comments.nodes,
     reviewComments,
     unread: {
-      comments: countUnread(comments),
-      reviews: countUnread(reviews),
-      "review threads": countUnread(reviewThreads),
-      "replies in review threads": reviewThreads.nodes.reduce(
-        (sum, thread) => sum + countUnread(thread.comments),
-        0,
-      ),
+      comments: comments.unread,
+      reviews: reviews.unread,
+      "review threads": threads.unread,
+      "replies in review threads": replies.reduce((sum, { unread }) => sum + unread, 0),
     },
   };
 }
@@ -140,8 +146,8 @@ async function readConversation({ github, repo, issue, corePkg, trustedList }) {
   };
 }
 
-function fitToFile(issue) {
-  const document = { ...issue };
+function fitToFile(issue, describeLeftOut) {
+  const document = { ...issue, left_out: describeLeftOut(0) };
   let dropped = 0;
   while (sizeOf(document) > MAX_FILE_BYTES) {
     const [list] = ["comments", "review_comments"]
@@ -150,8 +156,9 @@ function fitToFile(issue) {
     if (!list) break;
     document[list] = document[list].slice(1);
     dropped += 1;
+    document.left_out = describeLeftOut(dropped);
   }
-  return { document, dropped };
+  return document;
 }
 
 function describeLeftOutComments({ raw, comments, reviewComments, unread }, dropped) {
@@ -164,10 +171,10 @@ function describeLeftOutComments({ raw, comments, reviewComments, unread }, drop
     ...(cut > 0 ? [`${cut} older comment(s) were cut off because of the size limit.`] : []),
     ...Object.entries(unread)
       .filter(([, count]) => count > 0)
-      .map(([name, count]) => `${count} ${name} were not read because of the size limit.`),
+      .map(([name, count]) => `${count} ${name} were not read.`),
     ...(filtered > 0
       ? [
-          `${filtered} comment(s) are not shown: the author may not write to this repository, another account changed the comment, or it is a record of our automation.`,
+          `${filtered} comment(s) are not shown: the author may not write to this repository, another account changed the comment, it shows no text, or it is a record of our automation.`,
         ]
       : []),
   ];
@@ -187,28 +194,31 @@ async function readNamedIssue({ github, repo, core, corePkg, trustedList, number
   } catch (error) {
     missing = `The comments could not be read (${describeFailure(error)}).`;
   }
-  const { document, dropped } = fitToFile({
-    notice: NOTICE,
-    kind: issue.pull_request ? "pull request" : "issue",
-    number,
-    state: issue.state,
-    author: author?.login ?? "",
-    author_type: author?.type ?? "",
-    author_association: association ?? "",
-    author_trusted: isTrusted,
-    title: withoutControls(text.title),
-    labels: readLabelNames(issue.labels),
-    left_out: [],
-    body,
-    ...(conversation ? { comments: conversation.comments.comments } : {}),
-    ...(conversation?.reviewComments
-      ? { review_comments: conversation.reviewComments.comments }
-      : {}),
-  });
-  document.left_out = [
+  const describeLeftOut = (dropped) => [
     ...(body === fullBody ? [] : [`The text was cut off after ${MAX_TEXT_BYTES} bytes.`]),
     ...(conversation ? describeLeftOutComments(conversation, dropped) : [missing]),
   ];
+  const document = fitToFile(
+    {
+      notice: NOTICE,
+      kind: issue.pull_request ? "pull request" : "issue",
+      number,
+      state: issue.state,
+      author: author?.login ?? "",
+      author_type: author?.type ?? "",
+      author_association: association ?? "",
+      author_trusted: isTrusted,
+      title: withoutControls(text.title),
+      labels: readLabelNames(issue.labels),
+      left_out: [],
+      body,
+      ...(conversation ? { comments: conversation.comments.comments } : {}),
+      ...(conversation?.reviewComments
+        ? { review_comments: conversation.reviewComments.comments }
+        : {}),
+    },
+    describeLeftOut,
+  );
   return { document, isTrusted, missing };
 }
 
