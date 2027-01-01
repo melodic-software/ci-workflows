@@ -2,11 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-import {
-  REPO_CODE_STATIC_ANALYSIS_TOOLS,
-  STATIC_ANALYSIS_TOOL_REGISTRY,
-  STATIC_ANALYSIS_TOOLS,
-} from "#automation-core/types";
+import { REPO_CODE_STATIC_ANALYSIS_TOOLS, STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 
 import { listRepoFiles } from "../check-static-analysis/tools/git-snapshots.mjs";
 import { readBaseText } from "./base-document.ts";
@@ -22,7 +18,6 @@ export interface RemovedConfig {
 
 export const OPTIONAL_REPO_CODE_CHECKS = [
   "tsc",
-  "pyright",
   "shfmt",
   "psscriptanalyzer",
   "dotnet-format",
@@ -98,12 +93,6 @@ interface ConfigFoundCheck {
 
 const CONFIG_FOUND_CHECKS: Readonly<Record<string, ConfigFoundCheck>> = {
   tsc: { setting: "tsc", file: "tsconfig.json", findInput: findTscInput },
-  pyright: {
-    setting: "pyright",
-    file: "pyrightconfig.json",
-    findInput: (rootDir) =>
-      listRepoFiles(rootDir).find((file) => STATIC_ANALYSIS_TOOL_REGISTRY.ty.files.test(file)),
-  },
   "dotnet-format": { setting: "dotnetFormat", file: "global.json", findInput: findDotnetProject },
 };
 

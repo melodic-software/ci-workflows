@@ -17,7 +17,6 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
       checks: {
         staticAnalysis: { mode: "x", tools: { ruff: { enabled: "x" } } },
         runChecks: { biome: "x" },
-        codeql: { minRateLimitRemaining: -1 },
         prContract: { allowForks: "x" },
       },
       telemetry: { sink: "x" },
@@ -42,7 +41,6 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
       'checks.staticAnalysis.mode | Invalid static analysis mode: found "x". Fix: use one of auto, enforcing, advisory. Not a fix: deleting the setting, because the default then applies | invalid-enum',
       'checks.staticAnalysis.tools.ruff.enabled | Expected true or false, found "x". Fix: write true without quotes, and correct what the check reports. Not a fix: false without its reason | invalid-boolean',
       'checks.runChecks.biome | Expected true or false, found "x". Fix: write true without quotes, and correct what the check reports. Not a fix: false without its reason | invalid-boolean',
-      "checks.codeql.minRateLimitRemaining | Expected a whole number of 0 or more, found -1. Fix: use a number in that range. Not a fix: deleting the setting, because the default then applies | invalid-integer",
       'checks.prContract.allowForks | Expected true or false, found "x". Fix: write true or false without quotes. Not a fix: deleting the setting, because the default then applies | invalid-boolean',
       'telemetry.sink | Invalid telemetry sink: found "x". Fix: use one of step-summary, jsonl-artifact, otlp-http. Not a fix: deleting the setting, because the default then applies | invalid-enum',
       "secrets.provider | Invalid secrets provider: found a value that is hidden because it may be a secret. Fix: use one of oidc-token-broker, vault-exec, custom-command, env. Not a fix: deleting the setting, because the default then applies | invalid-enum",

@@ -26,8 +26,9 @@ const { LISTED_PERSON, STANDARDS_DIR } = load(
 const { parseWorkflow } = load(path.join(ROOT, ".github/scripts/workflow-yaml.cjs"));
 const VERDICT_JOB = "Review Pull Request / Publish Pipeline Verdict";
 const REVIEW_LEGS = ["Review Code", "Review Security", "Verify Spec"].map(
-  (job) => `Review Pull Request / ${job} / Run Fallback (01, partition-01, context) / Run Agent`,
+  (job) => `Review Pull Request / ${job} / Run Fallback (01, partition-01, context) / Agent`,
 );
+const REPORT_CALLERS = ["Report Review Status", "Review Status"];
 const BOT = { login: "github-actions[bot]", type: "Bot" };
 
 async function verdictComment(outcome: string, sha = HEAD, user = BOT) {
@@ -406,12 +407,12 @@ test("a check whose name only resembles the verdict's still starts a round", asy
 });
 
 test("a rejected approval starts no round, because a person decided", async () => {
-  for (const job of ["Approve Merge", "Record Approval"]) {
-    const result = await unblock({
-      comments: [await verdictComment("hold")],
-      failing: [`Report Review Status / ${job}`],
-    });
-    assert.equal(result.starts, false, job);
+  for (const caller of REPORT_CALLERS) {
+    for (const job of ["Approve Merge", "Record Approval"]) {
+      const check = `${caller} / ${job}`;
+      const result = await unblock({ comments: [await verdictComment("hold")], failing: [check] });
+      assert.equal(result.starts, false, check);
+    }
   }
 });
 
@@ -584,7 +585,7 @@ test("the review's jobs have the names that the lane looks for", () => {
   );
   const names: Record<string, boolean> = {};
   for (const job of Object.values<{ name: string; uses?: string }>(jobs)) {
-    const check = job.uses ? `${job.name} / Run Agent` : job.name;
+    const check = job.uses ? `${job.name} / Primary / Agent` : job.name;
     names[job.name] = isReviewVerdictCheck(`Review Pull Request / ${check}`);
   }
   assert.deepEqual(names, {
@@ -602,13 +603,14 @@ test("the review's jobs have the names that the lane looks for", () => {
   const report = parseWorkflow(
     readFileSync(path.join(ROOT, ".github/workflows/pr-review-report-status.yml"), "utf8"),
   );
-  const answers = Object.values<{ name: string }>(report.jobs).filter(({ name }) =>
-    isReviewVerdictCheck(`Report Review Status / ${name}`),
-  );
-  assert.deepEqual(
-    answers.map(({ name }) => name),
-    ["Approve Merge", "Record Approval"],
-  );
+  const reportJobs = Object.values<{ name: string }>(report.jobs).map(({ name }) => name);
+  assert.ok(reportJobs.includes("Report"));
+  for (const caller of REPORT_CALLERS) {
+    const answers = [...reportJobs, "Report Review Status"].filter((name) =>
+      isReviewVerdictCheck(`${caller} / ${name}`),
+    );
+    assert.deepEqual(answers, ["Approve Merge", "Record Approval"], caller);
+  }
 });
 
 test("isReviewVerdictCheck matches verdict checks linearly without backtracking", () => {
@@ -617,10 +619,11 @@ test("isReviewVerdictCheck matches verdict checks linearly without backtracking"
     ["Review Pull Request / Publish Pipeline Verdict", true],
     ["CI Status", true],
     ["PR Require Checks / CI Status", true],
-    ["Review Code / Run Agent", true],
-    ["Review Pull Request / Review Code / Run Agent", true],
+    ["Review Code / Primary / Agent", true],
+    ["Review Pull Request / Review Code / Primary / Agent", true],
+    ["Review Pull Request / Review Code / Run Primary / Run Agent", true],
     ["Review Pull Request / Review Security / Run Fallback", true],
-    ["Review Pull Request / Verify Spec / Run Agent", true],
+    ["Review Pull Request / Verify Spec / Primary / Agent", true],
     ["a / Review Code / x / Review Code / ", true],
     ["a / Review Code / \n / Review Code / Run", true],
     ["CI Status Report", false],

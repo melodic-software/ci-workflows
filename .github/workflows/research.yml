@@ -171,7 +171,7 @@ jobs:
           token: ${{ steps.mint.outputs.token }}
 
   research-issue:
-    name: Research Issue
+    name: Investigate
     needs: resolve-config
     if: ${{ needs.resolve-config.outputs.run-research == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && needs.resolve-config.outputs.trusted-issue-context == 'true' && needs.resolve-config.outputs.skip-status != 'skipped-kill-switch' }}
     permissions:
@@ -228,6 +228,13 @@ jobs:
           issue-number: ${{ needs.resolve-config.outputs.issue-number }}
           traceparent: ${{ needs.resolve-config.outputs.traceparent }}
           options-json: ${{ format('{{"command-label":{0},"existing-fix-pivot":{1},"research-artifact":{2},"research-outcome":{3},"research-failure-class":{4},"run-research":{5}}}', toJSON(needs.resolve-config.outputs.command-label), toJSON(needs.resolve-config.outputs.existing-fix-pivot), toJSON(needs.research-issue.outputs.structured-output-artifact), toJSON(needs.research-issue.outputs.outcome || (needs.research-issue.result == 'failure' && 'failure' || '')), toJSON(needs.research-issue.outputs.failure-class || (needs.resolve-config.outputs.run-research == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && needs.resolve-config.outputs.trusted-issue-context != 'true' && 'untrusted-author') || ''), toJSON(needs.resolve-config.outputs.run-research)) }}
+
+      - name: Report environment problems
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/report-agent-leftovers
+        with:
+          environment-problems: ${{ needs.research-issue.outputs.environment-problems }}
 
       - name: Revoke investigation lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

@@ -53,7 +53,7 @@ interface AdHocPublication {
   readonly gaps: AdHocGaps;
 }
 
-const READ_LOGS = "Read the log of the job that failed, then start the run again.";
+export const READ_LOGS = "Read the log of the job that failed, then start the run again.";
 const APPLY_BY_HAND =
   "Apply the patch of the run, check the change, and open the pull request yourself, or start the run again.";
 
@@ -69,10 +69,11 @@ function unpublished(outcome: AdHocOutcome): AdHocPublication {
   return blocked(outcome, "", "");
 }
 
-function published(gaps: AdHocGaps): AdHocPublication {
-  const unproven = gaps.unproven.length > 0 ? "changes-unverified" : "changes-proposed";
+function published(gaps: AdHocGaps, wasStopped: boolean): AdHocPublication {
+  const hasGaps = gaps.unfinished.length > 0 || gaps.unproven.length > 0;
+  const finished = hasGaps ? "changes-unverified" : "changes-proposed";
   return {
-    outcome: gaps.unfinished.length > 0 ? "changes-unfinished" : unproven,
+    outcome: wasStopped ? "changes-unfinished" : finished,
     shouldPublishPr: true,
     publishBlockedReason: "",
     publishNextStep: "",
@@ -210,6 +211,6 @@ export function resolveOutcomeAndPublish(
     notReady ??
     findPolicyStop(input) ??
     findPushStop(input.pushStatus) ??
-    published(findGaps(input, output, benchmarkGate))
+    published(findGaps(input, output, benchmarkGate), stop !== undefined)
   );
 }

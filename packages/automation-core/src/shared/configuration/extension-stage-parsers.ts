@@ -1,4 +1,5 @@
 import { readOptionalStringArray } from "./list-readers.ts";
+import { movedSettingMessage } from "./review-policy.ts";
 import type {
   ArchitectureScanningConfig,
   IncrementalFollowUpMode,
@@ -14,7 +15,8 @@ import {
   readOptionalEnumValue,
   readOptionalInteger,
   readOptionalString,
-  rejectUnknownKeys,
+  rejectKeysOutside,
+  unknownKeyMessage,
 } from "./validators.ts";
 
 export const ARCHITECTURE_KEYS = [
@@ -75,7 +77,6 @@ const INCREMENTAL_KNOWN_KEYS = new Set([
   "carryForwardSecurityOnNonSensitiveDelta",
   "allowTestOnlyDelta",
   "followUpMode",
-  "convergeAfterRound",
 ]);
 
 export const DEFAULT_STAGE_INCREMENTAL_CONFIG: StageIncrementalConfig = Object.freeze({
@@ -84,7 +85,6 @@ export const DEFAULT_STAGE_INCREMENTAL_CONFIG: StageIncrementalConfig = Object.f
   carryForwardSecurityOnNonSensitiveDelta: true,
   allowTestOnlyDelta: false,
   followUpMode: "delta-focused",
-  convergeAfterRound: 2,
 });
 
 export function parseStageIncrementalConfig(
@@ -96,11 +96,14 @@ export function parseStageIncrementalConfig(
   if (raw === undefined) return base;
   const incPath = `${pathPrefix}.incremental`;
   if (!acceptsObject(raw, incPath, "incremental", rejections)) return base;
-  rejectUnknownKeys(raw, INCREMENTAL_KNOWN_KEYS, incPath, rejections, "incremental option");
+  rejectKeysOutside(
+    raw,
+    INCREMENTAL_KNOWN_KEYS,
+    incPath,
+    rejections,
+    (key) => movedSettingMessage(key) ?? unknownKeyMessage("incremental option", key),
+  );
   const fallback = base ?? DEFAULT_STAGE_INCREMENTAL_CONFIG;
-  const convergeAfterRound =
-    readOptionalInteger(raw, "convergeAfterRound", incPath, rejections, { min: 1, max: 20 }) ??
-    fallback.convergeAfterRound;
   return Object.freeze({
     enabled: readOptionalBoolean(raw, "enabled", incPath, rejections) ?? fallback.enabled,
     partitionCache:
@@ -122,7 +125,6 @@ export function parseStageIncrementalConfig(
         },
         rejections,
       ) ?? fallback.followUpMode,
-    convergeAfterRound,
   });
 }
 
@@ -131,7 +133,6 @@ const STAGE_POLICY_FIELDS = [
   "skipPaths",
   "incremental",
   "semanticClassifier",
-  "activeAuthorCooldownMinutes",
   "maxOpenIssues",
   "maxProposalsPerRun",
   "cadenceDays",

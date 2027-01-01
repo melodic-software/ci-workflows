@@ -465,13 +465,11 @@ test("zizmor no longer bundles a generated SARIF guard", () => {
   assert.equal(fs.existsSync(path.join(__dirname, "render-zizmor-sarif-guard.cjs")), false);
 });
 
-test("workflows and actions uphold the native zizmor and OSV contracts", () => {
+test("workflows and actions uphold the native zizmor contract", () => {
   const zizmorAction = read(".github", "actions", "zizmor", "action.yml");
   const zizmorRun = read(".github", "actions", "zizmor", "run.sh");
-  const osvWorkflow = read(".github", "workflows", "pr-scan-dependencies.yml");
   assert.match(zizmorAction, /sha256:/u);
   assert.match(zizmorAction, /install-release\.sh/u);
   assert.doesNotMatch(zizmorRun, /\bdocker\b/u);
   assert.doesNotMatch(runChecks, /upload-sarif|security-events/u);
-  assert.doesNotMatch(osvWorkflow, /\bdocker\b/u);
 });

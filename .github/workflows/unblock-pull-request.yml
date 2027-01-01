@@ -12,7 +12,7 @@ on:
         type: string
         default: automations
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides (`pipeline-outcome`, `model`, `plugin-dirs`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `failed-run-id`, `failed-head-sha`, `trigger-event`, `merge-group-base-sha`, `stale-base-sync`, `conflict-action`, `active-author-cooldown-minutes`, `budget-tier`, `max-rounds`).
+        description: Optional JSON object of kebab-case workflow option overrides (`pipeline-outcome`, `model`, `plugin-dirs`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `failed-run-id`, `failed-head-sha`, `trigger-event`, `merge-group-base-sha`, `stale-base-sync`, `conflict-action`, `active-author-cooldown-minutes`, `budget-tier`, `max-rounds`). `max-rounds` is deprecated and goes away on 2027-04-01; set `reviewPolicy.maxRepairRounds` in `automation.json` instead.
         type: string
         default: "{}"
       verify-proceed:
@@ -53,7 +53,7 @@ concurrency:
 
 jobs:
   resolve-pr:
-    name: Resolve PR Number
+    name: PR Number
     if: ${{ vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' && github.event_name == 'workflow_run' && inputs.pr-number == '' && (github.event.workflow_run.path == '.github/workflows/on-pull-request-review.yml' || github.event.workflow_run.event == 'merge_group') && vars.WORKFLOWS_DISABLED != 'true' }}
     permissions:
       actions: read
@@ -90,6 +90,7 @@ jobs:
       stale-base-message: ${{ steps.deterministic-fix.outputs.deterministic-fix-message || steps.stale-base-sync.outputs.stale-base-message }}
       round: ${{ steps.evaluate.outputs.unblock-round }}
       max-rounds: ${{ steps.evaluate.outputs.unblock-max-rounds }}
+      review-policy: ${{ steps.config.outputs.review-policy }}
       reason: ${{ steps.evaluate.outputs.unblock-reason }}
       target-mode: ${{ steps.evaluate.outputs.unblock-target-mode }}
       marker: ${{ steps.evaluate.outputs.unblock-marker }}
@@ -195,7 +196,7 @@ jobs:
         with:
           pr-number: ${{ steps.gate.outputs.pr-number }}
           eval-payload-file: ${{ runner.temp }}/unblock-eval-payload.json
-          options-json: ${{ format('{{"max-rounds":{10},"unblock-enabled":{0},"pipeline-outcome":{1},"reviewers-trusted-bots":{2},"failed-run-id":{3},"failed-head-sha":{4},"trigger-event":{5},"merge-group-base-sha":{6},"stale-base-sync":{7},"conflict-action":{8},"active-author-cooldown-minutes":{9}}}', toJSON(steps.config.outputs.stage-enabled), toJSON(steps.opts.outputs.pipeline-outcome), toJSON(steps.config.outputs.reviewers-trusted-bots), toJSON(steps.opts.outputs.failed-run-id), toJSON(needs.resolve-pr.outputs.head-sha || steps.opts.outputs.failed-head-sha), toJSON(steps.opts.outputs.trigger-event), toJSON(needs.resolve-pr.outputs.merge-group-base-sha || steps.opts.outputs.merge-group-base-sha), toJSON(steps.opts.outputs.stale-base-sync), toJSON(steps.opts.outputs.conflict-action), toJSON(steps.opts.outputs.active-author-cooldown-minutes != '' && steps.opts.outputs.active-author-cooldown-minutes || steps.config.outputs.active-author-cooldown-minutes), toJSON(steps.opts.outputs.max-rounds)) }}
+          options-json: ${{ format('{{"max-rounds":{10},"unblock-enabled":{0},"pipeline-outcome":{1},"reviewers-trusted-bots":{2},"failed-run-id":{3},"failed-head-sha":{4},"trigger-event":{5},"merge-group-base-sha":{6},"stale-base-sync":{7},"conflict-action":{8},"active-author-cooldown-minutes":{9}}}', toJSON(steps.config.outputs.stage-enabled), toJSON(steps.opts.outputs.pipeline-outcome), toJSON(steps.config.outputs.reviewers-trusted-bots), toJSON(steps.opts.outputs.failed-run-id), toJSON(needs.resolve-pr.outputs.head-sha || steps.opts.outputs.failed-head-sha), toJSON(steps.opts.outputs.trigger-event), toJSON(needs.resolve-pr.outputs.merge-group-base-sha || steps.opts.outputs.merge-group-base-sha), toJSON(steps.opts.outputs.stale-base-sync), toJSON(steps.opts.outputs.conflict-action), toJSON(steps.opts.outputs.active-author-cooldown-minutes), toJSON(steps.opts.outputs.max-rounds)) }}
           standards-dir: ${{ steps.standards.outputs.path }}
           github-token: ${{ github.token }}
       - name: Evaluate unblock eligibility
@@ -204,6 +205,7 @@ jobs:
         uses: $/.github/actions/run-automation-core
         with:
           command: evaluate-unblock
+          config-path: ${{ steps.opts.outputs.config-path }}
           payload-file: ${{ runner.temp }}/unblock-eval-payload.json
       - name: Sync stale PR branch with base
         id: stale-base-sync
@@ -458,6 +460,14 @@ jobs:
           pr-number: ${{ needs.resolve-unblock.outputs.pr-number }}
           traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
           options-json: ${{ format('{{"ctx":{0},"artifact-name":{1},"patch-name":{2},"failure-class":{3},"agent-outcome":{4},"mint-outcome":{5},"pushed":{6},"push-rejected-reason":{7},"closing-failed":{8},"new-head-sha":{9},"old-head-sha":{10},"resolved-thread-count":{11},"resolved-threads-json":{12},"skipped-in-merge-queue":{13},"harness-problems":{14},"harness-problems-json":{15}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.unblock-pr.outputs.structured-output-artifact), toJSON(needs.unblock-pr.outputs.patch-artifact), toJSON(needs.unblock-pr.outputs.failure-class), toJSON(needs.unblock-pr.outputs.outcome), toJSON(needs.push-unblock.outputs.mint-outcome), toJSON(needs.push-unblock.outputs.pushed), toJSON(needs.push-unblock.outputs.rejected-reason), toJSON(needs.push-unblock.outputs.closing-failed == 'true' || (needs.unblock-pr.outputs.patch-artifact == '' && (needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled'))), toJSON(needs.push-unblock.outputs.head-sha), toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(needs.push-unblock.outputs.resolved-thread-count), toJSON(needs.push-unblock.outputs.resolved-threads-json), toJSON(needs.push-unblock.outputs.skipped-in-merge-queue || 'false'), toJSON(needs.unblock-pr.outputs.harness-problems), toJSON(needs.unblock-pr.outputs.harness-problems-json)) }}
+      - name: Report environment problems and an unpushed change
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/report-agent-leftovers
+        with:
+          environment-problems: ${{ needs.unblock-pr.outputs.environment-problems }}
+          patch-artifact: ${{ needs.unblock-pr.outputs.patch-artifact }}
+          pushed: ${{ steps.publish.outputs.pushed || needs.push-unblock.outputs.pushed }}
       - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true

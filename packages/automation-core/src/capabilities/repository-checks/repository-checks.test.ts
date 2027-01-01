@@ -31,8 +31,8 @@ test("static-analysis parsers handle ast-grep and golangci and checks-summary co
     JSON.stringify({
       Issues: [
         {
-          FromLinter: "gocyclo",
-          Text: "cyclomatic complexity 17 is high",
+          FromLinter: "gocognit",
+          Text: "cognitive complexity 17 is high",
           Pos: { Filename: "pkg/a.go", Line: 42 },
         },
       ],

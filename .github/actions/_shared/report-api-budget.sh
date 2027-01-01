@@ -22,9 +22,7 @@ append_output() {
 }
 
 emit_plain() {
-  [[ -n $1 ]] || return 0
-  printf '%s\n' "$1"
-  append_summary "$1"
+  [[ -z $1 ]] || printf '%s\n' "$1"
 }
 
 emit_stops() {
@@ -86,8 +84,5 @@ for budget_lines in "${budget[@]}"; do
   emit_plain "$budget_lines"
 done
 ((${#counts[@]} == 0)) || append_output "calls=${counts[*]}"
-if ((${#costs[@]} > 0)); then
-  append_summary "${costs[*]}"
-  append_output "costs=${costs[*]}"
-fi
+((${#costs[@]} == 0)) || append_output "costs=${costs[*]}"
 exit 0

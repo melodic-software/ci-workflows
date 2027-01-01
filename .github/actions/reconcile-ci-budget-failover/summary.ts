@@ -1,4 +1,11 @@
+import { compareCodeUnits } from "#automation-core/types";
+
+import { isPrivateLog, MS_PER_UTC_DAY, ROLLING_WINDOW_MAX_DAYS } from "./billing.ts";
+import { type BudgetForecast, projectMonthSpend } from "./budget-forecast.ts";
 import {
+  type BillingSnapshot,
+  type BillingSummary,
+  type DatedSpend,
   type FailoverDecision,
   type PolicyProvenance,
   PROTECTED_HOSTED_ROLE_VARIABLES,
@@ -6,7 +13,15 @@ import {
   type RequeuePlan,
 } from "./types.ts";
 
+interface SpendReport {
+  readonly forecast: BudgetForecast;
+  readonly billing: BillingSnapshot;
+  readonly utcNow: Date;
+  readonly callingRepositoryVisibility: string | undefined;
+}
+
 export interface SummaryContext {
+  readonly spendReport?: SpendReport | undefined;
   readonly decision: FailoverDecision;
   readonly requeuePlan: RequeuePlan;
   readonly dryRun: boolean;
@@ -100,10 +115,72 @@ function appendRepositoryOverrideSection(
   }
 }
 
+function appendRepositorySpendTable(
+  lines: string[],
+  { spendByRepository, privateSpendUsd }: BillingSummary,
+  utcNow: Date,
+): void {
+  const rows = Object.entries(spendByRepository).sort(
+    ([leftName, left], [rightName, right]) => right - left || compareCodeUnits(leftName, rightName),
+  );
+  lines.push("", "#### Spend by Repository", "");
+  lines.push("| Repository | Spend | Share of Spend | Projected Month |");
+  lines.push("| --- | ---: | ---: | ---: |");
+  for (const [repository, spendUsd] of rows) {
+    const sharePercent = privateSpendUsd > 0 ? (spendUsd / privateSpendUsd) * 100 : 0;
+    lines.push(
+      `| \`${sanitizeMarkdownCell(repository)}\` | ${formatOptionalCurrency(spendUsd)} | ${formatOptionalPercent(sharePercent)} | ${formatOptionalCurrency(projectMonthSpend(spendUsd, utcNow))} |`,
+    );
+  }
+}
+
+function appendDailySpendTable(
+  lines: string[],
+  datedSpend: readonly DatedSpend[],
+  utcNow: Date,
+): void {
+  if (datedSpend.length === 0) {
+    return;
+  }
+  const spendByDay = new Map<number, number>();
+  for (const { dayIndex, spendUsd } of datedSpend) {
+    spendByDay.set(dayIndex, (spendByDay.get(dayIndex) ?? 0) + spendUsd);
+  }
+  const todayIndex = Math.floor(utcNow.getTime() / MS_PER_UTC_DAY);
+  const dayCount = Math.min(ROLLING_WINDOW_MAX_DAYS, utcNow.getUTCDate());
+  lines.push("", "#### Spend by Day", "", "| Day (UTC) | Spend |", "| --- | ---: |");
+  for (let dayIndex = todayIndex - dayCount + 1; dayIndex <= todayIndex; dayIndex += 1) {
+    const day = new Date(dayIndex * MS_PER_UTC_DAY).toISOString().slice(0, 10);
+    const spendUsd = spendByDay.get(dayIndex);
+    lines.push(`| ${day} | ${spendUsd === undefined ? "no data" : `$${spendUsd.toFixed(2)}`} |`);
+  }
+}
+
+function appendSpendTables(lines: string[], spendReport: SpendReport | undefined): void {
+  if (!spendReport?.billing.ok) {
+    return;
+  }
+  const { billing, utcNow, callingRepositoryVisibility } = spendReport;
+  if (Object.keys(billing.summary.spendByRepository).length === 0) {
+    return;
+  }
+  if (!isPrivateLog(callingRepositoryVisibility)) {
+    lines.push("", "Spend by repository and by day is only shown in a private repository.");
+    return;
+  }
+  appendRepositorySpendTable(lines, billing.summary, utcNow);
+  appendDailySpendTable(lines, billing.summary.datedSpend, utcNow);
+}
+
 export function renderFailoverStepSummary(context: SummaryContext): string {
-  const { decision, requeuePlan, dryRun } = context;
+  const { decision, requeuePlan, dryRun, spendReport } = context;
   const modeLabel = dryRun ? "dry-run (no writes)" : "live";
-  const lines: string[] = ["### CI Budget Failover Evaluation", "", `- **Mode**: \`${modeLabel}\``];
+  const lines: string[] = [
+    "### CI Budget Failover Evaluation",
+    "",
+    ...(spendReport === undefined ? [] : [`**${spendReport.forecast.sentence}**`, ""]),
+    `- **Mode**: \`${modeLabel}\``,
+  ];
 
   if (context.targetScope !== undefined) {
     lines.push(`- **Target Scope**: \`${context.targetScope}\``);
@@ -152,6 +229,7 @@ export function renderFailoverStepSummary(context: SummaryContext): string {
     lines.push(`- **Org Apply Error**: ${sanitizeMarkdownCell(context.orgApplyError)}`);
   }
 
+  appendSpendTables(lines, spendReport);
   appendDetailSections(lines, decision, requeuePlan);
   appendRepositoryOverrideSection(lines, context.repositoryOverrideDecisions);
   lines.push("");

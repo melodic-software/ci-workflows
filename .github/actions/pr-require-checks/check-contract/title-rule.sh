@@ -83,7 +83,7 @@ resolve_title_rule() {
     echo "::warning::check-contract: ${OWN_CONVENTION} on the base branch is not valid YAML, or its title pattern is not a POSIX extended regular expression, so the organization's rule applies. Fix: correct that file, for example [0-9] in place of \\d."
   fi
 
-  if ! standards="$(GITHUB_STEP_SUMMARY='' bash "${BASH_SOURCE[0]%/*}/../../download-standards/checkout.sh")" ||
+  if ! standards="$(bash "${BASH_SOURCE[0]%/*}/../../download-standards/checkout.sh")" ||
     ! pattern="$(convention_pattern <"${standards}/${ORG_CONVENTION}")" || [[ -z "$pattern" ]] || ! is_posix_ere "$pattern"; then
     echo "::error::check-contract: could not read the title rule from ${ORG_CONVENTION} of melodic-software/standards. Fix: re-run this job; if it fails again, repair that file. Not a fix: listing the types in checks.prContract.types."
     return 1

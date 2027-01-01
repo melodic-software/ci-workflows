@@ -7,6 +7,7 @@ import { isPlainObject } from "#automation-core/types";
 
 import workflowCommands from "../../scripts/workflow-commands.cjs";
 import { withUnresolvedRepositoryAlert } from "./billing.ts";
+import { forecastIncludedAmount } from "./budget-forecast.ts";
 import {
   applyLiveEffects,
   findRelevantOverflowTier,
@@ -173,7 +174,14 @@ export async function runFailoverCli(
 
   const targetScope =
     variableStore === undefined ? undefined : `${variableStore.scope}:${variableStore.targetLabel}`;
+  const forecast = forecastIncludedAmount(billing, policy, options.utcNow);
   const summaryContext = {
+    spendReport: {
+      forecast,
+      billing,
+      utcNow: options.utcNow,
+      callingRepositoryVisibility: options.callingRepositoryVisibility,
+    },
     decision,
     requeuePlan,
     dryRun: effectiveDryRun,
@@ -196,6 +204,7 @@ export async function runFailoverCli(
     appliedPatchCount,
     dispatchedRequeueCount,
     ...(repositoryOverrideDecisions.length > 0 ? { repositoryOverrideDecisions } : {}),
+    budgetWarning: forecast.warning,
     summaryMarkdown: renderFailoverStepSummary(summaryContext),
     outputsText: serializeGitHubOutputs(summaryContext),
   };
@@ -212,6 +221,11 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<number
     fs.appendFileSync(env.GITHUB_STEP_SUMMARY, result.summaryMarkdown, "utf8");
   }
   process.stdout.write(`${result.summaryMarkdown}\n`);
+  if (result.budgetWarning !== undefined) {
+    process.stderr.write(
+      `::warning::reconcile-ci-budget-failover: ${workflowCommands.escapeData(result.budgetWarning)}\n`,
+    );
+  }
   for (const { code, message } of result.decision.alerts) {
     const isWarning = WARNING_ANNOTATION_CODES.has(code);
     if (isWarning || result.decision.failClosed) {

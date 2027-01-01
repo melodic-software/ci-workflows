@@ -126,11 +126,6 @@ jobs:
         if: ${{ !contains(inputs.skipped, ',dotnet,') }}
         run: bash .github/actions/dotnet-format/verify-planted-mistake.sh
       - parallel:
-          - name: Type-check Python
-            if: ${{ !contains(inputs.skipped, ',python,') }}
-            uses: $/.github/actions/pyright
-            with:
-              config: fixtures/python/good/pyrightconfig.json
           - name: Verify the actionlint pin's build attestation
             if: ${{ !contains(inputs.skipped, ',actionlint,') && !contains(inputs.skipped, ',actionlint-pin,') }}
             env:

@@ -1,0 +1,34 @@
+name: Report Agent Leftovers
+description: >-
+  In the last job of an agent run, name the environment problems of all its
+  agents in one annotation and, when nothing was pushed, write the commands that
+  recover the stored patch to the job summary. Needs no checkout and no token.
+
+inputs:
+  environment-problems:
+    description: JSON array, nested to any depth, of the `environment-problems` outputs of the agent stages.
+    required: false
+    default: "[]"
+  patch-artifact:
+    description: Name of the artifact with the patch of the agent, or empty.
+    required: false
+    default: ""
+  pushed:
+    description: "`true` when the change of the agent was pushed."
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Report environment problems and an unpushed change
+      shell: bash
+      env:
+        ENVIRONMENT_PROBLEMS: ${{ inputs.environment-problems }}
+        PATCH_ARTIFACT: ${{ inputs.patch-artifact }}
+        PUSHED: ${{ inputs.pushed }}
+      run: node "$GITHUB_ACTION_PATH/run.mjs"

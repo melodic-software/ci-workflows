@@ -9,7 +9,12 @@ on:
         type: string
         default: ""
       approval-environment:
-        description: Environment in which a held pull request waits for approval, or empty when no approval is asked.
+        description: Environment in which a held or unreviewed security-sensitive pull request waits for approval, or empty when no approval is asked.
+        required: false
+        type: string
+        default: ""
+      needs-approval:
+        description: "Output of the same name of `review-pull-request.yml`. Without `false`, an unreviewed change counts as security-sensitive."
         required: false
         type: string
         default: ""
@@ -28,13 +33,12 @@ permissions: {}
 
 jobs:
   report-review-status:
-    name: Report Review Status
+    name: Report
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
       && (vars.PR_REVIEW_STATUS_DISABLED != 'true'
-      || (inputs.review-outcome != 'pass' && github.event.workflow_run.event != 'merge_group'))
-      && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
+      || (inputs.review-outcome != 'pass' && github.event.workflow_run.event != 'merge_group')) }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     concurrency:
@@ -64,13 +68,17 @@ jobs:
         uses: $/.github/actions/resolve-review-status
         with:
           review-outcome: ${{ inputs.review-outcome }}
+          no-review: ${{ vars.PR_REVIEW_DISABLED == 'true' && 'off' || vars.WORKFLOWS_DISABLED == 'true' && 'paused' || '' }}
           approval-environment: ${{ inputs.approval-environment }}
+          needs-approval: ${{ inputs.needs-approval }}
           head-sha: ${{ inputs.head-sha }}
           token: ${{ github.token }}
 
       - name: Mint status token
         id: mint
-        if: ${{ steps.status.outputs.state != '' }}
+        if: >-
+          ${{ steps.status.outputs.state != ''
+          && (vars.PR_REVIEW_STATUS_DISABLED != 'true' || steps.status.outputs.state != 'success' || !startsWith(steps.status.outputs.description, 'NOT reviewed')) }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ vars.LANES_BROKER_URL }}
@@ -105,7 +113,7 @@ jobs:
   approve-merge:
     name: Approve Merge
     needs: [report-review-status]
-    if: ${{ !cancelled() && needs.report-review-status.result == 'success' && needs.report-review-status.outputs.approval-environment != '' }}
+    if: ${{ !cancelled() && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') && needs.report-review-status.result == 'success' && needs.report-review-status.outputs.approval-environment != '' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     concurrency:

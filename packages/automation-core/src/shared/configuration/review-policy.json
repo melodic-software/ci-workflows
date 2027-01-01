@@ -1,0 +1,8 @@
+{
+  "maxRepairRounds": 2,
+  "authorCooldownMinutes": 20,
+  "maxPushFailuresPerCommit": 2,
+  "riskConfidence": 0.7,
+  "dependabotReviewsPerDay": 30,
+  "convergeAfterRound": 2
+}

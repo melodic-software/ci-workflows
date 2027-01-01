@@ -204,6 +204,8 @@ assert_contains "$(cat "$OUT")" "expires-at=2026-12-21T21:00:00Z" "outputs expir
 assert_contains "$(cat "$OUT")" "mint-id=999-1" "outputs mint-id"
 assert_contains "$stdout" "api-budget: mint lanes-app core remaining=4900 used=100 limit=5000" "emits plain api-budget mint log line"
 assert_eq "0" "$(grep -c '::notice title=api-budget::' <<<"$stdout" || true)" "does not emit api-budget notice annotation"
+assert_contains "$stdout" "Lane token minted: effect pull-request-write, mint 999-1, expires 2026-12-21T21:00:00Z" "logs the mint"
+assert_eq "" "$(cat "$SUM")" "writes no job summary for a minted token"
 assert_eq "" "$(cat "$FAKE_REVOKE_LOG")" "does not revoke on matching grant"
 
 bad_grant_resp='{"token":"ghs_overbroad","expires_at":"2026-12-21T21:00:00Z","mint_id":"999-1","effect":"pull-request-write","permissions":{"contents":"write","pull_requests":"write","issues":"read"},"lane":"custom-maintenance","activity":"apply","repository_ids":[123456]}'

@@ -373,8 +373,8 @@ const BLOCKING: readonly [string, readonly Leg[], string | undefined][] = [
   ],
   [
     "a limited primary and a failed fallback",
-    [primary("01", "rate-limit"), fallback("01", "auth")],
-    "auth",
+    [primary("01", "rate-limit"), fallback("01", "shell-failed")],
+    "shell-failed",
   ],
   [
     "a failed primary that never handed off",
@@ -449,7 +449,7 @@ const SINGLE: readonly [string, readonly Leg[], string, boolean, string][] = [
   [
     "a failed fallback row",
     limited("01"),
-    `${LIMIT_ROW};fallback,failure,auth,auth,`,
+    `${LIMIT_ROW};fallback,failure,shell-failed,shell-failed,`,
     false,
     "fail",
   ],
@@ -462,7 +462,7 @@ const SINGLE: readonly [string, readonly Leg[], string, boolean, string][] = [
   ],
   [
     "an earlier failed fallback with no later record",
-    [primary("01", "rate-limit", { attempt: 1 }), fallback("01", "auth", { attempt: 1 })],
+    [primary("01", "rate-limit", { attempt: 1 }), fallback("01", "shell-failed", { attempt: 1 })],
     `${LIMIT_ROW};fallback,skipped,,,`,
     true,
     "fail",
@@ -476,7 +476,7 @@ const SINGLE: readonly [string, readonly Leg[], string, boolean, string][] = [
   ],
   [
     "a failed fallback that only its record shows",
-    [primary("01", "rate-limit"), fallback("01", "auth")],
+    [primary("01", "rate-limit"), fallback("01", "shell-failed")],
     `${LIMIT_ROW};fallback,skipped,,,`,
     true,
     "fail",

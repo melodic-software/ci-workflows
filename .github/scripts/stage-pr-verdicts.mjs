@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { sanitizeJudgeProvenance } from "#automation-core/presentation";
+import { DOWN_FAILURE_CLASSES } from "#automation-core/types";
 
 import {
   listPartitions,
@@ -9,6 +10,7 @@ import {
   readPartitionSummary,
 } from "../actions/run-automation-core/commands/pr-verdict-artifacts.ts";
 import {
+  buildOutageLines,
   buildPolicyReasonLines,
   codexAdvisorySummary,
   formatFindingLine,
@@ -17,8 +19,6 @@ import {
   reviewerBadge,
 } from "../actions/run-automation-core/commands/pr-verdict-report.ts";
 import { readJsonIfPresent } from "./stage-pr-diff-files.mjs";
-
-const QUOTA_CLASSES = new Set(["rate-limit", "credit-stop", "limit-stop"]);
 
 const str = (value, fallback = "") => String(value || fallback);
 const knownCount = (value) => (Number.isInteger(value) && value >= 0 ? value : null);
@@ -43,7 +43,7 @@ function parseStageLegs(raw) {
 
 function splitReviewStopped(verdicts, failureClasses) {
   const missing = Object.keys(verdicts).filter((id) => verdicts[id] === null);
-  return missing.length > 0 && missing.every((id) => QUOTA_CLASSES.has(failureClasses[id]));
+  return missing.length > 0 && missing.every((id) => DOWN_FAILURE_CLASSES.has(failureClasses[id]));
 }
 
 function needsCodexFallback({
@@ -66,7 +66,7 @@ function needsCodexFallback({
     providerDisabled ||
       (last &&
         last.result === "failure" &&
-        (QUOTA_CLASSES.has(last.failureClass) || QUOTA_CLASSES.has(last.laneClass))),
+        (DOWN_FAILURE_CLASSES.has(last.failureClass) || DOWN_FAILURE_CLASSES.has(last.laneClass))),
   );
 }
 
@@ -334,7 +334,7 @@ function buildVerdictCommentPayloadObject(env, r, highRiskFiles, overlaps) {
     outcome: str(r.pipelineOutcome, "fail"),
     sha: str(env.HEAD_SHA),
     headSha: str(env.HEAD_SHA),
-    summary: buildVerdictSummaryLine(env, r, partCount),
+    summary: [...buildOutageLines(r), buildVerdictSummaryLine(env, r, partCount)].join("\n"),
     codeVerdict: str(r.codeVerdict, "fail"),
     codeProvenance: str(r.codeProvenance),
     codeFindingsCount: knownCount(r.codeFindingsCount),

@@ -16,6 +16,7 @@ const MAX_HARNESS_PROBLEMS = 10;
 const MAX_HARNESS_PROBLEM_LEN = 300;
 const MAX_SHORT_META_LEN = 80;
 const MAX_SINK_BYTES = 64 * 1024;
+export const MAX_ENVIRONMENT_PROBLEM_CHARS = 700;
 export const MAX_TELEMETRY_HARNESS_PROBLEMS = 5;
 export const MAX_TELEMETRY_HARNESS_PROBLEM_LEN = 200;
 export const HARNESS_PROBLEMS_SINK_RELATIVE_PATH = ".automation-context/harness-problems.jsonl";

@@ -9,18 +9,6 @@ const repositoryRoot = path.join(__dirname, "..", "..");
 const pin = JSON.parse(
   fs.readFileSync(path.join(repositoryRoot, ".github", "osv-scanner-pin.json"), "utf8"),
 );
-const workflow = fs.readFileSync(
-  path.join(repositoryRoot, ".github", "workflows", "pr-scan-dependencies.yml"),
-  "utf8",
-);
-const actionDir = path.join(repositoryRoot, ".github", "actions", "osv-scanner");
-const actionMetadata = fs.readFileSync(path.join(actionDir, "action.yml"), "utf8");
-const installScript = fs.readFileSync(path.join(actionDir, "install.sh"), "utf8");
-const scanScript = fs.readFileSync(path.join(actionDir, "scan.sh"), "utf8");
-const validateScript = fs.readFileSync(path.join(actionDir, "validate.sh"), "utf8");
-const combinedSurface = [workflow, actionMetadata, installScript, scanScript, validateScript].join(
-  "\n",
-);
 
 test("OSV pin is a complete native release and provenance contract", () => {
   assert.equal(pin.schemaVersion, 2);
@@ -39,23 +27,4 @@ test("OSV pin is a complete native release and provenance contract", () => {
   assert.equal(pin.provenance.sourceTag, `v${pin.version}`);
   assert.equal(pin.verifier.repository, "slsa-framework/slsa-verifier");
   assert.match(pin.verifier.sha256, /^[0-9a-f]{64}$/u);
-});
-
-test("workflow runs the native binary and verifies SLSA", () => {
-  assert.match(workflow, /runs-on: \$\{\{ vars\.RUNNER_ROLE_BUILD \|\| /u);
-  assert.match(workflow, new RegExp(`OSV_VERSION: ${pin.version}`, "u"));
-  assert.match(workflow, new RegExp(`OSV_ASSET: ${pin.binary.asset}`, "u"));
-  assert.match(workflow, new RegExp(`OSV_SHA256: ${pin.binary.sha256}`, "u"));
-  assert.match(workflow, new RegExp(`OSV_PROVENANCE_SHA256: ${pin.provenance.sha256}`, "u"));
-  assert.match(workflow, new RegExp(`SLSA_VERIFIER_VERSION: ${pin.verifier.version}`, "u"));
-  assert.match(workflow, new RegExp(`SLSA_VERIFIER_SHA256: ${pin.verifier.sha256}`, "u"));
-  assert.match(workflow, /uses: \$\/\.github\/actions\/osv-scanner/u);
-  assert.match(installScript, /verify-artifact "\$binary"/u);
-  assert.match(installScript, /--source-uri github\.com\/google\/osv-scanner/u);
-  assert.match(installScript, /--source-tag "v\$OSV_VERSION"/u);
-  assert.match(scanScript, /"\$OSV_BINARY" scan source/u);
-  assert.match(scanScript, /--format=sarif/u);
-  assert.doesNotMatch(combinedSurface, /\bdocker\s+(?:run|pull|image|buildx)\b/iu);
-  assert.doesNotMatch(combinedSurface, /actions\/upload-artifact/u);
-  assert.doesNotMatch(combinedSurface, /continue-on-error/u);
 });

@@ -13,7 +13,8 @@ stop() {
 cd -- "$(dirname -- "$venv")"
 if command -v uv >/dev/null 2>&1; then
   uv venv --quiet --clear --no-config --no-project --python "${UV_PYTHON:->=3.11}" "$venv" || stop
-  uv pip install --quiet --no-config --python "$venv/bin/python" "${pinned[@]}" || stop
+  install=(uv pip install --quiet --no-config --python "$venv/bin/python" "${pinned[@]}")
+  UV_OFFLINE=1 "${install[@]}" 2>/dev/null || "${install[@]}" || stop
 else
   python3 -I -m venv --clear "$venv" || stop
   "$venv/bin/python" -I -m pip install --quiet --disable-pip-version-check "${pinned[@]}" || stop

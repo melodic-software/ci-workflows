@@ -53,7 +53,7 @@ function classifyStopBreakdown(sample: TelemetrySampleExtended): {
   return {
     quota:
       rateLimit ||
-      (stop === "budget-exhausted" && cls !== "other") ||
+      (stop === "budget-exhausted" && cls !== "other" && cls !== "subagent-limit") ||
       handoff === "credit-stop" ||
       fallback === "credit-stop",
     rateLimit,

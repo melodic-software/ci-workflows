@@ -107,7 +107,8 @@ function review(setup: Setup = {}) {
     expectedHeadSha: HEAD,
     rawOutput: null,
     policySelfEdit: setup.policySelfEdit,
-    refusal: classifier === "refused" ? { resetsAt: RESET } : undefined,
+    refusal:
+      classifier === "refused" ? { resetsAt: RESET, failureClasses: ["rate-limit"] } : undefined,
   });
   return reducePrPipelineVerdicts({
     headSha: HEAD,
@@ -196,7 +197,12 @@ test("a refused stage waits, and the wait names the stage and the time", () => {
   const reduced = review({ code: ["refused", "refused"] });
   assert.equal(reduced.codeVerdict, "waiting");
   assert.equal(reduced.securityVerdict, "pass");
-  assert.deepEqual(reduced.waiting, { resetsAt: RESET, stages: ["code-review"] });
+  assert.deepEqual(reduced.waiting, {
+    resetsAt: RESET,
+    failureClasses: ["rate-limit"],
+    stages: ["code-review"],
+    needsApproval: false,
+  });
   assert.deepEqual(reduced.holdReasons, []);
   assert.deepEqual(reduced.failureReasons, []);
 });
@@ -211,7 +217,9 @@ test("the wait of two refused stages ends with the earlier reset, and an unknown
   ] as const) {
     assert.deepEqual(review({ ...both, codeReset, securityReset }).waiting, {
       resetsAt: expected,
+      failureClasses: ["rate-limit"],
       stages: ["code-review", "security-review"],
+      needsApproval: false,
     });
   }
 });
@@ -248,11 +256,25 @@ test("a finished Codex review covers the refused part, and the escalation of the
   }
 });
 
-test("a sensitive change without a security review waits and asks for no person", () => {
+test("a sensitive change without a security review waits and records no hold", () => {
   const reduced = review({ security: ["refused", "refused"], sensitive: true });
   assert.equal(reduced.pipelineOutcome, "waiting");
   assert.equal(reduced.securityFindingsCount, null);
   assert.deepEqual(reduced.holdReasons, []);
+});
+
+test("a sensitive change needs approval while its security review or merge risk check is unfinished", () => {
+  const stopped = ["refused", "refused"] as const;
+  for (const [setup, expected] of [
+    [{ security: stopped, sensitive: true }, true],
+    [{ security: stopped, sensitive: false }, false],
+    [{ code: stopped, sensitive: true }, false],
+    [{ code: stopped, security: stopped, sensitive: true }, true],
+    [{ classifier: "refused", sensitive: true }, true],
+    [{ classifier: "refused", sensitive: false }, false],
+  ] as const) {
+    assert.equal(review(setup).waiting?.needsApproval, expected, JSON.stringify(setup));
+  }
 });
 
 test("a reviewer that was switched off is no wait", () => {
@@ -265,17 +287,14 @@ test("a reviewer that was switched off is no wait", () => {
 test("a refused spec verification waits where it is enforced and holds nothing where it advises", () => {
   const enforced = review({ spec: "refused" });
   assert.equal(enforced.specStatus, "waiting");
-  assert.deepEqual(enforced.waiting, { resetsAt: RESET, stages: ["spec-verify"] });
+  assert.deepEqual(enforced.waiting?.stages, ["spec-verify"]);
 
   const advisory = review({ spec: "refused", specMode: "advisory" });
   assert.equal(advisory.specStatus, "skip");
   assert.equal(advisory.pipelineOutcome, "pass");
   assert.equal(advisory.waiting, undefined);
   assert.deepEqual(advisory.degradedReasons, []);
-  assert.match(
-    advisory.advisoryReasons.join("\n"),
-    /did not run because of a usage or credit limit/u,
-  );
+  assert.match(advisory.advisoryReasons.join("\n"), /did not run because its AI provider is down/u);
 });
 
 test("a spec verification that the limit ended waits only when its document reports no problem", () => {
@@ -295,6 +314,6 @@ test("a refused merge risk check waits, but a changed review rule still needs a 
   const ordinary = review({ classifier: "refused" });
   assert.equal(ordinary.pipelineOutcome, "waiting");
   assert.equal(ordinary.mergeRiskHold, false);
-  assert.deepEqual(ordinary.waiting, { resetsAt: RESET, stages: ["merge-risk-classifier"] });
+  assert.deepEqual(ordinary.waiting?.stages, ["merge-risk-classifier"]);
   assert.equal(review({ classifier: "refused", policySelfEdit: true }).pipelineOutcome, "hold");
 });

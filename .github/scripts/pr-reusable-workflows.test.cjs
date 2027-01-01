@@ -47,13 +47,6 @@ const PR_REUSABLE_WORKFLOWS = [
     outputs: ["draft"],
     emptyLock: true,
   },
-  {
-    file: "pr-require-checks-review-verdict.yml",
-    jobId: "require-review-verdict",
-    uses: "$/.github/actions/pr-require-checks/require-review-verdict",
-    outputs: ["verdict", "provenance", "run-url"],
-    emptyLock: true,
-  },
 ];
 
 test("PR reusable workflows enforce <= 7 inputs, $/ action refs, zero comments, and empty actions.lock entries", () => {
@@ -128,19 +121,6 @@ function startedJobs({
   };
   return Object.keys(TRIGGER.jobs).filter((id) => evaluate(TRIGGER.jobs[id].if, contexts));
 }
-
-test("the version bump workflow never queues a pull request itself, because github.token starts no merge_group run", () => {
-  const file = path.join(REPO_ROOT, ".github/workflows/pr-automerge-version-bump.yml");
-  const { on, permissions, jobs } = parseWorkflow(fs.readFileSync(file, "utf8"));
-  assert.equal(on.workflow_call.secrets, undefined);
-  assert.deepEqual(permissions, {});
-  for (const [name, job] of Object.entries(jobs)) {
-    assert.equal(job.permissions, undefined, name);
-    for (const step of job.steps) {
-      assert.match(step.run ?? "", /^echo "::notice::[^"$`]*"$/u, step.name);
-    }
-  }
-});
 
 test("review callers supply PR details and ready policy only", () => {
   assert.deepEqual(

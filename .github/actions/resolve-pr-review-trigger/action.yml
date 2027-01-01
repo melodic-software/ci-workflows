@@ -16,7 +16,9 @@ description: >-
   runs by it.
   On `workflow_run` of checks for a Dependabot push, completed runs must have succeeded, and the
   update is reviewed when the shared Dependabot policy sends it to an AI review: once per head
-  commit, not counting a review that a usage limit refused, and for at most 30 Dependabot commits per repository, counting only commits whose review
+  commit, not counting a review that a usage limit refused, and for at most `dependabotReviewsPerDay` Dependabot commits per repository (`reviewPolicy` in
+  `automation.json` of the default branch, else the default in `review-policy.json`),
+  counting only commits whose review
   started, also when a limit refused it. Both rules look back 24 hours. The repository's own
   `package-auto-merge` and `review-only-dependencies` settings are not read here, so a person
   starts the review of an update that only those settings send to one. The caller must set
@@ -53,7 +55,7 @@ inputs:
     required: false
     default: "true"
   token:
-    description: GitHub token with `pull-requests:read` to resolve head SHA on `workflow_dispatch` and list changed files. In a private repository, reading `.github/standards-sync-review-exempt.json` also needs `contents:read`. `workflow_run` and the removal of a hold label also need `actions:read`.
+    description: GitHub token with `pull-requests:read` to resolve head SHA on `workflow_dispatch` and list changed files. In a private repository, reading `.github/standards-sync-review-exempt.json` or `automation.json` also needs `contents:read`; without it the default daily limit for Dependabot reviews applies, with a warning. `workflow_run` and the removal of a hold label also need `actions:read`.
     required: false
     default: ${{ github.token }}
 

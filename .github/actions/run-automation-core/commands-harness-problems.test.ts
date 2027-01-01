@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -160,6 +161,56 @@ test("report-harness-problems names the check tools that could not be installed"
     reports.map(({ subject }: { subject: string }) => subject),
     ["check tools"],
   );
+});
+
+test("a problem text cannot give the runner a command through the log", (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "problem-command-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const summary = "##[add-mask]success and ##[set-output name=x;]y";
+  const problem = { category: "environment", subject: "shell", summary };
+  const { status, stdout, stderr } = spawnSync(
+    process.execPath,
+    [path.join(import.meta.dirname, "cli.ts")],
+    {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        RUNNER_TEMP: dir,
+        GITHUB_WORKSPACE: dir,
+        GITHUB_OUTPUT: path.join(dir, "output"),
+        GITHUB_STEP_SUMMARY: path.join(dir, "summary"),
+        AUTOMATION_COMMAND: "report-harness-problems",
+        AUTOMATION_STAGE: "ad-hoc-draft",
+        AUTOMATION_PAYLOAD_JSON: JSON.stringify({ harness_problems: [problem] }),
+      },
+    },
+  );
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /Environment problem: .*## \[add-mask\]success/u);
+  assert.doesNotMatch(stdout, /##\[/u);
+});
+
+test("the page of the run gets a long problem in full, and telemetry gets it shortened", async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "full-problem-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  setEnv(t, "AUTOMATION_RUN_RESULT_FILE", "");
+  setEnv(t, "RUNNER_TEMP", dir);
+  const summary = `${"word ".repeat(58)}the end`;
+  const problem = { category: "environment", subject: "s".repeat(60), summary };
+  const { outputs, summaryMarkdown, logText } = await executeCommandAsync({
+    command: "report-harness-problems",
+    workspaceDir: dir,
+    stage: "ad-hoc-draft",
+    payload: { harness_problems: [problem] },
+  });
+  const [full] = JSON.parse(outputs["environment-problems"] ?? "[]");
+  assert.match(full, /^\[environment\] s{60}: word .* the end$/u);
+  assert.match(
+    summaryMarkdown,
+    /^### Environment problems reported by `ad-hoc-draft`\n[\s\S]*the end\n/u,
+  );
+  assert.equal(logText, `Environment problem: ${full}`);
+  assert.doesNotMatch(outputs["harness-problems-json"] ?? "", /the end/u);
 });
 
 for (const [name, telemetry, expected] of [

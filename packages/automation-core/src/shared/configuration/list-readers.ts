@@ -60,7 +60,7 @@ export const LIST_OF_TEXTS = {
   code: "invalid-string-array",
 };
 
-export const repeatedItemMessage = (item: unknown, path: string): string =>
+const repeatedItemMessage = (item: unknown, path: string): string =>
   `${describeFound(item, path)} is already in the list. Fix: delete one of the two. Not a fix: another spelling of the same item`;
 
 export const isTextList = (value: unknown): value is readonly string[] =>

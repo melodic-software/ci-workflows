@@ -6,7 +6,7 @@ import {
   upsertIssueComment,
 } from "#automation-core/code-hosting";
 import { renderStageStepSummary } from "#automation-core/presentation";
-import { describeWait } from "#automation-core/types";
+import { describeOutage, describeUnreviewed } from "#automation-core/types";
 
 import {
   formatProvenanceSuffix,
@@ -96,7 +96,7 @@ export function writeReviewSummary(env, verdict) {
         : holdReasons.length > 0
           ? holdReasons.join("; ")
           : waiting
-            ? describeWait(waiting)
+            ? describeUnreviewed(describeOutage(waiting))
             : `Review ${outcome} at ${(env.HEAD_SHA || "").slice(0, 7)}`,
     metrics: {
       ...reviewContextMetrics(env),

@@ -196,6 +196,11 @@ export interface EnterpriseUsageItem {
   readonly isPrivate?: boolean;
 }
 
+export interface DatedSpend {
+  readonly dayIndex: number;
+  readonly spendUsd: number;
+}
+
 export interface BillingSummary {
   readonly privateSpendUsd: number;
   readonly privateNetOverageUsd: number;
@@ -211,6 +216,7 @@ export interface BillingSummary {
   readonly rolling7DayWindowDays?: number | null;
   readonly rolling7DayProjected30DaySpendUsd?: number | null;
   readonly spendByRepository: Readonly<Record<string, number>>;
+  readonly datedSpend: readonly DatedSpend[];
   readonly unresolvedRepositories: readonly string[];
   readonly isSimulated: boolean;
 }

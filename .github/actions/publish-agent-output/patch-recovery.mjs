@@ -1,5 +1,7 @@
 const safeName = (value) => String(value).replaceAll(/[^A-Za-z0-9._-]/gu, "");
 
+export const PATCH_RETENTION_DAYS = 3;
+
 export function buildPatchCommands({ repository, runId, artifactName }) {
   const file = safeName(artifactName);
   const slug = String(repository).split("/").map(safeName).join("/");
@@ -9,12 +11,11 @@ export function buildPatchCommands({ repository, runId, artifactName }) {
   };
 }
 
-export function buildPatchRecoverySummary({ repository, runId, artifactName, retentionDays }) {
+export function buildPatchRecoverySteps({ repository, runId, artifactName, isPushed }) {
+  if (!artifactName || isPushed) return "";
   const { download, apply } = buildPatchCommands({ repository, runId, artifactName });
   return [
-    "### Recover the change of the agent",
-    "",
-    `If nothing was pushed, this patch is the only copy. GitHub deletes it after ${retentionDays} days.`,
+    `Nothing was pushed, so this patch is the only copy. GitHub deletes it after ${PATCH_RETENTION_DAYS} days.`,
     "",
     "1. Get the patch, in the top folder of a clone of the repository:",
     "",
