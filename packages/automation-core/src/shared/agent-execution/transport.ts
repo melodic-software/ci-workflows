@@ -143,12 +143,12 @@ function defaultSpawnExecutor(
     const clearTimers = () => {
       for (const pending of [timer, killTimer, drainTimer]) clearTimeout(pending);
     };
-    // Why: a program that the agent started can keep these pipes open, and "close" waits for them.
+    const closePipesOfLeftoverPrograms = () => {
+      child.stdout.destroy();
+      child.stderr.destroy();
+    };
     child.on("exit", () => {
-      drainTimer = setTimeout(() => {
-        child.stdout.destroy();
-        child.stderr.destroy();
-      }, OUTPUT_DRAIN_MS);
+      drainTimer = setTimeout(closePipesOfLeftoverPrograms, OUTPUT_DRAIN_MS);
     });
 
     child.stdout.on("data", (chunk: Buffer) => {
