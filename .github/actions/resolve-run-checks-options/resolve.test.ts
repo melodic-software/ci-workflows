@@ -547,6 +547,26 @@ test("a tracked shell file switches shfmt on at any depth and without an extensi
   }
 });
 
+test("a setting for shfmt is used without reading standards", () => {
+  const given = process.env.STANDARDS_DIR;
+  const notAFolder = path.join(makeTemporaryDirectory("resolve-no-standards-"), "file");
+  fs.writeFileSync(notAFolder, "");
+  process.env.STANDARDS_DIR = notAFolder;
+  try {
+    for (const shfmt of [true, false]) {
+      const setting = JSON.stringify({ checks: { runChecks: { shfmt } } });
+      assert.equal(
+        checkSwitchFor("shfmt", { LICENSE: "MIT\n", "automation.json": setting }),
+        String(shfmt),
+      );
+    }
+    assert.throws(() => checkSwitchFor("shfmt", { LICENSE: "MIT\n" }));
+  } finally {
+    if (given === undefined) delete process.env.STANDARDS_DIR;
+    else process.env.STANDARDS_DIR = given;
+  }
+});
+
 for (const eventName of ["schedule", "workflow_dispatch"]) {
   test(`a ${eventName} run judges the whole repository`, () => {
     const resolve = (checks: object, options: unknown = {}) => {

@@ -218,7 +218,7 @@ function applyStringDefaults(settings: Record<string, string>, layers: Resolutio
 
 export function resolveSettings(
   layers: ResolutionLayers,
-  detectedChecks: ReadonlySet<string>,
+  isDetected: (check: string) => boolean,
   params: ResolveRunChecksParams,
 ): Settings {
   const settings = resolveToggles(layers, params);
@@ -227,7 +227,7 @@ export function resolveSettings(
       Object.hasOwn(layers.options, key) || Object.hasOwn(layers.automation, key);
     const resolved = hasExplicitSetting
       ? resolveBooleanOption(key, false, layers)
-      : detectedChecks.has(key);
+      : isDetected(key);
     settings[key] = String(resolved);
   }
   for (const key of MODE_KEYS) {

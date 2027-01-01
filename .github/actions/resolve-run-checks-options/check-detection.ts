@@ -134,7 +134,7 @@ function hasShellFile(rootDir: string): boolean {
   return shellFiles.length > 0;
 }
 
-export function detectOptionalRepoCodeCheck(rootDir: string, key: string): boolean {
+function detectOptionalRepoCodeCheck(rootDir: string, key: string): boolean {
   const configFile = CONFIG_FOUND_CHECKS[key]?.file;
   if (configFile && !fs.existsSync(path.join(rootDir, configFile))) {
     return false;
@@ -151,4 +151,13 @@ export function detectOptionalRepoCodeCheck(rootDir: string, key: string): boole
     default:
       return configFile !== undefined;
   }
+}
+
+export function createCheckDetector(rootDir: string): (check: string) => boolean {
+  const known = new Map<string, boolean>();
+  return (check) => {
+    const isDetected = known.get(check) ?? detectOptionalRepoCodeCheck(rootDir, check);
+    known.set(check, isDetected);
+    return isDetected;
+  };
 }
