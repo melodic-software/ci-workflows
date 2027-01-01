@@ -78,6 +78,27 @@ test("an agent that gets only PATH can run Playwright with the headless browser"
   assert.equal(staged.readCalls().length, 2, "a second start installs nothing");
 });
 
+test("an agent that gets only PATH can run playwright-cli with the headless browser", () => {
+  const staged = stage("libc.so.6 => /lib/libc.so.6");
+  assert.equal(staged.run().status, 0);
+  fs.writeFileSync(
+    path.join(staged.bin, "node"),
+    `#!/usr/bin/env bash
+cat "$PLAYWRIGHT_MCP_CONFIG"
+shift
+printf '%s\\n' "$PLAYWRIGHT_BROWSERS_PATH" "$@"`,
+  );
+  const toolBin = fs.readFileSync(staged.pathFile, "utf8").trim();
+  const agent = spawnSync("playwright-cli", ["open", "a b"], {
+    encoding: "utf8",
+    env: { PATH: `${toolBin}:${staged.base.PATH}` },
+  });
+  assert.equal(agent.status, 0, agent.stderr);
+  const [config, ...call] = agent.stdout.trim().split("\n");
+  assert.deepEqual(JSON.parse(config), { browser: { browserName: "chromium" } });
+  assert.deepEqual(call, [staged.browsers, "cli", "open", "a b"]);
+});
+
 test("missing system libraries are installed", () => {
   const staged = stage("libnss3.so => not found");
   const result = staged.run();

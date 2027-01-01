@@ -13,7 +13,7 @@ pw_version="$(jq -er '.dependencies.playwright' "$playwright_package/package.jso
 tool_dir="$browsers_dir/playwright-v$pw_version"
 launcher="$tool_dir/bin/playwright"
 
-if [[ ! -x "$launcher" ]]; then
+if [[ ! -x "$launcher-cli" ]]; then
   sudo install -d -m 0755 -- "$browsers_dir"
   sudo chown "$(id -u):$(id -g)" -- "$browsers_dir"
   install -d -m 0755 -- "$tool_dir/bin"
@@ -38,7 +38,13 @@ if [[ ! -x "$launcher" ]]; then
 export PLAYWRIGHT_BROWSERS_PATH='$browsers_dir' NODE_PATH='$tool_dir/node_modules'
 exec '$node_bin' '$playwright_cli' "\$@"
 EOF
-  chmod 0755 "$launcher"
+  echo '{ "browser": { "browserName": "chromium" } }' >"$tool_dir/cli.config.json"
+  cat >"$launcher-cli" <<EOF
+#!/usr/bin/env bash
+export PLAYWRIGHT_MCP_CONFIG='$tool_dir/cli.config.json'
+exec '$launcher' cli "\$@"
+EOF
+  chmod 0755 "$launcher" "$launcher-cli"
   chmod -R a+rX -- "$browsers_dir"
 fi
 

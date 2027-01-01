@@ -17,7 +17,7 @@ inputs:
     required: false
     default: "false"
   install-playwright:
-    description: Put the `playwright` command and its headless Chromium on `PATH` on Linux runners before sudo is removed. A failure only warns.
+    description: Put the commands `playwright` and `playwright-cli` and their headless Chromium on `PATH` on Linux runners before sudo is removed. A failure only warns.
     required: false
     default: "false"
   options-json:
