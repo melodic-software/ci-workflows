@@ -39,6 +39,7 @@ const NO_PASSING_REVIEW =
   "No passing review of the queued commit. Start the review by hand, then queue again.";
 const WAITS_FOR_REVIEW_DECISION = "Waits for a person: see the review";
 const WAITS_FOR_APPROVAL = "Waits for approval";
+const REJECTED = "Review outcome: rejected";
 /** @type {Readonly<Record<Exclude<ReportRequest["noReview"], "">, string>>} */
 const NO_REVIEW_REASONS = Object.freeze({
   paused: "workflows are paused",
@@ -139,22 +140,40 @@ const isAllowedUnreviewed = ({ description }) => Boolean(description?.startsWith
 const isOutage = ({ description }) =>
   Boolean(description?.includes(NOT_REVIEWED) || description?.startsWith("Waits for quota"));
 
+/** @param {CommitStatus} status */
+const isReviewResult = (status) => !isLabelHold(status) && !isOutage(status);
+
+/** @param {ReportRequest} params @param {Pull} pull @returns {Promise<boolean>} whether the last review of an earlier commit left the decision to a person */
+async function wasHeldBefore(params, pull) {
+  const { request, repository, headSha } = params;
+  /** @type {{ sha: string }[]} */
+  const commits = await readAll(request, `/repos/${repository}/pulls/${pull.number}/commits`);
+  for (const { sha } of commits.toReversed()) {
+    if (sha === headSha) continue;
+    const reviewed = (await readOwnStatuses(params, sha)).find(isReviewResult);
+    if (reviewed) return reviewed.state === "pending" || reviewed.description === REJECTED;
+  }
+  return false;
+}
+
 /** @param {ReportRequest} params @param {Pull} pull @returns {Promise<Verdict | null>} */
 async function decideOutage(params, pull) {
   const { request, repository, headSha, approvalEnvironment } = params;
   const statuses = await readOwnStatuses(params, headSha);
-  const reviewed = statuses.find((status) => !isLabelHold(status) && !isOutage(status));
+  const reviewed = statuses.find(isReviewResult);
   if (reviewed && isBlockedByReview(reviewed)) return null;
   /** @type {PullComment[]} */
   const comments = await readAll(request, `/repos/${repository}/issues/${pull.number}/comments`);
   const verdict = readAiVerdicts(comments, headSha).findLast(({ outcome }) => outcome === WAITING);
   const reason = describeOutage({ resetsAt: earliestReset([{ resetsAt: verdict?.resets_at }]) });
-  if (!params.needsApproval) return allowUnreviewed(reason, pull);
   if (isHeld(pull)) return HELD_BY_LABEL;
-  const waitsFor = approvalEnvironment ? WAITS_FOR_APPROVAL : "Waits for the security review";
+  const isHeldEarlier = !params.needsApproval && (await wasHeldBefore(params, pull));
+  if (!params.needsApproval && !isHeldEarlier) return allowUnreviewed(reason, pull);
+  const waitsFor = approvalEnvironment ? WAITS_FOR_APPROVAL : "Waits for the AI review";
+  const cause = isHeldEarlier ? "earlier commit was held" : "security-sensitive change";
   return {
     state: "pending",
-    description: `${waitsFor}: security-sensitive change, ${NOT_REVIEWED}, ${reason}`,
+    description: `${waitsFor}: ${cause}, ${NOT_REVIEWED}, ${reason}`,
     ...(approvalEnvironment && { approvalEnvironment }),
   };
 }

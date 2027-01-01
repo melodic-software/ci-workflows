@@ -190,7 +190,7 @@ export function buildOutageLines(
     "",
     `1. ${LOCAL_REVIEW}`,
     waiting.needsApproval
-      ? `2. This change is security-sensitive, so it can merge only after ${sensitive}.${approval ? " If the owner knows that the security review did not run and still tells an agent to merge this pull request, the agent gives that approval for the owner." : ""}`
+      ? `2. This change is security-sensitive, so it can merge only after ${sensitive}.${approval ? " If the owner knows that the security review did not run and still tells an agent to merge this pull request, the agent gives that approval for the owner and says so in a comment." : ""}`
       : "2. Then start the merge yourself. If the status asks you to turn off auto-merge, do that first and re-run its job. " +
         MERGE_ON_REQUEST,
     "3. A pull request that is still open when the reviewers are back is reviewed automatically.",

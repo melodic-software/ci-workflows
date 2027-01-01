@@ -31,23 +31,21 @@ test("PR_REVIEW_STATUS_DISABLED leaves out a pass, never what withdraws one", ()
   }
   const hold = { label: { name: "needs-human" } };
   assert.equal(runs({ PR_REVIEW_STATUS_DISABLED: "true" }, hold), true);
-  assert.equal(
-    runs({ PR_REVIEW_STATUS_DISABLED: "true", WORKFLOWS_DISABLED: "true" }, hold),
-    false,
-  );
+  const paused = { WORKFLOWS_DISABLED: "true" };
+  assert.equal(runs(paused, hold), true, "a new hold withdraws the success of a pause");
 
   const github = (event_name, event) => ({ event_name, event });
-  const paused = (event_name, event, more = {}) =>
+  const pausedRun = (event_name, event, more = {}) =>
     evaluate(jobs["report-review-status"].if, {
       vars: { ...lanes, WORKFLOWS_DISABLED: "true", ...more },
       github: github(event_name, event),
       inputs: { "review-outcome": "" },
     });
   const pullRequest = { workflow_run: { event: "pull_request" } };
-  assert.equal(paused("workflow_run", pullRequest), true);
-  assert.equal(paused("workflow_run", queue), true);
-  assert.equal(paused("workflow_run", queue, { PR_REVIEW_STATUS_DISABLED: "true" }), false);
-  assert.equal(paused("pull_request", hold), false);
+  assert.equal(pausedRun("workflow_run", pullRequest), true);
+  assert.equal(pausedRun("workflow_run", queue), true);
+  assert.equal(pausedRun("workflow_run", queue, { PR_REVIEW_STATUS_DISABLED: "true" }), false);
+  assert.equal(pausedRun("pull_request", hold), true);
 
   const skipped = { "report-review-status": { result: "skipped", outputs: {} } };
   assert.equal(evaluate(jobs["approve-merge"].if, { needs: skipped }), false);
@@ -57,7 +55,11 @@ test("the trigger workflow says when a status is due although no review starts",
   const { value } = readWorkflow("pr-review-resolve-trigger.yml").on.workflow_call.outputs[
     "report-status"
   ];
-  const isDue = (event, vars = {}) => evaluateTemplate(value, { github: { event }, vars });
+  const isDue = (event, vars = {}) =>
+    evaluateTemplate(value, {
+      github: { event_name: event.workflow_run ? "workflow_run" : "pull_request", event },
+      vars,
+    });
   const runOf = (event, login = "maintainer") => ({ workflow_run: { event, actor: { login } } });
   assert.equal(isDue({ label: { name: "needs-human" } }), "true");
   assert.equal(isDue({ label: { name: "documentation" } }), "false");
@@ -66,6 +68,9 @@ test("the trigger workflow says when a status is due although no review starts",
   assert.equal(isDue(runOf("pull_request")), "false");
   assert.equal(isDue(runOf("pull_request"), { WORKFLOWS_DISABLED: "true" }), "true");
   assert.equal(isDue(runOf("pull_request"), { PR_REVIEW_DISABLED: "true" }), "true");
+  const paused = { WORKFLOWS_DISABLED: "true" };
+  assert.equal(isDue({ label: { name: "needs-human" } }, paused), "true");
+  assert.equal(isDue({ label: { name: "documentation" } }, paused), "false");
 });
 
 test("PR_REVIEW_DISABLED starts no AI review, whatever the trigger says", () => {

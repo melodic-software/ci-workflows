@@ -259,7 +259,7 @@ export async function holdForPerson(target, { env, reduced }) {
   if (reduced.pipelineOutcome === PIPELINE_OUTCOME.WAITING) {
     const needsApproval = reduced.waiting?.needsApproval !== false;
     target.core.setOutput("needs-approval", String(needsApproval));
-    if (env.APPROVAL_ENVIRONMENT && needsApproval) {
+    if (env.APPROVAL_ENVIRONMENT) {
       target.core.setOutput("approval-environment", env.APPROVAL_ENVIRONMENT);
     }
     return NO_REVIEW_HOLD;
