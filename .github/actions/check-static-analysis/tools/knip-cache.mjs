@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { KNIP_CONFIG_FILES } from "./knip-package-roots.mjs";
+import { removeUnused } from "./package-store.mjs";
 
 const KEY_FILE = "settings-key";
 const SETTINGS_PATTERN =
@@ -57,4 +58,93 @@ export function openKnipCache({ rootDir, env, snapshot }) {
 export function openRootCache(cacheDir, root) {
   const location = path.join(cacheDir, `root-${encodeURIComponent(root)}`);
   return { args: ["--cache", "--cache-location", location], isNew: !fs.existsSync(location) };
+}
+
+const readNames = (folder) => fs.readdirSync(folder).sort();
+
+const PACKAGES_FOLDER = "node_modules";
+const isInPackages = (file) => file.split("/").includes(PACKAGES_FOLDER);
+
+function describeInstalled(folder, { mtimeMs }) {
+  const manifest = path.join(folder, "package.json");
+  return fs.existsSync(manifest) ? fs.readFileSync(manifest, "utf8") : [readNames(folder), mtimeMs];
+}
+
+const listContent = (folder) =>
+  readNames(folder)
+    .filter((name) => name !== PACKAGES_FOLDER)
+    .map((name) => {
+      const abs = path.join(folder, name);
+      const stat = fs.lstatSync(abs);
+      return [name, stat.isDirectory() ? listContent(abs) : [stat.size, stat.mtimeMs]];
+    });
+
+function describeOutside(link, file) {
+  const stat = fs.statSync(link, { throwIfNoEntry: false });
+  if (stat === undefined) return "absent";
+  if (!stat.isDirectory()) return [stat.size, stat.mtimeMs];
+  return isInPackages(file) ? describeInstalled(link, stat) : listContent(link);
+}
+
+function describeEntry(abs, file, stat) {
+  if (!stat.isSymbolicLink()) return [stat.mode, fs.readFileSync(abs)];
+  const target = fs.readlinkSync(abs);
+  return path.isAbsolute(target) ? [describeOutside(abs, file)] : [target];
+}
+
+function addFolder(hash, top, folder) {
+  for (const name of readNames(path.join(top, folder))) {
+    const file = path.posix.join(folder, name);
+    const abs = path.join(top, file);
+    const stat = fs.lstatSync(abs);
+    if (file === ".git") continue;
+    if (stat.isDirectory()) addFolder(hash, top, file);
+    else addParts(hash, [file, ...describeEntry(abs, file, stat)]);
+  }
+}
+
+function addParts(hash, parts) {
+  for (const part of parts) {
+    const bytes = part instanceof Buffer ? part : Buffer.from(JSON.stringify(part));
+    hash.update(`${String(bytes.length)}:`).update(bytes);
+  }
+}
+
+const GIT_EXCLUDE_FILE = path.join(".git", "info", "exclude");
+
+function hashTree(top) {
+  const hash = createHash("sha256");
+  addParts(hash, [readKey(path.join(top, GIT_EXCLUDE_FILE)) ?? ""]);
+  addFolder(hash, top, "");
+  return hash.digest("hex");
+}
+
+function storeResult(file, result) {
+  const unfinished = `${file}.${String(process.pid)}`;
+  fs.writeFileSync(unfinished, JSON.stringify(result));
+  fs.renameSync(unfinished, file);
+}
+
+export function openKnipResults(env, version) {
+  const parent = env.AUTOMATION_SA_RESULTS_CACHE_DIR;
+  if (!parent) return undefined;
+  const store = path.resolve(parent, "knip-results");
+  fs.mkdirSync(store, { recursive: true });
+  removeUnused(store, Date.now());
+  return (top, folder) => {
+    const tree = hashTree(top);
+    return (root, run) => {
+      const key = [version, process.version, tree, path.relative(top, folder), root];
+      const name = createHash("sha256").update(JSON.stringify(key)).digest("hex");
+      const file = path.join(store, `${name}.json`);
+      if (fs.existsSync(file)) {
+        const now = new Date();
+        fs.utimesSync(file, now, now);
+        return JSON.parse(fs.readFileSync(file, "utf8"));
+      }
+      const result = run();
+      storeResult(file, result);
+      return result;
+    };
+  };
 }

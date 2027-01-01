@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 import { locate, runKnip } from "./check-fixture.mjs";
-import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { createRepoSnapshot, readBaseEntries } from "./tools/git-snapshots.mjs";
 import { openKnipCache, openRootCache } from "./tools/knip-cache.mjs";
 
@@ -129,4 +129,72 @@ test("a relative cache folder is the same folder for every package", (t) => {
     snapshot: createRepoSnapshot(dir, "HEAD"),
   });
   assert.equal(cacheDir, path.join(dir, "cache", "knip"));
+});
+
+const COUNTING_KNIP = `#!${process.execPath}
+const fs = require("node:fs");
+const calls = process.env.KNIP_CALLS;
+const count = fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").length : 0;
+if (String(count) === process.env.STOP_AFTER) process.exit(9);
+fs.appendFileSync(calls, "x");
+console.log(JSON.stringify({ issues: [{ file: "src/lib.mjs", exports: [{ name: "used", line: 1, col: 1 }] }] }));
+process.exit(1);
+`;
+
+function createCountingRunner(t) {
+  const { dir, cache, gitEnv } = createRunner(t, CLEAN);
+  const bin = makeTemporaryDirectory("sa-knip-counting-");
+  writePinnedTool(bin, "knip", COUNTING_KNIP);
+  const calls = path.join(bin, "calls");
+  const env = {
+    ...gitEnv,
+    AUTOMATION_SA_RESULTS_CACHE_DIR: cache,
+    KNIP_CALLS: calls,
+    PATH: `${bin}${path.delimiter}${gitEnv.PATH}`,
+  };
+  const run = (extra = {}) => runKnip({ dir, gitEnv: { ...env, ...extra } }).result;
+  const countNewRuns = () => {
+    const before = fs.readFileSync(calls, "utf8").length;
+    run();
+    return fs.readFileSync(calls, "utf8").length - before;
+  };
+  return { dir, cache, run, countNewRuns };
+}
+
+const LOOSER_KNIP_JSON = JSON.stringify({
+  entry: ["src/index.mjs", "src/lib.mjs"],
+  project: ["src/**/*.mjs"],
+});
+
+test("a run after a stopped one repeats no finished knip run", (t) => {
+  const { dir, cache, run, countNewRuns } = createCountingRunner(t);
+  writeFiles(dir, { "knip.json": LOOSER_KNIP_JSON });
+  assert.throws(() => run({ STOP_AFTER: "2" }), /knip exited unexpectedly with status 9/u);
+  assert.equal(countNewRuns(), 3);
+  assert.equal(countNewRuns(), 0);
+  const stored = fs.readdirSync(path.join(cache, "knip-results"));
+  assert.equal(stored.length, 5);
+  assert.ok(stored.every((name) => /^[0-9a-f]{64}\.json$/u.test(name)));
+});
+
+test("an edit of the code repeats only the knip runs that see it", (t) => {
+  const { dir, run, countNewRuns } = createCountingRunner(t);
+  writeFiles(dir, { "knip.json": LOOSER_KNIP_JSON });
+  run();
+  writeFiles(dir, { "src/one.mjs": "console.log(5);\n" });
+  assert.equal(countNewRuns(), 3);
+  writeFiles(dir, { "node_modules/dep/package.json": '{ "version": "1.0.0" }' });
+  assert.equal(countNewRuns(), 5);
+  writeFiles(dir, { "node_modules/dep/package.json": '{ "version": "2.0.0" }' });
+  assert.equal(countNewRuns(), 5);
+});
+
+test("a knip run is repeated after an edit deep inside an ignored folder", (t) => {
+  const { dir, run, countNewRuns } = createCountingRunner(t);
+  writeFiles(dir, { ".gitignore": "/generated/\n", "knip.json": LOOSER_KNIP_JSON });
+  writeFiles(dir, { "generated/deep/tsconfig.json": "{}" });
+  run();
+  assert.equal(countNewRuns(), 0);
+  writeFiles(dir, { "generated/deep/tsconfig.json": '{ "compilerOptions": {} }' });
+  assert.equal(countNewRuns(), 3);
 });

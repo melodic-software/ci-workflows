@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 import { parseTyConciseFindings } from "#automation-core/checks";
@@ -16,6 +15,7 @@ import {
   readRegularFile,
 } from "./ruff.mjs";
 import { requireInStandardsIfSet } from "./standards-config.mjs";
+import { withTemporaryFolder } from "./temporary-folders.mjs";
 
 const PINNED_TY_VERSION = "1.5.0";
 export const TY = { binary: "ty", version: PINNED_TY_VERSION };
@@ -140,9 +140,8 @@ function runTy(cwd, files, packages, { standardsDir, env, changedMinor }) {
 }
 
 export function checkTy(ctx) {
-  const installRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ty-"));
-  const packageFolder = createPackageFolders(installRoot, ctx.env);
-  try {
+  return withTemporaryFolder("ty", (installRoot) => {
+    const packageFolder = createPackageFolders(installRoot, ctx.env);
     return runConfiguredFileScopedRatchet(
       { ...ctx, snapshot: withFilesBesideChangedPins(ctx.snapshot) },
       {
@@ -170,7 +169,5 @@ export function checkTy(ctx) {
         },
       },
     );
-  } finally {
-    fs.rmSync(installRoot, { recursive: true, force: true });
-  }
+  });
 }

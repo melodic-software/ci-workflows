@@ -5,7 +5,7 @@ import { evaluateStaticAnalysisRatchet } from "#automation-core/checks";
 
 import { warn } from "./baseline.mjs";
 import { BASE_FILE_UNREADABLE, readBaseEntry, repoPrefix } from "./git-snapshots.mjs";
-import { withWorkingCopy } from "./working-copy.mjs";
+import { namePathsOf, withWorkingCopy } from "./working-copy.mjs";
 
 const MAX_LINKS_IN_PATH = 40;
 
@@ -115,12 +115,12 @@ const removalsFirst = (one, other) => Number(other.content === null) - Number(on
 
 export function withFilesReplaced(rootDir, entries, run) {
   const files = entries.map(({ file }) => file);
-  return withWorkingCopy(rootDir, files, (copyDir) => {
+  return withWorkingCopy(rootDir, files, (copyDir, copyTop) => {
     for (const entry of entries.toSorted(removalsFirst)) {
       assertNoLinkedFolder(copyDir, entry.file);
       replaceFile(path.join(copyDir, entry.file), entry);
     }
-    return run(copyDir);
+    return run(copyDir, copyTop);
   });
 }
 
@@ -177,23 +177,26 @@ function attempt(run) {
   }
 }
 
+const judgeInCopy = (rootDir, entries, judge) =>
+  withFilesReplaced(rootDir, entries, (copyDir, copyTop) =>
+    attempt(() => namePathsOf(rootDir, copyDir, () => judge({ rootDir: copyDir, copyTop }))),
+  );
+
 function judgeUnchangedBase({ rootDir, snapshot, base, changed, baseCtx, judge }) {
   const entries = new Map(
     [...changed, ...base.changedFiles.map(base.read)]
       .filter(({ isSubmodule }) => !isSubmodule)
       .map((entry) => [entry.file, entry]),
   );
-  return withFilesReplaced(rootDir, [...entries.values()], (copyDir) =>
-    attempt(() =>
-      judge({
-        ...baseCtx,
-        rootDir: copyDir,
-        isUnchangedBase: true,
-        mode: "enforcing",
-        maxFindings: undefined,
-        snapshot: { ...baseCtx.snapshot, repoFiles: snapshot.listBaseTreeFiles(() => true) },
-      }),
-    ),
+  return judgeInCopy(rootDir, [...entries.values()], (copy) =>
+    judge({
+      ...baseCtx,
+      ...copy,
+      isUnchangedBase: true,
+      mode: "enforcing",
+      maxFindings: undefined,
+      snapshot: { ...baseCtx.snapshot, repoFiles: snapshot.listBaseTreeFiles(() => true) },
+    }),
   );
 }
 
@@ -240,8 +243,8 @@ function judgeChangedConfig(ctx, tool, judge, { base, changed }) {
   };
   const judgeBase = () => judgeUnchangedBase({ rootDir, snapshot, base, changed, baseCtx, judge });
   const files = changed.map(({ name }) => name).join(", ");
-  const { result: withBase, error } = withFilesReplaced(rootDir, changed, (copyDir) =>
-    attempt(() => judge({ ...baseCtx, rootDir: copyDir })),
+  const { result: withBase, error } = judgeInCopy(rootDir, changed, (copy) =>
+    judge({ ...baseCtx, ...copy }),
   );
   if (error) {
     if (!judgeBase().error) {

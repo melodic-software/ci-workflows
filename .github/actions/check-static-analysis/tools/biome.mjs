@@ -15,8 +15,10 @@ import { collectChangedMatching, runConfiguredFileScopedRatchet } from "./file-s
 import { listIgnoredTrackedFiles } from "./git-snapshots.mjs";
 import { parseJsonConfig } from "./json-config.mjs";
 import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./npm-provisioner.mjs";
-import { installTouchedPackageDependencies, removeDependencyLinks } from "./package-deps.mjs";
+import { installTouchedPackageDependencies, linkPackageFolders } from "./package-deps.mjs";
 import { requireStandardsFile } from "./standards-config.mjs";
+import { withTemporaryFolder } from "./temporary-folders.mjs";
+import { withWorkingCopy } from "./working-copy.mjs";
 
 const PINNED_BIOME_VERSION = "2.6.12";
 export const BIOME = {
@@ -44,21 +46,14 @@ function biomeErrorDetail(stderr) {
 
 const RELATIVE_GIT_DIR = ["rev-parse", "--path-format=relative", "--git-dir"];
 
-function relativeGitDir(cwd) {
-  return execFileSync("git", RELATIVE_GIT_DIR, { cwd, encoding: "utf8" }).trimEnd();
-}
-
 const readsIgnoreFiles = (cwd) => fs.existsSync(path.join(cwd, ".gitignore"));
 
 export function withLayeredConfig(cwd, { layersScript }, run) {
-  const configDir = fs.mkdtempSync(path.join(cwd, relativeGitDir(cwd), "sa-biome-cfg-"));
-  try {
-    const config = path.relative(cwd, path.join(configDir, "biome.json"));
+  return withTemporaryFolder("biome", (configDir) => {
+    const config = path.relative(fs.realpathSync(cwd), path.join(configDir, "biome.json"));
     execFileSync(process.execPath, [layersScript, config, "with-complexity"], { cwd });
     return run(config);
-  } finally {
-    fs.rmSync(configDir, { recursive: true, force: true });
-  }
+  });
 }
 
 function describeFormatFix(file) {
@@ -128,11 +123,11 @@ export function checkBiome(ctx) {
           env,
         )
       : { links: [] };
-  try {
-    return scanBiome(ctx);
-  } finally {
-    removeDependencyLinks(links);
-  }
+  if (links.length === 0) return scanBiome(ctx);
+  return withWorkingCopy(rootDir, [], (copyDir) => {
+    linkPackageFolders(copyDir, links);
+    return scanBiome({ ...ctx, rootDir: copyDir });
+  });
 }
 
 const BIOME_JSON = String.raw`\.?biome[^/]*\.jsonc?`;

@@ -1,16 +1,15 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 import { repoPrefix } from "./git-files.mjs";
+import { makeTemporaryFolder, withTemporaryFolder } from "./temporary-folders.mjs";
 import { withWorkingCopy } from "./working-copy.mjs";
 
 const MAX_BASE_FILE_BYTES = 8 * 1024 * 1024;
-const BASE_COPY_PREFIX = "sa-base-";
 
 export function stageBaseSnapshots(rootDir, resolvedBaseRef, files) {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), BASE_COPY_PREFIX));
+  const tmpDir = makeTemporaryFolder("base");
   const staged = [];
   for (const rel of files) {
     const res = spawnSync("git", ["show", `${resolvedBaseRef}:${rel}`], {
@@ -27,8 +26,7 @@ export function stageBaseSnapshots(rootDir, resolvedBaseRef, files) {
   return { tmpDir, staged };
 }
 
-export function withBaseTree(rootDir, baseRef, scan) {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), BASE_COPY_PREFIX));
+function checkOutTree(rootDir, baseRef, tmpDir) {
   const treeDir = path.join(tmpDir, "tree");
   const env = {
     ...process.env,
@@ -44,17 +42,20 @@ export function withBaseTree(rootDir, baseRef, scan) {
     }
     return res.stdout;
   };
-  try {
-    const rootPrefix = git("rev-parse", "--show-prefix").replace(/\n$/u, "");
-    git("read-tree", baseRef);
-    const topFolder = git("rev-parse", "--show-toplevel").replace(/\n$/u, "");
-    git("-C", topFolder, "checkout-index", "--all", `--prefix=${treeDir}/`);
-    const baseDir = path.join(treeDir, rootPrefix);
-    fs.mkdirSync(baseDir, { recursive: true });
-    return scan(baseDir);
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
+  const rootPrefix = git("rev-parse", "--show-prefix").replace(/\n$/u, "");
+  git("read-tree", baseRef);
+  const topFolder = git("rev-parse", "--show-toplevel").replace(/\n$/u, "");
+  git("-C", topFolder, "checkout-index", "--all", `--prefix=${treeDir}/`);
+  const baseDir = path.join(treeDir, rootPrefix);
+  fs.mkdirSync(baseDir, { recursive: true });
+  return { baseDir, treeDir };
+}
+
+export function withBaseTree(rootDir, baseRef, scan) {
+  return withTemporaryFolder("base", (tmpDir) => {
+    const { baseDir, treeDir } = checkOutTree(rootDir, baseRef, tmpDir);
+    return scan(baseDir, treeDir);
+  });
 }
 
 function isInside(realRoot, folder) {
