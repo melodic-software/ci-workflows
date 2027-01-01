@@ -1,4 +1,4 @@
-name: Stage Named Issues
+name: Collect Named Issues
 description: >-
   Write the issues and pull requests that the task of an ad-hoc run names into
   the context folder of the run, before the folder is handed to the agent.

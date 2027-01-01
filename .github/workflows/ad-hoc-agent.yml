@@ -214,7 +214,7 @@ jobs:
       - name: Stage the issues and pull requests that the task names
         id: named-issues
         if: ${{ steps.prepare.outputs.should-run == 'true' }}
-        uses: $/.github/actions/stage-named-issues
+        uses: $/.github/actions/collect-named-issues
         with:
           context-dir: ${{ steps.prepare.outputs.context-dir }}
           closes-issue: ${{ steps.prepare.outputs.closes-issue }}
