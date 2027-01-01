@@ -5,6 +5,7 @@ on:
     - cron: "23 6 * * *"
     - cron: "41 7 1 * *"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, unlabeled]
     paths:
       - "evals/pr-review/**"
       - "packages/automation-core/src/**"
@@ -25,13 +26,13 @@ on:
         default: ""
         required: false
       live-lanes:
-        description: Review lanes to run on the real model against the labeled pull requests.
+        description: Review lanes to run on the real model; `all` leaves out spec-verify.
         type: choice
-        options: [none, all, code-review, security-review, merge-risk-classifier]
+        options: [none, all, code-review, security-review, merge-risk-classifier, spec-verify]
         default: none
         required: true
       reps:
-        description: Repeats per case for the live lanes; empty uses the baseline's number, or 3.
+        description: Repeats per case for the live lanes; empty uses the baseline's number, or 3 (spec-verify 1).
         type: string
         default: ""
         required: false
@@ -45,13 +46,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  group: ${{ (github.event.pull_request.head.repo.full_name == github.repository && contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null))) && format('ci-contract-{0}-{1}', github.event.pull_request.number, github.run_id) || format('{0}-{1}', github.workflow, github.event.pull_request.number || github.run_id) }}
+  cancel-in-progress: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null))) }}
 
 jobs:
   run-pr-review-evals:
     name: Run PR Review Evals
-    if: (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch')
+    if: ${{ (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') && github.event.action != 'unlabeled' }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 15
     cache-mode: none
@@ -88,12 +89,14 @@ jobs:
 
   select-live-review-evals:
     name: Select Live Review Evals
-    if: ${{ (github.event_name != 'pull_request' || github.event.sender.type == 'User') && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ (github.event_name != 'pull_request' || github.event.sender.type == 'User') && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') && (github.event.action != 'unlabeled' || github.event.label.name == 'needs-human') }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
+      actions: read
       contents: read
+      pull-requests: read
     outputs:
       lanes: ${{ steps.plan.outputs.lanes }}
     steps:
@@ -113,7 +116,10 @@ jobs:
         env:
           EVALS_DISABLED: ${{ vars.CLAUDE_EVALS_DISABLED }}
           EVENT_SCHEDULE: ${{ github.event.schedule }}
+          GH_TOKEN: ${{ github.token }}
           HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PULL_NUMBER: ${{ github.event.pull_request.number }}
           LIVE_LANES: ${{ inputs['live-lanes'] }}
           LIVE_REPS: ${{ inputs.reps }}
           LIVE_CASES: ${{ inputs.cases }}
@@ -127,6 +133,9 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.select-live-review-evals.outputs.lanes) }}
+    concurrency:
+      group: ${{ github.workflow }}-${{ matrix.lane }}-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: true
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 100
     cache-mode: none
@@ -150,6 +159,12 @@ jobs:
       - name: Check out standards
         id: standards
         uses: $/.github/actions/download-standards
+      - name: Set up Go for the pull requests that need it
+        if: ${{ matrix.lane == 'spec-verify' }}
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
       - name: Run the lane against the labeled pull requests
         timeout-minutes: 85
         env:

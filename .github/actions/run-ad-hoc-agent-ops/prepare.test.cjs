@@ -708,9 +708,7 @@ test("a base that answers 404 falls back to the default branch once", async (t) 
     const run = await prepareStackedRun(t, {
       pulls,
       response: (url) =>
-        new Response("diff", {
-          status: url === compareUrl("gone") ? 404 : defaultStatus,
-        }),
+        new Response("diff", { status: url === compareUrl("gone") ? 404 : defaultStatus }),
     });
     assert.deepEqual(comparedUrls(run), [compareUrl("gone"), compareUrl("main")]);
     assert.match(

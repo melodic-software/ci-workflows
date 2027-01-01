@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { ACTIONS_DIR, REPO_ROOT, walkFiles } = require("./github-module-graph.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(REPO_ROOT, ".github", "workflows");
@@ -45,11 +46,6 @@ const LLM_SECRET_REF_RE = new RegExp(
 
 const LLM_CAPABLE_WORKFLOWS = new Set([
   "_execute-agent.yml",
-  "_automation-command-label.yml",
-  "_automation-gardening-schedule.yml",
-  "_automation-issue-triage.yml",
-  "_automation-pull-request-unblock.yml",
-  "_automation-work-implement.yml",
   "_partitioned-agent-stage.yml",
   "_resolve-pr-context.yml",
   "ad-hoc-agent.yml",
@@ -61,8 +57,6 @@ const LLM_CAPABLE_WORKFLOWS = new Set([
   "on-pull-request-review.yml",
   "research.yml",
   "review-pull-request.yml",
-  "run-automations.yml",
-  "run-mutation-tests.yml",
   "scan-architecture.yml",
   "simplify-code.yml",
   "tidy-code.yml",
@@ -92,10 +86,6 @@ function listActionFiles() {
 
 function readYaml(file) {
   return parseWorkflow(fs.readFileSync(file, "utf8"));
-}
-
-function flattenSteps(steps) {
-  return (steps ?? []).flatMap((step) => step?.parallel ?? [step]);
 }
 
 function isBoundedRetentionInteger(value) {

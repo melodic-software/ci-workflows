@@ -86,6 +86,7 @@ export interface ExecutionContext {
   validatedStructuredOutput?: unknown;
   schemaValidationError?: string | undefined;
   webAccessProblem?: string | undefined;
+  subagentLimitProblem?: string | undefined;
   patchPath?: string | undefined;
   policyViolations: string[];
   classifiedFailure?: ClassifiedExecutionFailure | undefined;

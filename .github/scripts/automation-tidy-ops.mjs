@@ -1,5 +1,6 @@
 import process from "node:process";
 
+import { renderPrBriefing } from "#automation-core/presentation";
 import { compareCodeUnits } from "#automation-core/types";
 
 import {
@@ -174,11 +175,16 @@ export async function prepareTidyContext({
   core.setOutput("artifact-name", artifactName);
 }
 
-const TIDY_LANE = {
+export const TIDY_LANE = {
   publication: "chore/tidy-code PR creation",
   branch: "chore/tidy-code",
   title: "chore(tidy): clean up dead code and duplication",
-  emptyBody: "No related issue: periodic Loop 3 code tidying.",
+  emptyBody: renderPrBriefing({
+    noIssueReason: "periodic Loop 3 code tidying.",
+    summaryLines: ["Removes dead code and duplication. The run wrote no description."],
+    fixLines: ["See the diff of this pull request."],
+    verificationLines: [],
+  }),
   marker: TIDY_STICKY_MARKER,
 };
 

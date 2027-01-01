@@ -7,6 +7,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const root = path.join(__dirname, "..", "..");
@@ -214,7 +215,8 @@ test("govulncheck is authenticated, bounded, structured, and separate", () => {
 
 test("golangci-lint checks the Linux and the Windows files in the Linux job", () => {
   const { jobs } = parsedWorkflow;
-  const lintSteps = (job) => jobs[job].steps.filter((step) => step.with?.mode === "golangci-lint");
+  const lintSteps = (job) =>
+    flattenSteps(jobs[job].steps).filter((step) => step.with?.mode === "golangci-lint");
   const [native, windows] = lintSteps("check-linux");
   assert.deepEqual(windows.with, { ...native.with, goos: "windows" });
   assert.deepEqual(lintSteps("check-windows"), []);
@@ -245,7 +247,7 @@ function pinInputsIn(file, source) {
   if (!/^\.github\/(?:actions|workflows)\/.+\.ya?ml$/u.test(file)) return [];
   const { jobs = {}, runs = {} } = parseWorkflow(source);
   return [...Object.values(jobs), runs]
-    .flatMap(({ steps = [] }) => steps)
+    .flatMap(({ steps }) => flattenSteps(steps))
     .filter(({ uses = "" }) => /\/(?:install-golangci-lint|run-govulncheck)(?:@|$)/u.test(uses))
     .flatMap((step) =>
       ["version", "sha256", "sha256-arm64", "module-sum"]

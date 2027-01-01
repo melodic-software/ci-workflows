@@ -1,5 +1,5 @@
 import { DEFAULT_MAX_FAILURE_ATTEMPTS } from "#automation-core/capabilities/work-admission";
-import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
+import { RUN_IMPLEMENT_LABEL, STATUS_FIELD_PLACEHOLDER } from "#automation-core/work-tracking";
 
 import { TODO_STATUS } from "../../scripts/issue-status.mjs";
 
@@ -11,14 +11,16 @@ export const INFRA_FIRST_COOLDOWN_MS = 30 * 60 * 1000;
 export const INFRA_ESCALATED_COOLDOWN_MS = 2 * 60 * 60 * 1000;
 export const INFRA_ESCALATION_ATTEMPT_THRESHOLD = 2;
 
-const MANUAL_START_STEPS =
-  "run the workflow `On Automation Event` by hand with `work-implement` and the number of this issue.";
-const MANUAL_START_LINE = `After repeated failures, the label \`${RUN_IMPLEMENT_LABEL}\` does not start this issue again. To try once more, ${MANUAL_START_STEPS}`;
+const ADD_AGAIN = `add the label \`${RUN_IMPLEMENT_LABEL}\` again.`;
+const REMOVE_AND_ADD = `remove the label \`${RUN_IMPLEMENT_LABEL}\` and add it again.`;
+
+export const HARNESS_PROBLEM_STATUS = "harness-problem";
 
 const ALLOWED_WORK_STATUSES = new Set([
   "ready",
   "already-fixed",
   "needs-human",
+  HARNESS_PROBLEM_STATUS,
   "blocked",
   "skipped",
 ]);
@@ -28,7 +30,10 @@ export function normalizeWorkStatus(raw) {
   return ALLOWED_WORK_STATUSES.has(value) ? value : "needs-human";
 }
 
-export { normalizeFailureClass, parseFailureMarkers } from "../../scripts/work-failure-markers.mjs";
+export {
+  normalizeFailureClass,
+  parseFailureMarkers,
+} from "../../scripts/work-failure-markers.mjs";
 
 export function formatFailureMarker({ failureClass, attempt, nextAfter }) {
   const parts = ["automation-work-failure"];
@@ -74,12 +79,14 @@ export function buildIssueOutcomeComment({
   verificationCommands,
   runUrl,
   stop,
+  problemLines = [],
 }) {
   const safeStatus = sanitizeCommentText(status) || "needs-human";
   const heading =
-    safeStatus === "already-fixed"
-      ? "### Automation Work: Already Fixed"
-      : `### Automation Work: Escalated (${safeStatus})`;
+    {
+      "already-fixed": "### Automation Work: Already Fixed",
+      [HARNESS_PROBLEM_STATUS]: "### Automation Work: Stopped by a Harness Problem",
+    }[safeStatus] ?? `### Automation Work: Escalated (${safeStatus})`;
   const actionLines =
     safeStatus === "already-fixed"
       ? ["Closing this issue as completed because the fix is already present."]
@@ -96,6 +103,7 @@ export function buildIssueOutcomeComment({
   ];
   if (runUrl) lines.push(`- **Run:** ${runUrl}`);
   for (const line of actionLines) lines.push("", line);
+  lines.push(...problemLines);
 
   const safeSummary = sanitizeCommentText(summary);
   if (safeSummary) lines.push("", "#### Summary", "", safeSummary);
@@ -117,6 +125,25 @@ export function buildIssueOutcomeComment({
       lines.push(`- \`${cmd.replaceAll("`", "'")}\``);
     }
   }
+  return `${lines.join("\n")}\n`;
+}
+
+const formatStoppedOrderMarker = (code) => `<!-- automation-work-stopped reason=${code} -->`;
+
+export const isOrderReportedStopped = (botComments, code) =>
+  botComments.some((body) => body.includes(formatStoppedOrderMarker(code)));
+
+export function buildStoppedOrderComment({ code, why, nextStep, statusField, runUrl }) {
+  const fieldName = statusField.replaceAll(/[`\r\n]/gu, " ");
+  const lines = [
+    formatStoppedOrderMarker(code),
+    `### Automation Work: Not Started (${code})`,
+    "",
+    `- **Reason:** ${why}`,
+    `- **Next Step:** ${nextStep.replaceAll(STATUS_FIELD_PLACEHOLDER, fieldName)}`,
+  ];
+  if (runUrl) lines.push(`- **Run:** ${runUrl}`);
+  lines.push("", `To order the build of this issue again, ${REMOVE_AND_ADD}`);
   return `${lines.join("\n")}\n`;
 }
 
@@ -219,13 +246,18 @@ export function buildFailureComment({
   if (isBuildLabelLeft(stop)) {
     lines.push("", `Could not remove the label \`${RUN_IMPLEMENT_LABEL}\`.`);
   }
-  if (needsPerson) lines.push("", MANUAL_START_LINE);
+  if (needsPerson) lines.push("", describeRetry(stop));
   return `${lines.join("\n")}\n`;
+}
+
+function describeRetry(stop) {
+  const step = isBuildLabelLeft(stop) ? REMOVE_AND_ADD : ADD_AGAIN;
+  return `After repeated failures, this issue waits for a person. To try once more, ${step}`;
 }
 
 function describeBuildLabel(stop) {
   if (isBuildLabelLeft(stop)) {
-    return `Could not remove the label \`${RUN_IMPLEMENT_LABEL}\`. This issue is not built again by itself. To start it, ${MANUAL_START_STEPS}`;
+    return `Could not remove the label \`${RUN_IMPLEMENT_LABEL}\`. This issue is not built again by itself. To start it, ${REMOVE_AND_ADD}`;
   }
   if (!stop?.buildLabel) return "";
   return `This issue is not built again until somebody adds the label \`${RUN_IMPLEMENT_LABEL}\`.`;

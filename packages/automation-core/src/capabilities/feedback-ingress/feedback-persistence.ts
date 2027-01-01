@@ -87,7 +87,6 @@ async function rollbackAttachments(
   { attachmentStore: store, record, mayBeRepeated, onEvent }: PersistSubmissionContext,
   stored: readonly StoredFeedbackAttachment[],
 ): Promise<void> {
-  // Invariant: an entry keeps its pictures, and an earlier try with this id may have stored the entry.
   if (!store || stored.length === 0 || mayBeRepeated) return;
   if (typeof store.delete !== "function") {
     emitAuditSafe(onEvent, {
@@ -114,11 +113,15 @@ async function rollbackAttachments(
   }
 }
 
-async function persistDraftAttachments(ctx: PersistSubmissionContext): Promise<{
+interface StoredAttachmentsResult {
   readonly ok: boolean;
   readonly stored: readonly StoredFeedbackAttachment[];
   readonly error: string;
-}> {
+}
+
+async function persistDraftAttachments(
+  ctx: PersistSubmissionContext,
+): Promise<StoredAttachmentsResult> {
   const { attachmentStore: store, record, attachments } = ctx;
   if (attachments.length === 0) return { ok: true, stored: [], error: "" };
   if (!store) {

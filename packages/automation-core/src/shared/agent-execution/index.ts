@@ -61,6 +61,7 @@ export {
   type JudgeLegResult,
   judgeLeg,
   linesToMessages,
+  refusalResetsAt,
   resolveAdapterHandoff,
 } from "./handoff-contract.ts";
 export { claudeCodeDriver } from "./harnesses/claude-code/driver.ts";

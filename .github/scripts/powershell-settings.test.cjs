@@ -8,21 +8,23 @@ const test = require("node:test");
 
 const { actionDirectory, settingsName } = require("./powershell-analysis-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 test("the action downloads standards before every analysis, and runs the custom rules only once", () => {
   const { inputs, runs } = parseWorkflow(
     fs.readFileSync(path.join(actionDirectory, "action.yml"), "utf8"),
   );
-  const download = runs.steps.find(({ id }) => id === "standards");
-  const analyses = runs.steps.filter(({ run }) => run?.includes("Run-Pssa.ps1"));
+  const steps = flattenSteps(runs.steps);
+  const download = steps.find(({ id }) => id === "standards");
+  const analyses = steps.filter(({ run }) => run?.includes("Run-Pssa.ps1"));
   assert.equal(inputs.settings.default, settingsName);
   assert.equal(download.if, undefined);
   assert.equal(download.uses, "$/.github/actions/download-standards");
   assert.equal(download.with.ref, `\${{ inputs.standards-ref }}`);
   assert.equal(analyses.length, 2);
   for (const analyze of analyses) {
-    assert.ok(runs.steps.indexOf(download) < runs.steps.indexOf(analyze));
+    assert.ok(steps.indexOf(download) < steps.indexOf(analyze));
     assert.equal(analyze.env.STANDARDS, `\${{ steps.standards.outputs.path }}`);
   }
   const [onBase, { env }] = analyses;

@@ -13,6 +13,7 @@ const { makeTemporaryDirectory } = require("#scripts/temporary-directories.cjs")
 
 const {
   assertRefused,
+  failingGit,
   findCommand,
   makeCheckout,
   makePrograms,
@@ -132,6 +133,12 @@ test("the locked packages are installed without running a script", withBwrap, as
   const environment = run.read("node_modules/environment");
   assert.match(environment, /^HOME=.*\/temp\/locked-packages\./mu);
   assert.doesNotMatch(environment, /planted-token|RUNNER_TEMP/u);
+});
+
+test("a git that cannot list the lock files stops the install", async () => {
+  const run = await install(makeCheckout(good), makePrograms(failingGit).PATH);
+  assertNothingInstalled(run, /git could not list the tracked package-lock\.json files/u);
+  assert.match(run.output, /planted failure/u);
 });
 
 test("a lock file that does not match package.json stops the install", withBwrap, async () => {

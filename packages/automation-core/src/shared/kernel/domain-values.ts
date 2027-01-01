@@ -19,7 +19,6 @@ export const WORK_TYPES = Object.freeze([
   "exploration",
   "research",
   "architecture",
-  "mutation-testing",
   "simplification",
   "tidying",
   "telemetry",
@@ -244,15 +243,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] = 
   Object.freeze({
     name: "DEPENDABOT_REVIEW_ENABLED",
     scope: "repository",
-    polarity: "enabled",
-    failClosed: true,
-    unsetState: "disabled",
-    activationValue: "true",
-  }),
-  Object.freeze({
-    name: "QUEUE_REUSE_ENABLED",
-    scope: "organization",
-    overrideScopes: Object.freeze(["repository"] as const),
     polarity: "enabled",
     failClosed: true,
     unsetState: "disabled",

@@ -159,10 +159,8 @@
         "prePrCommand": {
           "type": "string",
           "pattern": "\\S",
-          "description": "Local pre-PR parity check command so local sessions and the credential-free unblock verification job run the same deterministic validation before pushing. Runs on a bare checkout with an allowlisted environment within the pre-push gate timeout (default 180s), so it should only depend on repo-tracked tools/scripts or self-contained checks."
+          "description": "Local pre-PR check command. No workflow runs it."
         },
-        "mutation": { "$ref": "./mutation-testing.schema.json" },
-        "mutationTesting": { "$ref": "./mutation-testing.schema.json" },
         "ratchets": {
           "$ref": "./ratchet-overrides.schema.json",
           "description": "Overrides for `components/policy-ratchets/policy.json` in `melodic-software/standards`; list only values that differ. In mode `auto` a finding blocks only when it is worse than on the base branch, in `enforcing` also when it is not, and in `advisory` never."
@@ -206,6 +204,24 @@
           "type": "array",
           "uniqueItems": true,
           "items": { "$ref": "#/$defs/harnessId" }
+        },
+        "harnessSettings": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "claude-code": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "maxSubagents": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 256,
+                  "description": "Lets agents start subagents and workflows, and sets how many one run may start; the agents of a workflow count too. A run that asks for more is stopped. Without it, runs load no workflow tool and nothing limits the subagents of the stages that name the Agent tool."
+                }
+              }
+            }
+          }
         },
         "mcpServers": {
           "type": "array",
@@ -255,8 +271,6 @@
       "properties": {
         "specVerify": { "$ref": "#/$defs/specVerifyStage" },
         "spec-verify": { "$ref": "#/$defs/specVerifyStage" },
-        "mutationTesting": { "$ref": "#/$defs/mutationTestingStage" },
-        "mutation-testing": { "$ref": "#/$defs/mutationTestingStage" },
         "scanArchitecture": { "$ref": "#/$defs/scanArchitectureStage" },
         "architecture-scanning": { "$ref": "#/$defs/scanArchitectureStage" },
         "mergeRisk": { "$ref": "#/$defs/stagePolicy" },
@@ -432,7 +446,6 @@
         "exploration",
         "research",
         "architecture",
-        "mutation-testing",
         "simplification",
         "tidying",
         "telemetry",
@@ -536,8 +549,6 @@
         "merge-risk-classifier",
         "mergeRisk",
         "mergeRiskClassifier",
-        "mutation-testing",
-        "mutationTesting",
         "pull-request-merging",
         "pull-request-review",
         "pull-request-unblocking",
@@ -576,7 +587,7 @@
     },
     "specVerifyMode": {
       "enum": ["off", "advisory", "enforcing"],
-      "description": "`enforcing` fails or holds the verdict on a spec-verify fail or hold; `advisory` (the default) reports it in the verdict comment without failing the verdict; `off` disables the stage."
+      "description": "`enforcing` (the default) fails or holds the verdict on a spec-verify fail or hold; `advisory` reports it in the verdict comment without failing the verdict; `off` disables the stage."
     },
     "specVerifyStage": {
       "type": "object",
@@ -653,53 +664,6 @@
       "type": "object",
       "$ref": "#/$defs/stageExecutionConfigBase",
       "unevaluatedProperties": false
-    },
-    "mutationTestingStage": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": { "type": "boolean" },
-        "harness": { "$ref": "#/$defs/harnessId" },
-        "provider": { "$ref": "#/$defs/kebabCase" },
-        "profile": { "$ref": "#/$defs/stageProfile" },
-        "command": {
-          "type": "array",
-          "minItems": 1,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "model": {
-          "type": "string",
-          "pattern": "\\S",
-          "description": "Explicit model ID replacing the stage's model level."
-        },
-        "effort": { "$ref": "#/$defs/effort" },
-        "escalationEffort": { "$ref": "#/$defs/escalationEffort" },
-        "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
-        "timeoutMinutes": { "type": "integer", "minimum": 1, "maximum": 75 },
-        "prompt": { "type": "string", "pattern": "\\S" },
-        "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
-        "escalateOn": { "$ref": "#/$defs/escalateOn" },
-        "skipPaths": { "$ref": "#/$defs/skipPaths" },
-        "setupCommand": { "type": "string", "pattern": "\\S" },
-        "coveringTestCommand": { "type": "string", "pattern": "\\S" },
-        "mutateGlobs": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "excludePaths": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "partitionRules": {
-          "type": "array",
-          "items": { "$ref": "./mutation-testing.schema.json#/$defs/mutationPartitionRule" }
-        },
-        "maxMutants": { "type": "integer", "minimum": 1, "maximum": 500 },
-        "maxMutantsPerPartition": { "type": "integer", "minimum": 1, "maximum": 100 },
-        "timeoutMs": { "type": "integer", "minimum": 1000, "maximum": 1800000 }
-      }
     },
     "scanArchitectureStage": {
       "type": "object",

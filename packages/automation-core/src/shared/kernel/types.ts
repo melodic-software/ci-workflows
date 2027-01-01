@@ -98,6 +98,7 @@ export interface AgentInvocation {
   readonly model: string;
   readonly effort?: EffortLevel | undefined;
   readonly maxTurns: number;
+  readonly maxSubagents?: number | undefined;
   readonly tools?: readonly string[] | undefined;
   readonly allowedTools: readonly string[];
   readonly disallowedTools?: readonly string[] | undefined;

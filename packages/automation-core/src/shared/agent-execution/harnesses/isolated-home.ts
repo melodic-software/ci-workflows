@@ -12,7 +12,8 @@ import {
   SAFE_EXTRA_ENV_KEY_PATTERN,
   STRICT_ISOLATION_STRIPPED_BASE_ENV_KEYS,
 } from "../constants.ts";
-import { writeIsolatedOutputFile } from "../security.ts";
+import { assertSafeSyncOutPath, writeIsolatedOutputFile } from "../security.ts";
+import { removeFolder } from "./remove-folder.ts";
 
 export interface IsolatedHomeLayout {
   readonly rootDir: string;
@@ -60,6 +61,34 @@ export function assertSafeExtraEnv(extraEnv: Readonly<Record<string, string>> | 
   }
 }
 
+function removeOwnFiles(rootDir: string, ownFiles: readonly string[]): number {
+  let left = 0;
+  for (const file of ownFiles) {
+    try {
+      fs.rmSync(assertSafeSyncOutPath(rootDir, file), { force: true });
+    } catch {
+      left += 1;
+    }
+  }
+  return left;
+}
+
+function removeHomeOrWarn(rootDir: string, ownFiles: readonly string[]): void {
+  try {
+    removeFolder(rootDir);
+  } catch (error) {
+    const left = removeOwnFiles(rootDir, ownFiles);
+    const secrets =
+      left === 0
+        ? ""
+        : ` ${left} files with settings of the run stay too and can hold credentials: replace those if others use the machine.`;
+    const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
+    process.stderr.write(
+      `::warning title=Agent folder::${rootDir} was not deleted (${code}). The result of the run is kept, and so are files that the agent wrote to its home. Fix: on a self-hosted machine, delete the folder by hand.${secrets}\n`,
+    );
+  }
+}
+
 export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayout {
   const baseTemp = tempRootDir ?? os.tmpdir();
   const rootDir = fs.mkdtempSync(path.join(baseTemp, "automation-harness-"));
@@ -92,7 +121,7 @@ export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayo
       return targetPath;
     },
     cleanup(): void {
-      fs.rmSync(rootDir, { recursive: true, force: true });
+      removeHomeOrWarn(rootDir, createdFiles);
     },
   };
 }

@@ -91,5 +91,5 @@ export function buildMergeGroupExtraContext(input: {
   if (input.failedHeadSha) details.push(`mergeCommit=${input.failedHeadSha.slice(0, 12)}`);
   if (input.mergeGroupBaseSha) details.push(`base=${input.mergeGroupBaseSha.slice(0, 12)}`);
   const meta = details.length > 0 ? ` (${details.join(", ")})` : "";
-  return `Triggered from a merge_group failure${meta}. Failing checks tagged source: merge_group come from the merge queue test merge.`;
+  return `Triggered from a merge_group failure${meta}. Failing checks tagged source: merge_group come from the merge queue's test merge of this pull request with the newest base branch and any pull requests ahead of it, so the cause can be outside this pull request.`;
 }

@@ -133,9 +133,9 @@ for (const [name, world] of [
   ],
   ["there are more comments than are read", { findings: Array.from({ length: 51 }, () => []) }],
 ] as const) {
-  test(`a sensitive change is on hold after a limit stop when ${name}`, async (t) => {
+  test(`a sensitive change waits after a limit stop when ${name}`, async (t) => {
     const run = await runReview(t, world);
-    assert.deepEqual([run.code, run.security, run.outcome], ["pass", "hold", "hold"]);
+    assert.deepEqual([run.code, run.security, run.outcome], ["pass", "waiting", "waiting"]);
     assert.equal(run.codeCount, 0);
     assert.equal(
       run.warnings.length,
@@ -182,7 +182,7 @@ test("a finding counts when Codex wasn't asked in this run", async (t) => {
       openaiProviderDisabled: true,
     },
   });
-  assert.equal(run.security, "hold");
+  assert.equal(run.security, "waiting");
 });
 
 test("a finding counts when the fallback run's output is missing", async (t) => {
@@ -190,8 +190,8 @@ test("a finding counts when the fallback run's output is missing", async (t) => 
     needSecurityReview: false,
     securityLegOutcomes: [...LIMIT, { leg: "fallback", result: "success" }],
   };
-  const held = await runReview(t, { findings: [[FINDING]], payload });
-  assert.equal(held.security, "hold");
+  const waiting = await runReview(t, { findings: [[FINDING]], payload });
+  assert.equal(waiting.security, "waiting");
   const clean = await runReview(t, { payload });
   assert.equal(clean.security, "pass");
 });
@@ -237,7 +237,7 @@ test("the change counts as sensitive when the payload doesn't say", async (t) =>
     findings: [[FINDING]],
     payload: { securitySensitive: undefined },
   });
-  assert.equal(run.security, "hold");
+  assert.equal(run.security, "waiting");
 });
 
 test("an absent or non-boolean securityFindingOnHead fails closed on sensitive changes only", (t) => {
@@ -268,7 +268,7 @@ test("an absent or non-boolean securityFindingOnHead fails closed on sensitive c
     const sensitive = reduceDirect(true, codexFallback);
     assert.deepEqual(
       [sensitive.codeVerdict, sensitive.securityVerdict, sensitive.pipelineOutcome],
-      ["pass", "hold", "hold"],
+      ["pass", "waiting", "waiting"],
     );
   }
   const ordinary = reduceDirect(false, {});

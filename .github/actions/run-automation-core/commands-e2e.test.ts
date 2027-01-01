@@ -222,21 +222,13 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
       path.join(aliasDir, "automation.json"),
       JSON.stringify({
         schemaVersion: 1,
-        execution: {
-          stages: {
-            scanArchitecture: { mode: "off" },
-            mutationTesting: { enabled: false },
-            specVerify: { mode: "off" },
-          },
-        },
+        execution: { stages: { scanArchitecture: { mode: "off" }, specVerify: { mode: "off" } } },
       }),
       "utf8",
     );
     for (const stage of [
       "architecture-scanning",
       "scanArchitecture",
-      "mutation-testing",
-      "mutationTesting",
       "spec-verify",
       "specVerify",
     ]) {
@@ -256,12 +248,12 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
   }
 });
 
-test("resolve-config reports the spec-verify stage-mode a repository sets, and the advisory default", async () => {
+test("resolve-config reports the spec-verify stage-mode a repository sets, and the enforcing default", async () => {
   for (const [specVerify, expected] of [
     [{ enabled: true, mode: "advisory" }, "advisory"],
     [{ enabled: true, mode: "enforcing" }, "enforcing"],
-    [undefined, "advisory"],
-    [{ enabled: true }, "advisory"],
+    [undefined, "enforcing"],
+    [{ enabled: true }, "enforcing"],
   ] as const) {
     const dir = makeTempDir("resolve-config-spec-mode-");
     try {
@@ -327,7 +319,7 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
         },
       });
 
-    const res = await invokeIn(process.cwd(), "code-review", {
+    const res = await invokeIn(tmp, "code-review", {
       runProcess: async (_cmd, args, opts) => {
         capturedArgs = args;
         capturedHome = opts.env.HOME ?? "";
@@ -736,7 +728,12 @@ test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --p
 test("invoke-agent-adapter hands AUTOMATION_INVOKE_STANDARDS_DIR to the shell of an ad-hoc run, which blocks outside reads", async () => {
   const tmp = makeTemporaryDirectory("invoke-standards-dir-");
   const standardsDir = path.join(realpathSync(tmp), "standards");
-  mkdirSync(standardsDir);
+  const settingsDir = path.join(standardsDir, "components/global-agent-settings/rendered");
+  mkdirSync(settingsDir, { recursive: true });
+  writeFileSync(
+    path.join(settingsDir, "claude-code.json"),
+    JSON.stringify({ permissions: { deny: ["RemoteTrigger"] } }),
+  );
   const promptPath = path.join(tmp, "prompt.md");
   writeFileSync(promptPath, "Run the checks.", "utf8");
   const env = {
@@ -759,6 +756,7 @@ test("invoke-agent-adapter hands AUTOMATION_INVOKE_STANDARDS_DIR to the shell of
           readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8"),
         );
         assert.equal(options.env.STANDARDS_DIR, standardsDir);
+        assert.ok(permissions.deny.includes("RemoteTrigger"));
         assert.equal(permissions.blockReadsOutsideWorkingDirectories, true);
         assert.deepEqual(sandbox.filesystem.allowRead, [standardsDir]);
         assert.ok(sandbox.filesystem.denyWrite.includes(standardsDir));

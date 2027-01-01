@@ -38,7 +38,6 @@
         "code-simplification",
         "code-tidying",
         "architecture-scanning",
-        "mutation-testing",
         "telemetry-analysis",
         "ad-hoc"
       ]
@@ -57,7 +56,6 @@
         "exploration",
         "research",
         "architecture",
-        "mutation-testing",
         "simplification",
         "tidying",
         "telemetry",

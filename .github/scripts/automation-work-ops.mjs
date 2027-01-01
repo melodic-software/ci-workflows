@@ -9,20 +9,13 @@ import {
 } from "#automation-core/capabilities/work-admission";
 import { normalizeBotBaseLogin, TRUSTED_ORG_BOT_BASE_LOGINS } from "#automation-core/code-hosting";
 
-import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
-import { readIssueHold } from "./automation-issue-hold.mjs";
-import {
-  isTrustedAuthor,
-  isUntrustedFeedbackBody,
-  readIssueText,
-  selectWorkContextComments,
-} from "./automation-work-comments.mjs";
+import { isTrustedText, readIssueHold, requireTrustedList } from "./automation-issue-hold.mjs";
+import { readIssueText, selectWorkContextComments } from "./automation-work-comments.mjs";
 import { readParentIssue } from "./automation-work-eligibility.mjs";
 import { readLabelNames } from "./automation-work-markers.mjs";
 import {
   fetchExplicitIssueNode,
   fetchIssueComments,
-  loadQueuePolicyConfig,
   withBoundedRetry,
 } from "./automation-work-queue.mjs";
 import { stageOwnerStops } from "./stage-owner-stops.mjs";
@@ -306,32 +299,6 @@ async function fetchSameRepoParentIssue(github, repo, parentNumber) {
   return null;
 }
 
-async function evaluateParentTrust({ github, repo, parentData, trustedList, statusField }) {
-  if (
-    !isUntrustedFeedbackBody(parentData.body) &&
-    isTrustedAuthor(parentData.user, parentData.author_association, trustedList)
-  ) {
-    return { allowed: true, current: undefined };
-  }
-  try {
-    const { reason, current } = await withBoundedRetry(() =>
-      readIssueHold({
-        github,
-        repo,
-        number: parentData.number,
-        author: parentData.user,
-        association: parentData.author_association,
-        body: parentData.body,
-        trustedList,
-        statusField,
-      }),
-    );
-    return { allowed: reason === "", current };
-  } catch {
-    return { allowed: false, current: undefined };
-  }
-}
-
 async function resolveParentIssueContext({
   github,
   repo,
@@ -339,7 +306,6 @@ async function resolveParentIssueContext({
   core,
   trustedList,
   explicitNode,
-  statusField,
 }) {
   const rawParent = readParentIssue(explicitNode);
   if (!rawParent) return null;
@@ -354,20 +320,14 @@ async function resolveParentIssueContext({
   if (!parentData) {
     return { number: rawParent.number };
   }
-  const { allowed, current } = await evaluateParentTrust({
-    github,
-    repo,
-    parentData,
-    trustedList,
-    statusField,
-  });
-  if (!allowed) {
+  const { user: author, author_association: association, body } = parentData;
+  if (!isTrustedText({ author, association, body }, trustedList)) {
     core?.info?.(
-      `Parent issue #${rawParent.number} is untrusted or held; staging parent number only.`,
+      `The author of parent issue #${rawParent.number} is not trusted; staging parent number only.`,
     );
     return { number: rawParent.number };
   }
-  const sanitizedParent = readIssueText(corePkg, parentData, core, trustedList, current);
+  const sanitizedParent = readIssueText(corePkg, parentData, core, trustedList);
   const parentTitle = sanitizedParent.title || corePkg.sanitizePlainTitle(rawParent.title);
   const trimmed = sanitizedParent.body.trim();
   const parentSummary =
@@ -387,7 +347,7 @@ export async function stageWorkContext({
   execFileSyncFn,
 }) {
   const issueNumber = Number(env.SELECTED_ISSUE);
-  const policyConfig = loadQueuePolicyConfig(env, core);
+  const trustedList = requireTrustedList(env);
   const [issueRes, rawComments, corePkg, explicitNode] = await Promise.all([
     withBoundedRetry(() =>
       github.rest.issues.get({
@@ -401,7 +361,6 @@ export async function stageWorkContext({
     fetchExplicitIssueNode(github, context.repo, issueNumber).catch(() => null),
   ]);
   const issue = issueRes.data;
-  const trustedList = readTrustedList(env, (message) => core.warning(message));
   const { reason, current } =
     env.IS_MANUAL_DISPATCH === "true"
       ? { reason: "" }
@@ -414,7 +373,6 @@ export async function stageWorkContext({
             association: issue.author_association,
             body: issue.body,
             trustedList,
-            statusField: policyConfig.statusField,
           }),
         );
   if (reason) {
@@ -428,7 +386,6 @@ export async function stageWorkContext({
     core,
     trustedList,
     explicitNode,
-    statusField: policyConfig.statusField,
   });
   const selectedComments = selectWorkContextComments(rawComments, corePkg, trustedList);
   let requiredSections = ["Summary", "Fix", "Verification", "Related"];

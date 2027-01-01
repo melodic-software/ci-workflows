@@ -1,5 +1,6 @@
 "use strict";
 
+const BOT = { type: "Bot", login: "github-actions[bot]" };
 const RUN_URL = "https://github.com/o/r/actions/runs/42";
 
 function issueTracker(issues = []) {
@@ -10,17 +11,18 @@ function issueTracker(issues = []) {
     paginate: async (list, args) => list(args),
     rest: {
       issues: {
-        listForRepo: ({ labels, state }) =>
+        listForRepo: ({ labels, state, creator }) =>
           issues.filter(
             (issue) =>
               (issue.state ?? "open") === state &&
+              (!creator || issue.user.login === creator) &&
               (!labels || (issue.labels ?? []).includes(labels)),
           ),
         listComments: ({ issue_number: number }) =>
           comments.filter((comment) => comment.issue_number === number),
         create: async (args) => {
           writes.push(["create", args.title]);
-          issues.push({ number: issues.length + 1, user: { type: "Bot" }, ...args });
+          issues.push({ number: issues.length + 1, user: BOT, ...args });
           return { data: { number: issues.length } };
         },
         createComment: async (args) => {

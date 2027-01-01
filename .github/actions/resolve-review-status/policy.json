@@ -3,6 +3,7 @@
   "writerAppId": 5183041,
   "states": {
     "pass": "success",
+    "waiting": "pending",
     "hold": "pending",
     "fail": "failure",
     "approved": "success",

@@ -14,7 +14,7 @@ const { steps } = parseWorkflow(fs.readFileSync(path.join(__dirname, "action.yml
 const expr = (body) => `\${{ ${body} }}`;
 const step = (id) => steps.find((candidate) => candidate.id === id);
 
-function runStage(files, prNumber = "42") {
+function runStage(files, prNumber = "42", findProgram = "") {
   const root = makeTemporaryDirectory("evidence-");
   const handover = path.join(root, "handover");
   for (const file of files) {
@@ -23,10 +23,13 @@ function runStage(files, prNumber = "42") {
   }
   const output = path.join(root, "output");
   fs.writeFileSync(output, "");
+  const bin = path.join(root, "bin");
+  fs.mkdirSync(bin);
+  if (findProgram) fs.writeFileSync(path.join(bin, "find"), findProgram, { mode: 0o755 });
   const run = spawnSync("bash", [SCRIPT, "stage"], {
     encoding: "utf8",
     env: {
-      PATH: process.env.PATH,
+      PATH: `${bin}:${process.env.PATH}`,
       RUNNER_TEMP: root,
       GITHUB_OUTPUT: output,
       PR_NUMBER: prNumber,
@@ -81,6 +84,13 @@ test("several files go into one ZIP", () => {
   assert.equal(outputs.archive, "true");
 });
 
+test("a find that cannot list the recording fails the step", () => {
+  const run = runStage(["shot.png"], "42", "#!/bin/sh\nexit 1\n");
+  assert.notEqual(run.status, 0);
+  assert.equal(run.output, "");
+  assert.match(run.stdout, /::error::publish-evidence: find could not list/u);
+});
+
 test("no recording means no upload and no document", () => {
   assert.deepEqual(stage([]), {});
   assert.deepEqual(stage(["shot.png"], ""), {});
@@ -88,6 +98,12 @@ test("no recording means no upload and no document", () => {
   assert.equal(step("upload").if, expr("steps.scan.outputs.clean == 'true'"));
   assert.equal(step("document").if, expr("steps.upload.outcome == 'success'"));
   assert.equal(step("publish").if, expr("steps.document.outcome == 'success'"));
+});
+
+test("a run that handed no recording over is no failure of the download", () => {
+  const { name, pattern } = step("download").with;
+  assert.equal(name, undefined, "a missing artifact of an exact name is an error");
+  assert.equal(pattern, expr("steps.handover.outputs.name"));
 });
 
 test("a repeated job overwrites the upload, and a failing step only warns", () => {

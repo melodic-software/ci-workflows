@@ -9,7 +9,6 @@ const SETTINGS = [
   "user.name=test",
   "user.email=test@example.com",
   "commit.gpgsign=false",
-  // Why: maintenance runs on in the background and deletes its lock while a test copies or removes the repository.
   "maintenance.auto=false",
 ].flatMap((setting) => ["-c", setting]);
 

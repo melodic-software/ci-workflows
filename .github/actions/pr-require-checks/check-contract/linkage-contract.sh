@@ -22,7 +22,7 @@ evaluate_pr_linkage() {
     done < <(printf '%s\n' "${EXEMPT_AUTHORS:-}" | tr ',' '\n')
   fi
 
-  if [[ "${LINKAGE_MODE:-advisory}" == off ]]; then
+  if [[ "${LINKAGE_MODE:?}" == off ]]; then
     linkage_result=skipped
     return 0
   fi
@@ -36,7 +36,7 @@ evaluate_pr_linkage() {
   if ! body_findings "$scratch_dir" "$response_file" >"${scratch_dir}/findings.txt"; then
     linkage_result=skipped
     linkage_unchecked=true
-    if [[ "${LINKAGE_MODE:-advisory}" == enforce ]]; then
+    if [[ "$LINKAGE_MODE" == enforce ]]; then
       echo '::error::check-contract: gh-preflight could not check the body, so this run fails. Fix: re-run this job; if it fails again, the lines above name the cause. Not a fix: removing this check.'
       return 0
     fi
@@ -93,7 +93,7 @@ publish_linkage_comment() {
   local comment_heading="${LINKAGE_MARKER}"$'\n\n''**PR body contract: issue linkage**'$'\n\n'
   if [[ "$linkage_result" == fail ]]; then
     local annotation_level=warning
-    if [[ "${LINKAGE_MODE:-advisory}" == enforce ]]; then
+    if [[ "$LINKAGE_MODE" == enforce ]]; then
       annotation_level=error
     fi
     local comment_body="${comment_heading}This PR body does not yet satisfy the issue-linkage contract:"$'\n'

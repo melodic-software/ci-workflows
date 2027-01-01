@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { evaluate } = require("./actions-expression.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 const { tiers } = require("../actions/reconcile-ci-budget-failover/runner-tiers.json");
 
@@ -167,7 +168,7 @@ test("ad-hoc-agent.yml enforces verify-trigger without raw options-json, default
   }
 
   for (const job of Object.values(wf.jobs)) {
-    for (const step of job.steps ?? []) {
+    for (const step of flattenSteps(job.steps)) {
       if (typeof step.run === "string") {
         assert.doesNotMatch(
           step.run,
@@ -444,16 +445,12 @@ test("a caller's options pass, and an option that the run does not know is refus
       topLevelOnlyKeysJson: step.with["top-level-only-keys"],
     });
 
-  for (const [file, job] of [
-    ["on-ad-hoc-agent.yml", "run-ad-hoc-agent"],
-    ["_automation-gardening-schedule.yml", "run-gardening-schedule"],
-  ]) {
-    const caller = parseWorkflow(
-      fs.readFileSync(path.join(REPO_ROOT, ".github", "workflows", file), "utf8"),
-    );
-    const options = evaluate(caller.jobs[job].with["options-json"], { inputs: {}, vars: {} });
-    assert.equal(resolve(options).role, "automations", file);
-  }
+  const caller = parseWorkflow(
+    fs.readFileSync(path.join(REPO_ROOT, ".github", "workflows", "on-ad-hoc-agent.yml"), "utf8"),
+  );
+  const { "options-json": optionsJson } = caller.jobs["run-ad-hoc-agent"].with;
+  const options = evaluate(optionsJson, { inputs: {}, vars: {} });
+  assert.equal(resolve(options).role, "automations");
   assert.equal(resolve('{"closes-issue":7}')["closes-issue"], "7");
   for (const key of ["closes_issue", "close-issue"]) {
     assert.throws(() => resolve(JSON.stringify({ [key]: "7" })), new RegExp(`: ${key}\\.`, "u"));

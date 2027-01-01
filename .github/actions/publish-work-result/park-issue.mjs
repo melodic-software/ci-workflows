@@ -1,7 +1,9 @@
+import { isTrustedAutomationBotComment, listIssueComments } from "#automation-core/code-hosting";
 import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
 import { setTodoStatus } from "../../scripts/issue-status.mjs";
-import { chooseNeededPerson } from "../../scripts/needed-person.mjs";
+import { assignPerson, chooseNeededPerson } from "../../scripts/needed-person.mjs";
+import { commentsSinceBuildLabel } from "../../scripts/work-failure-markers.mjs";
 import { readTrustedList } from "../check-trusted-trigger/trusted-actors.mjs";
 
 export async function removeBuildLabel({ github, context, core, issueNumber }) {
@@ -21,53 +23,49 @@ export async function removeBuildLabel({ github, context, core, issueNumber }) {
   }
 }
 
-async function readStarter({ github, context, core, issueNumber }) {
-  if (context.eventName === "workflow_dispatch") return context.payload?.sender;
+async function readBuildLabelAdditions({ github, context, core, issueNumber }) {
   try {
     const events = await github.paginate(github.rest.issues.listEvents, {
       ...context.repo,
       issue_number: issueNumber,
       per_page: 100,
     });
-    return events.findLast(
+    return events.filter(
       ({ event, label }) => event === "labeled" && label?.name === RUN_IMPLEMENT_LABEL,
-    )?.actor;
+    );
   } catch (error) {
     core?.warning?.(
-      `Could not read who added ${RUN_IMPLEMENT_LABEL} to issue #${issueNumber}: ${error?.message || error}`,
+      `Could not read who added ${RUN_IMPLEMENT_LABEL}, and when, to issue #${issueNumber}: ${error?.message || error}`,
     );
-    return undefined;
+    return [];
   }
+}
+
+export async function readBotCommentsOnOrder({ github, context, core, issueNumber }) {
+  const comments = await listIssueComments({ github, repo: context.repo, issueNumber });
+  const additions = await readBuildLabelAdditions({ github, context, core, issueNumber });
+  return commentsSinceBuildLabel(comments, additions)
+    .filter((comment) => isTrustedAutomationBotComment(comment))
+    .map((comment) => comment.body || "");
+}
+
+async function readStarter(options) {
+  if (options.context.eventName === "workflow_dispatch") return options.context.payload?.sender;
+  return (await readBuildLabelAdditions(options)).at(-1)?.actor;
 }
 
 async function assignNeededPerson(options) {
-  const { github, context, core, env, issueNumber } = options;
+  const { core, env } = options;
   const trustedList = readTrustedList(env, (message) => core?.warning?.(message));
   const login = chooseNeededPerson(await readStarter(options), trustedList);
   if (!login) return { outcome: "nobody", login };
-  try {
-    const { data } = await github.rest.issues.addAssignees({
-      ...context.repo,
-      issue_number: issueNumber,
-      assignees: [login],
-    });
-    // Why: GitHub drops an assignee without access and still answers with success.
-    const assigned = data.assignees.some(
-      (assignee) => assignee.login.toLowerCase() === login.toLowerCase(),
-    );
-    if (assigned) return { outcome: "assigned", login };
-    core?.warning?.(`GitHub did not assign ${login} to issue #${issueNumber}.`);
-  } catch (error) {
-    core?.warning?.(
-      `Could not assign ${login} to issue #${issueNumber}: ${error?.message || error}`,
-    );
-  }
-  return { outcome: "failed", login };
+  const assigned = await assignPerson({ ...options, login });
+  return { outcome: assigned ? "assigned" : "failed", login };
 }
 
 export async function parkIssue(options) {
-  const { needsPerson } = options;
-  const buildLabel = needsPerson ? await removeBuildLabel(options) : undefined;
+  const { needsPerson, isFinal = needsPerson } = options;
+  const buildLabel = isFinal ? await removeBuildLabel(options) : undefined;
   const status = await setTodoStatus(options);
   const assignment =
     needsPerson && status !== "closed" ? await assignNeededPerson(options) : undefined;

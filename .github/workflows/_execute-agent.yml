@@ -34,25 +34,18 @@ on:
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
-        required: false
       CLAUDE_API_KEY:
         description: Console API key secret for Claude API-key execution.
-        required: false
       CLAUDE_CODE_OAUTH_TOKEN:
         description: Subscription OAuth token secret for Claude subscription execution.
-        required: false
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret.
-        required: false
       CODEX_AUTH_JSON:
         description: Optional Codex OAuth auth.json secret for OpenAI Codex execution.
-        required: false
       OPENAI_API_KEY:
         description: Optional metered OpenAI API key secret (gated by METERED_API_KEYS_ENABLED).
-        required: false
       GEMINI_API_KEY:
         description: Optional metered Gemini API key secret (gated by METERED_API_KEYS_ENABLED).
-        required: false
     outputs:
       has-gemini-key:
         description: Whether the hosted agent has a dedicated Gemini key available.
@@ -73,7 +66,7 @@ on:
         description: Closed handoff reason (`credit-stop`, `limit-stop`, or `auth`).
         value: ${{ jobs.run-agent.outputs.handoff-reason }}
       credential-resets:
-        description: ISO 8601 UTC reset timestamp when available.
+        description: ISO 8601 UTC time at which the limit that refused the run resets, or empty when no limit refused it or none was named.
         value: ${{ jobs.run-agent.outputs.credential-resets }}
       turns-used:
         description: Number of turns consumed.
@@ -204,6 +197,13 @@ jobs:
         with:
           runner: bash
           script: agent-stage-empty-workspace.sh
+
+      - name: Fetch the commit that the change is compared with
+        if: ${{ inputs.stage == 'spec-verify' && steps.checkout.outcome == 'success' }}
+        continue-on-error: true
+        uses: $/.github/actions/run-automation-script
+        env: { GH_TOKEN: "${{ github.token }}", MERGE_BASE: "${{ steps.opts.outputs.merge-base }}" }
+        with: { runner: bash, script: agent-stage-fetch-merge-base.sh }
 
       - name: Remove setup outputs that the target commit does not ignore
         id: clean-setup
@@ -358,6 +358,7 @@ jobs:
           FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ steps.prepare.outputs.provider == 'anthropic' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN || '' }}
           AUTOMATION_INVOKE_PROVIDER_ID: ${{ steps.prepare.outputs.provider }}
           AUTOMATION_INVOKE_HARNESS: ${{ steps.prepare.outputs.harness || steps.opts.outputs.harness }}
+          AUTOMATION_INVOKE_HARNESS_SETTINGS: ${{ steps.opts.outputs.harness-settings }}
           AUTOMATION_INVOKE_CREDENTIAL_KIND: ${{ steps.prepare.outputs.provider-fallback-applied == 'true' && 'subscription' || steps.opts.outputs.credential-kind }}
           AUTOMATION_INVOKE_PROMPT_PATH: ${{ steps.prepare.outputs.resolved-prompt-file || steps.opts.outputs.prompt-file }}
           AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH: ${{ steps.standards.outputs.path }}/components/global-agent-instructions/instructions.md
@@ -382,7 +383,6 @@ jobs:
           AUTOMATION_INVOKE_EXPORT_PATCH: ${{ steps.opts.outputs.export-patch }}
           AUTOMATION_INVOKE_FALLBACK_READY: ${{ steps.opts.outputs.fallback-ready }}
           AUTOMATION_INVOKE_TRACEPARENT: ${{ steps.prepare.outputs.traceparent }}
-          AUTOMATION_INVOKE_OTEL_RECEIVER: ${{ steps.opts.outputs.otel-receiver }}
         with:
           command: invoke-agent-adapter
           stage: ${{ inputs.stage }}

@@ -1,6 +1,5 @@
 # shellcheck shell=bash
 set -euo pipefail
-# Why: `wait "$!"` after `< <(...)` sometimes loses the status of a command that already ended.
 shopt -s lastpipe inherit_errexit
 
 # shellcheck source=../actions/_shared/run-in-batches.sh

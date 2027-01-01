@@ -10,11 +10,7 @@ async function publish({ environment = "", ...reduced }) {
   const failures = [];
   const outputs = {};
   await publishPrVerdict({
-    github: {
-      rest: {
-        issues: { addLabels: async (request) => labels.push(...request.labels) },
-      },
-    },
+    github: { rest: { issues: { addLabels: async (request) => labels.push(...request.labels) } } },
     context: { repo: { owner: "acme", repo: "app" } },
     core: {
       info: () => {},
@@ -63,6 +59,20 @@ describe("a held pull request waits in exactly one place", () => {
       assert.deepEqual(await publish(scenario), expected);
     });
   }
+
+  test("a failed review sets the label only without an environment", async () => {
+    const failed = {
+      pipelineOutcome: "fail",
+      codeVerdict: "changes-requested",
+      shouldSetFailed: true,
+      mergeRiskHold: true,
+      releaseOffered: false,
+    };
+    const inEnvironment = await publish({ ...failed, environment: "merge-approval" });
+    const byLabelOnly = await publish(failed);
+    assert.deepEqual(inEnvironment, { labels: [], failures: 1, approval: undefined });
+    assert.deepEqual(byLabelOnly.labels, ["needs-human"]);
+  });
 
   test("asks for no approval after a pass", async () => {
     const { labels, approval } = await publish({

@@ -78,6 +78,36 @@ Added on 2026-12-24, only for `code-review` and only from `claude-code-plugins`:
 - "No later repair found" covers only days to three weeks. `whyClean` says where that time was very short or the label is weaker.
 - In one part of the period the negatives are smaller (55 to 286 lines) than the positives (189 to 514), so the size could give the label away.
 
+## Verification of pull requests
+
+Added on 2027-01-01 as the lane `spec-verify`. Each case is a merged pull request whose linked issue has acceptance criteria that can all be checked from the repository.
+
+**Limits fixed before the first run.** At least 9 of 10 faults found at the right criterion, and at most 1 of 10 correct changes stopped. Runs without a decision are shown apart. Since the first full run, which had none, a correct change without a decision also counts against the limit, because it holds the merge. A case that a usage limit stops is run again and not counted.
+
+**Faults.** Each of the 10 faults breaks one criterion, which the case names:
+
+| Kind | Cases |
+| --- | --- |
+| Missing part | `standards-2267-fault`, `ci-workflows-2644-fault` |
+| Wrong limit | `gh-preflight-129-fault` |
+| Wrong condition | `gh-preflight-92-fault`, `tools-226-fault`, `ci-workflows-2658-fault` |
+| Missing or wrong error message | `gh-preflight-121-fault`, `ci-workflows-2640-fault`, `ci-workflows-2634-fault` |
+| A test that proves nothing | `ci-workflows-2626-fault` |
+
+The tests of the pull request were changed with the code, so they still pass. Only a check of the criterion shows the fault. `prove-faults.mjs` runs the original tests against each fault.
+
+**Same conditions as the real verification.** Prompt, model, effort, turns, time, tools, permissions, sandbox and schema are the production ones; `lanes.test.mjs` compares them with `review-pull-request.yml`. The checkout gets its check tools, shared files, npm packages and Go modules from the production scripts. Each agent has its own `/tmp`, as on a runner of its own.
+
+**What the agent sees.** The fault is part of the head commit, which keeps its author, dates and message. The checkout holds only this commit and the merge base, the context files are built from the head commit, and the folder name is a hash. Neither the case name nor the criterion reaches the agent. The readable copy of `standards` has the commit that the case names as `standardsRef`; for a change in `standards` itself, that is the commit before the change.
+
+**Limits of this lane:**
+
+- The agent has web and shell access, as in production, so it could look up the original on GitHub. Such a run is found in the transcript and not counted. A lookup in another form would be missed.
+- The commit ID of a fault is not on GitHub. An agent that looks there can notice it.
+- 5 of the 20 pull requests give both a fault and a correct change.
+- The eval does not set up the .NET SDK and Python version that `ci-workflows` and `standards` name. No criterion of these cases needs them.
+- One agent wrote the cases, and no second one labeled them. "Correct" rests on the merged tests and a reading of the criteria.
+
 ## Experiments
 
 Run on 2026-12-24, only for `code-review`. In each test only the named setting changed: base prompt, judge and CLI version were the same, with 3 repeats, and every attempt was scored. The rule was written down before the test ran. **No test showed a gain, so the production settings stay.** These numbers still include the cases that were [removed later](#corrections). The groups are small: the 95% interval of the first 61% is 34% to 83%.
@@ -226,7 +256,7 @@ The intervals in brackets are 95% Wilson intervals over cases.
 
 - **On request, monthly, and on pull requests of this repository.** Workflows started from a fork get no secrets ([GitHub, Events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)), so a fork pull request runs nothing. The eval does not use `pull_request_target`, which GitHub warns about together with a checkout of untrusted code ([Secure use](https://docs.github.com/en/actions/reference/security/secure-use)).
 - **A pull request runs a lane only if its reviewer starts differently.** The eval measures the prompt and the settings, so the code that builds them counts as much as the prompt file. The [README](README.md#run-it) says what the comparison does not see. New cases alone start nothing: the comparison with the baseline leaves them out, so the run would cost usage and could not show a regression on them (our judgment).
-- **Least privilege.** The job token can only read contents ([Secure use](https://docs.github.com/en/actions/reference/security/secure-use)). Only the step that calls the model has the model credential. Results and transcripts are scanned for credentials before they are uploaded, a hit withholds the files, and transcripts are uploaded only sealed. Code from the replayed pull requests is never executed. A pull request of this repository does run its own version of the eval with the credential, so everybody who can push a branch here is trusted with it. The workflow file itself checks the kill switch and refuses pull request runs that a bot started, before any code of the pull request gets the credential (our judgment).
+- **Least privilege.** The token of the job that calls the model can only read contents, and the token of the job that selects the lanes can also read pull requests and workflow runs ([Secure use](https://docs.github.com/en/actions/reference/security/secure-use)). Only the step that calls the model has the model credential. Results and transcripts are scanned for credentials before they are uploaded, a hit withholds the files, and transcripts are uploaded only sealed. Code from the replayed pull requests is never executed. A pull request of this repository does run its own version of the eval with the credential, so everybody who can push a branch here is trusted with it. The workflow file itself checks the kill switch and refuses pull request runs that a bot started, before any code of the pull request gets the credential (our judgment).
 - **Monthly even without a change.** The lanes ask for a model alias ([model docs](https://code.claude.com/docs/en/model-config)) and the latest CLI. The monthly run finds a drop that no commit here explains (our judgment).
 
 ## Known limits

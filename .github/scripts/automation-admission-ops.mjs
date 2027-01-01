@@ -137,7 +137,7 @@ async function pickExplicitIssue({ github, repo, number, isManual, trustedList, 
     return [];
   }
   const latestFailure = node
-    ? await readLatestFailure(github, repo, number, node.comments)
+    ? await readLatestFailure(github, repo, number, node)
     : parseLatestFailureMarker(await fetchIssueCommentsByRest(github, repo, number));
   const { item, openIds } = await readExplicitItem({ github, repo, issue, node, statusField });
   const skip = isManual ? null : findExplicitSkip({ item, issue, trustedList, statusField });
@@ -173,8 +173,8 @@ async function pickQueuedIssue({ github, repo, issue, openIssueNumbers, trustedL
   }
   const latestFailure =
     isReady && item.size !== "large" && item.openSubIssuesCount === 0
-      ? await readLatestFailure(github, repo, issue.number, issue.comments)
-      : parseLatestFailureMarker(issue.comments?.nodes);
+      ? await readLatestFailure(github, repo, issue.number, issue)
+      : parseLatestFailureMarker(issue.comments?.nodes, issue);
   return pickAdmissible({ ...rules, item: { ...item, latestFailure }, name: "work item" });
 }
 
@@ -193,12 +193,12 @@ async function isQueuedAgentReadyOccupied({
   const { eligible } = judgeWorkItem(
     {
       ...readQueuedItem(item, { statusField, openIssueNumbers }),
-      latestFailure: parseLatestFailureMarker(item.comments?.nodes),
+      latestFailure: parseLatestFailureMarker(item.comments?.nodes, item),
     },
     { policyConfig, requiredWorkStatus: ADMISSION_TARGET_WORK_STATUS, openIds, nowMs },
   );
   if (!eligible) return false;
-  return !(await isIssueHeld({ github, repo, core, item, trustedList, statusField }));
+  return !(await isIssueHeld({ github, repo, core, item, trustedList }));
 }
 
 async function collectQueuedActiveOccupancy({
@@ -276,9 +276,7 @@ export async function fetchAdmissionState({
   const policyConfig = loadQueuePolicyConfig(env, core);
   const trustedList = readTrustedList(env, (message) => core.warning(message));
   const openPullRequests = await listAllOpenPullRequests(github, repo, trustedList);
-  const activeWork = canListRuns(github)
-    ? await listActiveWork({ github, context, core, countsEverySharedRun: true })
-    : [];
+  const activeWork = canListRuns(github) ? await listActiveWork({ github, context, core }) : [];
 
   const isExplicit = explicitIssue !== "";
   const isManual = isManualDispatch(env);

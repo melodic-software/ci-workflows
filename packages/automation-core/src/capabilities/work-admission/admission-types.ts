@@ -6,6 +6,7 @@ import {
   type WorkItemId,
 } from "#shared/kernel/index.ts";
 import { extractClosedIssueIds } from "#shared/presentation/index.ts";
+import { SKIP_REASON_CODES } from "#shared/work-tracking/index.ts";
 
 export const WORK_ADMISSION_STATES = Object.freeze([
   "admitted",
@@ -23,22 +24,7 @@ export const ADMISSION_REASON_CODES = Object.freeze([
   "admitted-conwip-slot",
   "admitted-urgent-bypass",
   "admitted-explicit-dispatch",
-  "admission-disabled",
-  "item-closed",
-  "human-hold",
-  "active-cooldown",
-  "failure-circuit-breaker",
-  "unread-comments",
-  "size-exceeds-cap",
-  "already-claimed",
-  "active-open-pr",
-  "blocked-by-dependency",
-  "parent-has-open-sub-issues",
-  "outside-target-scope",
-  "missing-ready-status",
-  "conwip-above-low-water",
-  "conwip-ceiling-reached",
-  "no-free-slot",
+  ...SKIP_REASON_CODES,
 ] as const);
 export type AdmissionReasonCode = (typeof ADMISSION_REASON_CODES)[number];
 

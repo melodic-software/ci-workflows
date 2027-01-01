@@ -18,6 +18,7 @@ const {
   write,
 } = require("./check-managed-files-fixtures.cjs");
 const { commitFiles, writeFiles } = require("./git-fixtures.cjs");
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const {
   dependabotMode,
@@ -516,6 +517,28 @@ test("a hand-edit points at the sync workflow, not a label", () => {
   assert.match(result.stderr, /verified automatically/u);
   assert.doesNotMatch(result.stderr, /label the PR/u);
 });
+
+for (const [listing, filter, message] of [
+  ["changed", "ACDMRTUXB", /failed to diff/u],
+  ["deleted", "D", /failed to list the files that .* deletes/u],
+]) {
+  test(`a failed listing of the ${listing} files fails the hand-edit check`, () => {
+    const fx = fixture({ mutateHead: keepToolAtBase });
+    const bin = path.join(makeTemporaryDirectory("managed-files-git-"), "bin");
+    fs.mkdirSync(bin);
+    fs.writeFileSync(
+      path.join(bin, "git"),
+      `#!/usr/bin/env bash
+[[ " $* " != *" --diff-filter=${filter} "* ]] || exit 128
+PATH="\${PATH#*:}" exec git "$@"
+`,
+      { mode: 0o755 },
+    );
+    const result = spawnScript(fx, "run.sh", { PATH: `${bin}:${process.env.PATH}` });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, message);
+  });
+}
 
 test("deleting only a managed file fails the hand-edit check", () => {
   const fx = fixture({

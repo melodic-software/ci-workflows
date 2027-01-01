@@ -1,8 +1,3 @@
-/**
- * Zero-trust artifact-backed prior review state loader, policy digest calculator,
- * and follow-up delta/findings stager for `_resolve-pr-context.yml`.
- */
-
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";

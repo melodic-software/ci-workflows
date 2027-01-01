@@ -91,6 +91,24 @@ test("reducePrPipelineVerdicts treats advisory semantic classifier as non-blocki
   const released = release(HEAD_SHA);
   assert.equal(released.pipelineOutcome, "pass");
   assert.match(released.advisoryReasons[0] ?? "", /drops a review rule/u);
+
+  const refused = {
+    ...enforcingParams,
+    semanticClassifierOutcome: {
+      ...enforcingParams.semanticClassifierOutcome,
+      status: "waiting",
+      reason: "the merge risk check stopped at a limit",
+      refusal: { resetsAt: null },
+    },
+  } as const;
+  assert.equal(reducePrPipelineVerdicts(refused).pipelineOutcome, "waiting");
+  const releasedRefusal = reducePrPipelineVerdicts({
+    ...refused,
+    ownerRelease: { valid: true, matchedSha: HEAD_SHA, reason: "released by owner" },
+  });
+  assert.equal(releasedRefusal.pipelineOutcome, "pass");
+  assert.equal(releasedRefusal.waiting, undefined);
+  assert.match(releasedRefusal.advisoryReasons[0] ?? "", /stopped at a limit/u);
 });
 
 test("a break-glass note from the semantic classifier stays visible and doesn't hold", () => {

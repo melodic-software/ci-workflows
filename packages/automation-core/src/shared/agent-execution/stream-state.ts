@@ -117,7 +117,7 @@ export interface ParseJsonLinesStreamOptions {
   readonly onEnd?: ((state: MutableParseState) => void) | undefined;
 }
 
-function parseJsonRecord(text: string): Record<string, unknown> | null {
+export function parseJsonRecord(text: string): Record<string, unknown> | null {
   try {
     return asRecord(JSON.parse(text));
   } catch {

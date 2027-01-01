@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       review-outcome:
-        description: Outcome of a full review (`pass`, `hold` or `fail`), or empty when none ran.
+        description: Outcome of a full review (`pass`, `waiting`, `hold` or `fail`), or empty when none ran.
         required: false
         type: string
         default: ""
@@ -13,6 +13,11 @@ on:
         required: false
         type: string
         default: ""
+      merge-after-approval:
+        description: "`true` when an approval may start the merge; the output of the same name of `review-pull-request.yml`."
+        required: false
+        type: string
+        default: "false"
       head-sha:
         description: 40-hex head commit that was reviewed; defaults to the commit of the `workflow_run` or `pull_request` event.
         required: false
@@ -27,10 +32,11 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
+      && (vars.PR_REVIEW_STATUS_DISABLED != 'true'
+      || (inputs.review-outcome != 'pass' && github.event.workflow_run.event != 'merge_group'))
       && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
-    # Why: two reports on one commit must not mix, or a success could follow a failure it never read.
     concurrency:
       group: review-status-${{ inputs.head-sha || github.event.workflow_run.head_sha || github.event.pull_request.head.sha || github.run_id }}
       cancel-in-progress: false
@@ -94,12 +100,9 @@ jobs:
   approve-merge:
     name: Approve Merge
     needs: [report-review-status]
-    # Why: an answer counts only for a commit whose status waits for it.
     if: ${{ !cancelled() && needs.report-review-status.result == 'success' && needs.report-review-status.outputs.approval-environment != '' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
-    # Why: the caller's review job uses this group and cancels it, so the next review withdraws the
-    # request. This job never cancels, or a late request would stop the review of a newer commit.
     concurrency:
       group: ${{ github.workflow }}-${{ needs.report-review-status.outputs.pr-number }}
       cancel-in-progress: false
@@ -132,6 +135,8 @@ jobs:
       id-token: write
       pull-requests: read
       statuses: read
+    outputs:
+      state: ${{ steps.status.outputs.state }}
     steps:
       - name: Resolve review status
         id: status
@@ -175,3 +180,17 @@ jobs:
         uses: $/.github/actions/delete-lane-token
         with:
           token: ${{ steps.mint.outputs.token }}
+
+  merge-approved:
+    name: Merge Pull Request
+    needs: [report-review-status, record-approval]
+    if: ${{ !cancelled() && inputs.merge-after-approval == 'true' && needs.record-approval.outputs.state == 'success' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: $/.github/workflows/merge-pull-request.yml
+    with:
+      pr-number: ${{ needs.report-review-status.outputs.pr-number }}
+      head-sha: ${{ needs.report-review-status.outputs.sha }}
+      pipeline-outcome: pass
+      options-json: ${{ format('{{"base-ref":{0},"config-path":"automation.json","broker-url":{1},"broker-audience":{2}}}', toJSON(github.event.repository.default_branch), toJSON(vars.LANES_BROKER_URL || ''), toJSON(vars.LANES_BROKER_AUDIENCE || '')) }}

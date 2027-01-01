@@ -4,7 +4,6 @@ import { EFFORT_ESCALATION, HARNESS_SET, higherEffort, MODEL_LEVELS } from "./ca
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING } from "./defaults.ts";
 import {
   parseArchitectureStageConfig,
-  parseMutationTestingConfig,
   parseStageIncrementalConfig,
   pickStageExtensionPolicyFields,
 } from "./extension-stage-parsers.ts";
@@ -232,7 +231,6 @@ export function parseSingleExecutionStage(
     rejections,
     base.semanticClassifier,
   );
-  const mutationExt = parseMutationTestingConfig(rawStage, path, rejections, base);
   const archExt = parseArchitectureStageConfig(rawStage, path, rejections, base);
 
   return {
@@ -257,7 +255,6 @@ export function parseSingleExecutionStage(
       activeAuthorCooldownMinutes,
       prePushSimplify,
     }),
-    ...mutationExt,
     ...archExt,
   };
 }

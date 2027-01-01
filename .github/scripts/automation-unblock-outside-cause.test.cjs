@@ -17,7 +17,6 @@ const outputSchema = require("../../packages/automation-core/src/capabilities/pu
 
 const CAUSES = Object.keys(recorded.outsideCause);
 
-/** One round in which the agent returned `result` for a failing check. */
 async function publishResult(result, env = {}) {
   const artifact = agentResult({ summary: "No edits made.", ...result });
   const comments = [];
@@ -28,7 +27,6 @@ async function publishResult(result, env = {}) {
   return { ...run, body: comments[0]?.body ?? "" };
 }
 
-/** Two runs on one head, the second with `second` when it differs. */
 async function publishTwice(first, second = first) {
   const comments = [];
   await postWithDetails(comments, round(HEAD_1, 1, first));

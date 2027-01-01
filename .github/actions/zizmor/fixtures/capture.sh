@@ -89,7 +89,9 @@ capture_host() {
 }
 
 capture_normalize() {
-  sed -E 's/localhost:[0-9]+/localhost:PORT/g'
+  # Why: the C library words a failed lookup differently when no DNS server answers.
+  sed -E -e 's/localhost:[0-9]+/localhost:PORT/g' \
+    -e 's/(failed to lookup address information: )Temporary failure in name resolution$/\1Name or service not known/'
 }
 
 # capture_case ZIZMOR DIR NAME STATUS SCOPE USES MODE: runs one case; leaves the
@@ -102,6 +104,7 @@ capture_case() {
   read -r host ca < <(capture_host "$dir" "$mode")
   [[ $scope == api ]] && config=(--config "$dir/api-only.yml")
   (cd "$dir/ws" && env -u SSL_CERT_DIR -u GITHUB_TOKEN -u ZIZMOR_GITHUB_TOKEN \
+    -u ALL_PROXY -u all_proxy -u HTTPS_PROXY -u https_proxy -u HTTP_PROXY -u http_proxy \
     SSL_CERT_FILE="$ca" GH_TOKEN=stub-token \
     timeout 120 "$zizmor" --format=json-v1 --color=never --no-progress --gh-hostname "$host" \
     --cache-dir "$dir/cache-$name" "${config[@]}" .github/workflows \

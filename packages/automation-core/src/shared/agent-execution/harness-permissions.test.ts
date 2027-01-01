@@ -9,6 +9,7 @@ import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 import { type AgentInvocation, TOOL_PROFILES } from "#shared/kernel/index.ts";
 
 import { STRIPPED_PROVIDER_ENV_KEYS } from "./constants.ts";
+import { SHARED_SETTINGS_FILE } from "./harnesses/claude-code/shared-refusals.ts";
 import { isolatedSandbox, makeInvocation } from "./harnesses.fixture.ts";
 import {
   buildHarnessManifestSubset,
@@ -262,6 +263,9 @@ test("claude-code driver exposes sandbox readOnlyPaths via allowRead, denyWrite,
 
 test("claude-code gives only an agent with a sandboxed shell the standards checkout, to read and not to write", () => {
   const standardsDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "standards-ro-")));
+  const shared = path.join(standardsDir, SHARED_SETTINGS_FILE);
+  fs.mkdirSync(path.dirname(shared), { recursive: true });
+  fs.writeFileSync(shared, JSON.stringify({ permissions: { deny: ["Agent(web-fetch)"] } }));
   const prepare = (overrides: Partial<AgentInvocation>) => {
     const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
       invocation: makeInvocation({ sandbox: isolatedSandbox("bwrap"), ...overrides }),
