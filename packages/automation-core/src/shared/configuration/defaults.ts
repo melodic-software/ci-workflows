@@ -52,7 +52,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
       incremental: DEFAULT_STAGE_INCREMENTAL_CONFIG,
     },
     "merge-risk": { enabled: true, mode: "tiered", escalateOn: ["security-path", "billing"] },
-    "spec-verify": { enabled: false, mode: "advisory" },
+    "spec-verify": { enabled: true, mode: "enforcing" },
     "pull-request-unblocking": { enabled: true },
     "telemetry-analysis": { enabled: true },
   },
