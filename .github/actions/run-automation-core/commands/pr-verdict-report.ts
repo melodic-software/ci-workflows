@@ -2,7 +2,9 @@ import {
   AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
   CODEX_FALLBACK_PROVENANCE,
   DEGRADED_DETERMINISTIC_PROVENANCE,
-  describeWait,
+  describeCauses,
+  describeOutage,
+  NOT_REVIEWED,
   type ReducedPipelineVerdicts,
 } from "#automation-core";
 import {
@@ -101,7 +103,7 @@ export function headingForOutcome(input: VerdictHeadingInput | string): string {
   const rec: VerdictHeadingInput = typeof input === "string" ? { pipelineOutcome: input } : input;
   const outcome = String(rec.pipelineOutcome ?? "fail");
   if (outcome === "hold") return "Pull Request Review On Hold";
-  if (outcome === "waiting") return "Pull Request Review Waits for Quota";
+  if (outcome === "waiting") return "Pull Request NOT Reviewed: AI Review Is Down";
   if (outcome !== "pass") return "Pull Request Review Failed";
   const incomplete = incompleteStages(rec);
   if (incomplete.length > 0) return `${incomplete.join(" and ")} Review Did Not Complete`;
@@ -172,20 +174,31 @@ export function buildUnseenFileLines({
     : [];
 }
 
-function waitLines({ waiting }: ReducedPipelineVerdicts): string[] {
-  return waiting
-    ? [
-        `- ${describeWait(waiting)}: ${waiting.stages.join(", ")}.`,
-        "- Next step: once the limit has reset, start the review again, or re-run all jobs of this run. Do not merge before the review has finished.",
-      ]
-    : [];
+/** What the author does while the reviewers are down. */
+export function buildOutageLines(
+  { pipelineOutcome, waiting }: ReducedPipelineVerdicts,
+  approval?: string,
+): readonly string[] {
+  if (pipelineOutcome !== "waiting" || !waiting) return [];
+  const sensitive = approval
+    ? `the owner approves the waiting ${approval}, or the security review passes`
+    : "the security review passes";
+  return [
+    `**${NOT_REVIEWED}: ${describeOutage(waiting)}** (${describeCauses(waiting)}). Not finished: ${waiting.stages.join(", ")}.`,
+    "",
+    "1. If possible, do a local code and security review of the whole diff before merging, and fix what it finds.",
+    waiting.needsApproval
+      ? `2. This change is security-sensitive, so it can merge only after ${sensitive}.`
+      : "2. Then merge as usual. Auto-merge that was on before is switched off, so start the merge yourself.",
+    "3. A pull request that is still open when the reviewers are back is reviewed automatically.",
+    "",
+  ];
 }
 
 export function buildPolicyReasonLines(reduced: ReducedPipelineVerdicts): string[] {
   return [
     ...reasonLines("Failure", reduced.failureReasons),
     ...reasonLines("Hold", reduced.holdReasons),
-    ...waitLines(reduced),
     ...reasonLines("Degraded", reduced.degradedReasons),
     ...(reduced.pipelineOutcome === "pass" && incompleteStages(reduced).length > 0
       ? [LOCAL_REVIEW_LINE]
@@ -255,8 +268,9 @@ export function renderVerdictArtifact(params: {
   readonly headSha: string;
   readonly ctx: NormalizedCommentContext;
   readonly judgeProvenance?: StickyJudgeProvenance | undefined;
+  readonly approval?: string | undefined;
 }): string {
-  const { reduced, headSha, ctx, judgeProvenance } = params;
+  const { reduced, headSha, ctx, judgeProvenance, approval } = params;
   const shortSha = headSha ? ` (\`${formatShortSha(headSha)}\`)` : "";
   const lines: string[] = [
     `## ${sanitizeInlineText(headingForOutcome(reduced))}${shortSha}`,
@@ -282,6 +296,7 @@ export function renderVerdictArtifact(params: {
     ]);
   }
 
+  appendArtifactSection(lines, "Not Reviewed", buildOutageLines(reduced, approval));
   appendArtifactSection(lines, "Policy Notes", buildPolicyReasonLines(reduced));
   appendArtifactSection(
     lines,

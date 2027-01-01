@@ -8,7 +8,7 @@ import {
   listStickyMarkers,
   parseStickyCardMeta,
 } from "#automation-core/presentation";
-import { describeWait } from "#automation-core/types";
+import { describeOutage, NOT_REVIEWED } from "#automation-core/types";
 
 import {
   DEFAULT_NEEDS_HUMAN as NEEDS_HUMAN_LABEL,
@@ -256,6 +256,12 @@ async function tryApplyReviewHold(target) {
 }
 
 export async function holdForPerson(target, { env, reduced }) {
+  if (reduced.pipelineOutcome === PIPELINE_OUTCOME.WAITING) {
+    if (env.APPROVAL_ENVIRONMENT && reduced.waiting?.needsApproval) {
+      target.core.setOutput("approval-environment", env.APPROVAL_ENVIRONMENT);
+    }
+    return NO_REVIEW_HOLD;
+  }
   if (!reduced.mergeRiskHold) return NO_REVIEW_HOLD;
   const findingsNeedRepair = reduced.pipelineOutcome === PIPELINE_OUTCOME.FAIL;
   if (env.APPROVAL_ENVIRONMENT && findingsNeedRepair) return NO_REVIEW_HOLD;
@@ -269,11 +275,11 @@ export async function holdForPerson(target, { env, reduced }) {
 export function reportVerdictStop({ core, prNum, hold, holdError, isStatusRequired, ...verdict }) {
   const { outcome, reasons, holdReasons, waiting } = verdict;
   if (outcome === PIPELINE_OUTCOME.WAITING) {
-    const wait = `Review Pull Request, #${prNum}: ${describeWait(waiting)}`;
-    if (isStatusRequired) core.notice(wait);
+    const outage = `Review Pull Request, #${prNum}: ${NOT_REVIEWED}, ${describeOutage(waiting)}`;
+    if (isStatusRequired || !waiting.needsApproval) core.notice(outage);
     else {
       core.setFailed(
-        `${wait}. The review has not finished, and it is not confirmed that this branch requires the status 'Pull Request Review'. Do not merge: start the review again after the reset.`,
+        `${outage}. This change is security-sensitive, and it is not confirmed that this branch requires the status 'Pull Request Review'. Wait for the security review, which starts again after the reset, or ask the owner.`,
       );
     }
     return;

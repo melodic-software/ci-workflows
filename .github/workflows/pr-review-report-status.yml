@@ -9,7 +9,7 @@ on:
         type: string
         default: ""
       approval-environment:
-        description: Environment in which a held pull request waits for approval, or empty when no approval is asked.
+        description: Environment in which a held or unreviewed security-sensitive pull request waits for approval, or empty when no approval is asked.
         required: false
         type: string
         default: ""
@@ -34,7 +34,7 @@ jobs:
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
       && (vars.PR_REVIEW_STATUS_DISABLED != 'true'
       || (inputs.review-outcome != 'pass' && github.event.workflow_run.event != 'merge_group'))
-      && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
+      && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name != 'pull_request') }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     concurrency:
@@ -64,13 +64,16 @@ jobs:
         uses: $/.github/actions/resolve-review-status
         with:
           review-outcome: ${{ inputs.review-outcome }}
+          workflows-paused: ${{ vars.WORKFLOWS_DISABLED == 'true' }}
           approval-environment: ${{ inputs.approval-environment }}
           head-sha: ${{ inputs.head-sha }}
           token: ${{ github.token }}
 
       - name: Mint status token
         id: mint
-        if: ${{ steps.status.outputs.state != '' }}
+        if: >-
+          ${{ steps.status.outputs.state != ''
+          && (vars.PR_REVIEW_STATUS_DISABLED != 'true' || steps.status.outputs.state != 'success' || !startsWith(steps.status.outputs.description, 'NOT reviewed')) }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ vars.LANES_BROKER_URL }}
@@ -105,7 +108,7 @@ jobs:
   approve-merge:
     name: Approve Merge
     needs: [report-review-status]
-    if: ${{ !cancelled() && needs.report-review-status.result == 'success' && needs.report-review-status.outputs.approval-environment != '' }}
+    if: ${{ !cancelled() && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') && needs.report-review-status.result == 'success' && needs.report-review-status.outputs.approval-environment != '' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     concurrency:

@@ -51,7 +51,9 @@ const CASES: readonly Case[] = [
   ["status 429", [apiError("Try later", 429)], "rate-limit", "limit-stop"],
   ["status 529", [apiError("Try later", 529)], "overloaded", "limit-stop"],
   ["status 401", [apiError("Try later", 401)], "auth", "auth"],
-  ["status 500", [apiError("rate limit", 500)], "shell-failed", undefined],
+  ["status 500", [apiError("rate limit", 500)], "overloaded", "limit-stop"],
+  ["status 503", [apiError("Try later", 503)], "overloaded", "limit-stop"],
+  ["status 400", [apiError("Try later", 400)], "shell-failed", undefined],
   [
     "a status on a successful result",
     [{ ...apiError("Done", 429), is_error: false }],

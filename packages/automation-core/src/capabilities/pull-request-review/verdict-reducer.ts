@@ -346,7 +346,7 @@ export function reducePrPipelineVerdicts(
     outcome: semanticClassifierOutcome,
     released: isReleasedByOwner(params),
   });
-  const waiting = summarizeWait(notes.refusedStages);
+  const waiting = summarizeWait(notes.refusedStages, securityVerdict, params.securitySensitive);
   const unseenHolds = recordUnseenProtectedFile(params, notes.holdReasons);
   const mergeRiskHold = lostReview || (escalation && !snapshot) || classifierHolds || unseenHolds;
   const verifyHold = stageHold || mergeRiskHold;

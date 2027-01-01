@@ -178,7 +178,12 @@ for (const stage of ["code-review", "security-review"] as const) {
     assert.deepEqual(reviewed.classes, ["rate-limit", "rate-limit"]);
     assert.equal(reviewed.fallbackReason, "limit-stop");
     assert.equal(reviewed.outcome, "waiting");
-    assert.deepEqual(reviewed.waiting, { resetsAt: RESET, stages: [stage] });
+    assert.deepEqual(reviewed.waiting, {
+      resetsAt: RESET,
+      failureClasses: ["rate-limit"],
+      stages: [stage],
+      needsApproval: false,
+    });
     assert.match(reviewed.degraded, new RegExp(`limit resets at ${RESET}`, "u"));
   });
 }
@@ -205,8 +210,8 @@ test("a refusal that names no time stays a limit without a time", async () => {
   const reviewed = await review("code-review", unnamed, unnamed);
   assert.deepEqual(reviewed.classes, ["rate-limit", "rate-limit"]);
   assert.equal(reviewed.outcome, "waiting");
-  assert.deepEqual(reviewed.waiting, { resetsAt: null, stages: ["code-review"] });
-  assert.match(reviewed.degraded, /rate-limited/u);
+  assert.equal(reviewed.waiting.resetsAt, null);
+  assert.match(reviewed.degraded, /AI providers down/u);
   assert.doesNotMatch(reviewed.degraded, /resets at/u);
 });
 
@@ -229,24 +234,30 @@ for (const [name, events, resets] of [
   });
 }
 
-for (const [name, end, failureClass, fallbackReason] of [
-  ["login error", ended(401, "Invalid API key"), "auth", "auth"],
+for (const [name, end, failureClass, fallbackReason, outcome] of [
+  ["login error", ended(401, "Invalid API key"), "auth", "auth", "waiting"],
+  ["provider outage", ended(503, "Service unavailable"), "overloaded", "", "waiting"],
+  ["request that the provider rejects", ended(400, "Bad request"), "shell-failed", "", "fail"],
   [
     "crash",
     { type: "result", subtype: "error_during_execution", is_error: true, errors: ["boom"] },
     "shell-failed",
     "",
+    "fail",
   ],
 ] as const) {
-  test(`a ${name} after a warning about a limit is not a limit`, async () => {
+  test(`a ${name} after a warning about a limit ends as ${outcome} and is not a limit`, async () => {
     const events = [START, WARNING, end];
     const run = await attempt("code-review", "primary", events);
     assert.equal(run["failure-class"], failureClass);
     assert.equal(run["credential-resets"], "");
     const reviewed = await review("code-review", events, events);
     assert.equal(reviewed.fallbackReason, fallbackReason);
-    assert.equal(reviewed.outcome, "fail");
-    assert.equal(reviewed.waiting, undefined);
+    assert.equal(reviewed.outcome, outcome);
+    assert.deepEqual(
+      reviewed.waiting?.failureClasses,
+      outcome === "waiting" ? [failureClass] : undefined,
+    );
     assert.doesNotMatch(reviewed.degraded, /limit/u);
   });
 }

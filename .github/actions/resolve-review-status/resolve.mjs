@@ -6,7 +6,12 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { writeGithubOutputs } from "#automation-core/runtime";
-import { describeWait, earliestReset } from "#automation-core/types";
+import {
+  describeOutage,
+  describeUnreviewed,
+  earliestReset,
+  NOT_REVIEWED,
+} from "#automation-core/types";
 import { PR_LABELS } from "#automation-core/work-tracking";
 
 import { hasRequiredReviewer } from "../../scripts/find-approval-environment.mjs";
@@ -28,10 +33,11 @@ const { readAiVerdicts } = require("../automerge-dependabot/gate.cjs");
 
 const WAITING = "waiting";
 const STATUS_WRITER_LOGIN = "melodic-automation-lanes[bot]";
-const NOT_REVIEWED =
+const NO_PASSING_REVIEW =
   "No passing review of the queued commit. Start the review by hand, then queue again.";
 const WAITS_FOR_REVIEW_DECISION = "Waits for a person: see the review";
 const WAITS_FOR_APPROVAL = "Waits for approval";
+const PAUSED = "workflows are paused";
 /** @type {Readonly<Record<string, string>>} */
 const DECISION_BY_RESULT = Object.freeze({ success: "approved", failure: "rejected" });
 /** @type {Readonly<Verdict>} */
@@ -77,12 +83,16 @@ async function carryToMergeGroup(params) {
   if (!entry) throw new Error(`'${mergeGroup.ref}' is not the branch of a merge group`);
   const pull = await readPull(params, `pulls/${entry.ownPr}`);
   const [newest] = await readOwnStatuses(params, pull.head.sha);
+  if (params.isPaused && !newest && !isHeld(pull)) {
+    const description = describeUnreviewed(PAUSED);
+    return { prNumber: entry.ownPr, sha: mergeGroup.sha, state: "success", description };
+  }
   const isPassed = newest?.state === "success" && !isHeld(pull);
   return {
     prNumber: entry.ownPr,
     sha: mergeGroup.sha,
     state: isPassed ? "success" : "failure",
-    description: (isPassed && newest.description) || NOT_REVIEWED,
+    description: (isPassed && newest.description) || NO_PASSING_REVIEW,
   };
 }
 
@@ -96,12 +106,48 @@ function decideReviewed(outcome, pull) {
   return { state, description };
 }
 
-/** @param {ReportRequest} params @param {Pull} pull @returns {Promise<string>} */
-async function describeQuotaWait({ request, repository, headSha }, { number }) {
+/** @param {string} reason @param {Pull} pull @returns {Verdict} */
+function allowUnreviewed(reason, pull) {
+  if (isHeld(pull)) return HELD_BY_LABEL;
+  return pull.auto_merge
+    ? {
+        state: "pending",
+        description: `${NOT_REVIEWED}: ${reason}. Turn off auto-merge, re-run this job, then review locally before merging.`,
+      }
+    : { state: "success", description: describeUnreviewed(reason) };
+}
+
+/** @param {CommitStatus} status */
+const isLabelHold = ({ description }) => description === HELD_BY_LABEL.description;
+
+/** @param {CommitStatus} status */
+const isBlockedByReview = ({ state, description }) =>
+  state === "failure" ||
+  description === WAITS_FOR_REVIEW_DECISION ||
+  description === WAITS_FOR_APPROVAL;
+
+/** @param {CommitStatus} status */
+const isOutage = ({ description }) =>
+  Boolean(description?.includes(NOT_REVIEWED) || description?.startsWith("Waits for quota"));
+
+/** @param {ReportRequest} params @param {Pull} pull @returns {Promise<Verdict | null>} */
+async function decideOutage(params, pull) {
+  const { request, repository, headSha, approvalEnvironment } = params;
+  const statuses = await readOwnStatuses(params, headSha);
+  const reviewed = statuses.find((status) => !isLabelHold(status) && !isOutage(status));
+  if (reviewed && isBlockedByReview(reviewed)) return null;
   /** @type {PullComment[]} */
-  const comments = await readAll(request, `/repos/${repository}/issues/${number}/comments`);
+  const comments = await readAll(request, `/repos/${repository}/issues/${pull.number}/comments`);
   const verdict = readAiVerdicts(comments, headSha).findLast(({ outcome }) => outcome === WAITING);
-  return describeWait({ resetsAt: earliestReset([{ resetsAt: verdict?.resets_at }]) });
+  const reason = describeOutage({ resetsAt: earliestReset([{ resetsAt: verdict?.resets_at }]) });
+  if (verdict?.needs_approval === "false") return allowUnreviewed(reason, pull);
+  if (isHeld(pull)) return HELD_BY_LABEL;
+  const waitsFor = approvalEnvironment ? WAITS_FOR_APPROVAL : "Waits for the security review";
+  return {
+    state: "pending",
+    description: `${waitsFor}: security-sensitive change, ${NOT_REVIEWED}, ${reason}`,
+    ...(approvalEnvironment && { approvalEnvironment }),
+  };
 }
 
 /** @param {ReportRequest} params @returns {Promise<boolean>} */
@@ -136,7 +182,7 @@ async function decideAnswered(params, pull) {
   const [newest] = await readOwnStatuses(params, params.headSha);
   const isWaiting =
     newest?.state === "pending" &&
-    newest.description === WAITS_FOR_APPROVAL &&
+    newest.description?.startsWith(WAITS_FOR_APPROVAL) &&
     newest.target_url?.endsWith(`/actions/runs/${params.approvalAnswer.runId}`);
   return isWaiting ? decideReviewed(await readDecision(params), pull) : null;
 }
@@ -146,10 +192,8 @@ async function decide(params, pull) {
   const { reviewOutcome, approvalEnvironment, approvalAnswer } = params;
   if (approvalAnswer) return decideAnswered({ ...params, approvalAnswer }, pull);
   if (!reviewOutcome) return decideUnreviewed(params, pull);
+  if (reviewOutcome === WAITING) return decideOutage(params, pull);
   const verdict = decideReviewed(reviewOutcome, pull);
-  if (reviewOutcome === WAITING) {
-    return { ...verdict, description: await describeQuotaWait(params, pull) };
-  }
   return verdict.state === "pending" && approvalEnvironment && !isHeld(pull)
     ? { ...verdict, description: WAITS_FOR_APPROVAL, approvalEnvironment }
     : verdict;
@@ -160,15 +204,16 @@ async function decideUnreviewed(params, pull) {
   const statuses = await readOwnStatuses(params, params.headSha);
   const [newest] = statuses;
   if (isHeld(pull)) return !newest || newest.state === "success" ? HELD_BY_LABEL : null;
-  const isLabelHold = (/** @type {CommitStatus} */ { description }) =>
-    description === HELD_BY_LABEL.description;
   if (newest && isLabelHold(newest) && params.hasPassedReview(pull)) {
     return decideReviewed("pass", pull);
   }
-  const reviewed = statuses.find((status) => !isLabelHold(status));
+  const reviewed = statuses.find(
+    (status) => !isLabelHold(status) && !status.description?.startsWith(NOT_REVIEWED),
+  );
   if (reviewed && reviewed.state !== "success") return null;
   const reason = await findExemption({ ...params, pull });
-  return reason ? { state: "success", description: `No review needed: ${reason}` } : null;
+  if (reason) return { state: "success", description: `No review needed: ${reason}` };
+  return params.isPaused && !reviewed ? allowUnreviewed(PAUSED, pull) : null;
 }
 
 /** @param {ReportRequest} params @returns {Promise<Report | null>} */
@@ -208,6 +253,7 @@ async function main(env) {
     request: createRequest({ apiUrl: env.GITHUB_API_URL ?? "", token: env.GH_TOKEN }),
     repository: env.GITHUB_REPOSITORY ?? "",
     reviewOutcome: env.REVIEW_OUTCOME ?? "",
+    isPaused: env.WORKFLOWS_PAUSED === "true",
     approvalEnvironment: env.APPROVAL_ENVIRONMENT ?? "",
     approvalAnswer: env.APPROVAL_RESULT
       ? { runId: env.GITHUB_RUN_ID ?? "", result: env.APPROVAL_RESULT }

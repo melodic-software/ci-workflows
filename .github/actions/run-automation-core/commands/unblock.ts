@@ -190,7 +190,7 @@ function findSkip(unblock: UnblockCase): { status: string; reason: string } | un
   if (reviewOnHold && comment === undefined && snapshot.checks.length === 0) {
     return {
       status: "skipped",
-      reason: `Pull request review is on hold or waits for quota for HEAD ${headSha.slice(0, 7)}`,
+      reason: `Pull request review is on hold or down for HEAD ${headSha.slice(0, 7)}`,
     };
   }
   return undefined;

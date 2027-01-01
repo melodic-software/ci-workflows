@@ -245,8 +245,12 @@ test("a review that a limit refused does not use up the review of its commit, a 
   const jobs = [{ name: "Review Pull Request / Code Review", conclusion: "failure" }];
   const ended = [{ ...reviewRun(HEAD), status: "completed" }];
   const running = [{ ...reviewRun(HEAD), status: "in_progress" }];
+  const asking = [{ ...reviewRun(HEAD), status: "waiting" }];
   for (const [outcomes, runs, reason] of [
     [["waiting"], ended, "dependabot-review"],
+    [["waiting"], asking, "dependabot-review"],
+    [["hold"], asking, "already-reviewed"],
+    [[], asking, "already-started"],
     [["waiting"], [...ended, ...running], "already-started"],
     [["pass"], ended, "already-reviewed"],
     [["fail"], ended, "already-reviewed"],

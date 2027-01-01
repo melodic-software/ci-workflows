@@ -98,7 +98,7 @@ test("reducePrPipelineVerdicts treats advisory semantic classifier as non-blocki
       ...enforcingParams.semanticClassifierOutcome,
       status: "waiting",
       reason: "the merge risk check stopped at a limit",
-      refusal: { resetsAt: null },
+      refusal: { resetsAt: null, failureClasses: ["rate-limit"] },
     },
   } as const;
   assert.equal(reducePrPipelineVerdicts(refused).pipelineOutcome, "waiting");

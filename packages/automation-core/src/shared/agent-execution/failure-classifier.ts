@@ -115,6 +115,10 @@ const CLASS_BY_API_STATUS: ReadonlyMap<number, FailureClass> = new Map([
   [402, "auth"],
   [403, "auth"],
   [429, "rate-limit"],
+  [500, "overloaded"],
+  [502, "overloaded"],
+  [503, "overloaded"],
+  [504, "overloaded"],
   [529, "overloaded"],
 ]);
 

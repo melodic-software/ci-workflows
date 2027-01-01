@@ -24,7 +24,11 @@ export interface Policy {
   exemptions: Record<string, Exemption>;
 }
 
-export type Pull = DependabotPull & { changed_files: number; labels: { name: string }[] };
+export type Pull = DependabotPull & {
+  changed_files: number;
+  labels: { name: string }[];
+  auto_merge?: object | null;
+};
 export type PullReader = Reader & { standardsDir: string; pull: Pull };
 export interface CommitStatus {
   target_url?: string | null;
@@ -61,6 +65,7 @@ export type Report = Verdict & { prNumber: number; sha: string };
 export type ReportRequest = Reader & {
   reviewOutcome: string;
   headSha: string;
+  isPaused: boolean;
   approvalEnvironment: string;
   approvalAnswer: ApprovalAnswer | null;
   trustedPeople: ReadonlySet<number>;

@@ -9,6 +9,8 @@ export interface RefusedStage {
 
 export interface ReviewWait extends LimitRefusal {
   readonly stages: readonly string[];
+  /** A security-sensitive change whose security review has not finished. */
+  readonly needsApproval: boolean;
 }
 
 export function recordRefusal(
@@ -22,10 +24,18 @@ export function recordRefusal(
   }
 }
 
-export function summarizeWait(refusedStages: readonly RefusedStage[]): ReviewWait | undefined {
+export function summarizeWait(
+  refusedStages: readonly RefusedStage[],
+  securityVerdict: string,
+  isSecuritySensitive = true,
+): ReviewWait | undefined {
   if (refusedStages.length === 0) return undefined;
   return {
     resetsAt: earliestReset(refusedStages.map(({ refusal }) => refusal)),
+    failureClasses: [
+      ...new Set(refusedStages.flatMap(({ refusal }) => refusal.failureClasses)),
+    ].sort((a, b) => a.localeCompare(b)),
     stages: refusedStages.map(({ stage }) => stage),
+    needsApproval: isSecuritySensitive && securityVerdict === WAITING_VERDICT,
   };
 }

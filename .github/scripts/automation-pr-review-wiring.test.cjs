@@ -491,14 +491,22 @@ test("fetchPrMetadataAndThreads scans a long body of repeated markers in linear 
 
 test("publishPrVerdict fails the step on hold, on fail and on a wait that no required status shows", async () => {
   const prOps = await loadEsm("automation-pr-review-ops.mjs");
-  const WAIT = { waiting: { resetsAt: null, stages: ["code-review"] } };
+  const wait = (needsApproval) => ({
+    waiting: {
+      resetsAt: null,
+      failureClasses: ["rate-limit"],
+      stages: ["security-review"],
+      needsApproval,
+    },
+  });
   const cases = [
     ["pass", { holdReasons: [] }, []],
     ["hold", { verifyHold: true, holdReasons: ["spec held"] }, ["spec held"]],
     ["fail", { failureReasons: ["code failed"] }, ["code failed"]],
-    ["waiting", WAIT, [], "true"],
-    ["waiting", WAIT, ["Waits for quota, end unknown"], ""],
-    ["waiting", WAIT, ["Do not merge"], undefined],
+    ["waiting", wait(true), [], "true"],
+    ["waiting", wait(false), [], ""],
+    ["waiting", wait(true), ["NOT reviewed, AI review is down.*security-sensitive"], ""],
+    ["waiting", wait(true), ["Wait for the security review"], undefined],
     ["", {}, ["fail-closed policy gate"]],
   ];
   for (const [outcome, extra, expectedReasons, required] of cases) {
@@ -738,6 +746,22 @@ test("review-pull-request.yml opts into closed-pr-ok on verdict mint and publish
   );
 
   const mergeJobIf = jobs["merge-pull-request"].if;
+  for (const [outcome, runs] of [
+    ["waiting", true],
+    ["hold", false],
+  ]) {
+    assert.equal(
+      evaluate(mergeJobIf, {
+        github: { event_name: "workflow_run" },
+        needs: {
+          "resolve-pr-context": { outputs: { "run-auto-merge": "true", "merge-enabled": "true" } },
+          "publish-pipeline-verdict": { outputs: { "pipeline-outcome": outcome } },
+        },
+      }),
+      runs,
+      `${outcome}: armed auto-merge of an unreviewed change is switched off where no rule requires the status`,
+    );
+  }
   const evalMergeIf = (verdictContext) =>
     evaluate(mergeJobIf, {
       github: { event_name: "workflow_dispatch" },
