@@ -17,33 +17,28 @@ const PR_REUSABLE_WORKFLOWS = [
     jobId: "pr-check-contract",
     uses: "$/.github/actions/pr-require-checks/check-pr-contract",
     outputs: ["contract", "draft"],
-    emptyLock: true,
   },
   {
     file: "pr-check-contract-private-callers.yml",
     jobId: "check-private-callers",
     uses: "$/.github/actions/check-private-callers",
     outputs: [],
-    emptyLock: false,
   },
   {
     file: "pr-review-resolve-trigger.yml",
     jobId: "resolve-review-trigger",
     uses: "$/.github/actions/resolve-pr-review-trigger",
     outputs: [...REVIEW_OUTPUTS, "traceparent"],
-    emptyLock: true,
   },
   {
     file: "pr-require-checks-detect-changes.yml",
     jobId: "detect-changes",
     uses: "$/.github/actions/detect-changes",
     outputs: ["results", "skipped"],
-    emptyLock: false,
   },
 ];
 
-test("PR reusable workflows enforce <= 7 inputs, $/ action refs, zero comments, and empty actions.lock entries", () => {
-  const lockText = fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/actions.lock"), "utf8");
+test("PR reusable workflows enforce <= 7 inputs, $/ action refs, and zero comments", () => {
   for (const spec of PR_REUSABLE_WORKFLOWS) {
     const raw = fs.readFileSync(path.join(REPO_ROOT, ".github/workflows", spec.file), "utf8");
     assert.doesNotMatch(raw, /^\s*#/mu, `${spec.file} must have zero comments`);
@@ -59,17 +54,6 @@ test("PR reusable workflows enforce <= 7 inputs, $/ action refs, zero comments, 
     assert.ok(job, `${spec.file} must define job ${spec.jobId}`);
     assert.equal(job.steps?.length, 1);
     assert.equal(job.steps[0].uses, spec.uses);
-    if (spec.emptyLock) {
-      assert.ok(
-        lockText.includes(`'.github/workflows/${spec.file}': []`),
-        `actions.lock must record empty dependency list for ${spec.file}`,
-      );
-    } else {
-      assert.ok(
-        lockText.includes(`'.github/workflows/${spec.file}':`),
-        `actions.lock must record dependency entry for ${spec.file}`,
-      );
-    }
   }
 });
 

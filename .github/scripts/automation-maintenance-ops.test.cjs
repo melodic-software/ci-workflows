@@ -131,7 +131,7 @@ test("automation-simplify-run and automation-tidy-ops prepare context and upsert
   assert.deepEqual(parsedTidy.targets, ["packages/automation-core"]);
 });
 
-test("telemetry and cleanup workflows match runner-policy surface, omit legacy tokens, and honor zero-LLM boundaries", () => {
+test("telemetry and cleanup workflows match their workflow contracts, omit legacy tokens, and honor zero-LLM boundaries", () => {
   const expectedSurface = {
     "analyze-telemetry.yml": {
       inputs: [

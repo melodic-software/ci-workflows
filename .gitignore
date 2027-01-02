@@ -10,7 +10,7 @@ Thumbs.db
 .work/
 /.shared-files/
 
-node_modules/
+node_modules
 
 .ruff_cache/
 __pycache__/
