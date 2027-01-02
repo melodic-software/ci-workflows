@@ -186,6 +186,24 @@ test("a change to a library the zizmor action loads starts the audit of the publ
   );
 });
 
+test("a change to a file the settings resolver imports starts the audit of the public callers", () => {
+  const resolver = ".github/actions/resolve-run-checks-options";
+  const files = new Set(filesUnder(resolver).filter((file) => file.endsWith(".ts")));
+  for (const file of files) {
+    for (const imported of filesImportedIn(read(file), path.dirname(file))) {
+      files.add(imported);
+    }
+  }
+  const external = [...files].filter((file) => !file.startsWith(`${resolver}/`));
+  assert.ok(external.length > 0);
+  const gated = { groups: ["zizmor-fleet"], filters: [jobFilters] };
+  assert.deepEqual(
+    external.filter((file) => groupsSkippedBy(file, gated).length > 0),
+    [],
+    `A change to these files skips the audit of the public callers. Fix: add each file to the zizmor-fleet group under \`filters\` in ${gate}. Not a fix: leaving a file out of this test.`,
+  );
+});
+
 test("a Lua file in any folder starts the contract tests", () => {
   const { "scope-outputs": scopeOutputs } = JSON.parse(
     parseWorkflow(read(".github/workflows/pr-require-checks.yml")).jobs["ci-status"].steps.find(
@@ -205,27 +223,19 @@ test("a Lua file in any folder starts the contract tests", () => {
 });
 
 const contractsWorkflow = ".github/workflows/_pr-test-contracts.yml";
-for (const { script, group, usedFile, inQueue } of [
-  {
-    script: ".github/actions/repin-actions-lock/advance-live.test.sh",
-    group: "repin-actions-lock",
-    usedFile: ".github/actions/repin-actions-lock/relock.sh",
-    inQueue: false,
-  },
+for (const { script, group, usedFile } of [
   {
     script: ".github/actions/zizmor/fleet-check.sh",
     group: "zizmor-fleet",
     usedFile: ".github/actions/zizmor/run.sh",
-    inQueue: true,
   },
   {
     script: ".github/scripts/check-caller-settings.ts",
     group: "caller-settings",
     usedFile: "schemas/v1/automation.schema.json",
-    inQueue: true,
   },
 ]) {
-  test(`${path.basename(script)} runs for a changed file it uses and every day, ${inQueue ? "also" : "not"} in the merge queue`, () => {
+  test(`${path.basename(script)} runs for a changed file it uses, also in the merge queue, and every day`, () => {
     const parsedContractsJobs = Object.values(parseWorkflow(read(contractsWorkflow)).jobs);
     const match = parsedContractsJobs
       .map((job) => ({
@@ -244,7 +254,7 @@ for (const { script, group, usedFile, inQueue } of [
       ["pull_request", contractsWorkflow, true],
       ["pull_request", ".github/actions/typos/run.sh", false],
       ["schedule", "", true],
-      ["merge_group", usedFile, inQueue],
+      ["merge_group", usedFile, true],
     ]) {
       const outputs = detectChanges(changedFile, jobFilters, eventName);
       const contexts = {
@@ -258,7 +268,7 @@ for (const { script, group, usedFile, inQueue } of [
       assert.equal(
         isStarted,
         runs,
-        `${contractsWorkflow} ${runs ? "skips" : "runs"} ${script} on ${eventName} with the changed file "${changedFile}". It must run when a file it uses changes and in the scheduled run. In the merge queue only a check that protects the callers may run, not one that reads moving tags. Fix: correct the \`if\` of the step that runs it, the \`if\` of the test-contracts job in that file or in ${gate}, or the ${group} group in ${gate}. Not a fix: changing this table or removing the step.`,
+        `${contractsWorkflow} ${runs ? "skips" : "runs"} ${script} on ${eventName} with the changed file "${changedFile}". It must run when a file it uses changes, also in the merge queue, and in the scheduled run. Fix: correct the \`if\` of the step that runs it, the \`if\` of the test-contracts job in that file or in ${gate}, or the ${group} group in ${gate}. Not a fix: changing this table or removing the step.`,
       );
     }
   });

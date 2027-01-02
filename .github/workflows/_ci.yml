@@ -111,6 +111,10 @@ jobs:
               .github/workflows/run-checks.yml
               .github/workflows/_run-checks-single.yml
               .github/actions/resolve-run-checks-options/**
+              .github/actions/check-policy-ratchets/base-ref.mjs
+              .github/actions/check-static-analysis/tools/**
+              .github/scripts/merge-action-options.mts
+              .github/scripts/workflow-commands.cjs
             lua:
               .github/workflows/pr-require-checks.yml
               .github/workflows/_ci.yml
@@ -135,7 +139,6 @@ jobs:
               .github/scripts/check-workflow-call-surface.cjs
               .github/scripts/load-standards-module.cjs
               .github/scripts/standards-engines/github-actions-conventions/workflow-yaml.mjs
-              .github/scripts/workflow-contracts-component.cjs
               .github/scripts/workflow-permissions.cjs
               .github/scripts/workflow-yaml.cjs
               .github/actions/download-standards/**
@@ -149,7 +152,6 @@ jobs:
               .github/scripts/check-caller-settings.ts
               .github/scripts/load-standards-module.cjs
               .github/scripts/standards-engines/github-actions-conventions/workflow-yaml.mjs
-              .github/scripts/workflow-contracts-component.cjs
               .github/scripts/workflow-yaml.cjs
               packages/automation-core/**
               schemas/**
@@ -171,15 +173,6 @@ jobs:
               **/go.mod
               **/go.sum
               **/.golangci*.yml
-            repin-actions-lock:
-              .github/actions/_shared/download-verified.sh
-              .github/actions/_shared/install-release.sh
-              .github/actions/repin-actions-lock/**
-              .github/scripts/load-standards-module.cjs
-              .github/scripts/standards-engines/github-actions-conventions/workflow-yaml.mjs
-              .github/scripts/workflow-yaml.cjs
-              .github/workflows/_pr-test-contracts.yml
-              vendor/yaml.min.cjs
             install-claude-code:
               .github/actions/install-claude-code/**
               .github/actions/setup-pinned-node/**

@@ -9,16 +9,13 @@ import test from "node:test";
 import actionsExpression from "../../scripts/actions-expression.cjs";
 import { installStandardsComponent } from "../../scripts/install-standards-component.ts";
 import temporaryDirectories from "../../scripts/temporary-directories.cjs";
-import workflowContracts from "../../scripts/workflow-contracts-component.cjs";
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
 
 const { evaluate } = actionsExpression;
 const { parseWorkflow } = workflowYaml;
-const { workflowContractsComponent } = workflowContracts;
 
 const RUNNER = path.join(import.meta.dirname, "run.ts");
 const REAL_STANDARDS_ROOT = process.env.REAL_STANDARDS_ROOT ?? "";
-const LAYOUTS = ["workflow-contracts", "runner-policy"] as const;
 const WORKFLOW = ".github/workflows/pr-require-checks.yml";
 
 const workflowText = (group: string, job: string): string => `name: PR Require Checks
@@ -78,26 +75,13 @@ function checkPolicies({ workflow, standardsRoot, env = {} }: RunOptions) {
   }
 }
 
-function nameWorkflowContracts(standardsRoot: string, name: string): void {
-  const shipped = workflowContractsComponent(standardsRoot);
-  if (shipped === name) return;
-  const components = path.join(standardsRoot, "components");
-  fs.renameSync(path.join(components, shipped), path.join(components, name));
-  const renamed = path.join(components, name);
-  fs.renameSync(path.join(renamed, `${shipped}.mjs`), path.join(renamed, `${name}.mjs`));
-  const importer = path.join(components, "concurrency-policy/concurrency-policy.mjs");
-  const source = fs.readFileSync(importer, "utf8");
-  fs.writeFileSync(importer, source.replaceAll(`../${shipped}/`, `../${name}/`));
-}
-
-async function copyWithPackages(contracts: string): Promise<string> {
+async function copyWithPackages(): Promise<string> {
   const standardsRoot = temporaryDirectories.makeTemporaryDirectory("standards-copy-");
   fs.cpSync(path.join(REAL_STANDARDS_ROOT, "components"), path.join(standardsRoot, "components"), {
     recursive: true,
     verbatimSymlinks: true,
   });
-  nameWorkflowContracts(standardsRoot, contracts);
-  for (const component of [contracts, "concurrency-policy"]) {
+  for (const component of ["workflow-contracts", "concurrency-policy"]) {
     const entry = `${component}.mjs`;
     assert.deepEqual(await installStandardsComponent({ standardsRoot, component, entry }), {});
   }
@@ -314,7 +298,7 @@ test("an enforced policy that cannot run fails advisory mode", () => {
   assert.match(log, /^::warning .*::concurrency-policy did not pass\./mu);
 });
 
-test("only the named policies run, and an unknown name fails", () => {
+test("only the named policies run, and an unknown name fails and lists the valid ones", () => {
   withStubStandards({ "workflow-contracts": PASSES }, (standardsRoot) => {
     const check = (env: Readonly<Record<string, string>>) =>
       checkPolicies({
@@ -328,58 +312,26 @@ test("only the named policies run, and an unknown name fails", () => {
     for (const key of ["POLICIES", "ENFORCED_POLICIES"]) {
       const unknown = check({ [key]: "runner-rules" });
       assert.equal(unknown.status, 1, unknown.log);
-      assert.match(unknown.log, /::"runner-rules" is not a policy\. Fix: /u);
+      assert.match(
+        unknown.log,
+        /::"runner-rules" is not a policy\. Fix: name one of workflow-contracts, concurrency-policy, check-workflow-naming /u,
+      );
     }
   });
 });
 
-test("either folder name in standards is run, the new one first, and neither fails closed", () => {
-  const finding = { rule: "some-rule", file: WORKFLOW, message: "do this" };
-  const check = (stubs: Readonly<Record<string, string>>) => {
-    let run = { status: null as number | null, log: "" };
-    withStubStandards(stubs, (standardsRoot) => {
-      run = checkPolicies({
-        workflow: FOLLOWS_EVERY_POLICY,
-        standardsRoot,
-        env: { POLICIES: "workflow-contracts", NAMING_OUTCOME: "skipped" },
-      });
-    });
-    return run;
-  };
-  for (const layout of LAYOUTS) {
-    const passing = check({ [layout]: PASSES });
-    assert.equal(passing.status, 0, passing.log);
-    assert.equal(passing.log, "workflow-contracts: passed\n");
-    const refused = check({ [layout]: reportScript([finding], 1) });
-    assert.equal(refused.status, 1, refused.log);
-    assert.match(refused.log, /title=workflow-contracts some-rule::do this/u);
-  }
-  const both = check({ "runner-policy": PASSES, "workflow-contracts": reportScript([finding], 1) });
-  assert.equal(both.status, 1, both.log);
-  const neither = check({ "concurrency-policy": PASSES });
-  assert.equal(neither.status, 1, neither.log);
-  assert.match(
-    neither.log,
-    /could not run: components\/workflow-contracts\/workflow-contracts\.mjs is missing/u,
-  );
-});
-
-test("the former policy id still selects and enforces the workflow contracts", () => {
-  const finding = { rule: "some-rule", file: WORKFLOW, message: "do this" };
-  withStubStandards({ "workflow-contracts": reportScript([finding], 1) }, (standardsRoot) => {
-    const { status, log, summary } = checkPolicies({
+test("a standards checkout without the component of a policy fails and names the missing file", () => {
+  withStubStandards({ "concurrency-policy": PASSES }, (standardsRoot) => {
+    const { status, log } = checkPolicies({
       workflow: FOLLOWS_EVERY_POLICY,
       standardsRoot,
-      env: {
-        MODE: "advisory",
-        POLICIES: "runner-policy",
-        ENFORCED_POLICIES: "runner-policy workflow-contracts",
-      },
+      env: { POLICIES: "workflow-contracts", NAMING_OUTCOME: "skipped" },
     });
     assert.equal(status, 1, log);
-    assert.match(log, /^::error .*::workflow-contracts did not pass\./mu);
-    assert.doesNotMatch(log, /concurrency-policy/u);
-    assert.match(summary, /\(advisory; enforcing: workflow-contracts\)/u);
+    assert.match(
+      log,
+      /could not run: components\/workflow-contracts\/workflow-contracts\.mjs is missing/u,
+    );
   });
 });
 
@@ -393,28 +345,26 @@ test("an unknown mode fails and says which value to set", () => {
   assert.match(log, /got "off"\. Fix: .*workflowPolicies.* Not a fix: /u);
 });
 
-for (const layout of LAYOUTS) {
-  test(`the real policies with components/${layout} pass a good workflow and fail an undeclared input and a wrong group`, {
-    skip: REAL_STANDARDS_ROOT === "" && "REAL_STANDARDS_ROOT is not set",
-  }, async () => {
-    const standardsRoot = await copyWithPackages(layout);
-    const check = (workflow: string, mode: string) =>
-      checkPolicies({ workflow, standardsRoot, env: { MODE: mode } });
-    const good = check(FOLLOWS_EVERY_POLICY, "enforcing");
-    assert.equal(good.status, 0, good.log);
-    for (const [workflow, expected] of [
-      [
-        workflowText(CANONICAL_GROUP, UNDECLARED_INPUT_JOB),
-        /title=workflow-contracts runner-target-contract::/u,
-      ],
-      [workflowText("one-group", STEPS_JOB), /title=concurrency-policy concurrency-group-drift::/u],
-    ] as const) {
-      const enforcing = check(workflow, "enforcing");
-      assert.equal(enforcing.status, 1, enforcing.log);
-      assert.match(enforcing.log, expected);
-      const advisory = check(workflow, "advisory");
-      assert.equal(advisory.status, 0, advisory.log);
-      assert.match(advisory.log, expected);
-    }
-  });
-}
+test("the real policies pass a good workflow and fail an undeclared input and a wrong group", {
+  skip: REAL_STANDARDS_ROOT === "" && "REAL_STANDARDS_ROOT is not set",
+}, async () => {
+  const standardsRoot = await copyWithPackages();
+  const check = (workflow: string, mode: string) =>
+    checkPolicies({ workflow, standardsRoot, env: { MODE: mode } });
+  const good = check(FOLLOWS_EVERY_POLICY, "enforcing");
+  assert.equal(good.status, 0, good.log);
+  for (const [workflow, expected] of [
+    [
+      workflowText(CANONICAL_GROUP, UNDECLARED_INPUT_JOB),
+      /title=workflow-contracts runner-target-contract::/u,
+    ],
+    [workflowText("one-group", STEPS_JOB), /title=concurrency-policy concurrency-group-drift::/u],
+  ] as const) {
+    const enforcing = check(workflow, "enforcing");
+    assert.equal(enforcing.status, 1, enforcing.log);
+    assert.match(enforcing.log, expected);
+    const advisory = check(workflow, "advisory");
+    assert.equal(advisory.status, 0, advisory.log);
+    assert.match(advisory.log, expected);
+  }
+});

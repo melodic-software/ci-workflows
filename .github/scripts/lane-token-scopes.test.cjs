@@ -78,10 +78,6 @@ const ACCEPTED_READS = new Map([
     "dedicated release-tag App token minted for promoting stable tags",
   ],
   [
-    "sync-standards.yml: sync / Advance the target's ci-workflows lock: repin-actions-lock needs actions: read",
-    "it reads runs of public repositories only, which needs no permission",
-  ],
-  [
     `sync-standards.yml: sync / Open or update reviewed sync PR: publish-sync-pr uses unrecognized token '\${{ steps.token.outputs.token }}'`,
     "dedicated standards-sync App token minted for opening and updating target repository sync PRs",
   ],

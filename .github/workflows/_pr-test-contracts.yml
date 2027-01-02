@@ -213,11 +213,6 @@ jobs:
           - name: Verify upstream prompt snapshots
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: npm --prefix packages/automation-core run verify:upstream-prompts
-          - name: Test repin-actions-lock's advance with the pinned gh-actions-lock
-            if: ${{ github.event_name != 'merge_group' && !contains(inputs.skipped, ',repin-actions-lock,') }}
-            env:
-              GH_TOKEN: ${{ github.token }}
-            run: bash .github/scripts/with-test-git-settings.sh bash .github/actions/repin-actions-lock/advance-live.test.sh
           - name: Test the version-bump engine
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: bash .github/scripts/with-test-git-settings.sh python3 -B -m unittest discover -s .github/actions/bump-versions -p 'test_*.py'

@@ -145,7 +145,6 @@ function syncBody({ refs = "", mappings = "- `a` -> `b`" }) {
       STANDARDS_SHA: "a".repeat(40),
       TARGET: "o/r",
       TARGET_COUNT: "1",
-      LOCK_ADVANCES: "",
     },
   });
   return fs.readFileSync(file, "utf8");

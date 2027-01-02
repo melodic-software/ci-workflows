@@ -16,13 +16,7 @@ const refusal = (ecosystem, ...names) =>
   );
 
 for (const [ecosystem, ...names] of [
-  [
-    "github_actions",
-    ".github/workflows/ci.yml",
-    ".github/workflows/actions.lock",
-    ".github/actions/ruff/action.yml",
-    "action.yaml",
-  ],
+  ["github_actions", ".github/workflows/ci.yml", ".github/actions/ruff/action.yml", "action.yaml"],
   ["npm_and_yarn", "package.json", "plugins/a/server/package-lock.json"],
   ["pip", ".github/requirements-ci.txt", "tools/requirements.in"],
   ["uv", "pyproject.toml", "tools/a/uv.lock"],

@@ -12,10 +12,7 @@ or proof of concept.
 Repo publishes composite actions and reusable workflows, consumed by
 reference. melodic-software consumers reference both at `@v1`, which moves only
 after a [canary run](docs/adr/0009-canary-shared-workflows-here-and-promote-a-v1-tag.md)
-passes. A fix reaches them on their next run after the tag moves. Where a
-consumer still has a `.github/workflows/actions.lock`, that lock holds the
-actions it calls directly at one commit, so a fix to one of those arrives only
-when the lock advances, normally in the repository's next standards sync. Other
+passes. A fix reaches them on their next run after the tag moves. Other
 consumers should pin a commit SHA, which GitHub calls
 ["the safest option for stability and security"](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#calling-a-reusable-workflow).
 

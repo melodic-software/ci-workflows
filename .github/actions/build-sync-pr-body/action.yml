@@ -9,13 +9,6 @@ inputs:
       Absolute path of a checkout of melodic-software/standards, as the action download-standards
       returns it. It names the parts of pull request texts.
     required: true
-  lock-advances:
-    description: >-
-      Space-separated kinds of actions.lock entry this sync also advances:
-      `ci-workflows` for the target's locked ci-workflows commit, `official`
-      for official actions' tag entries; empty for none.
-    required: false
-    default: ""
   manifest:
     description: Repository-relative sync manifest path inside .standards-src.
     required: true
@@ -45,7 +38,6 @@ runs:
     - name: Build reviewed sync PR body
       shell: bash
       env:
-        LOCK_ADVANCES: ${{ inputs.lock-advances }}
         MANIFEST: ${{ inputs.manifest }}
         PR_BODY: ${{ github.workspace }}/.standards-sync-pr-body.md
         REFS: ${{ inputs.refs }}
