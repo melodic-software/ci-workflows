@@ -3,6 +3,8 @@ import type {
   SemanticClassifierVerdictRecord,
 } from "#shared/kernel/index.ts";
 
+import { needsOwnerView } from "./classifier-verdict.ts";
+
 const SHA40_RE = /^[0-9a-f]{40}$/u;
 
 export interface ScopeDeltaCarryForwardInput {
@@ -65,6 +67,9 @@ export function evaluateScopeDeltaCarryForward(
   }
   if (verdict.humanReviewRequired || verdict.axis !== "none") {
     return deny(`semantic classifier requires human review (axis=${verdict.axis})`);
+  }
+  if (needsOwnerView(verdict.visibleChange)) {
+    return deny("semantic classifier found a visible change that the owner has not approved");
   }
 
   const canPreserveApproval = input.mode === "enforcing";

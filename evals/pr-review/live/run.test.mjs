@@ -564,6 +564,7 @@ test("the classifier is graded without a judge and tags policy edits", async (t)
       axis: humanReviewRequired ? "design-change" : "none",
       confidence: 0.9,
       scopeDeltaChanged: false,
+      visibleChange: { status: "none", approvedIn: "", missingPictures: [] },
       rationale: "r",
     },
   });

@@ -15,6 +15,8 @@ const HEAD_SHA = "a".repeat(40);
 const PRIOR_SHA = "b".repeat(40);
 const BASE_SHA = "c".repeat(40);
 
+const NOT_VISIBLE = { status: "none", approvedIn: "", missingPictures: [] } as const;
+
 const SAMPLE_ASSESSMENT: MergeRiskAssessment = {
   score: 30,
   tier: "medium",
@@ -119,6 +121,7 @@ test("validateSemanticClassifierOutput and evaluateSemanticClassifierGate enforc
       axis: "none",
       confidence: 0.95,
       scopeDeltaChanged: false,
+      visibleChange: NOT_VISIBLE,
       rationale: "Benign comment fix",
       evidencePaths: [],
     },
@@ -131,6 +134,7 @@ test("validateSemanticClassifierOutput and evaluateSemanticClassifierGate enforc
     axis: "security-critical" as const,
     confidence: 0.91,
     scopeDeltaChanged: true,
+    visibleChange: NOT_VISIBLE,
     rationale: "Widens OIDC token broker permissions",
     evidencePaths: ["src/broker/auth.ts"],
   };
@@ -166,6 +170,7 @@ test("a change of a review rule is held by its meaning, not by its path", () => 
       rawOutput: {
         head_sha: HEAD_SHA,
         scopeDeltaChanged: true,
+        visibleChange: NOT_VISIBLE,
         evidencePaths: ["docs/review/policy.md"],
         ...verdict,
       },
@@ -214,6 +219,69 @@ test("a change of a review rule is held by its meaning, not by its path", () => 
   }
 });
 
+const judgeVisible = (visibleChange: unknown, verdict: Record<string, unknown> = {}) =>
+  evaluateSemanticClassifierGate({
+    mode: "enforcing",
+    expectedHeadSha: HEAD_SHA,
+    rawOutput: {
+      head_sha: HEAD_SHA,
+      humanReviewRequired: false,
+      axis: "none",
+      confidence: 0.1,
+      scopeDeltaChanged: true,
+      visibleChange,
+      rationale: "The menu shows a new line.",
+      evidencePaths: [],
+      ...verdict,
+    },
+  });
+
+test("a visible change is held at any confidence and names the missing pictures", () => {
+  const menu = { approvedIn: "", missingPictures: ["the label menu", "the issue form"] };
+  const isNew = judgeVisible({ ...menu, status: "new" });
+  assert.equal(isNew.status, "hold");
+  assert.equal(isNew.humanReviewRequired, true);
+  assert.equal(
+    isNew.reason,
+    "visible change that the owner has not approved: The menu shows a new line. Missing pictures: the label menu; the issue form",
+  );
+  const unsure = judgeVisible({ ...menu, status: "unsure", missingPictures: [] });
+  assert.equal(unsure.status, "hold");
+  assert.match(
+    unsure.reason,
+    /^possibly visible change, the check is not sure: .* No picture is missing$/u,
+  );
+});
+
+test("a risk below the limit does not hide a visible change, and both reasons are named", () => {
+  const visible = { status: "new", approvedIn: "", missingPictures: [] };
+  const risk = { humanReviewRequired: true, axis: "intent-change" };
+  const unsureRisk = judgeVisible(visible, { ...risk, confidence: 0.68 });
+  assert.equal(unsureRisk.status, "hold");
+  assert.doesNotMatch(unsureRisk.reason, /intent-change/u);
+  const sureRisk = judgeVisible(visible, { ...risk, confidence: 0.9 });
+  assert.match(sureRisk.reason, /flagged intent-change .* \| visible change/u);
+});
+
+test("a look that the owner approved before is not held again, and the approval needs its place", () => {
+  const approved = { status: "approved", missingPictures: [] };
+  for (const approvedIn of ["the prototype in acme/app#12", "pull request acme/app#34"]) {
+    assert.equal(judgeVisible({ ...approved, approvedIn }).status, "pass", approvedIn);
+  }
+  const unproven = judgeVisible({ ...approved, approvedIn: " " });
+  assert.equal(unproven.status, "hold");
+  assert.match(unproven.reason, /approvedIn must name where the owner approved/u);
+});
+
+test("a change without a visible effect is not held, and a missing or wrong answer is", () => {
+  assert.equal(judgeVisible(NOT_VISIBLE).status, "pass");
+  for (const answer of [undefined, { status: "maybe" }, { status: "new", approvedIn: "" }]) {
+    const held = judgeVisible(answer);
+    assert.equal(held.status, "hold");
+    assert.match(held.reason, /fail-closed: .*visibleChange/u);
+  }
+});
+
 test("evaluateScopeDeltaCarryForward preserves approval only in enforcing mode with matching SHA, same merge-base, and no scope delta", () => {
   const cleanVerdict = {
     head_sha: HEAD_SHA,
@@ -221,6 +289,7 @@ test("evaluateScopeDeltaCarryForward preserves approval only in enforcing mode w
     axis: "none" as const,
     confidence: 0.95,
     scopeDeltaChanged: false,
+    visibleChange: { status: "none" } as const,
     rationale: "Formatting tweak addressing review comment",
     evidencePaths: ["src/a.ts"],
   };
@@ -249,4 +318,11 @@ test("evaluateScopeDeltaCarryForward preserves approval only in enforcing mode w
     classifierVerdict: { ...cleanVerdict, scopeDeltaChanged: true, axis: "intent-change" },
   });
   assert.equal(changedScope.canPreserveApproval, false);
+
+  const newLook = evaluateScopeDeltaCarryForward({
+    ...enforcingInput,
+    classifierVerdict: { ...cleanVerdict, visibleChange: { status: "new", missingPictures: [] } },
+  });
+  assert.equal(newLook.canPreserveApproval, false);
+  assert.match(newLook.reason, /visible change/u);
 });

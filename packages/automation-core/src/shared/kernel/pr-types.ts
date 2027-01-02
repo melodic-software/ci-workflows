@@ -95,12 +95,18 @@ export interface SecurityReviewSkipDecision {
 export type SemanticRiskAxis =
   "intent-change" | "design-change" | "security-critical" | "cost-risk" | "none";
 
+export type VisibleChange =
+  | { readonly status: "none" }
+  | { readonly status: "approved"; readonly approvedIn: string }
+  | { readonly status: "new" | "unsure"; readonly missingPictures: readonly string[] };
+
 export interface SemanticClassifierVerdictRecord {
   readonly head_sha: string;
   readonly humanReviewRequired: boolean;
   readonly axis: SemanticRiskAxis;
   readonly confidence: number;
   readonly scopeDeltaChanged: boolean;
+  readonly visibleChange: VisibleChange;
   readonly rationale: string;
   readonly evidencePaths?: readonly string[] | undefined;
 }

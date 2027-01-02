@@ -431,7 +431,7 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1,
-          "description": "Confidence from which a finding of the merge risk classifier holds a pull request. A change of the review rules themselves always needs at least 0.7."
+          "description": "Confidence from which a finding of the merge risk classifier holds a pull request. A change of the review rules themselves always needs at least 0.7. A visible change that the owner has not approved is held at any confidence."
         },
         "dependabotReviewsPerDay": {
           "type": "integer",
