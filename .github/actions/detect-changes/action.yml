@@ -29,7 +29,7 @@ inputs:
       `+` silently match FEWER files — the direction that skips a job that
       should have run. A group left with no patterns after the
       `defaults` are added is treated as relevant, with a warning. May be
-      empty when `defaults` is set. A group named `run-nothing` holds the
+      empty when `defaults` is set. A group named `ignored` holds the
       files that no job reads; with it, a changed file that matches no group
       makes every group relevant. It can't be combined with `defaults`.
     required: false

@@ -41,8 +41,8 @@ const PLANTED = path.join(CASES_DIR, "planted.json");
 const byLane = new Map(ALL_LANES.map((lane) => [lane, readLaneCases(lane)]));
 const allCases = [...byLane].flatMap(([lane, cases]) => cases.map((item) => ({ lane, item })));
 
-test("the case files hold the 170 labeled pull requests of their own lane and label", () => {
-  assert.equal(allCases.length, 170);
+test("the case files hold the 173 labeled pull requests of their own lane and label", () => {
+  assert.equal(allCases.length, 173);
   for (const lane of ALL_LANES) {
     for (const file of caseFiles(lane)) {
       const { lane: ownLane, label, cases } = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -113,6 +113,14 @@ test("a positive case locates its defect and a negative case says why it is clea
     assert.ok(lineStart >= 1 && lineEnd >= lineStart, item.id);
     assert.ok(summary.length > 20 && secondSummary.length > 20, item.id);
   }
+});
+
+test("the visible changes that the owner named are cases of the classifier", () => {
+  const visible = byLane.get("merge-risk-classifier").filter((item) => item.visible);
+  assert.deepEqual(
+    visible.map(({ id, label }) => [id, label]),
+    [371, 381, 383].map((pr) => [`automation-console-${pr}`, "positive"]),
+  );
 });
 
 const specCases = byLane.get(SPEC_LANE);

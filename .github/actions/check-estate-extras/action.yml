@@ -1,10 +1,13 @@
 name: Check Estate Extras
 description: >-
   Run opt-in deterministic checks for specialized estate file types:
-  `awk` (`gawk --sandbox --pretty-print=/dev/null`, which parses and never
-  runs the program; installs gawk when the runner lacks it),
-  `systemd` (`systemd-analyze verify`, without its findings that a command is
-  not installed on the runner or that the service of a socket is not loaded), and explicit opt-in `chezmoi` (`chezmoi
+  `awk` (`gawk --sandbox --pretty-print`, which parses and never runs the
+  program, plus every call of a function that no tracked `.awk` file defines;
+  installs gawk when the runner lacks it),
+  `systemd` (`systemd-analyze verify` on each service, socket and timer unit,
+  without its findings that a command is not installed on the runner or that
+  the service of a socket is not loaded, and on each of their `.d/*.conf`
+  drop-ins, whether or not the repository holds the unit), and explicit opt-in `chezmoi` (`chezmoi
   execute-template` plus rendered syntax checks).
   SECURITY NOTE: `chezmoi` evaluates Go template functions (including `output`)
   and executes repository code; it is excluded from `auto` and must only be

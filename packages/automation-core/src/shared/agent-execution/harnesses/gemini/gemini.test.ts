@@ -313,7 +313,6 @@ test("geminiDriver fails closed on readonly violations, bypassPermissions, incom
       { allowedEffects: ["read-only", "branch-push"] },
       "HARNESS_CAPABILITY_UNSUPPORTED",
     ],
-    ["pluginDirs", { pluginDirs: ["/plugins/a"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     [
       "explicit shell tool with bwrap sandbox",
       {

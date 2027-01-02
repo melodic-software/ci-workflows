@@ -4,7 +4,7 @@ export const JS_TS_PATTERN = /\.(?:[cm]?js|[cm]?ts|jsx|tsx)$/u;
 
 const BIOME_CONFIGURATION = String.raw`(?:^|\/)(?:\.?biome|biome-(?:complexity|strict))\.jsonc?$`;
 const BIOME_PATTERN = new RegExp(
-  String.raw`(?i:${JS_TS_PATTERN.source}|\.(?:css|html?|jsonc?|ya?ml)$)(?<!${BIOME_CONFIGURATION}|${LOCKFILE_PATTERN.source})`,
+  String.raw`(?i:${JS_TS_PATTERN.source}|\.(?:css|html?|jsonc?|svg|ya?ml)$)(?<!${BIOME_CONFIGURATION}|${LOCKFILE_PATTERN.source})`,
   "u",
 );
 

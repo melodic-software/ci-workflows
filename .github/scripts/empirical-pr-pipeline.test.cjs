@@ -202,6 +202,7 @@ test("run-automation-core exposes resolve-policy-cascade, plan-semantic-classifi
           head_sha: headSha,
           confidence: 0.9,
           scopeDeltaChanged: false,
+          visibleChange: { status: "none", approvedIn: "", missingPictures: [] },
           evidencePaths: ["docs/review/policy.md"],
           ...verdict,
         },

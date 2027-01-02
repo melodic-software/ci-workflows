@@ -854,6 +854,7 @@ test("run-checks blocks on the estate extras, leaves SQL to the static analysis,
     assert.ok(step, `${name} must wire estate_extras`);
     assert.equal(step.uses, "$/.github/actions/check-estate-extras");
     assert.equal(step["continue-on-error"], true);
+    assert.equal(step.if, `\${{ !cancelled() }}`, `${name} must check every change`);
     assert.deepEqual(step.with, { checks: "awk,systemd" });
   }
 });

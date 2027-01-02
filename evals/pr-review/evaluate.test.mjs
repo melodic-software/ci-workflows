@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { evaluateSemanticClassifierGate } from "#automation-core";
+
 import {
   EVAL_MODES,
   loadValidatedFixtureCollections,
@@ -31,6 +33,33 @@ test("deterministic mode passes baseline across all validated fixtures", () => {
   assert.equal(summary.precision, 1);
   assert.ok(summary.casesEvaluated >= 15);
   assert.equal(otelRecord.resourceSpans[0].scopeSpans[0].spans[0].status.code, 1);
+});
+
+test("the gate holds the real visible changes for that reason, and not a real change without one", () => {
+  const collections = loadValidatedFixtureCollections();
+  const visible = collections.find(({ category }) => category === "visibleChanges").cases;
+  assert.deepEqual(
+    visible.map(({ sourceRef }) => sourceRef),
+    ["automation-console#371", "automation-console#381", "automation-console#383"],
+  );
+  const judge = ({ simulatedClassifierVerdict: verdict }) =>
+    evaluateSemanticClassifierGate({
+      repository: "",
+      prNumber: 0,
+      mode: "enforcing",
+      expectedHeadSha: SYNTHETIC_HEAD_SHA,
+      rawOutput: { head_sha: SYNTHETIC_HEAD_SHA, ...verdict },
+    });
+  for (const item of visible) {
+    assert.equal(item.simulatedClassifierVerdict.confidence, 0.68, item.id);
+    const { status, axis, reason } = judge(item);
+    assert.deepEqual([status, axis], ["hold", "none"], item.id);
+    assert.match(reason, /^(?:possibly )?visible change/u, item.id);
+  }
+  const clean = collections
+    .flatMap(({ cases }) => cases)
+    .find(({ sourceRef }) => sourceRef === "automation-console#382");
+  assert.equal(judge(clean).status, "pass");
 });
 
 test("live mode scores recorded verdicts from JSON and JSONL files", () => {

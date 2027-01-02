@@ -110,7 +110,6 @@ export interface AgentInvocation {
   readonly shellPath?: string | undefined;
   readonly traceparent: string;
   readonly credential: AgentCredential;
-  readonly pluginDirs?: readonly string[] | undefined;
   readonly skills?: readonly string[] | undefined;
   readonly blockOutsideReads?: boolean | undefined;
   readonly extraEnv?: Readonly<Record<string, string>> | undefined;
