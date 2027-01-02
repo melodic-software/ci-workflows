@@ -108,7 +108,7 @@ export async function createPreviewDeployment(connection, { alias, metadata, mod
   });
   const deploymentId = typeof deployment?.id === "string" ? deployment.id.trim() : "";
   if (!deploymentId) throw new Error("Cloudflare preview deployment response missing id");
-  return { deploymentId, urls: deployment.urls ?? [] };
+  return { deploymentId, urls: deployment.urls };
 }
 
 export async function deletePreview(connection, { alias }) {
@@ -138,11 +138,16 @@ export async function requireLogin({ url, fetchImpl, wait }) {
 
 export async function deleteUnlessBehindLogin(connection, { alias, urls, wait }) {
   try {
+    if (!Array.isArray(urls) || urls.length === 0) {
+      throw new Error(`Cloudflare named no address for the deployment of "${alias}"`);
+    }
     for (const url of urls) {
       await requireLogin({ url, fetchImpl: connection.fetchImpl, wait });
     }
   } catch (error) {
-    await deletePreview(connection, { alias });
+    await deletePreview(connection, { alias }).catch((failure) => {
+      throw new Error(`${error.message}, and it could not be deleted: ${failure.message}`);
+    });
     throw error;
   }
 }
