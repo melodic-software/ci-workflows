@@ -45,6 +45,7 @@ export const makeRenamedCheckout = (): ReturnType<typeof makeTextRulesCheckout> 
       if (state.id === "none-known") state.text = "No hazard known";
       if (state.id === "unknown") state.text = "Not known";
     }
+    contract.sections.motivation.heading = "Reason";
     contract.sections.reproduction.heading = "How to repeat it";
     contract.sections.reproduction.lines[0].label = "Actions";
   });

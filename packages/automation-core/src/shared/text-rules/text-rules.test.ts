@@ -47,7 +47,9 @@ test("a writer gets names from the ids without usable rules, and the rules from 
     assert.deepEqual(readTextNames(unset), TEXT_NAMES);
   }
   const { standardsDir, remove } = makeRenamedCheckout();
-  assert.equal(readTextNames(standardsDir).pullRequest.headings.risk, "Hazards");
+  const names = readTextNames(standardsDir);
+  assert.equal(names.pullRequest.headings.risk, "Hazards");
+  assert.equal(names.issue.headings.motivation, "Reason");
   remove();
   const logged = t.mock.method(console, "error", () => {}).mock;
   assert.deepEqual(readTextNames(standardsDir), TEXT_NAMES);
