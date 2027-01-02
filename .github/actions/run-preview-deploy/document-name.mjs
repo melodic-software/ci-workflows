@@ -1,12 +1,17 @@
 import {
+  DEFAULT_PRIVATE_PREVIEW_PROJECT,
+  DEFAULT_SHARED_PREVIEW_PROJECT,
   formatPreviewArtifactName,
   formatPreviewDocumentName,
-  isSharedEphemeralPreviewProject,
 } from "#automation-core/capabilities/preview-deploy";
 
 import { decodeHtmlEntities } from "./adapters/content-scan.mjs";
 
 const MAX_HEAD_BYTES = 64 * 1024;
+const NAMES_AFTER_TITLE = Object.freeze({
+  [DEFAULT_PRIVATE_PREVIEW_PROJECT]: (title) => title,
+  [DEFAULT_SHARED_PREVIEW_PROJECT]: (title) => `${title} - shared`,
+});
 
 function readPageTitle(files) {
   const page = files.find((file) => file.manifestPath === "/index.html");
@@ -18,15 +23,10 @@ function readPageTitle(files) {
   return decodeHtmlEntities(title?.[1] ?? "");
 }
 
-/**
- * A pull request document cannot be renamed, so a published preview keeps its first name.
- * Only a page of the shared project is named after its title: two projects could use one title.
- */
 export function resolveDocumentName({ files, plan, repository, previews }) {
   const fallback = formatPreviewArtifactName(plan);
-  const isShared =
-    plan.lifecycle === "ephemeral" && isSharedEphemeralPreviewProject(plan.projectName);
-  if (!isShared) return fallback;
+  const nameAfter = plan.lifecycle === "ephemeral" && NAMES_AFTER_TITLE[plan.projectName];
+  if (!nameAfter) return fallback;
 
   const isSameTarget = (preview) =>
     preview.repository === repository && preview.targetNumber === plan.targetNumber;
@@ -34,7 +34,8 @@ export function resolveDocumentName({ files, plan, repository, previews }) {
   const published = siblings.find((preview) => preview.alias === plan.previewAlias);
   if (published?.documentName) return published.documentName;
 
-  const name = formatPreviewDocumentName(readPageTitle(files)) || fallback;
+  const title = formatPreviewDocumentName(readPageTitle(files));
+  const name = title === "" ? fallback : nameAfter(title);
   const isTaken = siblings.some((preview) => preview.documentName === name);
   return isTaken ? fallback : name;
 }

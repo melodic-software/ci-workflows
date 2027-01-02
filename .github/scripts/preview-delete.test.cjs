@@ -22,12 +22,12 @@ const login = () =>
 const page = () => new Response("<h1>Page</h1>", { status: 200 });
 const gone = () => new Response("", { status: 404 });
 
-function createWorld({ issues = {}, address = gone } = {}) {
+function createWorld({ issues = {}, address = gone, project = PROJECT } = {}) {
   const previews = new Map();
   const calls = [];
   const cloudflare = buildMockWorkersFetch({
     calls,
-    projectName: PROJECT,
+    projectName: project,
     expectedSha: SHA,
     bucketsMode: "empty",
     previews,
@@ -41,7 +41,7 @@ function createWorld({ issues = {}, address = gone } = {}) {
       return Response.json(issue, { status: issue.status ?? 200 });
     }
     if (hostname.endsWith(".workers.dev")) {
-      if (world.operation === "deploy") return world.entrance();
+      if (world.operation === "deploy") return world.entrance(hostname);
       world.probes += 1;
       return world.address(world.probes);
     }
@@ -117,7 +117,7 @@ test("two pages with one title on one issue get separate documents", async () =>
   assert.equal(other["document-name"], "Page one");
 });
 
-test("only a temporary page of the shared project is named after its title", async () => {
+test("only a temporary page behind the login is named after its title", async () => {
   const { resolveDocumentName } = await import(
     pathToFileURL(path.join(REPO_ROOT, ".github/actions/run-preview-deploy/document-name.mjs")).href
   );
@@ -130,6 +130,11 @@ test("only a temporary page of the shared project is named after its title", asy
       previews: [],
     });
   assert.equal(nameOf(PROJECT, "ephemeral"), "A page");
+  assert.equal(nameOf("melodic-previews-shared", "ephemeral"), "A page - shared");
+  assert.equal(
+    nameOf("melodic-previews-public", "ephemeral"),
+    "preview-melodic-previews-public.n7",
+  );
   assert.equal(nameOf("first-app", "ephemeral"), "preview-first-app.n7");
   assert.equal(nameOf("second-app", "ephemeral"), "preview-second-app.n7");
   assert.equal(nameOf("first-app", "persistent"), "preview-first-app");
@@ -174,6 +179,24 @@ test("nothing is uploaded to an address without a login, or with a second addres
   };
   await assert.rejects(() => second.deploy(7, "<title>A page</title>"), /also answer at/u);
   assert.equal(second.calls.some(isUpload), false);
+});
+
+test("a deployment that answers without a login is deleted again", async () => {
+  const world = createWorld();
+  world.entrance = (hostname) => (hostname.startsWith("9387e76d-") ? page() : login());
+  await assert.rejects(() => world.deploy(7, "<title>A page</title>"), /does not ask for a login/u);
+  assert.equal(world.previews.size, 0);
+});
+
+test("a dedicated project asks for the login when the visibility is unknown", async () => {
+  const world = createWorld({ project: "docs-site" });
+  world.entrance = page;
+  const env = { PREVIEW_PROJECT_NAME: "docs-site" };
+  await assert.rejects(
+    () => world.deploy(7, "<title>A page</title>", { ...env, PREVIEW_REPO_VISIBILITY: "" }),
+    /does not ask for a login/u,
+  );
+  await world.deploy(7, "<title>A page</title>", { ...env, PREVIEW_REPO_VISIBILITY: "public" });
 });
 
 test("the settings count in both places where a repository may keep them", async () => {
