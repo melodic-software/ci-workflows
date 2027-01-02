@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const util = require("node:util");
 
+const { turnOffMaintenance } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const repoRoot = path.join(__dirname, "..", "..");
@@ -92,6 +93,7 @@ function makeTarget(root, addBaseFiles = () => {}) {
   const work = path.join(root, "work");
   fs.mkdirSync(work);
   git(work, "init", "-q", "-b", FIXTURE_BRANCH);
+  turnOffMaintenance(path.join(work, ".git/config"));
   git(work, "config", "user.email", "fixture@example.com");
   git(work, "config", "user.name", "fixture");
   git(work, "config", "commit.gpgsign", "false");
@@ -143,7 +145,9 @@ function withTempDir(fn) {
 
 function prepareSync(root, { addBaseFiles, changeTarget = () => {} } = {}) {
   const { baseSha } = makeTarget(root, addBaseFiles);
-  assert.equal(runCheckout(root).status, 0);
+  const gitSettings = path.join(root, "gitconfig");
+  turnOffMaintenance(gitSettings);
+  assert.equal(runCheckout(root, { GIT_CONFIG_GLOBAL: gitSettings }).status, 0);
   const target = path.join(root, ".target");
   fs.writeFileSync(path.join(target, FIXTURE_PATH), `${FIXTURE_CONTENT}\r\n`);
   fs.writeFileSync(path.join(target, "managed.md"), "synced\n");
@@ -464,6 +468,7 @@ const richTarget = {
     const sub = path.join(target, "vendor", "sub");
     fs.mkdirSync(sub, { recursive: true });
     git(sub, "init", "-q");
+    turnOffMaintenance(path.join(sub, ".git/config"));
     git(
       sub,
       "-c",
