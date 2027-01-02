@@ -18,7 +18,7 @@ const SIZE_ALIASES: Readonly<Record<string, WorkSize>> = Object.freeze({
 
 const BLOCKED_BY_BODY_PATTERN = /\b(?:blocked\s+by|depends\s+on)\s+#([1-9][0-9]*)\b/giu;
 const BLOCKED_LABEL_PATTERN = /^(?:blocked|status:blocked)$/iu;
-const SIZE_LABEL_PATTERN = /^size:\s*(.+)$/iu;
+const SIZE_LABEL_PATTERN = /^size:(.+)$/iu;
 
 export interface WorkItemFailureMarker {
   readonly failureClass?: string | undefined;
