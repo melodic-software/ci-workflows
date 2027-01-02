@@ -32,15 +32,22 @@ async function readEnvironment({ github, context, core, env }) {
   return "";
 }
 
-async function hasPassed({ github, context, env }) {
-  const { data } = await github.rest.repos.getCombinedStatusForRef({
-    ...context.repo,
-    ref: env.HEAD_SHA,
-    per_page: 100,
-  });
-  return data.statuses.some(
-    ({ context: name, state }) => name === REVIEW_STATUS && state === "success",
-  );
+async function hasPassed({ github, context, core, env }) {
+  try {
+    const { data } = await github.rest.repos.getCombinedStatusForRef({
+      ...context.repo,
+      ref: env.HEAD_SHA,
+      per_page: 100,
+    });
+    return data.statuses.some(
+      ({ context: name, state }) => name === REVIEW_STATUS && state === "success",
+    );
+  } catch (error) {
+    core.warning(
+      `Could not read the commit statuses: ${error?.message || String(error)}, so a hold asks for approval even if this commit already passed. Fix: grant the calling job 'statuses: read'.`,
+    );
+    return false;
+  }
 }
 
 export async function findApprovalEnvironment(runtime) {
