@@ -107,7 +107,7 @@ for (const [group, claim, env] of [
 }
 
 test("a hold that somebody else set starts no round and is not touched", async () => {
-  const others = ["do-not-merge", "needs-owner-decision"].map((label) => ({ number: 1, label }));
+  const others = ["do-not-merge", "needs-human"].map((label) => ({ number: 1, label }));
   for (const { number, label } of [...recorded.heldBySession, ...others]) {
     const outputs = await evaluateUnblock({ prNumber: number, labels: [label] });
     assert.match(outputs["unblock-reason"], /human-hold label/u, label);

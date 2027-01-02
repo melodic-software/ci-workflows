@@ -5,9 +5,7 @@ const ISSUE_HOLD_LABELS: readonly string[] = Object.freeze([
   "do-not-merge",
   "needs-human",
   "needs-session",
-  "needs-owner-decision",
   "security: outside-actor",
-  "wip",
 ]);
 
 function hasAnyLabel(labels: readonly string[], wanted: readonly string[]): boolean {

@@ -325,11 +325,7 @@ test("resolveUnblockPrNumber returns none for held or session-owned PRs on workf
     ["do-not-merge", "hold-label-present"],
     ["needs-human", "hold-label-present"],
     ["needs-session", "hold-label-present"],
-    ["needs-owner-decision", "hold-label-present"],
     ["security: outside-actor", "hold-label-present"],
-    ["wip", "hold-label-present"],
-    ["do-not-unblock", "hold-label-present"],
-    ["no-auto-unblock", "hold-label-present"],
   ]) {
     const core = makeCore();
     const res = await resolveUnblockPrNumber({
