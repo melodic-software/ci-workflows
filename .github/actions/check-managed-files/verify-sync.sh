@@ -7,10 +7,7 @@ shopt -s inherit_errexit
 : "${HEAD_REF:?HEAD_REF is required}"
 : "${STANDARDS_ROOT:?STANDARDS_ROOT is required}"
 STANDARDS_SHA="$(git -C "$STANDARDS_ROOT" rev-parse HEAD 2>/dev/null)" || STANDARDS_SHA=""
-actions="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-guard="$actions/check-managed-files"
-# shellcheck source=../download-standards/lib.sh
-source "$actions/download-standards/lib.sh"
+guard="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 source "$guard/lib.sh"
 
