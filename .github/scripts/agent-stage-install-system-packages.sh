@@ -10,11 +10,10 @@ gh_stdout="$scratch/gh-stdout"
 gh_stderr="$scratch/gh-stderr"
 gh_headers="$scratch/gh-headers"
 export gh_stderr gh_headers
-gates="${BASH_SOURCE[0]%/*}/../actions/pr-require-checks"
-# shellcheck source=../actions/pr-require-checks/gate-helpers.sh
-source "$gates/gate-helpers.sh"
+# shellcheck source=../actions/_shared/workflow-command.sh
+source "${BASH_SOURCE[0]%/*}/../actions/_shared/workflow-command.sh"
 # shellcheck source=../actions/pr-require-checks/gh-api.sh
-source "$gates/gh-api.sh"
+source "${BASH_SOURCE[0]%/*}/../actions/pr-require-checks/gh-api.sh"
 
 query='query($owner: String!, $name: String!, $base: String!, $cloud: String!) {
   repository(owner: $owner, name: $name) {
