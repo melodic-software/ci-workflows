@@ -12,7 +12,7 @@ Reusable composite actions and workflows for `melodic-software`. See [GLOSSARY.m
 
 ## When a check is broken
 
-1. Fix the check where it lives (`ci-workflows` for an action, `melodic-software/standards` for its rules). Callers on `@main` get the fix on their next run.
+1. Fix the check where it lives (`ci-workflows` for an action, `melodic-software/standards` for its rules). Callers on `@v1` get the fix on their next run after the canary passes.
 2. If the fix must wait, merge an `automation.json` edit turning the check off alone, while the check still passes on that edit.
 3. If the check fails on every change, that edit included, ask an organization owner to merge the fix or the edit past `ci-status`. Only an owner may do this, and each use needs a break-glass issue within 24 hours ([github-iac break-glass policy](https://github.com/melodic-software/github-iac/blob/main/README.md#release-tag-authority-and-break-glass)).
 
