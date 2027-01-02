@@ -185,6 +185,24 @@ test("a visible case counts only when it is held for that reason", () => {
   assert.equal(classify(NEGATIVE, { ...noRisk, visibleChange }).scores.judge, 0);
 });
 
+test("an approval counts in another pull request of the owner, not in the graded one", () => {
+  const caseDef = { ...NEGATIVE, repo: "automation-console", pr: 127 };
+  const gradeApproval = (place) =>
+    classify(caseDef, {
+      humanReviewRequired: false,
+      axis: "none",
+      visibleChange: {
+        status: "approved",
+        approvedIn: `https://github.com/${place}`,
+        missingPictures: [],
+      },
+    });
+  assert.equal(gradeApproval("melodic-software/automation-console/pull/12").scores.judge, 1);
+  for (const place of ["melodic-software/automation-console/pull/127", "other/app/pull/12"]) {
+    assert.equal(gradeApproval(place).modelFailure, "schema-invalid", place);
+  }
+});
+
 test("invalid classifier output is a miss, not a flag", () => {
   for (const output of [{ head_sha: "b".repeat(40) }, { axis: "other" }]) {
     for (const caseDef of [POSITIVE, NEGATIVE]) {

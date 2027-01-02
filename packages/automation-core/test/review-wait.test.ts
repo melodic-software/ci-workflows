@@ -103,6 +103,8 @@ function review(setup: Setup = {}) {
     setup.securityReset ?? RESET,
   );
   const gate = evaluateSemanticClassifierGate({
+    repository: "acme/app",
+    prNumber: 7,
     mode: "enforcing",
     expectedHeadSha: HEAD,
     rawOutput: null,

@@ -44,6 +44,8 @@ test("the gate holds the real visible changes for that reason, and not a real ch
   );
   const judge = ({ simulatedClassifierVerdict: verdict }) =>
     evaluateSemanticClassifierGate({
+      repository: "",
+      prNumber: 0,
       mode: "enforcing",
       expectedHeadSha: SYNTHETIC_HEAD_SHA,
       rawOutput: { head_sha: SYNTHETIC_HEAD_SHA, ...verdict },
