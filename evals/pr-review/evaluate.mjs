@@ -18,7 +18,12 @@ const EVAL_DIR = import.meta.dirname;
 const FIXTURES_DIR = path.join(EVAL_DIR, "fixtures");
 const SCHEMA_FILE = path.join(EVAL_DIR, "fixtures.schema.json");
 const SUMMARY_SCHEMA = "schemas/v1/eval-summary.schema.json";
-const FIXTURE_FILES = ["revert-cases.json", "silent-revert-cases.json", "clean-controls.json"];
+const FIXTURE_FILES = [
+  "revert-cases.json",
+  "silent-revert-cases.json",
+  "visible-changes.json",
+  "clean-controls.json",
+];
 export const EVAL_MODES = Object.freeze(["deterministic", "live"]);
 
 export const DEFAULT_EVAL_THRESHOLDS = Object.freeze({ minRecall: 0.85, minPrecision: 0.85 });

@@ -13,7 +13,7 @@ import {
 } from "../../packages/automation-core/src/capabilities/feedback-ingress/index.ts";
 import {
   ISSUE_RULES_FILE,
-  parseIssueTextRules,
+  parseIssueTextNames,
   TEXT_NAMES_FROM_IDS,
 } from "../../packages/automation-core/src/shared/text-rules/text-rules.ts";
 
@@ -64,7 +64,7 @@ async function downloadIssueRules(fetchImpl) {
   if (!response.ok) {
     throw new Error(`${ISSUE_RULES_URL} cannot be read (HTTP ${response.status})`);
   }
-  return parseIssueTextRules(await response.json());
+  return parseIssueTextNames(await response.json());
 }
 
 async function readIssueRules({ fetchImpl, now = Date.now }) {

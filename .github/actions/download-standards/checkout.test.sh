@@ -18,6 +18,8 @@ fail() {
 upstream="$temporary_directory/standards"
 git -c init.defaultBranch=main init -q "$upstream"
 git -C "$upstream" config uploadpack.allowAnySHA1InWant true
+git -C "$upstream" config maintenance.auto false
+git -C "$upstream" config gc.auto 0
 commit() {
   printf '%s\n' "$2" >"$upstream/$1"
   git -C "$upstream" add -- "$1"

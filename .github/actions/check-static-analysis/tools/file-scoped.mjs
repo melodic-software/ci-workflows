@@ -7,6 +7,7 @@ import { globMatchesPath } from "#automation-core/runtime";
 import { STATIC_ANALYSIS_TOOL_REGISTRY } from "#automation-core/types";
 
 import { judgeWithOwnAndBaseConfig } from "./base-config.mjs";
+import { gitOutput } from "./git-files.mjs";
 import { repoPrefix, withBaseContent } from "./git-snapshots.mjs";
 
 export const leavesOut = ({ glob, rule }, { file, code }) =>
@@ -68,10 +69,22 @@ function explainFullScan(params) {
     : undefined;
 }
 
-function scanChangedFilesOnBase({ rootDir, snapshot, filePattern, readsWholeFolder, scanDir }) {
+function hasSameContentInGit(rootDir, baseDir, file) {
+  const copies = [rootDir, baseDir].map((folder) => path.resolve(folder, file));
+  const args = ["hash-object", `--path=${file}`, "--", ...copies];
+  const [current, base] = gitOutput(rootDir, args).split("\n");
+  return current === base;
+}
+
+function scanChangedFilesOnBase(params) {
+  const { rootDir, snapshot, filePattern, readsWholeFolder, isUnreadable } = params;
   const { diffBaseRef, renames } = snapshot;
   const files = collectChangedMatching(rootDir, snapshot, filePattern);
   if (!files || !diffBaseRef) return undefined;
+  const scanDir = (baseDir, ...scope) =>
+    params
+      .scanDir(baseDir, ...scope)
+      .filter((item) => !isUnreadable?.(item) || hasSameContentInGit(rootDir, baseDir, item.file));
   return withBaseContent({ rootDir, diffBaseRef, files, renames, readsWholeFolder }, scanDir);
 }
 
@@ -93,6 +106,7 @@ function enforceOnScope(params) {
       mode,
       heldToBase,
       reportOnly: params.reportOnly,
+      isUnreadable: params.isUnreadable,
       ...(heldToBase && findings.some(heldToBase) ? compareChangedFiles(params) : {}),
     }),
     scanScope,
@@ -234,5 +248,6 @@ function evaluateFiles(params) {
     mode,
     heldToBase,
     reportOnly: params.reportOnly,
+    isUnreadable: params.isUnreadable,
   });
 }

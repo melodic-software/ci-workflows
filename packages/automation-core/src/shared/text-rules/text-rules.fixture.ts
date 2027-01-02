@@ -3,11 +3,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { findRepoRoot } from "../runtime/automation-schema.fixture.ts";
-import { readTextRules } from "./read-text-rules.ts";
+import { readTextNames, readTextRules } from "./read-text-rules.ts";
 import { ISSUE_RULES_FILE, PR_RULES_FILE } from "./text-rules.ts";
 
 export const TEXT_RULES_STANDARDS_DIR: string = path.join(findRepoRoot(), "fixtures/text-rules");
 export const TEXT_RULES = readTextRules(TEXT_RULES_STANDARDS_DIR);
+export const TEXT_NAMES = readTextNames(TEXT_RULES_STANDARDS_DIR);
 
 type RulesFile = ReturnType<typeof JSON.parse>;
 
@@ -44,6 +45,7 @@ export const makeRenamedCheckout = (): ReturnType<typeof makeTextRulesCheckout> 
       if (state.id === "none-known") state.text = "No hazard known";
       if (state.id === "unknown") state.text = "Not known";
     }
+    contract.sections.motivation.heading = "Reason";
     contract.sections.reproduction.heading = "How to repeat it";
     contract.sections.reproduction.lines[0].label = "Actions";
   });

@@ -9,6 +9,7 @@ trap 'rm -rf -- "$work"' EXIT
 source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/with-test-git-settings.sh"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
 export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.abbrev GIT_CONFIG_VALUE_0=no
 
 mkdir -- "$work/bin" "$work/noisy-bin"
 cat >"$work/bin/gitleaks" <<'FAKE'
@@ -91,11 +92,20 @@ merge_with_conflicts() {
   git -C "$origin" merge "$1" >/dev/null || status=$?
   [[ $status == 1 ]]
 }
+print_first_differences() {
+  printf 'The first lines that differ, < in the origin and > in what was read:\n' >&2
+  diff -- "$work/whole-history" "$work/history-read" | head -n 40 >&2 || true
+}
 expect_whole_history_read() {
   scan "$work/bin:$PATH"
   git -C "$origin" log -p --remerge-diff "$base_sha..branch" | sed '/^remerge CONFLICT/d' >"$work/whole-history"
-  if [[ $status != 0 ]] || ! grep -qFx '+resolved-by-hand 100' "$work/history-read" || ! cmp -s "$work/whole-history" "$work/history-read"; then
+  if ! grep -qFx '+resolved-by-hand 100' "$work/whole-history"; then
+    printf '%s: the history of the origin has no resolved conflict, so this case proves nothing\n' "$1" >&2
+    exit 1
+  fi
+  if [[ $status != 0 ]] || ! cmp -s "$work/whole-history" "$work/history-read"; then
     printf '%s: want exit 0 and the whole history read, got %s\n%s\n' "$1" "$status" "$output" >&2
+    print_first_differences
     exit 1
   fi
 }
@@ -127,8 +137,10 @@ expect_whole_history_read 'a partial clone without the files of a resolved merge
 expect_every_branch_read() {
   scan "$work/bin:$PATH"
   git -C "$origin" log -p --remerge-diff --all | sed '/^remerge CONFLICT/d' | sort >"$work/whole-history"
-  if [[ $status != 0 ]] || ! sort "$work/history-read" | cmp -s "$work/whole-history" -; then
+  sort -o "$work/history-read" "$work/history-read"
+  if [[ $status != 0 ]] || ! cmp -s "$work/whole-history" "$work/history-read"; then
     printf '%s: want exit 0 and every branch read, got %s\n%s\n' "$1" "$status" "$output" >&2
+    print_first_differences
     exit 1
   fi
 }

@@ -39,6 +39,11 @@ export function routeSemanticClassifierOutcome(params: {
     });
     return { holds: false };
   }
+  if (outcome.approvedLook) {
+    advisoryReasons.push(
+      `Visible change, no reason to hold: the check reports that the owner approved this look in ${outcome.approvedLook} (not proven, open it if in doubt)`,
+    );
+  }
   if (outcome.status === "hold" && !released) {
     holdReasons.push(outcome.reason);
     return { holds: true };

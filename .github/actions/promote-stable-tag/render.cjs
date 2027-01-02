@@ -12,8 +12,10 @@ const commitLink = (repositoryUrl, sha) =>
 
 const issueTitle = (tag) => `Fix the canary that holds back the ${tag} tag`;
 
-const issueGoal = ({ tag, branch }) =>
-  `\`${tag}\` is on the newest commit of \`${branch}\` that passes the canary, so that its users get the latest fixes.`;
+const issueSummary = ({ tag, branch }) =>
+  `\`${tag}\` is on the newest commit of \`${branch}\` that passes the canary.`;
+
+const issueMotivation = (tag) => `Until then, the users of \`${tag}\` do not get the latest fixes.`;
 
 const issueMarker = (tag) => `stable-tag-canary: ${tag}`;
 
@@ -96,7 +98,8 @@ function renderDecision(assessment) {
 
 module.exports = {
   SANDBOX_REPOSITORY,
-  issueGoal,
+  issueMotivation,
+  issueSummary,
   issueMarker,
   issueTitle,
   issueWording,

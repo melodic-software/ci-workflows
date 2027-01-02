@@ -1,7 +1,6 @@
-import { realpathSync, statSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 
-import { parsePluginDirs } from "./adapter-payload.ts";
 import type { CommandExecutionContext } from "./batch.ts";
 import { liesInside } from "./shared.ts";
 
@@ -12,31 +11,6 @@ function runsTrustedOnly(ctx: TrustContext, payload: Readonly<Record<string, unk
     !ctx.allowWorkspaceOverride ||
     (typeof payload.trustedPromptsOnly === "boolean" && payload.trustedPromptsOnly)
   );
-}
-
-export function pluginDirsForRun(
-  ctx: TrustContext,
-  payload: Readonly<Record<string, unknown>>,
-  workingDir: string,
-): readonly string[] {
-  const requested = parsePluginDirs(payload.pluginDirs);
-  if (requested.length === 0 || !runsTrustedOnly(ctx, payload)) {
-    return requested;
-  }
-  const roots = agentRoots(ctx.workspaceDir, workingDir);
-  return requested.map((dir) => {
-    const named = path.resolve(workingDir, dir);
-    const resolved = resolveOrRefuse(named, "trusted-only plugin-dirs entry", dir);
-    if (!statSync(resolved).isDirectory()) {
-      throw new Error(`trusted-only plugin-dirs entry must be a folder: ${dir}`);
-    }
-    if (overlapsRoots(roots, named, resolved)) {
-      throw new Error(
-        `trusted-only plugin-dirs entry must not overlap the checkout or working directory: ${dir}`,
-      );
-    }
-    return resolved;
-  });
 }
 
 export function assertTrustedRunBinary(

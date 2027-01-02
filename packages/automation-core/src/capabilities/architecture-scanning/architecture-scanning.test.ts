@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
+import { TEXT_NAMES } from "../../shared/text-rules/text-rules.fixture.ts";
 import {
   buildSealedDisclosuresPayload,
   computeProposalFingerprint,
@@ -124,7 +124,7 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
       {
         title: "Split oversized parser module",
         summary: "## Context\n\nEach part of the parser can change alone.",
-        rationale: " ##\tGoal\n\nHigh fan-in module keeps growing.",
+        rationale: " ##\tSummary\n\nHigh fan-in module keeps growing.",
         targetPaths: ["src/parser.ts"],
         evidence: ["src/parser.ts:1-380"],
         acceptanceCriteria: ["Modules remain < 200 LOC."],
@@ -145,7 +145,7 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
   });
 
   const plan = planArchitectureProposals({
-    issueRules: TEXT_RULES.issue,
+    issueRules: TEXT_NAMES.issue,
     candidates: filtered.publicProposals,
     existingIssues: [
       {
@@ -168,11 +168,11 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
   assert.equal(plan.skippedCapacityCount, 1);
   assert.match(
     plan.accepted[0]?.issueBody ?? "",
-    /^## Goal\n\n\*\*Context\*\*\n\nEach part of the parser can change alone\.\n\n/u,
+    /^## Summary\n\n\*\*Context\*\*\n\nEach part of the parser can change alone\.\n\n/u,
   );
   assert.match(
     plan.accepted[0]?.issueBody ?? "",
-    /\n\n## Context\n\n\*\*Goal\*\*\n\nHigh fan-in module keeps growing\.\n\n/u,
+    /\n\n## Motivation\n\n\*\*Summary\*\*\n\nHigh fan-in module keeps growing\.\n\n## Acceptance criteria\n/u,
   );
   assert.match(plan.accepted[0]?.issueBody ?? "", /<!-- automation-scan-architecture -->/);
   assert.match(plan.accepted[0]?.issueBody ?? "", /<!-- automation-arch-fp:[0-9a-f]{12} -->/);
@@ -192,7 +192,7 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
   assert.match(summary.stepSummaryMarkdown, /sealed-architecture-disclosures/);
 
   const unrelatedFiltered = planArchitectureProposals({
-    issueRules: TEXT_RULES.issue,
+    issueRules: TEXT_NAMES.issue,
     candidates: [
       {
         title: "Consolidate helper A",
@@ -243,7 +243,7 @@ test("only the marker of a trusted author makes an issue an earlier proposal", (
           authorTrusted,
         },
       ],
-      issueRules: TEXT_RULES.issue,
+      issueRules: TEXT_NAMES.issue,
     });
   const own = planWith(true);
   assert.equal(own.openIssueCount, 1);

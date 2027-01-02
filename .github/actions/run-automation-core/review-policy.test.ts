@@ -81,6 +81,7 @@ test("the classifier gate holds from the confidence of the repository, and from 
           axis: policySelfEdit ? "none" : "design-change",
           confidence,
           scopeDeltaChanged: false,
+          visibleChange: { status: "none", approvedIn: "", missingPictures: [] },
           rationale: "because",
         },
       },
@@ -95,6 +96,47 @@ test("the classifier gate holds from the confidence of the repository, and from 
     "a low value of the repository lowers no floor",
   );
   assert.equal(await isHeld(0.1, 0.7, true), "false");
+});
+
+test("the classifier command refuses an approval that cannot be from the owner", async (t) => {
+  const workspaceDir = workspace(t);
+  const evaluateIn = async (pullRequest: Readonly<Record<string, unknown>>) => {
+    const { outputs } = await executeCommandAsync({
+      command: "evaluate-semantic-classifier",
+      workspaceDir,
+      payload: {
+        ...pullRequest,
+        mode: "enforcing",
+        headSha: HEAD_SHA,
+        priorApprovalSha: "b".repeat(40),
+        priorMergeBase: "c".repeat(40),
+        currentMergeBase: "c".repeat(40),
+        rawOutput: {
+          head_sha: HEAD_SHA,
+          humanReviewRequired: false,
+          axis: "none",
+          confidence: 0.9,
+          scopeDeltaChanged: false,
+          visibleChange: {
+            status: "approved",
+            approvedIn: "https://github.com/acme/app/issues/12",
+            missingPictures: [],
+          },
+          rationale: "because",
+        },
+      },
+    });
+    const { carryForward } = JSON.parse(outputs["result-json"] ?? "");
+    return [outputs["semantic-classifier-status"], carryForward.canPreserveApproval];
+  };
+  assert.deepEqual(await evaluateIn({ repository: "acme/app", prNumber: 7 }), ["pass", true]);
+  for (const pullRequest of [
+    { repository: "other/app", prNumber: 7 },
+    { repository: "acme/app", prNumber: 12 },
+    {},
+  ]) {
+    assert.deepEqual(await evaluateIn(pullRequest), ["hold", false], JSON.stringify(pullRequest));
+  }
 });
 
 test("a repair stops after the rounds of the repository", async (t) => {

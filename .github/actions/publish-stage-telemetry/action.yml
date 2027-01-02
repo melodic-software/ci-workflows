@@ -6,7 +6,9 @@ description: >-
   record (schemas/lane-outcome.v1.schema.json) as an annotation, unless the job's environment
   sets `LANE_RECORD` to `false`, which a job whose report-lane-outcome step
   already writes the record does. A `TELEMETRY_BASE_REF` value in the job's
-  environment is recorded as the lifecycle record's `dispatchMetadata.baseRef`.
+  environment is recorded as the lifecycle record's `dispatchMetadata.baseRef`,
+  and the subagents and workflows started in the messages of `LANE_MESSAGES_FILE`
+  as `dispatchMetadata.subagents` and `dispatchMetadata.workflows`.
   Checks pass `CACHE_RESTORE_OUTCOME` and `CACHE_MATCHED_KEY` from the shared
   tool restore. Automatic handoffs use the triggering run's ID and attempt.
 

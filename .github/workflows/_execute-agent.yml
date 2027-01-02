@@ -366,7 +366,6 @@ jobs:
           AUTOMATION_INVOKE_TOOLS: ${{ steps.opts.outputs.tools }}
           AUTOMATION_INVOKE_ALLOWED_TOOLS: ${{ steps.opts.outputs.allowed-tools }}
           AUTOMATION_INVOKE_DISALLOWED_TOOLS: ${{ steps.opts.outputs.disallowed-tools }}
-          AUTOMATION_INVOKE_PLUGIN_DIRS: ${{ steps.opts.outputs.plugin-dirs }}
           AUTOMATION_INVOKE_SANDBOX: ${{ steps.opts.outputs.sandbox }}
           AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS: ${{ steps.opts.outputs.block-outside-reads }}
           AUTOMATION_INVOKE_TRUSTED_PROMPTS_ONLY: ${{ steps.opts.outputs.trusted-prompts-only }}

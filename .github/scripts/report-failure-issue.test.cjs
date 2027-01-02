@@ -73,7 +73,7 @@ test("a failure with no open issue opens one with the labels and run link", asyn
   assert.deepEqual(args.labels, ["package-sync", "ci"]);
   assert.match(
     args.body,
-    /^## Goal\n\nThe check behind "Version bump failed" has nothing to report any more\.\n\n## Context\n\nBump failed\.\n\nFailed run: https:\/\/github\.com\/o\/r\/actions\/runs\/42\n\n/u,
+    /^## Summary\n\nThe check behind "Version bump failed" has nothing to report any more\.\n\n## Motivation\n\nUntil then, the problem that the check reports stays open\.\n\n## Context\n\nBump failed\.\n\nFailed run: https:\/\/github\.com\/o\/r\/actions\/runs\/42\n\n/u,
   );
   assert.equal(f.calls.find(([n]) => n === "list")[1].labels, "package-sync");
   assert.deepEqual(f.outputs, { issue: "7", action: "opened" });
@@ -82,7 +82,10 @@ test("a failure with no open issue opens one with the labels and run link", asyn
 test("a failure still opens an issue, or comments on it, when the rules could not be downloaded", async () => {
   const opened = await report([], { BODY: "Bump failed.", STANDARDS_DIR: "" });
   assert.deepEqual(opened.result, { action: "opened", issue: 7 });
-  assert.match(opened.calls.find(([name]) => name === "create")[1].body, /^## Goal\n\nThe check/u);
+  assert.match(
+    opened.calls.find(([name]) => name === "create")[1].body,
+    /^## Summary\n\nThe check/u,
+  );
   const commented = await report([{ number: 5, title: KEY }], { STANDARDS_DIR: "" });
   assert.deepEqual(commented.result, { action: "commented", issue: 5 });
 });
@@ -235,13 +238,21 @@ test("sanitizes col-0 bare issue refs and preserves caller-supplied ## headings"
   assert.match(created2.body, /\n## Context\n\nFailed run: /u);
 });
 
-test("the goal of the caller opens the issue, unless its text has the sections already", async () => {
+test("the summary and the motivation of the caller open the issue, unless its text has the sections already", async () => {
   const bodyOf = async (over) => {
-    const { calls } = await report([], { ISSUE_GOAL: "Every pin is current.", ...over });
+    const { calls } = await report([], {
+      ISSUE_SUMMARY: "Every pin is current.",
+      ISSUE_MOTIVATION: "Old pins miss fixes.",
+      ...over,
+    });
     return calls.find(([n]) => n === "create")[1].body;
   };
-  assert.match(await bodyOf({ BODY: "Bump failed." }), /^## Goal\n\nEvery pin is current\.\n\n/u);
-  const complete = "## Goal\n\nThe bump works.\n\n## Context\n\nBump failed.";
+  assert.match(
+    await bodyOf({ BODY: "Bump failed." }),
+    /^## Summary\n\nEvery pin is current\.\n\n## Motivation\n\nOld pins miss fixes\.\n\n/u,
+  );
+  const complete =
+    "## Summary\n\nThe bump works.\n\n## Motivation\n\nPins wait.\n\n## Context\n\nBump failed.";
   assert.ok((await bodyOf({ BODY: complete })).startsWith(`${complete}\n\nFailed run: ${RUN}\n\n`));
 });
 

@@ -24,7 +24,8 @@ inputs:
       `enforcing` mode, a run with a `base-ref` checks the changed files, and
       every file when the change edits the settings of the check. Tools added
       later, such as `gdscript`, and the format check of `tombi` block only
-      what a change adds, also in `enforcing` mode.
+      what a change adds, also in `enforcing` mode. `sqruff` does too, but a
+      changed file that it cannot read completely always blocks.
     required: false
     default: auto
   token:

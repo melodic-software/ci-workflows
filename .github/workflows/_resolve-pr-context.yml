@@ -164,8 +164,6 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.stage }}
       role:
         value: ${{ jobs.resolve-pr-context.outputs.role }}
-      plugin-dirs:
-        value: ${{ jobs.resolve-pr-context.outputs.plugin-dirs }}
       approval-environment:
         value: ${{ jobs.resolve-pr-context.outputs.approval-environment }}
       config-path:
@@ -264,7 +262,6 @@ jobs:
       harness-problem-issues: ${{ steps.stage-configs.outputs.code-harness-problem-issues }}
       stage: ${{ steps.opts.outputs.stage }}
       role: ${{ steps.opts.outputs.role }}
-      plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       approval-environment: ${{ steps.opts.outputs.approval-environment }}
       config-path: ${{ steps.opts.outputs.config-path }}
       broker-url: ${{ steps.opts.outputs.broker-url }}

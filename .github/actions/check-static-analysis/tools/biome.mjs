@@ -175,7 +175,7 @@ function scanBiome(ctx) {
     isConfig: (file) => BIOME_CONFIG_PATTERN.test(file),
     listExtended: listExtendedByBiome,
     isUnusedSuppression: ({ code }) => code === "suppressions/unused",
-    emptyMessage: "No JS, TS, CSS, HTML, JSON or YAML files found",
+    emptyMessage: "No JS, TS, CSS, HTML, SVG, JSON or YAML files found",
     resolveFullTargets: (matchingFiles) =>
       includePlugins ? ["."] : matchingFiles.filter((p) => !p.startsWith("plugins/")),
     scanDir: (cwd, targets, _judged, base) => {

@@ -23,6 +23,8 @@ function isCleanRepoRelativePath(filename: string): boolean {
     .some((segment) => segment === "" || segment === "." || segment === "..");
 }
 
+export const CHECK_SETTINGS_PATTERN = /^(?:(?:\.github\/)?automation|repository-linter)\.json$/iu;
+
 const SECURITY_PATH_TOKENS: readonly PathTokenSpec[] = Object.freeze([
   { base: "security" },
   { base: "auth", suffix: "(?:n|z|enticat(?:e|ion|or)|oriz(?:e|ation))?" },

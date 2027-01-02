@@ -7,7 +7,7 @@ import {
 } from "./static-analysis-parsers.ts";
 
 export const FORMAT_CODE = "format";
-const SYNTAX_ERROR_CODE = "syntax-error";
+export const SYNTAX_ERROR_CODE = "syntax-error";
 const FORMAT_FAILURE_CODE = "format-failure";
 const UNDEFINED_NAME_CODE = "undefined-name";
 
@@ -213,6 +213,28 @@ export function parseJqCompileFindings(
           message: `${first.message}${count}`,
         }),
       ];
+    }),
+  );
+}
+
+const NUMBERED_LINE = /^:(?<line>\d+): (?<reason>.*)$/u;
+
+export function parseJsonLinesFindings(
+  text: string,
+  file: string,
+): readonly StaticAnalysisFinding[] {
+  const errors = text.split("\n").filter((error) => error.startsWith(`${file}:`));
+  return Object.freeze(
+    errors.map((error) => {
+      const place = error.slice(file.length);
+      const { line, reason = place.slice(1).trim() } = NUMBERED_LINE.exec(place)?.groups ?? {};
+      return toFinding({
+        tool: "jq",
+        file,
+        line,
+        code: SYNTAX_ERROR_CODE,
+        message: `${reason}. Fix: write one complete JSON value on each line, with no blank line.`,
+      });
     }),
   );
 }

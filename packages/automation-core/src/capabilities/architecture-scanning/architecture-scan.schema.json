@@ -27,9 +27,14 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 600,
-            "description": "The result of the change and why it matters, as a statement that is true once it is done. It becomes the goal of the issue."
+            "description": "What is different once the change is done, in one or two sentences. It becomes the summary of the issue."
           },
-          "rationale": { "type": "string", "minLength": 1, "maxLength": 1200 },
+          "rationale": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200,
+            "description": "Why the change is worth doing: what is missing or costs something today. It becomes the motivation of the issue."
+          },
           "target_paths": {
             "type": "array",
             "minItems": 1,
