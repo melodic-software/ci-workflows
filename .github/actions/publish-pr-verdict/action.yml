@@ -122,7 +122,6 @@ runs:
       uses: $/.github/actions/run-github-operation
       env:
         PR_NUMBER: ${{ inputs.pr-number }}
-        HEAD_SHA: ${{ steps.opts.outputs.head-sha }}
         APPROVAL_ENVIRONMENT: ${{ steps.opts.outputs.approval-environment }}
       with:
         github-token: ${{ github.token }}
