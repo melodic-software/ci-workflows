@@ -93,6 +93,27 @@ export function present<T>(
   return kept.length > 0 ? Object.fromEntries(kept) : null;
 }
 
+export function count(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+const MODEL_USAGE_FIELDS = [
+  ["input", "inputTokens"],
+  ["output", "outputTokens"],
+  ["cacheRead", "cacheReadInputTokens"],
+  ["cacheCreation", "cacheCreationInputTokens"],
+] as const;
+
+export function modelUsageTotal(modelUsage: unknown): Record<string, number> | null {
+  const models = Object.values(isRecord(modelUsage) ? modelUsage : {}).filter(isRecord);
+  return present(
+    MODEL_USAGE_FIELDS.map(([field, key]) => {
+      const counts = models.map((model) => count(model[key])).filter((each) => each !== null);
+      return [field, counts.length > 0 ? counts.reduce((sum, each) => sum + each) : null];
+    }),
+  );
+}
+
 export function readMessages(
   executionFilePath: string | null | undefined,
 ): Record<string, unknown>[] | null {

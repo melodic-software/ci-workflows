@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { setTimeout } from "node:timers/promises";
 
-import type { AgentInvocation } from "#shared/kernel/index.ts";
+import type { AgentInvocation, AgentUsage } from "#shared/kernel/index.ts";
 import { findRepoRoot } from "#shared/runtime/automation-schema.fixture.ts";
 
 import {
@@ -268,7 +268,7 @@ test("a workflow cannot send work to a cloud session", async (t) => {
   assert.equal(report.runResult.status, "pass", JSON.stringify(report.outcome.harnessProblems));
 });
 
-async function publish(base: string, transcript: string) {
+async function publish(base: string, transcript: string, runUsage: AgentUsage) {
   const at = (name: string) => path.join(base, name);
   const messages = linesToMessages(transcript);
   fs.writeFileSync(at("messages.json"), JSON.stringify(messages));
@@ -310,9 +310,11 @@ async function publish(base: string, transcript: string) {
   );
   assert.deepEqual(telemetry, lifecycle);
   const { usage, subagents, workflows } = lifecycle.dispatchMetadata;
-  assert.deepEqual(JSON.parse(outputs.record ?? "").subagents, subagents);
-  assert.deepEqual(JSON.parse(outputs.record ?? "").workflows, workflows);
-  const modelUsage = messages.findLast(({ type }) => type === "result")?.modelUsage ?? {};
+  const record = JSON.parse(outputs.record ?? "");
+  assert.deepEqual(record.subagents, subagents);
+  assert.deepEqual(record.workflows, workflows);
+  const results = messages.filter(({ type }) => type === "result");
+  const modelUsage = results.at(-1)?.modelUsage ?? {};
   const sumOf = (field: string) =>
     Object.values(modelUsage as Record<string, Record<string, number>>).reduce(
       (sum, model) => sum + (model[field] ?? Number.NaN),
@@ -324,14 +326,27 @@ async function publish(base: string, transcript: string) {
     cacheReadTokens: sumOf("cacheReadInputTokens"),
     cacheCreationTokens: sumOf("cacheCreationInputTokens"),
   });
-  return { usage, subagents, workflows, published: [...notices, JSON.stringify(lifecycle)].join() };
+  assert.deepEqual(usage, {
+    inputTokens: runUsage.inputTokens,
+    outputTokens: runUsage.outputTokens,
+    cacheReadTokens: runUsage.cacheReadTokens,
+    cacheCreationTokens: runUsage.cacheWriteTokens,
+  });
+  return {
+    usage,
+    subagents,
+    workflows,
+    turns: record.turns,
+    resultTurns: results.map(({ num_turns }) => num_turns),
+    published: [...notices, JSON.stringify(lifecycle)].join(),
+  };
 }
 
 const NO_STARTS = { started: 0, completed: 0, failed: 0, stopped: 0 };
 const AGENT = { ...START, subagent_type: "general-purpose" };
 
 test("the published record counts the subagents and workflows that started, and how they ended", async (t) => {
-  const { base, seen, transcript } = await runAgent(
+  const { base, report, seen, transcript } = await runAgent(
     t,
     {},
     ({ prompt, subagent }) => {
@@ -351,16 +366,46 @@ test("the published record counts the subagents and workflows that started, and 
     },
     { holdMs: 300, tools: ["Read", "Bash", "TaskStop"] },
   );
-  const { usage, subagents, workflows, published } = await publish(base, transcript);
+  const { usage, subagents, workflows, published } = await publish(
+    base,
+    transcript,
+    report.outcome.usage,
+  );
   assert.deepEqual(subagents, { started: 3, completed: 2, failed: 0, stopped: 1 });
   assert.deepEqual(workflows, { started: 2, completed: 1, failed: 1, stopped: 0 });
   assert.ok(usage.inputTokens > seen.filter(({ subagent }) => !subagent).length);
   assert.doesNotMatch(published, /PRIVATE|NESTS|SLOW|general-purpose/u);
 });
 
+test("the published record counts the turns of the main agent in a run with background subagents", async (t) => {
+  const start = { ...AGENT, run_in_background: true };
+  const { base, report, seen, transcript } = await runAgent(
+    t,
+    {},
+    ({ subagent }) =>
+      subagent
+        ? []
+        : [
+            { name: "Agent", input: { ...start, prompt: "First." } },
+            { name: "Agent", input: { ...start, prompt: "Second." } },
+            { name: "Read", input: { file_path: "readable.txt" } },
+          ],
+    { holdMs: 1000 },
+  );
+  const { subagents, turns, resultTurns } = await publish(base, transcript, report.outcome.usage);
+  assert.deepEqual(subagents, { started: 2, completed: 2, failed: 0, stopped: 0 });
+  assert.ok(resultTurns.length > 1);
+  assert.equal(turns, seen.filter(({ subagent }) => !subagent).length);
+});
+
 test("the published record of a run without subagents counts none", async (t) => {
-  const { base, seen, transcript } = await runAgent(t, {}, () => []);
-  const { usage, subagents, workflows } = await publish(base, transcript);
+  const { base, report, seen, transcript } = await runAgent(t, {}, () => []);
+  const { usage, subagents, workflows, turns, resultTurns } = await publish(
+    base,
+    transcript,
+    report.outcome.usage,
+  );
+  assert.deepEqual(resultTurns, [turns]);
   assert.deepEqual({ subagents, workflows }, { subagents: NO_STARTS, workflows: NO_STARTS });
   assert.equal(usage.inputTokens, seen.length);
 });

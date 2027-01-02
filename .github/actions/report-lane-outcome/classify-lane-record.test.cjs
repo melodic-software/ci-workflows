@@ -20,6 +20,14 @@ function successReport(run, inputs) {
 }
 
 const LONG_MODELS = Array.from({ length: 8 }, (_, i) => `${"m".repeat(99)}${i}`);
+const MOST = Number.MAX_SAFE_INTEGER;
+const LONG_USAGE = { input: MOST, output: MOST, cacheRead: MOST, cacheCreation: MOST };
+const LONG_WINDOWS = Object.fromEntries(
+  ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "overage"].map((window) => [
+    window,
+    { utilization: 0.99, resetsAt: "2026-01-01T00:00:00Z", status: "allowed_warning" },
+  ]),
+);
 const LONG_CREDENTIAL = `${"R".repeat(76)}_CLAUDE_CODE_OAUTH_TOKEN`;
 
 test("record facts: resets only on a limit stop, unknown and malformed values omitted", () => {
@@ -228,21 +236,16 @@ test("lane record: the starts ride on the record and go last when it is too long
   assert.deepEqual([record.subagents, record.workflows], [starts, starts]);
   assert.equal("models" in record, false);
   assert.deepEqual(schemaErrors(schema, record), []);
+  const inputs = { laneId: "l".repeat(64), credential: LONG_CREDENTIAL };
+  const errors = { errorCode: "c".repeat(64), requestId: `req_${"a".repeat(64)}` };
+  const long = { ...run, ...errors, usage: LONG_USAGE, windows: LONG_WINDOWS };
+  const crowded = recordOf(long, { ...inputs, failureClass: "auth" });
+  for (const field of ["models", "usage", "windows"]) assert.equal(field in crowded, false, field);
+  assert.deepEqual([crowded.subagents, crowded.workflows], [starts, starts]);
 });
 
 test("lane record: past 1,024 characters models go first, then usage, and the record fits", () => {
-  const usage = {
-    input: Number.MAX_SAFE_INTEGER,
-    output: Number.MAX_SAFE_INTEGER,
-    cacheRead: Number.MAX_SAFE_INTEGER,
-    cacheCreation: Number.MAX_SAFE_INTEGER,
-  };
-  const windows = Object.fromEntries(
-    ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "overage"].map((w) => [
-      w,
-      { utilization: 0.99, resetsAt: "2026-01-01T00:00:00Z", status: "allowed_warning" },
-    ]),
-  );
+  const [usage, windows] = [LONG_USAGE, LONG_WINDOWS];
   const small = successReport(
     { turns: 1, models: LONG_MODELS, usage, windows },
     { laneId: "intake-triage", credential: "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN" },
@@ -250,8 +253,7 @@ test("lane record: past 1,024 characters models go first, then usage, and the re
   assert.equal("models" in small, false);
   assert.deepEqual(small.usage, usage);
   assert.deepEqual(small.windows, windows);
-  const most = Number.MAX_SAFE_INTEGER;
-  const starts = { started: most, completed: most, failed: most, stopped: most };
+  const starts = { started: MOST, completed: MOST, failed: MOST, stopped: MOST };
   const large = recordOf(
     {
       turns: 999999,
