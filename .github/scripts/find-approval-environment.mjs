@@ -43,8 +43,9 @@ async function hasPassed({ github, context, core, env }) {
       ({ context: name, state }) => name === REVIEW_STATUS && state === "success",
     );
   } catch (error) {
+    if (error?.status !== 403) throw error;
     core.warning(
-      `Could not read the commit statuses: ${error?.message || String(error)}, so a hold asks for approval even if this commit already passed. Fix: grant the calling job 'statuses: read'.`,
+      "The job may not read commit statuses (HTTP 403), so a hold asks for approval even if this commit already passed. Fix: grant 'statuses: read' to the publishing job in review-pull-request.yml and to its callers.",
     );
     return false;
   }

@@ -71,7 +71,7 @@ describe("the environment for a held pull request", () => {
       { found: "Merge-Approval", warnings: 0 },
     ],
     [
-      "is used, with a warning, when the statuses cannot be read",
+      "is used, with a warning, when the job may not read the statuses",
       { environment: reviewed, statuses: httpError(403) },
       { found: "Merge-Approval", warnings: 1 },
     ],
@@ -105,4 +105,8 @@ describe("the environment for a held pull request", () => {
       assert.deepEqual(await find(scenario), expected);
     });
   }
+
+  test("is not decided when the statuses cannot be read for another reason", async () => {
+    await assert.rejects(find({ environment: reviewed, statuses: httpError(500) }), /HTTP 500/);
+  });
 });
