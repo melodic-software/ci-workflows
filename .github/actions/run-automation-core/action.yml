@@ -707,5 +707,6 @@ runs:
         AUTOMATION_TRACEPARENT: ${{ inputs.traceparent }}
         AUTOMATION_ENTITY_KIND: ""
         AUTOMATION_ENTITY_ID: ""
+        CI_REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/run-cli.sh"

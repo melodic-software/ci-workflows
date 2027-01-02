@@ -45,6 +45,7 @@ const PERMISSION_PROFILE = "automation";
 
 const RUNNER_VARIABLES_OF_THE_SHELL: ReadonlySet<string> = new Set([
   "GITHUB_ACTIONS",
+  "CI_REPOSITORY_VISIBILITY",
   "PLAYWRIGHT_BROWSERS_PATH",
 ]);
 
