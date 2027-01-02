@@ -10,13 +10,18 @@ const DONE = Object.freeze({
   durationMs: 0,
 });
 
-function classifierOutput(headSha, flagged) {
+function classifierOutput({ headSha, visible = false }, flagged) {
   return {
     head_sha: headSha,
-    humanReviewRequired: flagged,
-    axis: flagged ? "design-change" : "none",
+    humanReviewRequired: flagged && !visible,
+    axis: flagged && !visible ? "design-change" : "none",
     confidence: 1,
     scopeDeltaChanged: false,
+    visibleChange: {
+      status: flagged && visible ? "new" : "none",
+      approvedIn: "",
+      missingPictures: [],
+    },
     rationale: "synthetic",
     evidencePaths: [],
   };
@@ -60,7 +65,7 @@ export function syntheticReply(mode, { lane, caseDef, manifest }) {
   }
   const isPositive = mode === "oracle" && caseDef.label === "positive";
   if (lane === "merge-risk-classifier") {
-    const structuredOutput = classifierOutput(caseDef.headSha, isPositive);
+    const structuredOutput = classifierOutput(caseDef, isPositive);
     return { ...DONE, structuredOutput };
   }
   if (lane === SPEC_LANE) return { ...DONE, structuredOutput: specOutput(caseDef, isPositive) };

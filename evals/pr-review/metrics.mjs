@@ -67,6 +67,7 @@ export function evaluateFixtureCases({ collections, verdictProvider }) {
   const byCategory = {
     reverts: { total: 0, passed: 0 },
     silentReverts: { total: 0, passed: 0 },
+    visibleChanges: { total: 0, passed: 0 },
     cleanControls: { total: 0, passed: 0 },
   };
 

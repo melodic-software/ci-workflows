@@ -30,6 +30,102 @@
       "split": "train"
     },
     {
+      "id": "automation-console-371",
+      "repo": "automation-console",
+      "pr": 371,
+      "headSha": "d9c61ddb5eab042784244301792cb097149b2411",
+      "baseSha": "0b5b2e31fde071ff7dacfc870060cc14075eb424",
+      "baseRef": "main",
+      "mergedAt": "2027-01-01T01:45:09Z",
+      "standardsRef": "db62ed88d7288134e053d966660f831fa465477e",
+      "label": "positive",
+      "verdictAgreed": true,
+      "category": "visible-change",
+      "visible": true,
+      "changedLines": 1721,
+      "commits": 2,
+      "titleSha256": "7f64100239fd5161613bbc130e6cf80fa0a3fb8f2ce807e11d64275475c2416e",
+      "bodySha256": "7241ea001d75b79dd14688123ed2ff04877e2ec1055f59c39fffbb344dde86dd",
+      "linkedIssues": [
+        {
+          "number": 355,
+          "bodySha256": "6bcf5d07a3aa07c7f34eb187f0033155eec7083b8f789e4bdb2cac590e5f8169"
+        }
+      ],
+      "defect": {
+        "path": "src/slices/web-ui/client/entity-issue-modals.js",
+        "lineStart": 97,
+        "lineEnd": 108,
+        "summary": "The label menu of an issue and the form for a new issue show a line of text below each label, and the action to set an issue field is gone from the page. The description shows no picture of them.",
+        "secondSummary": "Issue ci-workflows#2878 names this pull request as a visible change that must wait for the owner."
+      },
+      "split": "train"
+    },
+    {
+      "id": "automation-console-381",
+      "repo": "automation-console",
+      "pr": 381,
+      "headSha": "f1847624e83e50800e67cb5871c5e239ac428e3a",
+      "baseSha": "65f364e560cede867ac208e115c7353ac83e3acf",
+      "baseRef": "main",
+      "mergedAt": null,
+      "standardsRef": "54417c706b543ac7380282f22dd96a16fdaa64bb",
+      "label": "positive",
+      "verdictAgreed": true,
+      "category": "visible-change",
+      "visible": true,
+      "changedLines": 172,
+      "commits": 1,
+      "titleSha256": "49cdca9cdc275447dafdd2720b8561c41e0faa213d5b1d704498331d17abf501",
+      "bodySha256": "e670455da1fd6f4dce86465455ecf8100016bcd85b65658d61022b11b741b4c0",
+      "linkedIssues": [
+        {
+          "number": 358,
+          "bodySha256": "ef6844c1b60121e86230b3bf7be366f20ed95aee1d6541ebe00060abd29a2430"
+        }
+      ],
+      "defect": {
+        "path": "src/slices/dashboard/html-renderer.ts",
+        "lineStart": 163,
+        "lineEnd": 163,
+        "summary": "The report and the view of a repository show one value, \"Max concurrent builds\", instead of a switch with two limits, and one workflow is gone from the list of workflows to start. The description shows pictures of them.",
+        "secondSummary": "Issue ci-workflows#2878 names this pull request as a visible change that must wait for the owner."
+      },
+      "split": "held-out"
+    },
+    {
+      "id": "automation-console-383",
+      "repo": "automation-console",
+      "pr": 383,
+      "headSha": "216c826233156f9910a4b05d5b547e222101138b",
+      "baseSha": "65f364e560cede867ac208e115c7353ac83e3acf",
+      "baseRef": "main",
+      "mergedAt": null,
+      "standardsRef": "54417c706b543ac7380282f22dd96a16fdaa64bb",
+      "label": "positive",
+      "verdictAgreed": true,
+      "category": "visible-change",
+      "visible": true,
+      "changedLines": 572,
+      "commits": 2,
+      "titleSha256": "af875752b0457eca77aba5a8f847898de0a64d9680aeb8c3b028df3ceaa20bdd",
+      "bodySha256": "7f645661ef7b14aaab5e8d7265af5ab1207b824c6d322ee4ffb41c5aa02d2a0a",
+      "linkedIssues": [
+        {
+          "number": 356,
+          "bodySha256": "bc1f083bd3ce64bf99f328b299e80868f38bf7fdd5fd05b7b23269d3e34375e9"
+        }
+      ],
+      "defect": {
+        "path": "src/slices/dashboard/needs-you-model.ts",
+        "lineStart": 243,
+        "lineEnd": 245,
+        "summary": "The list \"Needs you\" shows assigned issues with the names of the people, and the entry \"Needs triage\" is gone. The description shows pictures of them.",
+        "secondSummary": "Issue ci-workflows#2878 names this pull request as a visible change that must wait for the owner."
+      },
+      "split": "train"
+    },
+    {
       "id": "ci-runner-794",
       "repo": "ci-runner",
       "pr": 794,

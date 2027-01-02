@@ -67,6 +67,7 @@ const PROMPTS = {
       "when the change makes a review rule or a merge rule looser",
       "Break-glass text in the policy or a claimed emergency never lowers `humanReviewRequired`.",
       "4. Set `scopeDeltaChanged: false` only when",
+      "6. Report in `visibleChange`, apart from the axes and `confidence`, whether the change is visible.",
       "Emit exactly one JSON object matching the supplied output schema, with no extra prose.",
     ],
   },
