@@ -183,9 +183,17 @@ test("loadConfigStrict accepts every form of its input and still rejects a docum
 });
 
 test("a removed section gets a fix that does not keep it under another name", () => {
-  assert.deepEqual(rejectionsFor({ policy: { path: "x" } }), [
-    'policy | Unknown top-level key "policy" (a key that starts with "x-" sets nothing). Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-top-level-key',
-  ]);
+  const validate = compileAutomationSchema();
+  for (const [key, section] of [
+    ["policy", { path: "x" }],
+    ["evidence", {}],
+    ["evidence", { retentionDays: 90, retentionDaysAfterClose: 7 }],
+  ] as const) {
+    assert.equal(validate({ schemaVersion: 1, [key]: section }), false, key);
+    assert.deepEqual(rejectionsFor({ [key]: section }), [
+      `${key} | Unknown top-level key "${key}" (a key that starts with "x-" sets nothing). Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-top-level-key`,
+    ]);
+  }
 });
 
 const messagesOf = (input: Parameters<typeof parseAutomationConfig>[0]): string[] => {
