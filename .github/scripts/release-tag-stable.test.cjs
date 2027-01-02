@@ -168,7 +168,7 @@ test("a caller of verify-trigger that does not set the queue push input refuses 
   assert.deepEqual(await verifyPush({ actor: person, callerInputs }), cleared);
   assert.deepEqual(
     await verifyPush({ actor: queueBot, callerInputs, options: { [QUEUE_PUSH_INPUT]: true } }),
-    refused,
+    { ...refused, reason: "list-unreadable" },
     "only the dedicated input opts in",
   );
 });
