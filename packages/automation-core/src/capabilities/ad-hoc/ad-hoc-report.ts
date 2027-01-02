@@ -32,6 +32,8 @@ export interface RenderAdHocPrBodyInput {
   readonly mode: AdHocMode;
   readonly runUrl?: string | undefined;
   readonly hold?: boolean | undefined;
+  /** Where a person approves a held pull request; without it, the label `needs-human` holds it. */
+  readonly approvalEnvironment?: string | undefined;
   readonly gaps: AdHocGaps;
   readonly output: AdHocStructuredOutput | null;
   readonly benchmarkGate?: BenchmarkGateEvaluation | undefined;
@@ -125,7 +127,7 @@ export function renderAdHocReportMarkdown(params: RenderAdHocReportInput): strin
     params.mode === "pr" && params.hold
       ? [
           params.shouldPublishPr
-            ? "- **Hold:** `true` (`needs-human` applied on non-draft PR)"
+            ? "- **Hold:** `true` (the pull request waits for a person)"
             : "- **Hold requested:** `true` (PR not published)",
         ]
       : [];
@@ -169,7 +171,11 @@ function buildAdHocPrSummary(params: RenderAdHocPrBodyInput): string {
     toBullets((output?.changes ?? []).map(safeProse)).join("\n"),
     ...(isSourceOpen ? [`The task comes from ${source}, which stays open.`] : []),
     ...(mode === "pr" && hold
-      ? ["The label `needs-human` holds this pull request until a person has reviewed it."]
+      ? [
+          params.approvalEnvironment
+            ? `This pull request merges only after a trusted person approved it in the environment \`${params.approvalEnvironment}\`.`
+            : "The label `needs-human` holds this pull request until a person has reviewed it.",
+        ]
       : []),
   ]
     .filter((block) => block !== "")

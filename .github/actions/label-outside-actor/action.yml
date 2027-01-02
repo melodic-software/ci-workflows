@@ -2,7 +2,9 @@ name: Label Outside Actor
 description: >-
   Detect untrusted outside-actor writes on issues, comments, pull requests, and
   reviews, apply the outside-actor hold label and notice comment, and restore
-  the label if removed by a non-trusted actor.
+  the label if removed by a non-trusted actor. On a pull request in front of an
+  active environment `merge-approval`, the comment asks a person to approve
+  there, and no label is set.
 
 inputs:
   standards-path:
@@ -13,11 +15,11 @@ inputs:
     required: false
     default: "security: outside-actor"
   needs-human-label:
-    description: Human-review hold label applied alongside label-name on pull requests.
+    description: Human-review hold label applied alongside label-name on pull requests without an active approval environment.
     required: false
     default: needs-human
   token:
-    description: GitHub token with issues:write and pull-requests:write.
+    description: GitHub token with issues:write and pull-requests:write. In a private repository, reading the approval environment also needs actions:read; without it the labels hold the pull request, with a warning.
     required: false
     default: ${{ github.token }}
 

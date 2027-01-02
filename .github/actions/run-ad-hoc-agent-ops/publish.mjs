@@ -10,10 +10,13 @@ import {
   parseIssueArtifactRef,
   renderAdHocPrBody,
 } from "#automation-core/capabilities/ad-hoc";
-import { buildGithubApiHeaders } from "#automation-core/code-hosting";
+import { buildGithubApiHeaders, formatApprovalDemand } from "#automation-core/code-hosting";
 import { withBoundedRetry, writeGithubOutputs } from "#automation-core/runtime";
+import { PR_LABELS } from "#automation-core/work-tracking";
+import { findDemandEnvironment } from "#scripts/find-demand-environment.mjs";
 import workflowCommands from "#scripts/workflow-commands";
 
+import { createRequest } from "../resolve-pr-review-trigger/request.mjs";
 import { evaluateReport, recordPublishFailure } from "./report.mjs";
 
 const AD_HOC_USER_AGENT = "melodic-ci-workflows-ad-hoc-agent";
@@ -128,71 +131,27 @@ async function closePullRequestFailClosed({
   }
 }
 
-async function applyLabelsWithRollback({
-  apiUrl,
-  token,
-  owner,
-  repo,
-  pr,
-  labels,
-  closeOnLabelFailure,
-  fetchImpl,
-}) {
+async function holdOrClose({ closeOnFailure, pr, hold, ...target }) {
   try {
-    await applyPullRequestLabels({
-      apiUrl,
-      token,
-      owner,
-      repo,
-      prNumber: pr.number,
-      labels,
-      fetchImpl,
-    });
-  } catch (labelError) {
-    if (!closeOnLabelFailure) throw labelError;
+    await holdPullRequest({ ...target, prNumber: pr.number, hold });
+  } catch (holdError) {
+    if (!closeOnFailure) throw holdError;
     try {
-      await closePullRequestFailClosed({
-        apiUrl,
-        token,
-        owner,
-        repo,
-        prNumber: pr.number,
-        fetchImpl,
-      });
+      await closePullRequestFailClosed({ ...target, prNumber: pr.number });
     } catch (closeError) {
-      const labelMsg = labelError instanceof Error ? labelError.message : String(labelError);
+      const holdMsg = holdError instanceof Error ? holdError.message : String(holdError);
       const closeMsg = closeError instanceof Error ? closeError.message : String(closeError);
-      throw new Error(`${labelMsg}; fail-closed PR close also failed: ${closeMsg}`);
+      throw new Error(`${holdMsg}; fail-closed PR close also failed: ${closeMsg}`);
     }
-    throw labelError;
+    throw holdError;
   }
 }
 
-async function applyLabelsAndFinalizePr({
-  apiUrl,
-  token,
-  owner,
-  repo,
-  pr,
-  labels,
-  promoteToReady,
-  closeOnLabelFailure = false,
-  fetchImpl,
-}) {
+async function holdAndFinalizePr({ pr, hold, promoteToReady, closeOnHoldFailure, ...target }) {
   try {
-    if (labels.length > 0) {
-      await applyLabelsWithRollback({
-        apiUrl,
-        token,
-        owner,
-        repo,
-        pr,
-        labels,
-        closeOnLabelFailure,
-        fetchImpl,
-      });
-    }
+    if (hold) await holdOrClose({ ...target, pr, hold, closeOnFailure: closeOnHoldFailure });
     if (promoteToReady) {
+      const { apiUrl, token, fetchImpl } = target;
       await markPullRequestReadyForReview({
         apiUrl,
         token,
@@ -206,26 +165,31 @@ async function applyLabelsAndFinalizePr({
   }
 }
 
-async function applyPullRequestLabels({
-  apiUrl,
-  token,
-  owner,
-  repo,
-  prNumber,
-  labels,
-  fetchImpl = fetch,
-}) {
-  if (!prNumber || !Array.isArray(labels) || labels.length === 0) return;
-  const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${encodeURIComponent(String(prNumber))}/labels`;
+const describeHold = ({ environment }) =>
+  environment
+    ? {
+        route: "comments",
+        payload: { body: formatApprovalDemand("outside-text", environment) },
+        action: "ask for an approval of",
+      }
+    : {
+        route: "labels",
+        payload: { labels: [PR_LABELS.NEEDS_HUMAN] },
+        action: `apply label(s) [${PR_LABELS.NEEDS_HUMAN}] to`,
+      };
+
+async function holdPullRequest({ apiUrl, token, owner, repo, prNumber, hold, fetchImpl = fetch }) {
+  const { route, payload, action } = describeHold(hold);
+  const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${encodeURIComponent(String(prNumber))}/${route}`;
   const response = await fetchImpl(url, {
     method: "POST",
     headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
-    body: JSON.stringify({ labels }),
+    body: JSON.stringify(payload),
   });
   if (!response.ok) {
     const detail = await response.text();
     throw new Error(
-      `Failed to apply label(s) [${labels.join(", ")}] to PR #${prNumber} (HTTP ${response.status}): ${detail.slice(0, 300)}`,
+      `Failed to ${action} PR #${prNumber} (HTTP ${response.status}): ${detail.slice(0, 300)}`,
     );
   }
 }
@@ -275,7 +239,7 @@ export async function ensureDraftPullRequest({
   headBranch,
   baseBranch,
   draft = true,
-  labels = [],
+  hold,
   fetchImpl = fetch,
   retryOptions,
 }) {
@@ -291,12 +255,12 @@ export async function ensureDraftPullRequest({
   );
   if (!isNew) await describePullRequest({ ...target, pr, title, body });
   if (pr.number) {
-    await applyLabelsAndFinalizePr({
+    await holdAndFinalizePr({
       ...target,
       pr,
-      labels,
+      hold,
       promoteToReady: !isNew && !draft && pr.isDraft,
-      closeOnLabelFailure: isNew && !draft && labels.length > 0,
+      closeOnHoldFailure: isNew && !draft,
     });
   }
   return { number: pr.number, url: pr.url };
@@ -308,6 +272,23 @@ function resolveRunUrl(env, runId) {
   return `${server}/${env.GITHUB_REPOSITORY}/actions/runs/${runId}`;
 }
 
+function findAdHocEnvironment(env) {
+  const apiUrl = (env.GITHUB_API_URL ?? "https://api.github.com").trim();
+  const token = (env.READ_TOKEN ?? "").trim();
+  const request = createRequest({ apiUrl, token });
+  const base = {
+    ref: (env.BASE_BRANCH ?? "main").trim(),
+    repo: { default_branch: (env.DEFAULT_BRANCH ?? "").trim() },
+  };
+  return findDemandEnvironment({
+    get: async (route) => (await request(route)).json(),
+    readPull: async () => ({ base }),
+    repository: (env.GITHUB_REPOSITORY ?? "").trim(),
+    token,
+    warn: (message) => process.stdout.write(`::warning::${workflowCommands.escapeData(message)}\n`),
+  });
+}
+
 async function maybeOpenDraftPr({
   env,
   capability,
@@ -317,6 +298,7 @@ async function maybeOpenDraftPr({
   textRules,
   title,
   openDraftPr,
+  findEnvironment,
 }) {
   const shouldOpen =
     (env.AD_HOC_OPERATION ?? "evaluate").trim() === "publish" &&
@@ -326,11 +308,14 @@ async function maybeOpenDraftPr({
   if (!shouldOpen) return { number: "", url: "" };
   const runId = env.GITHUB_RUN_ID ?? env.RUN_ID;
   const relatedIssueRef = resolveRelatedIssueRef(env);
+  const isHeld = mode === "pr" && hold;
+  const environment = isHeld ? await findEnvironment(env) : "";
   const prBody = renderAdHocPrBody({
     textRules,
     capability,
     mode,
     hold,
+    approvalEnvironment: environment,
     runUrl: resolveRunUrl(env, runId),
     gaps: evaluation.gaps,
     output: evaluation.output,
@@ -347,11 +332,15 @@ async function maybeOpenDraftPr({
     headBranch: (env.TARGET_BRANCH ?? "").trim(),
     baseBranch: (env.BASE_BRANCH ?? "main").trim(),
     draft: mode === "draft-pr",
-    labels: mode === "pr" && hold ? ["needs-human"] : [],
+    ...(isHeld && { hold: { environment } }),
   });
 }
 
-export async function runPublish({ env = process.env, openDraftPr = ensureDraftPullRequest } = {}) {
+export async function runPublish({
+  env = process.env,
+  openDraftPr = ensureDraftPullRequest,
+  findEnvironment = findAdHocEnvironment,
+} = {}) {
   const capability = (env.CAPABILITY ?? "simplify-code").trim();
   const mode = (env.MODE ?? "readonly").trim();
   const hold = parseHoldEnv(env);
@@ -373,6 +362,7 @@ export async function runPublish({ env = process.env, openDraftPr = ensureDraftP
       textRules,
       title: baseOutputs["pr-title"],
       openDraftPr,
+      findEnvironment,
     });
   } catch (error) {
     recordPublishFailure({ reportDir, evaluation, env, error });

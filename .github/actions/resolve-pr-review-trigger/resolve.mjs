@@ -27,6 +27,7 @@ import {
   targetsDefaultBranch,
 } from "./eligibility.mjs";
 import { hasPassedReview } from "./passed-review.mjs";
+import { createRequest } from "./request.mjs";
 import { standardsSyncNeedsReview } from "./standards-sync-review.mjs";
 import {
   ALREADY_REVIEWED,
@@ -38,7 +39,7 @@ import {
 export { validateDispatchedPullRequest };
 
 /** @import { BotBranch, Options, Request, Decision, Stop, GateArgs, Gates } from "./types.ts" */
-/** @import { PullPayload, Routing, ReadPolicyText, RequestConfig } from "./types.ts" */
+/** @import { PullPayload, Routing, ReadPolicyText } from "./types.ts" */
 /** @import { ActorIds, TriggerEvent } from "../check-trusted-trigger/types.ts" */
 
 export const STANDARDS_POLICY_PATH = "components/dependabot-policy/policy.json";
@@ -239,20 +240,6 @@ export async function resolveReviewTrigger(options, request) {
   if (eventName !== "pull_request" || !finalDecision.proceed) return finalDecision;
   const gate = GATES[String(payload.action)];
   return gate ? await gate({ decision: finalDecision, options, request }) : finalDecision;
-}
-
-/** @param {RequestConfig} config @returns {Request} */
-export function createRequest({ apiUrl, token }) {
-  return async (route, accept = "application/vnd.github+json") => {
-    const response = await fetch(`${apiUrl}${route}`, {
-      headers: { accept, authorization: `Bearer ${token}`, "x-github-api-version": "2022-11-28" },
-    });
-    if (!response.ok) {
-      const { status } = response;
-      throw Object.assign(new Error(`HTTP ${status}`), { status });
-    }
-    return response;
-  };
 }
 
 /** @param {string} reason @param {string | undefined} outputFile */

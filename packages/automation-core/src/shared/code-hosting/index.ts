@@ -9,6 +9,14 @@ export {
 } from "#shared/kernel/index.ts";
 
 export {
+  APPROVAL_DEMANDS,
+  type ApprovalDemand,
+  type ApprovalDemandSource,
+  findApprovalDemand,
+  formatApprovalDemand,
+  isApprovalDemand,
+} from "./approval-demand.ts";
+export {
   type ActorIdentityHint,
   BOT_ACTORS,
   CODEX_BOT_USER_ID,

@@ -34,6 +34,7 @@ const SPLITS = [
       "head-sha": "steps.push.outputs.head-sha",
     },
     expectedHead: "needs.resolve-unblock.outputs.head-sha",
+    publishReads: { actions: "read" },
     publishScripts: ["unblock:reply-threads", "unblock:stage-publish", "unblock:publish-update"],
   },
   {
@@ -95,13 +96,21 @@ const JOB_PERMISSIONS = {
   },
   "unblock-pull-request.yml:unblock-pr": { contents: "read" },
   "unblock-pull-request.yml:push-unblock": { contents: "read", "id-token": "write" },
-  "unblock-pull-request.yml:publish-unblock": { contents: "read", "id-token": "write" },
+  "unblock-pull-request.yml:publish-unblock": {
+    actions: "read",
+    contents: "read",
+    "id-token": "write",
+  },
   "ad-hoc-agent.yml:verify-trigger": { actions: "read", contents: "read", issues: "read" },
   "ad-hoc-agent.yml:resolve-ad-hoc": { contents: "read", issues: "read", "pull-requests": "read" },
   "ad-hoc-agent.yml:stage-context-repos": { contents: "read", "id-token": "write" },
   "ad-hoc-agent.yml:run-ad-hoc-agent": { contents: "read" },
   "ad-hoc-agent.yml:push-ad-hoc-draft": { contents: "read", "id-token": "write" },
-  "ad-hoc-agent.yml:publish-ad-hoc-result": { contents: "read", "id-token": "write" },
+  "ad-hoc-agent.yml:publish-ad-hoc-result": {
+    actions: "read",
+    contents: "read",
+    "id-token": "write",
+  },
   "ad-hoc-agent.yml:report-outcome": { contents: "read", issues: "write" },
   "review-pull-request.yml:resolve-pr-context": {
     actions: "read",
@@ -206,6 +215,20 @@ function describePermissionProblem(job, actual) {
   return `${job}: the job has ${JSON.stringify(actual[job])}, but JOB_PERMISSIONS lists ${JSON.stringify(JOB_PERMISSIONS[job])}. Fix: undo the change in the workflow, or, if the job needs each of these permissions, change the entry to: ${line}`;
 }
 
+test("the jobs that ask a person to approve can read the approval environment", () => {
+  for (const [action, step] of [
+    [
+      "publish-unblock-result",
+      ({ with: inputs }) => inputs?.operation === "unblock:publish-update",
+    ],
+    ["run-ad-hoc-agent-ops", ({ run }) => run?.includes("dispatch.mjs")],
+  ]) {
+    const source = fs.readFileSync(path.join(ACTIONS_DIR, action, "action.yml"), "utf8");
+    const { env } = parseWorkflow(source).runs.steps.find(step);
+    assert.equal(env.READ_TOKEN, `\${{ github.token }}`, action);
+  }
+});
+
 test("every job of the agent workflows and the workflows they call has exactly the permissions listed for it", () => {
   const actual = readJobPermissions(AGENT_WORKFLOWS);
   const problems = [...new Set([...Object.keys(actual), ...Object.keys(JOB_PERMISSIONS)])]
@@ -260,8 +283,8 @@ for (const split of SPLITS) {
     }
     const scripts = tokenSteps.map((step) => step.with.operation).filter(Boolean);
     assert.deepEqual(scripts, split.publishScripts);
-    assert.deepEqual(publishCaller.permissions, { contents: "read", "id-token": "write" });
-    assert.deepEqual(push.permissions, publishCaller.permissions);
+    assert.deepEqual(push.permissions, { contents: "read", "id-token": "write" });
+    assert.deepEqual(publishCaller.permissions, { ...push.permissions, ...split.publishReads });
   });
 
   test(`${split.file} reads only outputs the push job declares`, () => {

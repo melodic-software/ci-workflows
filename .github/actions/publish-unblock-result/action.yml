@@ -143,6 +143,7 @@ runs:
         FAILED_HEAD_SHA: ${{ steps.opts.outputs.failed-head-sha }}
         COMMENT_OUT: ${{ runner.temp }}/unblock-comment.md
         RENDER_COMMENT_OUTCOME: ${{ steps.render-comment.outcome }}
+        READ_TOKEN: ${{ github.token }}
       with:
         github-token: ${{ inputs.github-token }}
         operation: unblock:publish-update

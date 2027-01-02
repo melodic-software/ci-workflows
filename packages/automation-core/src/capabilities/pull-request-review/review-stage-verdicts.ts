@@ -93,7 +93,7 @@ export function recordEscalation(escalatedLanes: readonly string[], holdReasons:
 export function recordLostHeldReview(refusal: string, holdReasons: string[]): void {
   if (!refusal) return;
   holdReasons.push(
-    `The held review could not be released: ${refusal}. Remove the needs-human label to start a new review of this commit.`,
+    `The held review could not be released: ${refusal}. To start a new review of this commit, remove the needs-human label, or start On Pull Request Review by hand if the label is not set.`,
   );
 }
 

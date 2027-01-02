@@ -9,7 +9,7 @@ on:
         required: false
         default: "security: outside-actor"
       needs-human-label:
-        description: Human-review hold label applied on pull requests.
+        description: Human-review hold label applied on pull requests without an active approval environment.
         type: string
         required: false
         default: needs-human

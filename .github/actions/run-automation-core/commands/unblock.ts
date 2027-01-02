@@ -20,6 +20,7 @@ import {
   resolveStaleBaseSyncMode,
   type UnblockEligibilityDecision,
 } from "#automation-core";
+import { isApprovalDemand } from "#automation-core/code-hosting";
 import { omitUndefined, type ReviewPolicy } from "#automation-core/types";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
@@ -136,6 +137,7 @@ interface UnblockCase {
   readonly payload: Payload;
   readonly headSha: string;
   readonly reviewOnHold: boolean;
+  readonly waitsForPerson: boolean;
   readonly rejectionComment: string | undefined;
   readonly snapshot: PrSnapshotIR;
   readonly trigger: ReturnType<typeof readTrigger>;
@@ -176,6 +178,13 @@ function findSkip(unblock: UnblockCase): { status: string; reason: string } | un
         attemptKey === headSha.trim().toLowerCase()
           ? `Unblock already attempted on HEAD ${headSha.slice(0, 7)}`
           : `Unblock already attempted for ${attemptKey}`,
+    };
+  }
+  const isStartedByPerson = isStartedByHand(trigger.triggerEvent) || comment !== undefined;
+  if (unblock.waitsForPerson && !isStartedByPerson) {
+    return {
+      status: "skipped",
+      reason: "A person must approve this PR; only a person starts a repair of it",
     };
   }
   if (reviewOnHold && comment === undefined && snapshot.checks.length === 0) {
@@ -316,6 +325,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
     payload,
     headSha,
     reviewOnHold,
+    waitsForPerson: toVerdictComments(payload.comments).some(({ body }) => isApprovalDemand(body)),
     rejectionComment,
     snapshot,
     trigger,

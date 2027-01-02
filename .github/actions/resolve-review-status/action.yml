@@ -7,7 +7,11 @@ description: >-
   While a pull request carries `needs-human`, a pass is reported as pending;
   without the label, a review that already passed counts again. A hold that names
   an approval environment waits there, and the answer of a trusted person decides
-  the status. While the AI review is down, switched off, or paused with all workflows, the status is a success that says that nobody reviewed the change.
+  the status. Where `merge-approval` has a required reviewer, a comment of the
+  automation that asks for a person keeps the status pending on each new commit
+  until a trusted person approves that commit, and fails a merge group. The same
+  counts when somebody who is not trusted changes or deletes a comment of the
+  automation. If this cannot be read, the status stays pending. While the AI review is down, switched off, or paused with all workflows, the status is a success that says that nobody reviewed the change, also while a person is asked.
   A security-sensitive change whose security review is down waits for approval.
   While auto-merge is armed, an unreviewed change stays pending. A review that
   failed or holds keeps its status. GitHub does not say whether an app answered

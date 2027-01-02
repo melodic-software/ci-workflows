@@ -95,9 +95,7 @@ function listOpenPoints(input: AdHocRunSummaryInput): readonly string[] {
       ...(result?.gaps.unfinished ?? []),
       ...(result?.gaps.failed ?? []),
       ...(result?.gaps.unverified ?? []),
-      ...(result?.applyHoldLabel
-        ? ["The pull request waits for a person, because it has the label `needs-human`."]
-        : []),
+      ...(result?.applyHoldLabel ? ["The pull request waits for the approval of a person."] : []),
     ];
   }
   const nextStep = result?.publishNextStep || (outcome === "failed" ? READ_LOGS : "");

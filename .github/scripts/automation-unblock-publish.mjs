@@ -1,13 +1,20 @@
 import fs from "node:fs";
 import process from "node:process";
 
-import { CI_STATUS_CHECK_NAME, upsertIssueComment } from "#automation-core/code-hosting";
+import {
+  CI_STATUS_CHECK_NAME,
+  formatApprovalDemand,
+  upsertIssueComment,
+} from "#automation-core/code-hosting";
+import { PR_LABELS } from "#automation-core/work-tracking";
 
+import { createRequest } from "../actions/resolve-pr-review-trigger/request.mjs";
 import { readResolvedReviewPolicy } from "./automation-unblock-review-policy.mjs";
 import { SHA_RE } from "./automation-unblock-stage-outcome.mjs";
 import { sanitizeFallback } from "./automation-unblock-text.mjs";
+import { findDemandEnvironment } from "./find-demand-environment.mjs";
 
-const ALLOWED_ESCALATION_LABELS = new Set(["needs-human", "needs-session"]);
+const ALLOWED_ESCALATION_LABELS = new Set([PR_LABELS.NEEDS_HUMAN, PR_LABELS.NEEDS_SESSION]);
 
 const PR_REVIEW_THREADS_QUERY = `query($owner: String!, $repo: String!, $prNumber: Int!) {
   repository(owner: $owner, name: $repo) {
@@ -169,7 +176,38 @@ async function checkStaleEscalationSafe({ github, context, core, env, prNumber, 
   }
 }
 
-export async function publishUnblockUpdate({ github, context, core, env = process.env }) {
+async function findPersonEnvironment({ github, context, core, env, prNumber }) {
+  const token = env.READ_TOKEN || "";
+  const request = createRequest({ apiUrl: env.GITHUB_API_URL || "https://api.github.com", token });
+  return findDemandEnvironment({
+    get: async (route) => (await request(route)).json(),
+    readPull: async () =>
+      (await github.rest.pulls.get({ ...context.repo, pull_number: prNumber })).data,
+    repository: `${context.repo.owner}/${context.repo.repo}`,
+    token,
+    warn: (message) => core.warning(message),
+  });
+}
+
+async function holdForEscalation({ findEnvironment, label, ...target }) {
+  const { github, context, prNumber } = target;
+  const issue = { ...context.repo, issue_number: prNumber };
+  const environment = label === PR_LABELS.NEEDS_HUMAN ? await findEnvironment(target) : "";
+  if (environment) {
+    const body = formatApprovalDemand("repair-agent", environment);
+    await github.rest.issues.createComment({ ...issue, body });
+    return;
+  }
+  await github.rest.issues.addLabels({ ...issue, labels: [label] });
+}
+
+export async function publishUnblockUpdate({
+  github,
+  context,
+  core,
+  env = process.env,
+  findEnvironment = findPersonEnvironment,
+}) {
   const prNumber = Number.parseInt(env.PR_NUMBER || "", 10);
   const finalStatus = env.UNBLOCK_STATUS || "skipped";
   if (!Number.isInteger(prNumber) || prNumber <= 0) {
@@ -196,11 +234,8 @@ export async function publishUnblockUpdate({ github, context, core, env = proces
     await postUnblockComment({ github, context, core, env, prNumber });
   }
   if (labelToApply) {
-    await github.rest.issues.addLabels({
-      ...context.repo,
-      issue_number: prNumber,
-      labels: [labelToApply],
-    });
+    const target = { github, context, core, env, prNumber };
+    await holdForEscalation({ ...target, findEnvironment, label: labelToApply });
   }
   core.setOutput("unblock-status", finalStatus);
 }

@@ -223,6 +223,22 @@ for (const [name, env, reason] of [
   });
 }
 
+test("where a person approves merges, an owner stop asks there and a technical stop keeps its label", async () => {
+  const { findApprovalDemand } = await import("#automation-core/code-hosting");
+  for (const [status, label, source] of [
+    ["needs-human", undefined, "repair-agent"],
+    ["needs-session", "needs-session", undefined],
+  ]) {
+    const comments = [];
+    const artifact = agentResult({ status, summary: "Stopped.", escalation_reason: "why" });
+    const { addedLabels } = await postWithDetails(comments, round(HEAD_1, 1, artifact), {
+      environment: "merge-approval",
+    });
+    assert.deepEqual(addedLabels, label ? [label] : []);
+    assert.equal(findApprovalDemand(comments)?.source, source);
+  }
+});
+
 for (const status of ["fixed", "no-changes"]) {
   for (const [name, verification, expected] of [
     ["failed", { verification_passed: false }, "needs-session"],

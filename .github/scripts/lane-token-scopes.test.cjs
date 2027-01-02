@@ -26,6 +26,10 @@ const ACCEPTED_READS = new Map([
     "imports the shared comment reader, whose module also looks up workflow runs for other operations",
   ],
   [
+    "intake-label-outside-actor-activity.yml: label-outside-actor / Flag outside actor activity: label-outside-actor needs actions: read",
+    "callers do not grant it yet; where the read is refused, the labels hold the pull request, with a warning",
+  ],
+  [
     `maintenance-sync-upstream-prompts.yml: sync / Open or update the sync pull request: publish-sync-pr uses unrecognized token '\${{ steps.app-token.outputs.token }}'`,
     "dedicated plugin-release App token minted for opening and updating upstream prompt sync PRs",
   ],

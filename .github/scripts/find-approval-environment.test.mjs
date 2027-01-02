@@ -10,7 +10,7 @@ const reviewed = {
   protection_rules: [{ type: "required_reviewers", reviewers: [{ type: "User" }] }],
 };
 
-async function find({ environment, labels = [], statuses = [] }) {
+async function find({ environment, labels = [] }) {
   const outputs = {};
   const warnings = [];
   await findApprovalEnvironment({
@@ -20,10 +20,6 @@ async function find({ environment, labels = [], statuses = [] }) {
           getEnvironment: async () => {
             if (environment instanceof Error) throw environment;
             return { data: environment };
-          },
-          getCombinedStatusForRef: async ({ ref }) => {
-            assert.equal(ref, HEAD);
-            return { data: { statuses } };
           },
         },
         pulls: { get: async () => ({ data: { labels: labels.map((name) => ({ name })) } }) },
@@ -52,22 +48,6 @@ describe("the environment for a held pull request", () => {
       "is not used under the label needs-human",
       { environment: reviewed, labels: ["needs-human"] },
       { found: "", warnings: 0 },
-    ],
-    [
-      "is not used when the commit already passed",
-      { environment: reviewed, statuses: [{ context: "Pull Request Review", state: "success" }] },
-      { found: "", warnings: 0 },
-    ],
-    [
-      "is used after another status passed",
-      {
-        environment: reviewed,
-        statuses: [
-          { context: "Pull Request Review", state: "failure" },
-          { context: "Other", state: "success" },
-        ],
-      },
-      { found: "Merge-Approval", warnings: 0 },
     ],
     [
       "is not used when it does not exist",

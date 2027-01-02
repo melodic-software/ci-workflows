@@ -168,7 +168,7 @@ outputs:
     description: Existing sticky unblock comment ID, or empty.
     value: ${{ steps.js.outputs.existing-comment-id }}
   escalation-label:
-    description: "Hold label unblock should apply (`needs-human`, `needs-session`, or empty)."
+    description: "Hold label unblock should apply (`needs-human`, `needs-session`, or empty). Where `merge-approval` is active, `needs-human` becomes a request there."
     value: ${{ steps.js.outputs.escalation-label }}
   eligible:
     description: "`true` when unblock remediation should proceed to the agent."

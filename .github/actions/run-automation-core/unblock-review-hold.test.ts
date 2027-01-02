@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { isReviewVerdictCheck } from "#automation-core";
-import { REVIEW_CALLER_PATH } from "#automation-core/code-hosting";
+import { formatApprovalDemand, REVIEW_CALLER_PATH } from "#automation-core/code-hosting";
 
 import { executeCommandAsync } from "./cli.ts";
 
@@ -55,6 +55,7 @@ interface Setup {
   readonly pushedAt?: string;
   readonly staleBaseSync?: string;
   readonly failedRun?: FailedRun;
+  readonly triggerEvent?: string;
 }
 
 interface FailedRun {
@@ -78,6 +79,7 @@ async function unblock({
   pushedAt = "",
   staleBaseSync = "",
   failedRun,
+  triggerEvent = "",
 }: Setup) {
   const tmp: string = makeTemporaryDirectory("unblock-hold-");
   const payloadFile = path.join(tmp, "eval.json");
@@ -146,6 +148,7 @@ async function unblock({
       UNBLOCK_ENABLED: String(enabled),
       EVAL_PAYLOAD_FILE: payloadFile,
       STANDARDS_DIR,
+      TRIGGER_EVENT: triggerEvent,
       ...(failedRun && {
         ...(failedRun.passesRunId === false ? {} : { FAILED_RUN_ID: String(RUN_ID) }),
         STALE_BASE_SYNC: staleBaseSync,
@@ -486,6 +489,27 @@ test("a rejection with a comment starts a round, and the agent gets the comment 
 test("a rejection with a comment starts a round soon after a push, because a person asks", async () => {
   const result = await unblockRejected([rejected], { pushedAt: new Date().toISOString() });
   assert.equal(result.starts, true);
+});
+
+test("while a person must approve, only a person starts a repair", async () => {
+  const comments = [
+    { user: BOT, body: formatApprovalDemand("repair-agent", APPROVAL_ENVIRONMENT) },
+  ];
+  const failing = ["Test Contracts"];
+
+  const automatic = await unblock({ comments, failing, triggerEvent: "workflow_run" });
+  assert.equal(automatic.starts, false);
+  assert.equal(automatic.status, "skipped");
+  assert.match(automatic.reason, /^A person must approve this PR/u);
+  assert.equal(automatic.posts, "false");
+
+  const byHand = await unblock({ comments, failing, triggerEvent: "workflow_dispatch" });
+  assert.equal(byHand.starts, true);
+  assert.equal((await unblockRejected([rejected], { comments })).starts, true);
+
+  const foreign = { user: { login: "someone", type: "User" }, body: comments[0]?.body };
+  const ignored = await unblock({ comments: [foreign], failing, triggerEvent: "workflow_run" });
+  assert.equal(ignored.starts, true);
 });
 
 test("the name of the approval environment may differ in case, as GitHub allows", async () => {

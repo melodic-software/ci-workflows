@@ -141,6 +141,26 @@ test("a hold with an approval environment names the waiting request instead of t
   }
 });
 
+test("a hold that offers no release names the start by hand where the status blocks, else the label", () => {
+  for (const verdicts of [
+    { codeVerdict: "escalate", securityVerdict: "pass" },
+    { codeVerdict: "pass", securityVerdict: "hold" },
+  ] as const) {
+    const held = {
+      ...BASE_REDUCED,
+      pipelineOutcome: "hold",
+      mergeRiskHold: true,
+      ...verdicts,
+    } as const;
+    const render = (approval?: string) =>
+      buildHoldReleaseLines(held, "a".repeat(40), { approval }).join("\n");
+    assert.match(render("request"), /start `On Pull Request Review` by hand/iu);
+    assert.doesNotMatch(render("request"), /approves|needs-human|label/u);
+    assert.match(render(), /needs-human|hold label/u);
+    assert.doesNotMatch(render(), /On Pull Request Review/u);
+  }
+});
+
 test("a hold for a file that no reviewer was shown says how to release it unless a reviewer asks for a person", () => {
   const render = (verdicts: Partial<ReducedPipelineVerdicts>) =>
     buildHoldReleaseLines(

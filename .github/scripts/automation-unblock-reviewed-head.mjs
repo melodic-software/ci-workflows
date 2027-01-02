@@ -1,5 +1,8 @@
-import { REVIEW_STATUS } from "./find-approval-environment.mjs";
+import { readFileSync } from "node:fs";
 
+const { context: REVIEW_STATUS } = JSON.parse(
+  readFileSync(new URL("../actions/resolve-review-status/policy.json", import.meta.url), "utf8"),
+);
 const STATUS_WRITER_LOGIN = "melodic-automation-lanes[bot]";
 const RUN_ID_RE = /^[1-9][0-9]*$/u;
 

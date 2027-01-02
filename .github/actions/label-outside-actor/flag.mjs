@@ -3,6 +3,9 @@ import { readFileSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { findApprovalDemand, formatApprovalDemand } from "#automation-core/code-hosting";
+
+import { findDemandEnvironment } from "../../scripts/find-demand-environment.mjs";
 import { isTrustedAccount, readTrustedList } from "../check-trusted-trigger/trusted-actors.mjs";
 
 export const ACTIONS_BOT_ID = 41898282;
@@ -119,12 +122,14 @@ export const mayRemove = (remover, humans) => !remover.bot && humans.has(remover
 
 export const removalMarkerFor = (remover) => `${MARKER} removed-by=${remover.id ?? "unknown"} -->`;
 
-export function removalBody(remover, labelName, needsHumanLabel) {
+export function removalBody(remover, labelName, needsHumanLabel, environment = "") {
+  const [heading, result] = environment
+    ? ["Outside-actor label removed.", "a person must approve the pull request"]
+    : ["Outside-actor label restored.", `it and \`${needsHumanLabel}\` are back`];
   return [
     removalMarkerFor(remover),
-    `**Outside-actor label restored.** ${who(remover)} (id ${remover.id ?? "unknown"}) removed \`${labelName}\` and is not a person on the trusted-actor list, so it and \`${needsHumanLabel}\` are back.`,
-    "",
-    "Only a person on the trusted-actor list removes it.",
+    `**${heading}** ${who(remover)} (id ${remover.id ?? "unknown"}) removed \`${labelName}\` and is not a person on the trusted-actor list, so ${result}.`,
+    ...(environment ? [] : ["", "Only a person on the trusted-actor list removes it."]),
   ].join("\n");
 }
 
@@ -163,22 +168,40 @@ async function paginate(github, apiPath) {
   return items;
 }
 
-const commentOnce =
-  ({ github, base, marker, body, seen, posted }) =>
-  async () => {
-    const comments = await paginate(github, `${base}/comments`);
-    if (comments.some((comment) => isOwnMarker(comment, marker))) {
-      return seen;
-    }
-    await github("POST", `${base}/comments`, { body });
-    return posted;
-  };
+async function commentOnce({ github, base, marker, body, environment }, { seen, posted }) {
+  const comments = await paginate(github, `${base}/comments`);
+  const isSeen = comments.some(
+    (comment) =>
+      isOwnMarker(comment, marker) && (!environment || findApprovalDemand([comment]) !== undefined),
+  );
+  if (isSeen) return seen;
+  const demand = environment ? `\n\n${formatApprovalDemand("outside-actor", environment)}` : "";
+  await github("POST", `${base}/comments`, { body: `${body}${demand}` });
+  return posted;
+}
 
-async function writeFlag({ github, base, item, labelName, needsHumanLabel, comment, what }) {
+async function findItemEnvironment(item, { github, repository, token, log, isStatusRequired }) {
+  if (!item.pull) return "";
+  const get = (route) => github("GET", route);
+  return findDemandEnvironment({
+    get,
+    readPull: () => get(`/repos/${repository}/pulls/${item.number}`),
+    repository,
+    token,
+    warn: (message) => log(`::warning::security-outside-actor: ${message}`),
+    ...(isStatusRequired && { isStatusRequired }),
+  });
+}
+
+async function writeFlag(context, item, { marker, bodyFor, seen, posted, what }) {
+  const { github, repository, labelName, needsHumanLabel } = context;
+  const base = `/repos/${repository}/issues/${item.number}`;
+  const environment = await findItemEnvironment(item, context);
   const labels = item.pull ? [labelName, needsHumanLabel] : [labelName];
+  const body = bodyFor(environment);
   const results = await Promise.allSettled([
-    comment(),
-    github("POST", `${base}/labels`, { labels }),
+    commentOnce({ github, base, marker, body, environment }, { seen, posted }),
+    environment ? undefined : github("POST", `${base}/labels`, { labels }),
   ]);
   const failed = results.filter((result) => result.status === "rejected");
   if (failed.length > 0) {
@@ -197,28 +220,18 @@ function requireItem(item) {
 
 async function restoreLabel(context, remover, humans) {
   requireItem(remover);
-  const { github, repository, labelName, needsHumanLabel, log } = context;
+  const { labelName, needsHumanLabel, log } = context;
   if (mayRemove(remover, humans)) {
     log(
       `security-outside-actor: #${remover.number} listed person id ${remover.id} removed ${labelName}; nothing changed`,
     );
     return;
   }
-  const base = `/repos/${repository}/issues/${remover.number}`;
-  const outcome = await writeFlag({
-    github,
-    base,
-    item: remover,
-    labelName,
-    needsHumanLabel,
-    comment: commentOnce({
-      github,
-      base,
-      marker: removalMarkerFor(remover),
-      body: removalBody(remover, labelName, needsHumanLabel),
-      seen: "restored",
-      posted: "restored and commented",
-    }),
+  const outcome = await writeFlag(context, remover, {
+    marker: removalMarkerFor(remover),
+    bodyFor: (environment) => removalBody(remover, labelName, needsHumanLabel, environment),
+    seen: "restored",
+    posted: "restored and commented",
     what: `restoring ${labelName} on #${remover.number}`,
   });
   log(
@@ -228,28 +241,18 @@ async function restoreLabel(context, remover, humans) {
 
 async function flagAuthor(context, author, trustedIds) {
   requireItem(author);
-  const { github, repository, labelName, needsHumanLabel, log } = context;
+  const { log } = context;
   if (isTrustedAccount(author, trustedIds)) {
     log(
       `security-outside-actor: #${author.number} author id ${author.id} is trusted; nothing changed`,
     );
     return;
   }
-  const base = `/repos/${repository}/issues/${author.number}`;
-  const outcome = await writeFlag({
-    github,
-    base,
-    item: author,
-    labelName,
-    needsHumanLabel,
-    comment: commentOnce({
-      github,
-      base,
-      marker: markerFor(author),
-      body: commentBody(author),
-      seen: "labeled",
-      posted: "commented",
-    }),
+  const outcome = await writeFlag(context, author, {
+    marker: markerFor(author),
+    bodyFor: () => commentBody(author),
+    seen: "labeled",
+    posted: "commented",
     what: `flagging #${author.number}`,
   });
   log(
@@ -260,6 +263,7 @@ async function flagAuthor(context, author, trustedIds) {
 export async function main({
   env = process.env,
   github,
+  isStatusRequired,
   log = (msg) => process.stdout.write(`${msg}\n`),
 } = {}) {
   try {
@@ -284,6 +288,8 @@ export async function main({
     const context = {
       github: client,
       repository: env.GITHUB_REPOSITORY,
+      token: env.GITHUB_TOKEN,
+      isStatusRequired,
       labelName,
       needsHumanLabel,
       log,

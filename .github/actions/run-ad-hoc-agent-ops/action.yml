@@ -13,7 +13,7 @@ inputs:
     required: false
     default: ""
   hold:
-    description: Optional boolean (`true`/`false`) to apply the `needs-human` hold label when opening a non-draft PR (`mode=pr`).
+    description: Optional boolean (`true`/`false`) to hold a non-draft PR (`mode=pr`) for a person, in the active environment `merge-approval` or else by the label `needs-human`.
     required: false
     default: ""
   report-artifact:
@@ -50,7 +50,7 @@ outputs:
     description: Validated execution mode (`readonly`, `verify`, `draft-pr`, or `pr`).
     value: ${{ steps.run.outputs.mode }}
   hold:
-    description: Validated boolean hold flag (`true` applies `needs-human` label when `mode=pr`).
+    description: Validated boolean hold flag (`true` holds the PR for a person when `mode=pr`).
     value: ${{ steps.run.outputs.hold }}
   base-branch:
     description: Target base branch name.
@@ -138,6 +138,8 @@ runs:
       env:
         AD_HOC_OPERATION: ${{ inputs.operation }}
         GH_TOKEN: ${{ inputs.github-token }}
+        READ_TOKEN: ${{ github.token }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         HOLD_INPUT: ${{ inputs.hold }}
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       run: node "$GITHUB_ACTION_PATH/dispatch.mjs"

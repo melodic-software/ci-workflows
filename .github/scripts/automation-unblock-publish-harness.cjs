@@ -13,7 +13,7 @@ const LANES_BOT = { type: "Bot", login: "melodic-automation-lanes[bot]" };
 const roundMarker = (sha, attempt) =>
   `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${sha} attempt=${attempt} -->`;
 
-async function postWithDetails(comments, env, { render = true, deleted } = {}) {
+async function postWithDetails(comments, env, { render = true, deleted, environment = "" } = {}) {
   const { stageUnblockPublish, publishUnblockUpdate } = await load("automation-unblock-ops.mjs");
   const { executeCommandAsync } = await load("../actions/run-automation-core/cli.ts");
   const dir = makeTemporaryDirectory("unblock-sticky-");
@@ -69,6 +69,7 @@ async function postWithDetails(comments, env, { render = true, deleted } = {}) {
   }
   await publishUnblockUpdate({
     ...runtime,
+    findEnvironment: async () => environment,
     env: {
       PR_NUMBER: "7",
       UNBLOCK_STATUS: outputs["unblock-status"],

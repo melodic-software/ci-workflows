@@ -32,8 +32,15 @@ const LOCAL_REVIEW_LINE =
 
 const HOLD_RELEASE_LINE =
   "- Review the hold and push any needed changes. A newer commit that passes removes the hold label.";
-const NOT_RELEASABLE_LINE =
-  "- This review cannot be released. Remove `needs-human` to start a new one. If that one cannot be released either, review the change by hand or open a new pull request from a new branch.";
+const HOLD_BY_STATUS_LINE =
+  "- Review the hold and push any needed changes. A newer commit gets a new review. To review this commit again, start `On Pull Request Review` by hand for this pull request.";
+
+function notReleasableLine(approval: string | undefined): string {
+  const start = approval
+    ? "Start `On Pull Request Review` by hand for this pull request to get a new one."
+    : "Remove `needs-human` to start a new one.";
+  return `- This review cannot be released. ${start} If that one cannot be released either, review the change by hand or open a new pull request from a new branch.`;
+}
 
 export interface OverlapItem {
   readonly prNumber?: unknown;
@@ -255,7 +262,8 @@ export function buildHoldReleaseLines(
     ];
   }
   if (!isOffered) {
-    return [isReleasable(reduced, headSha) ? NOT_RELEASABLE_LINE : HOLD_RELEASE_LINE];
+    if (isReleasable(reduced, headSha)) return [notReleasableLine(approval)];
+    return [approval ? HOLD_BY_STATUS_LINE : HOLD_RELEASE_LINE];
   }
   if (fullReview) return [fullReview, release];
   return approval ? [release] : [HOLD_RELEASE_LINE, release];

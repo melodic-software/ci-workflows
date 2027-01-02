@@ -432,6 +432,7 @@ jobs:
     timeout-minutes: 10
     cache-mode: none
     permissions:
+      actions: read
       contents: read
       id-token: write
     outputs:

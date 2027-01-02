@@ -36,6 +36,7 @@ export interface CommitStatus {
   state: string;
   description: string | null;
   creator: User | null;
+  created_at?: string;
 }
 /** As GraphQL returns it: `state` is in capitals. */
 export interface EarlierStatus {
@@ -56,11 +57,41 @@ interface EarlierReviews {
     };
   };
 }
-export type GraphqlQuery = (query: string, variables: object) => Promise<EarlierReviews>;
+export interface CommentActor {
+  __typename: string;
+  login: string;
+  databaseId?: number | null;
+}
+export interface CommentChanges {
+  repository: {
+    pullRequest: {
+      comments: {
+        nodes: {
+          author: CommentActor | null;
+          editor: CommentActor | null;
+          lastEditedAt: string | null;
+        }[];
+      };
+      timelineItems: {
+        nodes: {
+          deletedCommentAuthor: CommentActor | null;
+          actor: CommentActor | null;
+          createdAt: string;
+        }[];
+      };
+    };
+  };
+}
+export type GraphqlQuery = <Answer = EarlierReviews>(
+  query: string,
+  variables: object,
+) => Promise<Answer>;
 export interface Verdict {
   state: State;
   description: string;
   approvalEnvironment?: string;
+  /** Why a person must approve a change that the review itself does not hold. */
+  demand?: string;
 }
 export interface RunApproval {
   state: string;

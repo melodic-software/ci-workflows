@@ -21,7 +21,7 @@ const issueOpened = (user, over = {}) => ({
   ...over,
 });
 
-async function run(payload, { env = {}, comments = [], failing } = {}) {
+async function run(payload, { env = {}, comments = [], failing, environment } = {}) {
   const { main } = await import(FLAG);
   const dir = makeTemporaryDirectory("outside-actor-");
   const event = path.join(dir, "event.json");
@@ -36,11 +36,21 @@ async function run(payload, { env = {}, comments = [], failing } = {}) {
       ...env,
     },
     github: async (method, apiPath, body) => {
+      if (apiPath === "/repos/acme/repo/pulls/7") {
+        return { base: { ref: "main", repo: { default_branch: "main" } } };
+      }
+      if (apiPath === "/repos/acme/repo/environments/merge-approval") {
+        if (typeof environment === "number") {
+          throw Object.assign(new Error(`status ${environment}`), { status: environment });
+        }
+        return environment;
+      }
       if (method === "GET") return comments;
       if (failing && apiPath.endsWith(failing)) throw new Error("down");
       posts[apiPath.replace("/repos/acme/repo/issues/7/", "")] = body;
       return {};
     },
+    isStatusRequired: () => true,
     log: (line) => lines.push(line),
   });
   return { status, posts, line: lines.join("\n") };
@@ -74,6 +84,64 @@ test("a pull request also gets the hold label, under the names the caller sets",
     },
   );
   assert.deepEqual(posts.labels, { labels: ["outside", "hold"] });
+});
+
+const ACTIVE = {
+  protection_rules: [{ type: "required_reviewers", reviewers: [{ type: "User" }] }],
+};
+const ACTIONS = { id: 41898282, type: "Bot", login: "github-actions[bot]" };
+const pullOpened = {
+  action: "opened",
+  sender: outsider,
+  pull_request: { number: 7, user: outsider, author_association: "NONE" },
+};
+const onPull = (environment, comments = []) => ({
+  environment,
+  comments,
+  env: { GITHUB_EVENT_NAME: "pull_request_target", GITHUB_TOKEN: "token" },
+});
+const findDemand = async (body) => {
+  const { findApprovalDemand } = await import("#automation-core/code-hosting");
+  return findApprovalDemand([{ user: ACTIONS, body }]);
+};
+
+test("where a person approves merges, a pull request gets one demand and no label", async () => {
+  const first = await run(pullOpened, onPull(ACTIVE));
+  assert.equal(first.status, 0);
+  assert.deepEqual(Object.keys(first.posts), ["comments"]);
+  const { body } = first.posts.comments;
+  const demand = await findDemand(body);
+  assert.equal(demand.source, "outside-actor");
+  assert.ok(body.includes(demand.reason));
+
+  const again = await run(pullOpened, onPull(ACTIVE, [{ user: ACTIONS, body }]));
+  assert.deepEqual(again.posts, {});
+
+  const older = { user: ACTIONS, body: "<!-- security-outside-actor actor=999 -->" };
+  const upgraded = await run(pullOpened, onPull(ACTIVE, [older]));
+  assert.notEqual(await findDemand(upgraded.posts.comments.body), undefined);
+});
+
+test("where nobody approves merges, a pull request keeps both labels", async () => {
+  for (const [environment, warns] of [
+    [404, false],
+    [403, true],
+    [{ protection_rules: [] }, false],
+  ]) {
+    const { posts, line } = await run(pullOpened, onPull(environment));
+    assert.deepEqual(posts.labels, { labels: [LABEL, "needs-human"] });
+    assert.equal(await findDemand(posts.comments.body), undefined);
+    assert.equal(line.includes("give the job actions: read"), warns);
+  }
+});
+
+test("an issue keeps its label where a person approves merges", async () => {
+  const { posts } = await run(issueOpened(outsider), {
+    environment: ACTIVE,
+    env: { GITHUB_TOKEN: "token" },
+  });
+  assert.deepEqual(posts.labels, { labels: [LABEL] });
+  assert.equal(await findDemand(posts.comments.body), undefined);
 });
 
 test("a listed author and an event of no interest change nothing", async () => {
@@ -113,6 +181,14 @@ test("only a listed person may remove the label", async () => {
       `::warning::${PREFIX} #7 id ${sender.id} is not a listed person; ${LABEL} restored and commented`,
     );
   }
+});
+
+test("an old label that an outsider takes off a pull request becomes a demand", async () => {
+  const removal = { ...unlabeled(outsider), issue: undefined, pull_request: { number: 7 } };
+  const { posts } = await run(removal, onPull(ACTIVE));
+  assert.deepEqual(Object.keys(posts), ["comments"]);
+  assert.match(posts.comments.body, /a person must approve the pull request/u);
+  assert.equal((await findDemand(posts.comments.body)).source, "outside-actor");
 });
 
 test("an unreadable list trusts nobody", async () => {

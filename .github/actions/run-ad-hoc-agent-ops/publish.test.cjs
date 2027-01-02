@@ -166,7 +166,7 @@ const OPEN = { number: 9, html_url: "https://github.com/org/repo/pull/9", draft:
 const refusal = (status) => ({ ok: false, status, text: async () => "GitHub is not well" });
 const answer = (data) => ({ ok: true, status: 200, json: async () => data });
 
-async function openWithAnswers(answers, { draft = true, labels = [] } = {}) {
+async function openWithAnswers(answers, { draft = true, hold } = {}) {
   const { ensureDraftPullRequest } = await import("./publish.mjs");
   const requests = [];
   const publication = ensureDraftPullRequest({
@@ -178,7 +178,7 @@ async function openWithAnswers(answers, { draft = true, labels = [] } = {}) {
     headBranch: "automation/ad-hoc-custom-9",
     baseBranch: "main",
     draft,
-    labels,
+    hold,
     fetchImpl: async (url, { method = "GET" } = {}) => {
       requests.push(`${method} ${new URL(url).pathname.split("/").slice(4).join("/")}`);
       return answers.shift();
@@ -206,12 +206,17 @@ test("a pull request that GitHub opened in spite of its error is used, and close
   assert.equal((await used.publication).number, "9");
   assert.deepEqual(used.requests, ["GET pulls", "POST pulls", "GET pulls"]);
 
-  const held = await openWithAnswers([...opened, refusal(503), answer({})], {
-    draft: false,
-    labels: ["needs-human"],
-  });
-  await assert.rejects(held.publication, /Failed to apply label/u);
-  assert.deepEqual(held.requests.slice(3), ["POST issues/9/labels", "PATCH pulls/9"]);
+  for (const [environment, route, error] of [
+    ["", "labels", /Failed to apply label/u],
+    ["merge-approval", "comments", /Failed to ask for an approval of PR #9/u],
+  ]) {
+    const held = await openWithAnswers([...opened, refusal(503), answer({})], {
+      draft: false,
+      hold: { environment },
+    });
+    await assert.rejects(held.publication, error);
+    assert.deepEqual(held.requests.slice(3), [`POST issues/9/${route}`, "PATCH pulls/9"]);
+  }
 });
 
 test("a pull request that GitHub refuses is not tried again", async () => {
@@ -351,6 +356,21 @@ test("publish.mjs creates mode=pr hold PR directly with draft:false, closes fail
     (r) => r.method === "POST" && r.url.endsWith("/issues/321/labels"),
   );
   assert.deepEqual(labelReq.body, { labels: ["needs-human"] });
+
+  requests.length = 0;
+  await runPublish({
+    env: baseEnv,
+    openDraftPr: (opts) => ensureDraftPullRequest({ ...opts, fetchImpl: fakeFetch }),
+    findEnvironment: async () => "merge-approval",
+  });
+  const [opened, demand, ...others] = requests.filter((r) => r.method === "POST");
+  assert.match(opened.body.body, /merge-approval/u);
+  assert.doesNotMatch(opened.body.body, /needs-human/u);
+  assert.match(demand.url, /\/issues\/321\/comments$/u);
+  const { findApprovalDemand } = await import("#automation-core/code-hosting");
+  const comment = { ...demand.body, user: { login: "github-actions[bot]", type: "Bot" } };
+  assert.equal(findApprovalDemand([comment]).source, "outside-text");
+  assert.deepEqual(others, [], "the demand replaces the label");
 
   for (const status of [500, 403]) {
     const failRequests = [];

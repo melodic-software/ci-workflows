@@ -50,9 +50,9 @@ describe("a held pull request waits in exactly one place", () => {
     ],
     ["under the label without an environment", { ...hold, releaseOffered: true }, byLabel],
     [
-      "under the label when the review offers no release",
+      "in the pending status, without a label and a request, when the review offers no release",
       { ...hold, environment: "merge-approval", releaseOffered: false },
-      byLabel,
+      { labels: [], failures: 0, approval: undefined },
     ],
   ]) {
     test(name, async () => {
