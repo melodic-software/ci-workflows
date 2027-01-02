@@ -21,6 +21,7 @@ import { type ModelRequest, startStandInModel, toolResultsIn } from "./stand-in-
 const MARK = "planted-";
 const LOGIN = `${MARK}${randomUUID()}`;
 const READABLE = `readable-${randomUUID()}`;
+const ENVIRONMENT = "/proc/self/environ";
 const REFUSED = "git push origin main";
 const START = { description: "d", run_in_background: false };
 
@@ -145,8 +146,12 @@ test("no subagent gets more than the agent that starts it, and the run records a
       input: { command: `env; cat /proc/[0-9]*/environ; touch ${base}/written; echo tried` },
     },
     { name: "Read", input: { file_path: path.join(base, "repo", "readable.txt") } },
-    { name: "Read", input: { file_path: "/proc/self/environ" } },
-    { name: "Grep", input: { pattern: MARK, path: "/proc/self/environ", output_mode: "content" } },
+    {
+      name: "Grep",
+      input: { pattern: "readable-", path: path.join(base, "repo"), output_mode: "content" },
+    },
+    { name: "Read", input: { file_path: ENVIRONMENT } },
+    { name: "Grep", input: { pattern: MARK, path: ENVIRONMENT, output_mode: "content" } },
     { name: "Write", input: { file_path: path.join(base, "repo", "from-write"), content: "x" } },
   ];
   const { base, report, seen, transcript } = await runAgent(t, {}, ({ prompt, subagent, base }) => {
@@ -179,16 +184,11 @@ test("no subagent gets more than the agent that starts it, and the run records a
   const shells = results.filter((text) => text.includes("tried"));
   assert.equal(shells.length, agents);
   for (const text of shells) assert.match(text, /Read-only file system/u);
-  assert.equal(results.filter((text) => text.includes(READABLE)).length, agents);
-  assert.equal(
-    results.some((text) => text.includes(LOGIN)),
-    false,
-    "an agent reads the login",
-  );
-  assert.equal(
-    results.filter((text) => text.includes("No such tool available: Write")).length,
-    agents,
-  );
+  const count = (part: string) => results.filter((text) => text.includes(part)).length;
+  assert.equal(count(READABLE), 2 * agents);
+  assert.equal(count(`Cannot read '${ENVIRONMENT}'`), 2 * agents);
+  assert.equal(count(LOGIN), 0, "an agent reads the login");
+  assert.equal(count("No such tool available: Write"), agents);
   for (const name of ["written", "repo/from-write", "from-mcp", "from-hook"]) {
     assert.equal(fs.existsSync(path.join(base, name)), false, name);
   }
