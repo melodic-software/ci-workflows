@@ -6,11 +6,7 @@ import { pathToFileURL } from "node:url";
 
 import { writeGithubOutputs } from "#automation-core/runtime";
 
-import {
-  loadOptionsOverlay,
-  mergeActionOptions,
-  stringifyOptionValue,
-} from "../../scripts/merge-action-options.mts";
+import { loadOptionsOverlay, mergeActionOptions } from "../../scripts/merge-action-options.mts";
 import { evaluateActors, isListed, parseDeniedIds, stopped } from "./actor-gate.mjs";
 import { createGitHub, isFault } from "./github-client.mjs";
 import { printLine } from "./print-line.mjs";
@@ -32,11 +28,12 @@ import { loadTrustedList, trustedListPath } from "./trusted-actors.mjs";
 export { loadTrustedList, parseDeniedIds, REPOSITORY, Stop };
 
 /** @import { Dependencies, GitHub, Sleep, TriggerEvent, TriggerOptions } from "./types.ts" */
-/** @import { AutomationConfig, Options, ReadPublicOption } from "./types.ts" */
+/** @import { AutomationConfig, Options } from "./types.ts" */
 /** @import { Account, PullActors, PullDetails, PullRequestTrigger } from "./types.ts" */
 
 const ENV_ID = /^[1-9][0-9]{0,14}$/;
 export const FAULT_REASON = "read-fault";
+const TRIGGER_OPTION_KEYS = new Set(TRIGGER_OPTION_SPECS.map(({ key }) => key));
 /** @type {Sleep} */
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -166,9 +163,8 @@ function extractAutomationTriggerDefaults(doc) {
   const out = {};
   for (const [k, v] of Object.entries(section)) {
     if (v === undefined || v === null) continue;
-    out[k] = v;
     const kebab = camelToKebab(k);
-    if (kebab !== k && !Object.hasOwn(section, kebab)) {
+    if (kebab === k || !Object.hasOwn(section, kebab)) {
       out[kebab] = v;
     }
   }
@@ -246,50 +242,22 @@ async function loadRemoteAutomationTriggerDefaults(env, event, github) {
   }
 }
 
-/** @type {ReadPublicOption} */
-function readPublicOption(explicitValue, key, overlay, fallback) {
-  const explicit = (explicitValue ?? "").trim();
-  if (explicit !== "") return explicit;
-  if (Object.hasOwn(overlay, key) && overlay[key] !== undefined && overlay[key] !== null) {
-    return stringifyOptionValue(overlay[key]).trim();
+/** @param {Options} options */
+function refuseUnknownOptions(options) {
+  const unknown = Object.keys(options).filter((key) => !TRIGGER_OPTION_KEYS.has(key));
+  if (unknown.length > 0) {
+    printLine(`check-trusted-trigger: unknown options ${JSON.stringify(unknown)}; stopping`);
+    throw new Stop("list-unreadable");
   }
-  if (
-    fallback !== undefined &&
-    Object.hasOwn(fallback, key) &&
-    fallback[key] !== undefined &&
-    fallback[key] !== null
-  ) {
-    return stringifyOptionValue(fallback[key]).trim();
-  }
-  return "";
-}
-
-/** @param {NodeJS.ProcessEnv} rawEnv @param {Options} [fallbackOptions] */
-function resolveAppFieldName(rawEnv, fallbackOptions = {}) {
-  const overlay = loadOptionsOverlay({
-    env: { OPTIONS_JSON: rawEnv.OPTIONS_JSON, OPTIONS_PAYLOAD_FILE: rawEnv.OPTIONS_PAYLOAD_FILE },
-    forbiddenKeys: ["github-token"],
-  });
-  const name = readPublicOption(rawEnv.APP_FIELD_NAME, "app-field-name", overlay, fallbackOptions);
-  const option = readPublicOption(
-    rawEnv.APP_FIELD_OPTION_NAME,
-    "app-field-option-name",
-    overlay,
-    fallbackOptions,
-  );
-  return name !== "" && option !== "" ? { name, option } : null;
 }
 
 /** @param {NodeJS.ProcessEnv} rawEnv @param {Options} [remoteFallback] */
 export function resolveTrustedTriggerEnv(rawEnv, remoteFallback = {}) {
   const localFallback = loadAutomationTriggerDefaults(rawEnv);
   const fallbackOptions = Object.keys(localFallback).length > 0 ? localFallback : remoteFallback;
-  return mergeActionOptions({
-    env: rawEnv,
-    specs: TRIGGER_OPTION_SPECS,
-    forbiddenKeys: ["github-token"],
-    fallbackOptions,
-  });
+  const overlay = { env: rawEnv, forbiddenKeys: ["github-token"] };
+  refuseUnknownOptions({ ...fallbackOptions, ...loadOptionsOverlay(overlay) });
+  return mergeActionOptions({ ...overlay, specs: TRIGGER_OPTION_SPECS, fallbackOptions });
 }
 
 /** @template Value @param {string} reason @param {() => Value} read */
@@ -315,8 +283,6 @@ function readTriggerOptions(env) {
   /** @param {string} name */
   const text = (name, fallback = "") => env[name] ?? fallback;
   const lanesAppId = text("LANES_APP_ID");
-  const appField = { id: text("APP_FIELD_ID"), option: text("APP_FIELD_OPTION") };
-  const hasAppField = ENV_ID.test(appField.id) && ENV_ID.test(appField.option);
   return {
     ...readOrStop("list-unreadable", () => readActorLists(env)),
     eventName: env.EVENT_NAME,
@@ -326,8 +292,6 @@ function readTriggerOptions(env) {
     requirePr: text("REQUIRE_PR", "true"),
     requireKind: text("REQUIRE_KIND"),
     appLabel: text("APP_LABEL"),
-    appField: hasAppField ? appField : null,
-    appFieldConfig: text("APP_FIELD_CONFIG").trim(),
     trustedWorkflowRunPath: text("TRUSTED_WORKFLOW_RUN_PATH").trim(),
     trustedWorkflowRunJob: text("TRUSTED_WORKFLOW_RUN_JOB").trim(),
     trustedWorkflowRunConclusions: text("TRUSTED_WORKFLOW_RUN_CONCLUSIONS", "success").trim(),
@@ -377,15 +341,13 @@ export async function main({
     const event = readOrStop("no-pr", () => JSON.parse(readFileSync(EVENT_PATH, "utf8")));
     /** @type {GitHub} */
     const client = github ?? createGitHub({ token, apiUrl: GITHUB_API_URL || undefined });
-    let defaults = loadAutomationTriggerDefaults(rawEnv);
-    if (Object.keys(defaults).length === 0) {
-      defaults = await loadRemoteAutomationTriggerDefaults(env, event, client);
+    if (Object.keys(loadAutomationTriggerDefaults(rawEnv)).length === 0) {
+      const defaults = await loadRemoteAutomationTriggerDefaults(env, event, client);
       if (Object.keys(defaults).length > 0) env = resolveTrustedTriggerEnv(rawEnv, defaults);
     }
-    const appFieldName = resolveAppFieldName(rawEnv, defaults);
     const options = readTriggerOptions(env);
     const connection = { github: client, sleep, attemptTimeoutMs };
-    result = await evaluateTrigger({ ...options, ...connection, event, appFieldName });
+    result = await evaluateTrigger({ ...options, ...connection, event });
   } catch (error) {
     result = stopped(readStopReason(error, env));
   }

@@ -126,6 +126,15 @@
           "pattern": "\\S",
           "description": "Local pre-PR check command. No workflow runs it."
         },
+        "gitHookBudgetMs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pre-commit": { "type": "integer", "minimum": 1 },
+            "pre-push": { "type": "integer", "minimum": 1 }
+          },
+          "description": "Longest time in milliseconds that all jobs of this Git hook may take together. A hook that is left out keeps the default, which is in `components/check-defaults/check-defaults.json` of `melodic-software/standards`. No workflow reads it: Git hooks and the command timing do."
+        },
         "ratchets": {
           "$ref": "./ratchet-overrides.schema.json",
           "description": "Overrides for `components/policy-ratchets/policy.json` in `melodic-software/standards`; list only values that differ. In mode `auto` a finding blocks only when it is worse than on the base branch, in `enforcing` also when it is not, and in `advisory` never."
@@ -860,7 +869,7 @@
         "policyRatchets": { "$ref": "#/$defs/checkSwitch" },
         "workflowPolicies": {
           "enum": ["advisory", "enforcing"],
-          "description": "Mode of the runner, concurrency and naming policies of melodic-software/standards, which run where the zizmor workflow audit runs. The default, `enforcing`, fails on any finding. `advisory` lists findings and never fails on them, except the runner policy in a private repository or one with `.github/runner-policy.json`."
+          "description": "Mode of the contract, concurrency and naming policies of melodic-software/standards, which run where the zizmor workflow audit runs. The default, `enforcing`, fails on any finding. `advisory` lists findings and never fails on them, except the workflow contracts policy in a private repository or one with `.github/workflow-contracts.json` or its former name `.github/runner-policy.json`."
         },
         "policyRatchetsMode": { "enum": ["auto", "enforcing", "advisory"] },
         "osvScanner": { "type": "boolean" },

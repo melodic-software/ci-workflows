@@ -2,7 +2,7 @@
 
 ## Objective
 
-Implement one agent-ready work item inside the isolated sandbox.
+Implement one work item inside the isolated sandbox.
 
 ## Inputs
 

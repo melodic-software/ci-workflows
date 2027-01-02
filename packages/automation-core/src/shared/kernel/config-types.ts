@@ -81,6 +81,9 @@ export interface ChecksConfig {
   readonly prContract?: PrContractChecksConfig | undefined;
   readonly affectedTestCommand?: string | undefined;
   readonly prePrCommand?: string | undefined;
+  readonly gitHookBudgetMs?:
+    | { readonly "pre-commit"?: number | undefined; readonly "pre-push"?: number | undefined }
+    | undefined;
   readonly customChecks: readonly CustomCheckConfig[];
   readonly statefulVerification?: StatefulVerificationConfig | undefined;
 }

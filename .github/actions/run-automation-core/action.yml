@@ -181,15 +181,9 @@ outputs:
   work-admission-enabled:
     description: "`true` when bounded work admission replenishment is enabled."
     value: ${{ steps.run.outputs.work-admission-enabled }}
-  work-admission-low-water:
-    description: Configured work-admission low-water threshold.
-    value: ${{ steps.run.outputs.work-admission-low-water }}
   work-admission-high-water:
     description: Configured work-admission high-water threshold.
     value: ${{ steps.run.outputs.work-admission-high-water }}
-  work-admission-bypass-tags:
-    description: JSON array of work-admission backpressure bypass tags.
-    value: ${{ steps.run.outputs.work-admission-bypass-tags }}
   work-admission-scope-memory-paths:
     description: JSON array of configured scope memory paths.
     value: ${{ steps.run.outputs.work-admission-scope-memory-paths }}

@@ -109,50 +109,6 @@ test("every run of a workflow run must have a listed actor", async () => {
   await assert.rejects(evaluateRun({ triggering_actor: DENIED }), { reason: "bot-actor" });
 });
 
-const FIELD = { name: "Work status", option: "agent-ready" };
-const yamlCases = [
-  [
-    "options before the field id, comments and another section",
-    'other:\n  field-id: 9\n"Work status": # field\n  options:\n    # none\n    "11": agent-ready # yes\n    12: other\n  field-id: "44"\nlast:\n  field-id: 7\n',
-    { id: "44", option: "11" },
-  ],
-  [
-    "a key after the options",
-    "issue-status:\n  options:\n    11: 'agent-ready'\n  note: 1\n  12: agent-ready\n  field-id: 44\n",
-    { id: "44", option: "11" },
-  ],
-  [
-    "a second options block",
-    "issue-status:\n  field-id: 44\n  options:\n    11: other\n  options:\n    12: agent-ready\n",
-    { id: "44", option: "12" },
-  ],
-];
-const yamlRefusals = [
-  ["a missing section", "models:\n  field-id: 44\n"],
-  ["a missing field id", "issue-status:\n  options:\n    11: agent-ready\n"],
-  ["a missing option", "issue-status:\n  field-id: 44\n  options:\n    11: other\n"],
-  ["an empty section", "issue-status:\nfield-id: 44\n"],
-];
-
-async function readYaml(text) {
-  const { resolveAppFieldFromConfig } = await import(moduleUrl("app-field.mjs"));
-  const file = path.join(makeTemporaryDirectory("ctt-yaml-"), "fields.yaml");
-  fs.writeFileSync(file, text);
-  return resolveAppFieldFromConfig(file, FIELD);
-}
-
-for (const [name, text, expected] of yamlCases) {
-  test(`the YAML field config is read with ${name}`, async () => {
-    assert.deepEqual(await readYaml(text), expected);
-  });
-}
-
-for (const [name, text] of yamlRefusals) {
-  test(`the YAML field config is refused with ${name}`, async () => {
-    await assert.rejects(readYaml(text), { reason: "list-unreadable" });
-  });
-}
-
 async function runMain(over, github = async () => ({})) {
   const { main } = await import(moduleUrl("check-trusted-trigger.mjs"));
   const dir = makeTemporaryDirectory("ctt-main-");

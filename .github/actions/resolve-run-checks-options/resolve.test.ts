@@ -40,13 +40,16 @@ function withTempRepo(files: Readonly<Record<string, string>>, fn: (dir: string)
   }
 }
 
-test("the runner policy is enforced in a private repository and where its file exists", () => {
-  const POLICY = { ".github/runner-policy.json": "{}" };
+test("the workflow contracts are enforced in a private repository and where their file exists", () => {
+  const CONTRACTS = { ".github/workflow-contracts.json": "{}" };
+  const FORMER = { ".github/runner-policy.json": "{}" };
   for (const [files, isPrivate, expected] of [
     [{}, false, ""],
-    [{}, true, "runner-policy"],
-    [POLICY, false, "runner-policy"],
-    [POLICY, true, "runner-policy"],
+    [{}, true, "workflow-contracts"],
+    [CONTRACTS, false, "workflow-contracts"],
+    [CONTRACTS, true, "workflow-contracts"],
+    [FORMER, false, "workflow-contracts"],
+    [FORMER, true, "workflow-contracts"],
   ] as const) {
     withTempRepo(files, (dir) => {
       const out = resolveRunChecksOptions({ rootDir: dir, isPrivate });

@@ -184,27 +184,6 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
             { status: 200, headers: makeHeaders("core", 4999, 1) },
           );
         }
-        if (String(url).endsWith("/graphql")) {
-          return new Response(
-            JSON.stringify({
-              data: {
-                repository: {
-                  issueFields: {
-                    nodes: [
-                      {
-                        __typename: "IssueFieldSingleSelect",
-                        fullDatabaseId: "48000001",
-                        name: "Work status",
-                        options: [{ fullDatabaseId: "84000001", name: "agent-ready" }],
-                      },
-                    ],
-                  },
-                },
-              },
-            }),
-            { status: 200, headers: makeHeaders("graphql", 4999, 1) },
-          );
-        }
         return new Response("{}", { status: 404, headers: makeHeaders("core", 4998, 2) });
       },
     });
@@ -214,11 +193,10 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
     fs.writeFileSync(
       eventPath,
       JSON.stringify({
-        action: "field_added",
+        action: "labeled",
         sender: { id: ACTORS.lanesApp.id, type: "Bot" },
         issue: { number: 88 },
-        issue_field: { id: 48000001 },
-        issue_field_value: { option: { id: 84000001 } },
+        label: { name: "agent-ready" },
       }),
     );
     fs.writeFileSync(outputPath, "");
@@ -235,15 +213,14 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
         LANES_APP_ID: String(ACTORS.lanesApp.id),
         REQUIRE_PR: "false",
         REQUIRE_KIND: "human",
-        APP_FIELD_NAME: "Work status",
-        APP_FIELD_OPTION_NAME: "agent-ready",
+        APP_LABEL: "agent-ready",
         GITHUB_RUN_ID: RUN_ID,
         GITHUB_RUN_ATTEMPT: "1",
         GITHUB_OUTPUT: outputPath,
       },
       github,
     });
-    assert.equal(calls, 2);
+    assert.equal(calls, 1);
     const out = parseOutputs(fs.readFileSync(outputPath, "utf8"));
     assert.equal(out.proceed, "true");
     assert.equal(out.reason, "ok");
@@ -268,7 +245,7 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
       },
     );
     assert.equal(reportOut.status, 0, reportOut.stderr);
-    assert.match(reportOut.stdout, /^api-calls github-token=2 graphql=1$/mu);
+    assert.match(reportOut.stdout, /^api-calls github-token=1$/mu);
     assert.doesNotMatch(reportOut.stdout, /::notice title=api-/u);
 
     const cliOutPath = path.join(dir, "sub-out");
