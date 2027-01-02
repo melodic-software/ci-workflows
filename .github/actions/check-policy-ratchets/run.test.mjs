@@ -179,23 +179,18 @@ for (const [title, advisory] of [
   });
 }
 
-test("the config path, the mode and the mutation report reach the engine", (t) => {
+test("the config path and the mode reach the engine", (t) => {
   const workspace = usePullRequest(t, {
     base: { "ci/settings.json": automation({ maxWorkflowLines: 2 }) },
-    head: {
-      [WORKFLOW]: workflowOf(3),
-      "mutation.json": JSON.stringify({ files: [{ path: WORKFLOW, killed: 0, survived: 2 }] }),
-    },
+    head: { [WORKFLOW]: workflowOf(3) },
   });
   const { status, stdout, outputs } = runAction(t, workspace, {
     AUTOMATION_CONFIG_PATH: "ci/settings.json",
     POLICY_RATCHETS_MODE: "advisory",
-    MUTATION_REPORT_PATH: "mutation.json",
   });
   assert.equal(status, 0);
   assert.equal(outputs["config-source"], "refs/remotes/origin/main:ci/settings.json");
   assert.match(stdout, /\[max-workflow-lines\]/u);
-  assert.match(stdout, /\[diff-surviving-mutants\]/u);
 });
 
 test("without a base branch the settings of the working tree apply", (t) => {
@@ -293,7 +288,6 @@ const VALID_REPORT = {
   advisoryFindings: [],
   configSource: "working tree:automation.json",
   filesScanned: 1,
-  mutationReport: { status: "skip", survived: 0 },
 };
 const FINDING = { file: SAMPLE, rule: "max-workflow-lines", message: "too many" };
 
@@ -314,6 +308,22 @@ test("a valid report with a matching exit code gives the verdict", (t) => {
     assert.equal(status, exitCode, stderr);
     assert.doesNotMatch(stderr, /without a valid report/u);
   }
+});
+
+test("a report counts with and without the field mutationReport, but not without filesScanned", (t) => {
+  const root = useTempDir(t);
+  const workspace = usePullRequest(t, {});
+  const resultOf = (changes) => {
+    writeFiles(root, { [ENGINE]: engineThatReports(changes, 0) });
+    return runAction(t, workspace, { STANDARDS_DIR: root });
+  };
+  const mutationReport = { status: "skip", survived: 0 };
+  const without = resultOf({});
+  assert.equal(without.status, 0, without.stderr);
+  assert.deepEqual(resultOf({ mutationReport }), without);
+  const refused = resultOf({ mutationReport, filesScanned: undefined });
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /the engine ended without a valid report/u);
 });
 
 test("the step summary lists each advisory finding, and its message once", (t) => {
