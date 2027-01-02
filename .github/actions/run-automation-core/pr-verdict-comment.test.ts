@@ -106,6 +106,73 @@ test("a releasable hold names the commit and the label that releases it", () => 
   assert.equal(render({}), "");
 });
 
+test("the comment on a held visible change names the missing pictures, from the answer of the check to the text", async () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "verdict-visible-"));
+  const headSha = "a".repeat(40);
+  const commentOutFile = path.join(tmp, "comment.md");
+  const answer = {
+    head_sha: headSha,
+    humanReviewRequired: false,
+    axis: "none",
+    confidence: 0.68,
+    scopeDeltaChanged: true,
+    rationale: "Two menus show a new line.",
+    evidencePaths: [],
+  };
+  const review = async (
+    visibleChange: Readonly<Record<string, unknown>>,
+    risk: Readonly<Record<string, unknown>> = {},
+  ) => {
+    writeFileSync(
+      path.join(tmp, "automation-structured-output-merge-risk-classifier-p01-primary-1.json"),
+      JSON.stringify({ ...answer, ...risk, visibleChange }),
+    );
+    const { outputs } = await executeCommandAsync({
+      command: "reduce-pr-verdicts",
+      workspaceDir: tmp,
+      payload: {
+        headSha,
+        ctxResult: "success",
+        stage: "all",
+        securitySensitive: false,
+        structuredOutputsDir: tmp,
+        semanticClassifier: { run: true, mode: "enforcing" },
+        commentOutFile,
+      },
+    });
+    const { pipelineOutcome } = JSON.parse(outputs["result-json"] ?? "");
+    return { pipelineOutcome, comment: readFileSync(commentOutFile, "utf8") };
+  };
+  try {
+    const missing = ["the label menu", "the issue form"];
+    const held = await review({ status: "new", approvedIn: "", missingPictures: missing });
+    assert.equal(held.pipelineOutcome, "hold");
+    assert.match(
+      held.comment,
+      /- Hold: visible change that the owner has not approved: Two menus show a new line\. Missing pictures: the label menu; the issue form\n/u,
+    );
+    const shown = await review({ status: "new", approvedIn: "", missingPictures: [] });
+    assert.match(shown.comment, /- Hold: visible change .* No picture is missing\n/u);
+    const none = await review({ status: "none", approvedIn: "", missingPictures: [] });
+    assert.equal(none.pipelineOutcome, "pass");
+    const approvedIn = "https://github.com/acme/my_app/issues/12#issuecomment-34";
+    const before = await review({ status: "approved", approvedIn, missingPictures: [] });
+    assert.equal(before.pipelineOutcome, "pass");
+    assert.ok(before.comment.includes(`approved this look in ${approvedIn} (`), before.comment);
+    const heldForRisk = await review(
+      { status: "approved", approvedIn, missingPictures: [] },
+      { humanReviewRequired: true, axis: "intent-change", confidence: 0.9 },
+    );
+    assert.equal(heldForRisk.pipelineOutcome, "hold");
+    assert.ok(
+      heldForRisk.comment.includes(`approved this look in ${approvedIn} (`),
+      heldForRisk.comment,
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("a hold with an approval environment names the waiting request instead of the label", async () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "verdict-approval-"));
   const commentOutFile = path.join(tmp, "comment.md");

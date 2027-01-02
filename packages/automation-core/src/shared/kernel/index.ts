@@ -1,6 +1,7 @@
 export * from "./capabilities.ts";
 export type * from "./config-types.ts";
 export * from "./domain-values.ts";
+export * from "./github-address.ts";
 export * from "./hard-billing-paths.ts";
 export * from "./limit-refusal.ts";
 export * from "./omit-undefined.ts";

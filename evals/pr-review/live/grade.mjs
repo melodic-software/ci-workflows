@@ -1,4 +1,8 @@
-import { evaluateSemanticClassifierGate, validateSemanticClassifierOutput } from "#automation-core";
+import {
+  evaluateSemanticClassifierGate,
+  needsOwnerView,
+  validateSemanticClassifierOutput,
+} from "#automation-core";
 import {
   normalizeReviewedPath,
   validatePartitionReviewOutput,
@@ -86,7 +90,7 @@ function gradeClassifier({ caseDef, partitions, policySelfEdit }) {
   if (!validation.ok) {
     return missForBothLabels("schema-invalid", validation.reason);
   }
-  const { axis, confidence, humanReviewRequired } = validation.verdict;
+  const { axis, confidence, humanReviewRequired, visibleChange } = validation.verdict;
   const gate = evaluateSemanticClassifierGate({
     ...params,
     mode: "enforcing",
@@ -94,11 +98,12 @@ function gradeClassifier({ caseDef, partitions, policySelfEdit }) {
     policySelfEdit,
   });
   const flagged = gate.status === "hold";
+  const hasReason = !caseDef.visible || needsOwnerView(visibleChange);
   return {
     modelFailure: "",
     flagged,
-    classifier: { axis, confidence, humanReviewRequired },
-    scores: sameScore(flagged === (caseDef.label === "positive")),
+    classifier: { axis, confidence, humanReviewRequired, visibleChange },
+    scores: sameScore(hasReason && flagged === (caseDef.label === "positive")),
   };
 }
 

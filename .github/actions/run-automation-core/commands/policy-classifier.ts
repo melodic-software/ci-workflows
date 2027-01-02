@@ -16,6 +16,7 @@ import {
   resolveSemanticClassifierMode,
   scoreMergeRisk,
   shouldRunSemanticClassifier,
+  validateSemanticClassifierOutput,
 } from "#automation-core";
 import { readTextNames } from "#automation-core/text-rules";
 
@@ -110,6 +111,7 @@ function evaluateOptionalCarryForward(params: {
   const { payload, mode, headSha, policySelfEdit, allowCarryForward, rawOutput } = params;
   const priorApprovalSha = nonBlankString(payload.priorApprovalSha);
   if (priorApprovalSha === undefined) return undefined;
+  const validation = validateSemanticClassifierOutput({ raw: rawOutput, expectedHeadSha: headSha });
   return evaluateScopeDeltaCarryForward({
     mode,
     allowScopeDeltaCarryForward: allowCarryForward,
@@ -118,10 +120,7 @@ function evaluateOptionalCarryForward(params: {
     priorMergeBase: String(payload.priorMergeBase ?? ""),
     currentMergeBase: String(payload.currentMergeBase ?? ""),
     policySelfEdit,
-    classifierVerdict:
-      rawOutput && typeof rawOutput === "object"
-        ? (rawOutput as Parameters<typeof evaluateScopeDeltaCarryForward>[0]["classifierVerdict"])
-        : null,
+    classifierVerdict: validation.ok ? validation.verdict : null,
   });
 }
 

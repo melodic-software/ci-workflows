@@ -81,6 +81,7 @@ test("the classifier gate holds from the confidence of the repository, and from 
           axis: policySelfEdit ? "none" : "design-change",
           confidence,
           scopeDeltaChanged: false,
+          visibleChange: { status: "none", approvedIn: "", missingPictures: [] },
           rationale: "because",
         },
       },

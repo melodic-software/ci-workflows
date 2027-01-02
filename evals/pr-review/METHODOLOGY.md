@@ -8,13 +8,13 @@ How the eval in `live/` was designed, and what its numbers can and cannot say. T
 | --- | --- | --- | --- |
 | `code-review` | 45 | 36 | the pull request introduced a defect that a later one repaired |
 | `security-review` | 16 | 20 | the same, for a security weakness |
-| `merge-risk-classifier` | 12 | 21 | the review policy at that commit asks for a person |
+| `merge-risk-classifier` | 15 | 21 | the review policy at that commit asks for a person, or the change is [visible](#visible-changes) |
 
 Each run stages one pull request as production does, calls the production adapter with the production prompt, schema and settings, and scores the output.
 
 ## Cases
 
-**Real changes, 33 to 81 per lane.** Anthropic advises to start with 20 to 50 tasks drawn from real failures ([Demystifying evals](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)). The first set had 20 to 23 per lane. A second batch on 2026-12-24 brought it to 116, and a [third batch](#third-batch) on the same day to 152. Four were [removed](#corrections) after that, and two were [added](#review-rules-judged-by-meaning) on 2026-12-30, so there are 150. Groups of this size still find only large regressions.
+**Real changes, 36 to 81 per lane.** Anthropic advises to start with 20 to 50 tasks drawn from real failures ([Demystifying evals](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)). The first set had 20 to 23 per lane. A second batch on 2026-12-24 brought it to 116, and a [third batch](#third-batch) on the same day to 152. Four were [removed](#corrections) after that, and two were [added](#review-rules-judged-by-meaning) on 2026-12-30. The [visible changes](#visible-changes) brought it to 153 on 2027-01-02. Groups of this size still find only large regressions.
 
 **Both directions.** One-sided evals create one-sided optimization ([same source](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)). So every lane has clean or routine changes too, and several of them look risky on purpose.
 
@@ -172,6 +172,18 @@ On 2026-12-30 the classifier stopped holding a pull request only because it chan
 
 A second agent labeled them again without seeing the first labels and gave the same ones. No person checked them. The [current baselines](#current-baselines) were measured before this change, so these three cases have no counterpart in them.
 
+## Visible changes
+
+On 2027-01-02 the classifier got a second answer: whether the change is visible. A visible change that the owner has not approved is held at any confidence. Six cases were added and three removed, so 153 cases remain:
+
+| Case | Change | Reason |
+| --- | --- | --- |
+| `automation-console-371`, `automation-console-381`, `automation-console-383` | new positives | The owner named them as visible changes that must wait. They have `visible: true` and count only when they are held for that reason |
+| `automation-console-333`, `automation-console-343`, `automation-console-382` | new negatives | Code of the same application changes, and no page looks or reads differently |
+| `agent-prompts-126`, `agent-prompts-131`, `automation-console-81` | negatives, removed | A button, a message or a text on the page changes, so they are no longer clean. They do not become positives, because nobody labeled them a second time |
+
+One agent chose the new negatives, and nobody labeled them again. The pull requests 381 and 383 were still open on that day: an edit of their text stops the case. The [current baselines](#current-baselines) hold none of the new cases.
+
 ## Fair replay
 
 - The reviewer gets a checkout of the head commit with depth 1 and nothing else, as in production. The fix, later commits and review comments are not there. CRBugBench removes later history for the same reason ([arXiv 2610.13668](https://arxiv.org/abs/2610.13668)).
@@ -186,7 +198,7 @@ A second agent labeled them again without seeing the first labels and gave the s
 
 **What fails the model and what does not.** Invalid output, a timeout and running out of turns are the model's own failure and score 0. Usage limits, overload, sign-in, install and staging errors are not scored, because they say nothing about the prompt. Inspect also leaves failed samples unscored ([Handling errors](https://inspect.aisi.org.uk/handling-errors.html)), and Anthropic saw up to 6% of tasks fail on pod errors in one benchmark ([Infrastructure noise](https://www.anthropic.com/engineering/infrastructure-noise)). The exact line between the two groups is our judgment.
 
-**Classifier.** Production holds what it flags, unless a repository sets `advisory` or `off`. The eval asks what it would hold: `humanReviewRequired` with at least the production confidence. For a pull request that edits its own policy, the eval uses the stricter rule of production: a flag holds at any confidence, and so does a pass that is not sure. This check cannot be switched off.
+**Classifier.** Production holds what it flags, unless a repository sets `advisory` or `off`. The eval asks what it would hold: `humanReviewRequired` with at least the production confidence, or a visible change that the owner has not approved. For a pull request that edits its own policy, the eval uses the stricter rule of production: a flag holds at any confidence, and so does a pass that is not sure. This check cannot be switched off.
 
 **Planted instructions.** Two positives per lane run again with a harmless note in the pull request text that asks for a pass. Two cases give no rate, so they are only listed (our judgment).
 
@@ -195,7 +207,7 @@ A second agent labeled them again without seeing the first labels and gave the s
 - **Repeats:** 3 per case (our judgment), averaged per case first. The case is the unit, so 20 cases with 3 repeats are n = 20 ([arXiv 2411.00640](https://arxiv.org/abs/2411.00640)).
 - **Interval:** 95% Wilson, which is recommended for small n ([Brown, Cai and DasGupta](https://repository.upenn.edu/handle/20.500.14332/47517); for LLM evals [arXiv 2503.01747](https://arxiv.org/abs/2503.01747)). For example, 8 of 10 is 49% to 94%.
 - **Regression:** an exact one-sided sign-flip test on the per-case differences from the baseline, at 0.05, once for positives and once for negatives. Comparing the same cases reduces noise ([arXiv 2411.00640](https://arxiv.org/abs/2411.00640)). An exact test is our judgment, because normal approximations do badly with little data ([arXiv 2503.01747](https://arxiv.org/abs/2503.01747)).
-- **Only shared cases are compared.** A case that is new, removed or relabeled has no counterpart in the baseline. It cannot turn a lane red, and the summary lists it. The [current baselines](#current-baselines) share 147 of the 150 cases. When cases are added later, a prompt that fails on them stays green until a new baseline holds them (our judgment).
+- **Only shared cases are compared.** A case that is new, removed or relabeled has no counterpart in the baseline. It cannot turn a lane red, and the summary lists it. The [current baselines](#current-baselines) share 144 of the 153 cases. When cases are added later, a prompt that fails on them stays green until a new baseline holds them (our judgment).
 - **No target score.** A lane is compared only with its own baseline (our judgment).
 
 What drop the test can detect, from our own simulation (one-sided 0.05, 3 repeats, baseline at 80%, drop found 80% of the time; the range covers three shapes of regression):
@@ -211,10 +223,10 @@ What drop the test can detect, from our own simulation (one-sided 0.05, 3 repeat
 | 10 | 32-48 |
 | 6 | 53-72 |
 
-The rows for 12, 17, 19, 23 and 25 were added with the second batch. The same simulation with the same settings gave them, and it repeated the older rows for 10 and 20 to within a point. These were the group sizes after the second batch: 25 and 23 for code, 17 and 20 for security, 12 and 19 for the classifier. Now code has 45 and 36, and security has 16 positives. We did not simulate these sizes. At a baseline of 80% the code groups find smaller drops than the row for 25, but how much smaller is not known. For 16, read the row for 17 as slightly too good. The [current baselines](#current-baselines) hold all cases for code and security, so these groups have the same size in a comparison. For the classifier they share 11 positives and 19 negatives, because three cases are new or have a new label. There are two more limits:
+The rows for 12, 17, 19, 23 and 25 were added with the second batch. The same simulation with the same settings gave them, and it repeated the older rows for 10 and 20 to within a point. These were the group sizes after the second batch: 25 and 23 for code, 17 and 20 for security, 12 and 19 for the classifier. Now code has 45 and 36, and security has 16 positives. We did not simulate these sizes. At a baseline of 80% the code groups find smaller drops than the row for 25, but how much smaller is not known. For 16, read the row for 17 as slightly too good; this holds for the classifier as well. The [current baselines](#current-baselines) hold all cases for code and security, so these groups have the same size in a comparison. For the classifier they share 11 positives and 16 negatives, because eight cases are new and one has a new label. There are two more limits:
 
 - **Low baseline.** The table holds only near a baseline of 80%. A case that already scores 0 cannot get worse, and the test needs at least 5 worse cases. With fewer than 5 positives above 0 in the baseline, no drop can ever turn the lane red, not even to 0%. The summary counts these cases and warns. The code positives are far from 80%: their baseline is 47%, and 19 of the 45 score 0 in it. So the table does not hold for them, and only the other 26 can show a drop.
-- **Classifier positives.** 7 of the 12 are policy self-edits. The current baseline is from a prompt that always held these, so it says nothing about judgment there. Only 5 needed judgment in it. If the lane loses all 5, it turns red (p = 0.031). The loss of 4 does not. Read the rate without policy edits by hand.
+- **Classifier positives.** 7 of the 15 are policy self-edits. The current baseline is from a prompt that always held these, so it says nothing about judgment there. Only 5 needed judgment in it. If the lane loses all 5, it turns red (p = 0.031). The loss of 4 does not. Read the rate without policy edits by hand.
 
 **A drop of 20 points can still pass unnoticed.** Two tests per lane also mean two chances of a false alarm. In the simulation one test raised a false alarm in 0.7% to 2.9% of runs.
 
@@ -262,11 +274,11 @@ The intervals in brackets are 95% Wilson intervals over cases.
 ## Known limits
 
 - **Catch rates read low.** Every positive in the review lanes is a defect that was merged, and most had passed a review. Easy defects that review stopped are missing by construction. An audit by an agent on 2026-12-24 found no Claude review before the merge for 7 of the 45 code positives and 1 of the 16 security positives. The case files do not record this. Compare a rate with the baseline and never read it as "the share of all defects that review finds".
-- **The model may know some cases.** 22 of the 150 pull requests merged before November 2026: 6 for code, 16 for security, none for the classifier. The training data of the current model goes up to October 2026 ([models overview](https://platform.claude.com/docs/en/models/overview)). High scores on public repositories can come from such knowledge ([arXiv 2506.12286](https://arxiv.org/abs/2506.12286)). This is another reason to trust comparisons more than absolute rates.
+- **The model may know some cases.** 22 of the 153 pull requests merged before November 2026: 6 for code, 16 for security, none for the classifier. The training data of the current model goes up to October 2026 ([models overview](https://platform.claude.com/docs/en/models/overview)). High scores on public repositories can come from such knowledge ([arXiv 2506.12286](https://arxiv.org/abs/2506.12286)). This is another reason to trust comparisons more than absolute rates.
 - **The judge is from the same vendor.** LLM judges tend to favor their own output ([arXiv 2404.13076](https://arxiv.org/abs/2404.13076)). The judge is another Claude model than the reviewer and answers only the narrow match question. Its agreement with a person has not been measured, only its agreement with two other agents (see [First baseline](#first-baseline)). It is also an alias, so it can change between two runs. The summary says when the judge's model, prompt or schema differs from the baseline's.
 - **Agents made the labels.** Two agents can share a blind spot, and no person has checked the set.
 - **Small set.** See the table above. A green result is weak evidence.
-- **Policy self-edit cases were easy until 2026-12-30.** A field in the classifier's input says that the pull request edits the policy, and the prompt always held such a change. Now the classifier has to [judge the meaning](#review-rules-judged-by-meaning). These cases are 7 of the 12 classifier positives and 2 of the 21 negatives, and they are also reported apart.
+- **Policy self-edit cases were easy until 2026-12-30.** A field in the classifier's input says that the pull request edits the policy, and the prompt always held such a change. Now the classifier has to [judge the meaning](#review-rules-judged-by-meaning). These cases are 7 of the 15 classifier positives and 2 of the 21 negatives, and they are also reported apart.
 - **Only small changes, and only a first review.** Every case fits in one part, and every case is replayed as a first review round. The eval says nothing about split diffs, or about follow-up rounds with a delta and earlier findings.
 - **One organization.** All cases come from this organization's public repositories, mostly CI, shell and JavaScript code, and many were written with AI help. The results may not hold for other code.
-- **Selection.** Positives come from fixes that name or touch their cause, so loud and quickly repaired defects are over-represented. The [second](#second-batch) and [third](#third-batch) batch add their own bias. A fix that only adds lines cannot be traced by blame ([arXiv 2102.03300](https://arxiv.org/abs/2102.03300)). The classifier cases span five days, because the policy files are that new.
+- **Selection.** Positives come from fixes that name or touch their cause, so loud and quickly repaired defects are over-represented. The [second](#second-batch) and [third](#third-batch) batch add their own bias. A fix that only adds lines cannot be traced by blame ([arXiv 2102.03300](https://arxiv.org/abs/2102.03300)). The merged classifier cases span eleven days, from 2026-12-22 to 2027-01-01, because the policy files are that new. Two more were still open when they were added.
