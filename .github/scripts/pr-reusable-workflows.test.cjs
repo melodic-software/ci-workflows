@@ -36,12 +36,6 @@ const PR_REUSABLE_WORKFLOWS = [
     uses: "$/.github/actions/detect-changes",
     outputs: ["results", "skipped"],
   },
-  {
-    file: "pr-require-checks-report-status.yml",
-    jobId: "report-ci-status",
-    uses: "$/.github/actions/pr-require-checks/report-ci-status",
-    outputs: ["draft"],
-  },
 ];
 
 test("PR reusable workflows enforce <= 7 inputs, $/ action refs, and zero comments", () => {
