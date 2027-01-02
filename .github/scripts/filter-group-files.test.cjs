@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
+const { createRequire } = require("node:module");
 const path = require("node:path");
 const { test } = require("node:test");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
@@ -122,10 +123,21 @@ function filesNamedIn(text, directory) {
     .flatMap(filesUnder);
 }
 
+function resolvePackageImport(name, directory) {
+  const { resolve } = createRequire(path.join(repositoryRoot, directory, "importer.js"));
+  return path.relative(repositoryRoot, resolve(name));
+}
+
 function filesImportedIn(text, directory) {
-  const imports = text.matchAll(/(?:\bfrom|\brequire\(|\bimport\(?)\s*["'](\.{1,2}\/[^"']+)["']/gu);
+  const imports = text.matchAll(
+    /(?:\bfrom|\brequire\(|\bimport\(?)\s*["']((?:\.{1,2}\/|#)[^"']+)["']/gu,
+  );
   return [...imports]
-    .map(([, target]) => path.join(directory, target))
+    .map(([, target]) =>
+      target.startsWith("#")
+        ? resolvePackageImport(target, directory)
+        : path.join(directory, target),
+    )
     .filter(isInRepository)
     .flatMap(filesUnder);
 }
