@@ -7,6 +7,7 @@ export interface ClaimingPullRequest {
   readonly headRef?: string | undefined;
   readonly authorLogin?: string | undefined;
   readonly title?: string | undefined;
+  readonly workItemIds?: readonly string[] | undefined;
 }
 
 const ISSUE_BRANCH_PATTERN = /(?:^|\/)issue-(\d+)\b/iu;
@@ -29,7 +30,8 @@ export function resolveClaimedWorkItemIds(
     if (issueMatch?.[1]) {
       claimedIds.add(asWorkItemId(issueMatch[1]));
     }
-    for (const id of extractClosedIssueIds(claimText(pr, headRef), repository)) {
+    const closedIds = extractClosedIssueIds(claimText(pr, headRef), repository);
+    for (const id of [...closedIds, ...(pr.workItemIds ?? [])]) {
       claimedIds.add(asWorkItemId(id));
     }
   }

@@ -1,117 +1,178 @@
-import { sanitizeProseLine } from "./prose-line.ts";
-import { normalizeEmDashes, sanitizeInlineText } from "./sanitizer.ts";
+import type { TextNames } from "../text-rules/text-rules.ts";
+import { type PrRisk, RISK_NOT_REPORTED } from "./pr-risk.ts";
+import { escapeTags, sanitizeProseLine } from "./prose-line.ts";
+import { sanitizeInlineText } from "./sanitizer.ts";
+import { boundCommentBody, GITHUB_COMMENT_LIMIT } from "./sticky-comment.ts";
 
-export const MAX_PR_BRIEFING_LINES = 40;
-const CLOSING_LINE_RESERVE = 2;
+const NO_SUMMARY = "The run reported no summary.";
+const NO_VERIFICATION = "Nothing was recorded as checked.";
+const DOOR_TEXT: Readonly<Record<PrRisk["door"], string>> = Object.freeze({
+  "two-way": "Two-way door.",
+  "one-way": "One-way door.",
+});
+const ISSUE_REFERENCE = /^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+$/;
 
-/** The sections that the pull request contract requires, each with what to say when a run has nothing. */
-export const REQUIRED_PR_SECTIONS = [
-  { heading: "Summary", aliases: [], fallback: "The run reported no summary." },
-  {
-    heading: "Fix",
-    aliases: ["Changes"],
-    fallback: "The run reported no description of the change.",
-  },
-  { heading: "Verification", aliases: [], fallback: "Nothing was recorded as checked." },
-] as const;
+type ShortenText = (text: string, maxLength: number) => string;
+
+export interface PrTextSections {
+  readonly summary: string;
+  readonly otherSections?: string;
+  readonly verification: string;
+  readonly risk: string;
+  readonly closingRefs?: readonly string[] | undefined;
+  readonly marker?: string;
+  readonly shorten?: ShortenText;
+}
+
+export interface PrTextInput {
+  readonly summary: string;
+  readonly verification?: string;
+  readonly unverified?: readonly string[];
+  readonly risk?: PrRisk | null | undefined;
+  readonly cleanRiskText?: (text: string) => string;
+  readonly closingRefs?: readonly string[] | undefined;
+  readonly marker?: string;
+  readonly shorten?: ShortenText;
+}
 
 export interface PrBriefingInput {
   readonly summaryLines: readonly string[];
-  readonly fixLines: readonly string[];
   readonly verificationLines: readonly string[];
-  /** Why the pull request closes no issue. The first line when `closingRefs` names none. */
-  readonly noIssueReason: string;
+  readonly unverified?: readonly string[];
+  readonly risk?: PrRisk | null | undefined;
   readonly closingRefs?: readonly string[];
-  readonly relatedNotes?: readonly string[];
-  readonly loosenedChecks?: readonly string[];
-  readonly followUps?: readonly string[];
-  readonly notVerified?: readonly string[];
-  readonly maxLines?: number;
 }
 
-function cleanLine(line: string): string {
-  return sanitizeProseLine(line, { keepsCode: true });
+const joinBlocks = (blocks: readonly string[]): string =>
+  blocks
+    .map((block) => block.trim())
+    .filter((block) => block !== "")
+    .join("\n\n");
+
+const labelText = (label: string, text: string): string => `**${label}:** ${text}`;
+
+const cleanLine = (line: string): string => sanitizeProseLine(line, { keepsCode: true });
+
+export function toProseBullets(lines: readonly string[]): string {
+  return lines
+    .map(cleanLine)
+    .filter((line) => line !== "")
+    .map((line) => `- ${line}`)
+    .join("\n");
 }
 
-function formatClosingKeywords(closingRefs: readonly string[]): string | undefined {
-  const valid = closingRefs
-    .map((ref) => sanitizeInlineText(ref))
-    .filter((ref) => /^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+$/.test(ref));
-  if (valid.length === 0) {
-    return undefined;
-  }
-  return valid.map((ref) => `Closes ${ref}`).join(", ");
-}
-
-function buildSection(heading: string, bullets: readonly string[] | undefined): readonly string[] {
-  if (bullets === undefined || bullets.length === 0) {
-    return [];
-  }
-  return [`## ${heading}`, ...bullets.map((line) => `- ${cleanLine(line)}`)];
-}
-
-function buildRequiredSection(
-  { heading, fallback }: (typeof REQUIRED_PR_SECTIONS)[number],
-  lines: readonly string[],
-): readonly string[] {
-  const shown = lines.filter((line) => cleanLine(line).length > 0);
-  return buildSection(heading, shown.length > 0 ? shown : [fallback]);
-}
-
-function buildRelatedSection(notes: readonly string[]): readonly string[] {
-  const items: string[] = [];
-  for (const note of notes) {
-    const cleaned = cleanLine(note);
-    if (cleaned.length > 0) {
-      items.push(`- ${cleaned}`);
-    }
-  }
-  if (items.length === 0) {
-    return [];
-  }
-  return ["## Related", ...items];
-}
-
-function enforceLineBudget(
-  sections: readonly (readonly string[])[],
-  maxLines: number,
-  pinnedTail: readonly string[],
+export function renderPrVerification(
+  checked: string,
+  unverified: readonly string[],
+  risk: PrRisk | null | undefined,
+  { pullRequest: { labels } }: TextNames,
 ): string {
-  const bodyLines = sections
-    .filter((section) => section.length > 0)
-    .flatMap((section, index) => (index === 0 ? section : ["", ...section]));
-  const combined =
-    pinnedTail.length === 0
-      ? bodyLines
-      : [...bodyLines, ...(bodyLines.length > 0 ? [""] : []), ...pinnedTail];
-  if (combined.length <= maxLines) {
-    return combined.join("\n");
-  }
-  const availableForBody = Math.max(
-    0,
-    maxLines - pinnedTail.length - (pinnedTail.length > 0 ? CLOSING_LINE_RESERVE : 1),
-  );
-  const clippedBody = bodyLines.slice(0, availableForBody);
-  const result =
-    pinnedTail.length === 0 ? [...clippedBody, "..."] : [...clippedBody, "...", "", ...pinnedTail];
-  return result.slice(0, maxLines).join("\n");
+  const open = unverified.map((text) => text.trim()).filter((text) => text !== "");
+  const isEmpty = checked.trim() === "" && open.length === 0;
+  const unchecked = [
+    ...(isEmpty ? [NO_VERIFICATION] : open),
+    ...(risk === undefined ? [RISK_NOT_REPORTED] : []),
+  ];
+  return joinBlocks([checked, ...unchecked.map((text) => labelText(labels.unverified, text))]);
 }
 
-export function renderPrBriefing(input: PrBriefingInput): string {
-  const maxLines = Math.max(10, Math.trunc(input.maxLines ?? MAX_PR_BRIEFING_LINES));
-  const [summary, fix, verification] = REQUIRED_PR_SECTIONS;
-  const linkageLine =
-    formatClosingKeywords(input.closingRefs ?? []) ??
-    `No related issue: ${cleanLine(input.noIssueReason)}`;
-  const primarySections: (readonly string[])[] = [
-    [linkageLine],
-    buildRequiredSection(summary, input.summaryLines),
-    buildRequiredSection(fix, input.fixLines),
-    buildRequiredSection(verification, input.verificationLines),
-    buildSection("Loosened checks", input.loosenedChecks),
-    buildSection("Follow-ups", input.followUps),
-    buildSection("Not verified", input.notVerified),
-  ];
-  const related = buildRelatedSection(input.relatedNotes ?? []);
-  return normalizeEmDashes(enforceLineBudget(primarySections, maxLines, related));
+export function renderPrRisk(
+  risk: PrRisk | null | undefined,
+  { pullRequest: { labels }, states }: TextNames,
+  clean = (text: string): string => escapeTags(cleanLine(text)),
+): string {
+  if (!risk) return states["none-known"];
+  return joinBlocks([
+    labelText(labels.reversibility, `${DOOR_TEXT[risk.door]} ${clean(risk.rollback)}`),
+    labelText(labels["blast-radius"], clean(risk.blastRadius)),
+    ...risk.loosenedChecks.map((text) => labelText(labels["loosened-checks"], clean(text))),
+  ]);
+}
+
+export function joinPrSections(
+  {
+    summary,
+    otherSections = "",
+    verification,
+    risk,
+    closingRefs = [],
+    marker = "",
+    shorten = boundCommentBody,
+  }: PrTextSections,
+  { pullRequest: { headings } }: TextNames,
+): string {
+  const references = [...new Set(closingRefs.map(sanitizeInlineText))];
+  const closing = references
+    .filter((reference) => ISSUE_REFERENCE.test(reference))
+    .map((reference) => `Closes ${reference}`)
+    .join("\n");
+  const arrange = (parts: Readonly<Record<"summary" | "others" | "checks" | "risk", string>>) =>
+    joinBlocks([
+      `## ${headings.summary}\n\n${parts.summary}`,
+      parts.others,
+      `## ${headings.verification}\n\n${parts.checks}`,
+      `## ${headings.risk}\n\n${parts.risk}`,
+      closing,
+      marker,
+    ]);
+  const full = {
+    summary: summary.trim() || NO_SUMMARY,
+    others: otherSections,
+    checks: verification,
+    risk,
+  };
+  const text = arrange(full);
+  if (text.length <= GITHUB_COMMENT_LIMIT) return text;
+  const share = Math.floor(GITHUB_COMMENT_LIMIT / 4);
+  const cut = {
+    others: shorten(full.others, share),
+    checks: shorten(full.checks, share),
+    risk: shorten(full.risk, share / 2),
+  };
+  const taken = arrange({ ...cut, summary: "" }).length + "\n\n".length;
+  return arrange({ ...cut, summary: shorten(full.summary, GITHUB_COMMENT_LIMIT - taken) });
+}
+
+export function renderPrText(
+  { summary, verification = "", unverified = [], risk, cleanRiskText, ...rest }: PrTextInput,
+  rules: TextNames,
+): string {
+  return joinPrSections(
+    {
+      ...rest,
+      summary,
+      verification: renderPrVerification(verification, unverified, risk, rules),
+      risk: renderPrRisk(risk, rules, cleanRiskText),
+    },
+    rules,
+  );
+}
+
+export function describeIsolatedCheck(check: {
+  readonly verification_command: string;
+  readonly verification_passed: boolean;
+}): Pick<PrBriefingInput, "verificationLines" | "unverified"> {
+  const { verification_command: command, verification_passed: passed } = check;
+  return command === ""
+    ? { verificationLines: [], unverified: ["The run reported no verification command."] }
+    : {
+        verificationLines: [
+          `Ran \`${command}\` inside isolated execution (passed=${String(passed)}).`,
+        ],
+      };
+}
+
+export function renderPrBriefing(
+  { summaryLines, verificationLines, unverified = [], ...rest }: PrBriefingInput,
+  rules: TextNames,
+): string {
+  return renderPrText(
+    {
+      ...rest,
+      summary: toProseBullets(summaryLines),
+      verification: toProseBullets(verificationLines),
+      unverified: unverified.map(cleanLine),
+    },
+    rules,
+  );
 }

@@ -24,6 +24,7 @@ async function run({ github, context, core, env = process.env }) {
       ISSUE_GOAL:
         "Every lint suppression and every `dead-suppressions-exclude` entry has an effect, so that none can hide a later finding.",
       BODY: env.BODY,
+      STANDARDS_DIR: env.STANDARDS_DIR,
     },
   });
 }

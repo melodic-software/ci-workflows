@@ -15,6 +15,7 @@ import {
 } from "#automation-core";
 import { writeIsolatedOutputFile } from "#automation-core/agent-execution";
 import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
+import { readTextNames } from "#automation-core/text-rules";
 
 import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
@@ -257,6 +258,7 @@ function handleFilterArchitectureDisclosures(ctx: CommandExecutionContext): Comm
     stageCfg?.sealPublicKey,
   );
   const proposalPlan = planArchitectureProposals({
+    issueRules: readTextNames(process.env.STANDARDS_DIR).issue,
     candidates: filtered.publicProposals,
     existingIssues: readExistingIssues(payload),
     maxOpenIssues:

@@ -8,6 +8,7 @@ import test from "node:test";
 import { unsealLanePayload } from "#automation-core/agent-execution";
 
 import { executeCommandAsync } from "./cli.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 test("scan-architecture commands ingest optional telemetry hotspots, strip/seal security disclosures into X25519 envelope, and dedupe Tier 2 proposals", async () => {
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), "arch-scan-e2e-"));

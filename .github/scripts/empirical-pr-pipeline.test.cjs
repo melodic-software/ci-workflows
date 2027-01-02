@@ -10,6 +10,8 @@ const { pathToFileURL } = require("node:url");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
+require("./use-text-rules-fixture.cjs");
+
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
 async function loadEsm(relFromRepoRoot) {
@@ -437,6 +439,7 @@ async function assessRuns(repoDir, workflowRuns, failedJobName = () => "Unit Tes
       },
     },
     env: {
+      STANDARDS_DIR: process.env.STANDARDS_DIR,
       REPO_DIR: repoDir,
       BASE_BRANCH: "main",
       WORKFLOW_NAME: "PR Require Checks",

@@ -1,21 +1,27 @@
-import { parseMarkdownSections } from "./markdown-sections.ts";
-import { type PrBriefingInput, REQUIRED_PR_SECTIONS, renderPrBriefing } from "./pr-briefing.ts";
-import { sanitizeProseLine } from "./prose-line.ts";
+import { extractMarkdownHeading } from "../runtime/string-scan.ts";
+import type { TextNames } from "../text-rules/text-rules.ts";
+import { findMarkdownRanges, type MarkdownRange } from "./markdown-ranges.ts";
+import {
+  joinPrSections,
+  renderPrRisk,
+  renderPrVerification,
+  toProseBullets,
+} from "./pr-briefing.ts";
+import type { PrRisk } from "./pr-risk.ts";
 import {
   OBJECT_REPLACEMENT_CHARACTER,
-  sanitizeInlineText,
   sanitizeMultilineText,
   visibleProse,
   visibleText,
   ZERO_WIDTH_SPACE,
 } from "./sanitizer.ts";
-import { boundCommentBody, GITHUB_COMMENT_LIMIT } from "./sticky-comment.ts";
+import { boundCommentBody } from "./sticky-comment.ts";
 
 const CLOSING_KEYWORD_PATTERN =
   /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)/gi;
 
 const NEGATED_CLOSING_PATTERN =
-  /\b(?:do\s+not|don't|does\s+not|doesn't|not|never|won't|will\s+not|cannot|can't)\s+(?:auto-?)?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+|this\s+issue|issues?)/i;
+  /\b(?:do\s+not|don't|does\s+not|doesn't|not|never|won't|will\s+not|cannot|can't)\s+(?:auto-?)?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:(?:issues?\s+)?(?<ref>(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)|(?<own>this\s+issue)|issues?)/i;
 
 export function containsNegatedClosingKeyword(body: string): boolean {
   const stripped = visibleProse(body);
@@ -47,137 +53,130 @@ export function extractClosedIssueIds(body: string, repository = ""): readonly s
     .map(([, number = ""]) => number);
 }
 
-const LINKAGE_LINE_PATTERN =
-  /\bno (?:linked|related) issue\b|^[ \t]*(?:[-*+][ \t]+)?(?:refs|relates to):[ \t]+(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+[ \t]*$/im;
-const NO_ISSUE_LINE_PATTERN = /^[ \t]*no (?:linked|related) issue:.*(?:\r?\n)*/gim;
+const REFERENCE = String.raw`(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+`;
+const CLOSING_REFERENCE = String.raw`(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?[ \t]+${REFERENCE}`;
+const LINKAGE_LINE_PATTERN = new RegExp(
+  String.raw`^[ \t]*(?:[-*+][ \t]+)?(?:(?<closing>${CLOSING_REFERENCE}(?:,[ \t]*${CLOSING_REFERENCE})*\.?)|no (?:linked|related) issue\b(?:[^.\n]|\.(?=\S))*\.?(?<note>.*)|(?:refs|relates to):?[ \t]+(?<open>${REFERENCE})(?<rest>.*))$`,
+  "gim",
+);
+const WRAPPED_SENTENCE_PATTERN =
+  /^(?![ \t]*#)(.*[^\s.!?:])[ \t]*\n(?=(?:relates to|no (?:linked|related) issue)\b)/gmu;
+const SECTION_HEADING_PATTERN = /^ {0,3}##[ \t]+.*$/gmu;
 
-export function withoutContradictingNoIssueLine(body: string): string {
-  if (extractClosingIssueNumbers(body).length === 0) {
-    return body;
-  }
-  const firstSectionOrFence = body.search(/^[ \t]*(?:#{1,6}[ \t]|`{3}|~{3})/m);
-  const introEnd = firstSectionOrFence === -1 ? body.length : firstSectionOrFence;
-  const intro = body.slice(0, introEnd).replaceAll(NO_ISSUE_LINE_PATTERN, "");
-  return (intro + body.slice(introEnd)).trim();
+export interface PrTextCompletion {
+  readonly summary: string;
+  readonly verificationNote?: string;
+  readonly unverified?: readonly string[];
+  readonly risk?: PrRisk | null | undefined;
+  readonly issueRef?: string | undefined;
 }
 
-function hasIssueLinkage(body: string): boolean {
-  return (
-    extractClosingIssueNumbers(body).length > 0 || LINKAGE_LINE_PATTERN.test(visibleProse(body))
+interface WrittenSection {
+  readonly heading: string;
+  readonly content: string;
+}
+
+function findFences(text: string): readonly MarkdownRange[] {
+  return findMarkdownRanges(text).filter(({ kind }) => kind === "fence" || kind === "fenceInHtml");
+}
+
+function isInside(ranges: readonly MarkdownRange[], offset: number): boolean {
+  return ranges.some(({ start, end }) => offset >= start && offset < end);
+}
+
+function closeOpenFence(text: string): string {
+  const probe = `${text}\n\nend`;
+  const open = findFences(probe).find(({ end }) => end === probe.length);
+  const marker = open && /`{3,}|~{3,}/u.exec(probe.slice(open.start))?.[0];
+  return marker ? `${text}\n${marker}` : text;
+}
+
+function joinWrappedSentences(body: string): string {
+  const fences = findFences(body);
+  return body.replace(WRAPPED_SENTENCE_PATTERN, (line, start: string, offset: number) =>
+    isInside(fences, offset) ? line : `${start} `,
   );
 }
 
-type RequiredHeading = (typeof REQUIRED_PR_SECTIONS)[number]["heading"];
-
-function lacksSections(body: string): (typeof REQUIRED_PR_SECTIONS)[number][] {
-  const written = [...parsePrTemplateSections(body)]
-    .filter(([, content]) => visibleText(content).trim().length > 0)
-    .map(([heading]) => heading.trim().toLowerCase());
-  return REQUIRED_PR_SECTIONS.filter(({ heading, aliases }) =>
-    [heading, ...aliases].every((name) => !written.includes(name.toLowerCase())),
-  );
-}
-
-/**
- * Adds to a body that someone else wrote what the pull request contract requires and it lacks.
- * An empty section is filled where it stands and a missing one goes at the end. Both go at the start
- * when the body would hide them: inside an unclosed code block, or past GitHub's size limit.
- */
-export function completePrContract(
-  body: string,
-  input: {
-    readonly linkageLine: string;
-    readonly lines?: Partial<Readonly<Record<RequiredHeading, readonly string[]>>>;
-  },
-): string {
-  const bounded = boundPrBody(body);
-  const linkage = hasIssueLinkage(bounded) ? [] : [input.linkageLine];
-  let filled = bounded;
-  const added: string[] = [];
-  const sections = lacksSections(bounded).map(({ heading, aliases, fallback }) => {
-    const lines = (input.lines?.[heading] ?? []).filter((line) => line.trim().length > 0);
-    const bullets = toBullets(lines.length > 0 ? lines : [fallback]).join("\n");
-    const section = `## ${heading}\n\n${bullets}`;
-    const written = new RegExp(`^##[ \\t]+(?:${[heading, ...aliases].join("|")})[ \\t]*$`, "im");
-    if (written.test(filled)) {
-      filled = filled.replace(written, (found) => `${found}\n\n${bullets}`);
-    } else {
-      added.push(section);
-    }
-    return section;
+function replaceLinkageLines(text: string, closed: readonly string[]): string {
+  const body = joinWrappedSentences(text);
+  const fences = findFences(body);
+  return body.replace(LINKAGE_LINE_PATTERN, (line, ...rest) => {
+    const groups = rest.at(-1) as Record<"closing" | "note" | "open" | "rest", string | undefined>;
+    if (isInside(fences, rest.at(-3) as number)) return line;
+    if (groups.open === undefined) return groups.note?.trim() ?? "";
+    if (groups.rest?.trim()) return `See ${groups.open}${groups.rest}`;
+    return closed.includes(groups.open) ? "" : `See ${groups.open}.`;
   });
-  if (linkage.length === 0 && sections.length === 0) {
-    return bounded;
-  }
-  const completed = boundPrBody([...linkage, filled, ...added].filter(Boolean).join("\n\n"));
-  if (hasIssueLinkage(completed) && lacksSections(completed).length === 0) {
-    return completed;
-  }
-  const [first = "", ...rest] = bounded.split("\n");
-  const startsWithClosingLine = extractClosingIssueNumbers(first).length > 0;
-  const lead = startsWithClosingLine ? [first] : linkage;
-  const tail = startsWithClosingLine ? rest.join("\n").trim() : bounded;
-  return boundPrBody([...lead, ...sections, tail].filter(Boolean).join("\n\n"));
 }
 
-export function parsePrTemplateSections(markdown: string): ReadonlyMap<string, string> {
-  return parseMarkdownSections(markdown, 2);
+function listClosingLineRefs(body: string): readonly string[] {
+  const lines = [...visibleProse(body).matchAll(LINKAGE_LINE_PATTERN)];
+  return extractClosingIssueNumbers(lines.map(({ groups }) => groups?.closing ?? "").join("\n"));
 }
 
-export function boundPrBody(body: string): string {
-  return boundCommentBody(body, GITHUB_COMMENT_LIMIT);
+function isLeftOpen(body: string, issueRef: string): boolean {
+  const negated = visibleProse(body).matchAll(new RegExp(NEGATED_CLOSING_PATTERN, "gi"));
+  return [...negated].some(({ groups }) => groups?.own || groups?.ref === issueRef);
 }
 
-export function normalizePrBody(body: string): string {
-  return boundPrBody(sanitizeMultilineText(body).trim());
+function splitWrittenSections(body: string): readonly WrittenSection[] {
+  const fences = findFences(body);
+  const starts = [...body.matchAll(SECTION_HEADING_PATTERN)].filter(
+    ({ index }) => !isInside(fences, index),
+  );
+  const sections = starts.map(({ 0: line, index }, position) => ({
+    heading: extractMarkdownHeading(line.trim(), 2, 2) ?? "",
+    content: body.slice(index + line.length, starts[position + 1]?.index).trim(),
+  }));
+  return [{ heading: "", content: body.slice(0, starts[0]?.index).trim() }, ...sections].map(
+    ({ heading, content }) => ({ heading, content: closeOpenFence(content) }),
+  );
 }
 
-function toBullets(lines: readonly string[]): readonly string[] {
-  return lines.map((line) => `- ${sanitizeProseLine(line, { keepsCode: true })}`);
-}
-
-function fillTemplateSection(
-  heading: string,
-  templateBody: string,
-  briefing: PrBriefingInput,
+export function completePrText(
+  written: string,
+  completion: PrTextCompletion,
+  rules: TextNames,
 ): string {
-  const lower = heading.toLowerCase();
-  if (lower.includes("summary")) {
-    return toBullets(briefing.summaryLines).join("\n");
-  }
-  if (lower === "fix" || lower.includes("change")) {
-    return toBullets(briefing.fixLines).join("\n");
-  }
-  if (lower.includes("verif") || lower.includes("test")) {
-    return toBullets(briefing.verificationLines).join("\n");
-  }
-  if (lower.includes("related") || lower.includes("issue")) {
-    const closers = (briefing.closingRefs ?? [])
-      .map((ref) => `Closes ${sanitizeInlineText(ref)}`)
-      .join(", ");
-    const notes = toBullets(briefing.relatedNotes ?? []);
-    return [closers, ...notes].filter((line) => line.length > 0).join("\n");
-  }
-  return sanitizeMultilineText(templateBody);
-}
-
-export function resolvePrTemplateMarkdown(
-  templateMarkdown: string | undefined,
-  briefing: PrBriefingInput,
-): string {
-  if (templateMarkdown === undefined || templateMarkdown.trim().length === 0) {
-    return renderPrBriefing(briefing);
-  }
-  const templateSections = parsePrTemplateSections(templateMarkdown);
-  if (templateSections.size === 0) {
-    return renderPrBriefing(briefing);
-  }
-  const chunks: string[] = [];
-  for (const [heading, body] of templateSections.entries()) {
-    const content = fillTemplateSection(heading, body, briefing);
-    if (content.length > 0) {
-      chunks.push(`## ${heading}\n${content}`);
-    }
-  }
-  return boundPrBody(chunks.join("\n\n").trim());
+  const { headings } = rules.pullRequest;
+  const { summary, verificationNote = "", unverified = [], risk, issueRef } = completion;
+  const body = sanitizeMultilineText(written);
+  const closingRefs = [
+    ...(issueRef && !isLeftOpen(body, issueRef) ? [issueRef] : []),
+    ...listClosingLineRefs(body),
+  ];
+  const sections = splitWrittenSections(replaceLinkageLines(body, closingRefs));
+  const isNamed = ({ heading }: WrittenSection, name: string): boolean =>
+    heading.toLowerCase() === name.toLowerCase();
+  const take = (...names: readonly string[]): string =>
+    sections
+      .filter((section) => names.some((name) => isNamed(section, name)))
+      .map(({ content }) => content)
+      .filter((content) => visibleText(content).trim() !== "")
+      .join("\n\n");
+  const others = sections.filter(
+    (section) => !["", ...Object.values(headings)].some((name) => isNamed(section, name)),
+  );
+  const checked = take(headings.verification);
+  const note = checked.includes(verificationNote) ? "" : toProseBullets([verificationNote]);
+  return joinPrSections(
+    {
+      summary: take("", headings.summary) || toProseBullets([summary]),
+      otherSections: others
+        .filter(({ content }) => content !== "")
+        .map(({ heading, content }) => `## ${heading}\n\n${content}`)
+        .join("\n\n"),
+      verification: renderPrVerification(
+        [note, checked].filter(Boolean).join(checked.startsWith("- ") ? "\n" : "\n\n"),
+        unverified,
+        risk,
+        rules,
+      ),
+      risk: (risk ? "" : take(headings.risk)) || renderPrRisk(risk, rules),
+      closingRefs,
+      shorten: (text, maxLength) => closeOpenFence(boundCommentBody(text, maxLength - 10)),
+    },
+    rules,
+  );
 }

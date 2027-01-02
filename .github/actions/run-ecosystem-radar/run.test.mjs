@@ -5,6 +5,7 @@ import test from "node:test";
 
 import tempDirs from "../../scripts/temporary-directories.cjs";
 import { runEcosystemRadar } from "./run.mjs";
+import "#scripts/use-text-rules-fixture.cjs";
 
 const { makeTemporaryDirectory } = tempDirs;
 
@@ -20,6 +21,7 @@ function makeStandardsWithRadar() {
   const entry = path.join(dir, "components", "ecosystem-radar", "check-ecosystem-radar.mjs");
   fs.mkdirSync(path.dirname(entry), { recursive: true });
   fs.writeFileSync(entry, "");
+  fs.cpSync(process.env.STANDARDS_DIR, dir, { recursive: true });
   return dir;
 }
 
