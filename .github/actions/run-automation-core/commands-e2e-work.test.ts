@@ -644,8 +644,8 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
           },
         ],
         candidates: [
-          { number: 12, labels: [], workStatus: "agent-ready", ready: true },
-          { number: 15, labels: [], workStatus: "agent-ready", ready: true },
+          { number: 12, labels: [], ready: true },
+          { number: 15, labels: [], ready: true },
         ],
       },
     });
@@ -668,7 +668,7 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
           },
         ],
         candidates: [
-          { number: 12, labels: [], workStatus: "agent-ready", ready: true },
+          { number: 12, labels: [], ready: true },
           { number: 15, labels: ["enhancement"], explicitManualDispatch: true, ready: true },
         ],
       },

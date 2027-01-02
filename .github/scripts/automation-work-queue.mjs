@@ -2,10 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-import {
-  DEFAULT_WORK_STATUS_FIELD,
-  resolveOccupiedState,
-} from "#automation-core/capabilities/work-admission";
+import { resolveClaimedWorkItemIds } from "#automation-core/capabilities/work-implementation";
 import { DEFAULT_AUTOMATION_CONFIG } from "#automation-core/config";
 import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
@@ -23,7 +20,6 @@ import {
 import {
   getCandidateSkipReason,
   parseLatestFailureMarker,
-  readIssueField,
   readIssuePriority,
   readIssueSize,
   readIssueState,
@@ -114,72 +110,17 @@ function parseOptionalInt(raw, min) {
   return Number.isInteger(parsed) && parsed >= min ? parsed : undefined;
 }
 
-function parseOptionalStringArray(raw) {
-  if (Array.isArray(raw)) {
-    return raw.map((item) => String(item || "").trim()).filter(Boolean);
-  }
-  const text = String(raw || "").trim();
-  if (!text) return undefined;
-  try {
-    const parsed = JSON.parse(text);
-    if (Array.isArray(parsed)) {
-      return parsed.map((item) => String(item || "").trim()).filter(Boolean);
-    }
-  } catch {}
-  return undefined;
-}
-
 function asPlainObject(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
-function resolveStatusField(env, rawTracking) {
-  const fromEnv = String(env.WORK_STATUS_FIELD || "").trim();
-  if (fromEnv) return fromEnv;
-  const fromConfig =
-    typeof rawTracking.statusField === "string" ? rawTracking.statusField.trim() : "";
-  return fromConfig || DEFAULT_WORK_STATUS_FIELD;
-}
-
-function resolveConwipEnabled(env, rawAdmission, defaultEnabled) {
-  const rawEnv = String(env.CONWIP_ENABLED ?? "").trim();
-  if (rawEnv !== "") return rawEnv.toLowerCase() === "true";
-  return typeof rawAdmission.enabled === "boolean" ? rawAdmission.enabled : defaultEnabled;
-}
-
 export function loadQueuePolicyConfig(env = process.env, core) {
   const rawConfig = asPlainObject(readRawAutomationConfig(env, core));
-  const defaults = DEFAULT_AUTOMATION_CONFIG.workAdmission;
-  const rawAdmission = asPlainObject(rawConfig.workAdmission);
-  const rawTracking = asPlainObject(rawConfig.workTracking);
-
-  const statusField = resolveStatusField(env, rawTracking);
-  const lowWater =
-    parseOptionalInt(env.LOW_WATER, 0) ??
-    parseOptionalInt(rawAdmission.lowWater, 0) ??
-    defaults.lowWater;
   const highWater =
     parseOptionalInt(env.HIGH_WATER, 1) ??
-    parseOptionalInt(rawAdmission.highWater, 1) ??
-    defaults.highWater;
-  const bypassTags = parseOptionalStringArray(env.BYPASS_TAGS ?? env.BYPASS_LABELS) ??
-    parseOptionalStringArray(rawAdmission.bypassTags) ?? [...defaults.bypassTags];
-  const enabled = resolveConwipEnabled(env, rawAdmission, defaults.enabled);
-  const maxConcurrent = parseOptionalInt(env.MAX_CONCURRENT, 1) ?? highWater;
-
-  return {
-    statusField,
-    maxConcurrent,
-    workAdmission: {
-      enabled,
-      lowWater,
-      highWater,
-      bypassTags,
-      scopeMemoryPaths: parseOptionalStringArray(rawAdmission.scopeMemoryPaths) ?? [
-        ...defaults.scopeMemoryPaths,
-      ],
-    },
-  };
+    parseOptionalInt(asPlainObject(rawConfig.workAdmission).highWater, 1) ??
+    DEFAULT_AUTOMATION_CONFIG.workAdmission.highWater;
+  return { maxConcurrent: parseOptionalInt(env.MAX_CONCURRENT, 1) ?? highWater };
 }
 
 async function resolveExplicitOpenIssueNumbers({
@@ -547,7 +488,7 @@ async function resolveExplicitDependencies({ github, repo, body, blockedBy }) {
   };
 }
 
-async function readExplicitItem({ github, repo, issue, node, statusField }) {
+async function readExplicitItem({ github, repo, issue, node }) {
   const labels = readLabelNames(issue.labels);
   const { deps, openIds } = await resolveExplicitDependencies({
     github,
@@ -558,7 +499,6 @@ async function readExplicitItem({ github, repo, issue, node, statusField }) {
   const item = {
     number: issue.number,
     state: readIssueState(issue),
-    workStatus: node ? readIssueField(node, statusField.toLowerCase()) : "",
     labels,
     priority: readIssuePriority(issue, labels),
     deps,
@@ -569,15 +509,12 @@ async function readExplicitItem({ github, repo, issue, node, statusField }) {
 }
 
 async function pickIfEligible({ item, issue, name, openIds, ...intake }) {
-  const { github, repo, core, trustedList, policyConfig, nowMs } = intake;
+  const { github, repo, core, trustedList, nowMs } = intake;
   if (!item.labels.includes(RUN_IMPLEMENT_LABEL)) {
     core?.info?.(`Skipping ${name} #${item.number}: it has no ${RUN_IMPLEMENT_LABEL} label.`);
     return [];
   }
-  const eligibility = judgeWorkItem(
-    { ...item, dispatch: { ready: true } },
-    { policyConfig, openIds, nowMs },
-  );
+  const eligibility = judgeWorkItem(item, { openIds, nowMs });
   if (!eligibility.eligible) {
     core?.info?.(`Skipping ${name} #${item.number}: ${eligibility.reason}.`);
     return skipOrder(intake, item.number, eligibility.reasonCode);
@@ -594,21 +531,19 @@ async function pickIfEligible({ item, issue, name, openIds, ...intake }) {
   return [{ ...toCandidate(item), ready: true, ...(latestFailure ? { latestFailure } : {}) }];
 }
 
-async function pickManualIssue({ github, repo, number, policyConfig }) {
+async function pickManualIssue({ github, repo, number }) {
   const issue = await loadExplicitIssue({ github, repo, number });
   const node = await fetchExplicitIssueNode(github, repo, number).catch(() => null);
-  const { statusField } = policyConfig;
-  const { item } = await readExplicitItem({ github, repo, issue, node, statusField });
+  const { item } = await readExplicitItem({ github, repo, issue, node });
   return [toCandidate({ ...item, dispatch: { ready: true, explicitManualDispatch: true } })];
 }
 
 async function pickExplicitIssue({ number, ...intake }) {
-  const { github, repo, policyConfig } = intake;
-  const { statusField } = policyConfig;
+  const { github, repo } = intake;
   const name = "explicit work item";
   const node = await fetchExplicitIssueNode(github, repo, number);
   if (node) {
-    const queued = readQueuedItem(node, { statusField, openIssueNumbers: null });
+    const queued = readQueuedItem(node, null);
     const latestFailure =
       queued.size === "large" ? null : await readLatestFailure(github, repo, number, node);
     const { deps, openIds } = await resolveExplicitDependencies({
@@ -625,7 +560,7 @@ async function pickExplicitIssue({ number, ...intake }) {
   const latestFailure = parseLatestFailureMarker(
     await fetchIssueCommentsByRest(github, repo, number),
   );
-  const { item, openIds } = await readExplicitItem({ github, repo, issue, node, statusField });
+  const { item, openIds } = await readExplicitItem({ github, repo, issue, node });
   const size = readIssueSize(issue, item.labels);
   return pickIfEligible({
     ...intake,
@@ -637,15 +572,14 @@ async function pickExplicitIssue({ number, ...intake }) {
 }
 
 async function pickReadyIssues({ openPullRequests, ...intake }) {
-  const { github, repo, policyConfig } = intake;
-  const { statusField } = policyConfig;
+  const { github, repo } = intake;
   const issues = await fetchReadyOpenIssueNodes(github, repo);
   const openIssueNumbers = buildOpenNumberSet(issues, openPullRequests);
   const openIds = toWorkItemIds(openIssueNumbers);
   const candidates = [];
   for (const issue of issues) {
     if (!readLabelNames(issue?.labels?.nodes).includes(RUN_IMPLEMENT_LABEL)) continue;
-    const item = readQueuedItem(issue, { statusField, openIssueNumbers });
+    const item = readQueuedItem(issue, openIssueNumbers);
     const isBlocked =
       item.size === "large" || item.openSubIssuesCount > 0 || item.deps.blockedByCount > 0;
     const latestFailure = isBlocked
@@ -707,25 +641,15 @@ export async function fetchCandidateQueue({
 }) {
   const nowMs = now();
   const explicitIssue = readExplicitIssue(env);
-  const policyConfig = loadQueuePolicyConfig(env, core);
+  const { maxConcurrent } = loadQueuePolicyConfig(env, core);
   const { repo } = context;
   const trustedList = requireTrustedList(env);
   const openPullRequests = await listAllOpenPullRequests(github, repo, trustedList);
   const activeWork = await listActiveWork({ github, context, core });
   const repository = `${repo.owner}/${repo.repo}`;
-  const { claimedIds } = resolveOccupiedState(openPullRequests, activeWork, [], [], repository);
+  const claimedIds = resolveClaimedWorkItemIds(openPullRequests, activeWork, repository);
   const stoppedOrders = [];
-  const intake = {
-    github,
-    context,
-    repo,
-    core,
-    trustedList,
-    policyConfig,
-    nowMs,
-    claimedIds,
-    stoppedOrders,
-  };
+  const intake = { github, context, repo, core, trustedList, nowMs, claimedIds, stoppedOrders };
   const number = Number(explicitIssue);
   const pick = isManualDispatch(env) ? pickManualIssue : pickExplicitIssue;
   const candidates =
@@ -733,14 +657,5 @@ export async function fetchCandidateQueue({
       ? await pickReadyIssues({ ...intake, openPullRequests })
       : await pick({ ...intake, number });
   core?.setOutput?.("stopped-orders", stoppedOrders.join(", "));
-  const { enabled, lowWater, highWater, bypassTags } = policyConfig.workAdmission;
-  writePayload(env, {
-    candidates,
-    activeWork,
-    openPullRequests,
-    nowIso: new Date(nowMs).toISOString(),
-    statusField: policyConfig.statusField,
-    maxConcurrent: policyConfig.maxConcurrent,
-    conwip: { enabled, lowWater, highWater, bypassTags, bypassLabels: bypassTags },
-  });
+  writePayload(env, { candidates, activeWork, openPullRequests, maxConcurrent });
 }
