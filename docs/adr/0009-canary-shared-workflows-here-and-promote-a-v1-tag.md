@@ -12,3 +12,9 @@ Callers use `@v1`, so a merge to `main` reaches them only after a canary passes.
 
 - The canary runs under this repository's event and identity, so faults in cross-repository access, pull request events, secrets or agent lanes stay unseen.
 - A broken sandbox, or automation switched off, also stops the tag.
+
+## Confirmation
+
+- [`release-tag-stable.yml`](../../.github/workflows/release-tag-stable.yml)
+- [`policy.test.cjs`](../../.github/actions/promote-stable-tag/policy.test.cjs)
+- [`run.test.cjs`](../../.github/actions/promote-stable-tag/run.test.cjs)

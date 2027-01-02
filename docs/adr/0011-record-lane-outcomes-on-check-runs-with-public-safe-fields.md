@@ -11,4 +11,10 @@ Each Claude lane writes one `lane-outcome` JSON record per leg in a check-run an
 
 - Records live on check runs, readable by agents and external merge gates with no extra credentials or storage cost; readers may reject violating records.
 - Within `v: 1`, fields and `class` values are additive only; readers ignore unknown fields/classes and reject unknown `v`. Sourcing `traceId` from `parent-traceparent` is the one semantic change kept in `v: 1`, as joins use `runId` and `runAttempt`.
-- Legacy `key=value` tokens are retired; `failure-class` stays an action output while annotation readers use `class`.
+- `failure-class` stays an action output while annotation readers use `class`.
+
+## Confirmation
+
+- [`schemas/lane-outcome.v1.schema.json`](../../schemas/lane-outcome.v1.schema.json)
+- [`outcome-step-record.test.cjs`](../../.github/actions/report-lane-outcome/outcome-step-record.test.cjs)
+- [`lane-outcome-emitters.test.cjs`](../../.github/scripts/lane-outcome-emitters.test.cjs)
