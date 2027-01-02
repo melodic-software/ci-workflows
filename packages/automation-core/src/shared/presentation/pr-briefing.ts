@@ -20,6 +20,7 @@ export interface PrTextSections {
   readonly verification: string;
   readonly risk: string;
   readonly closingRefs?: readonly string[] | undefined;
+  readonly marker?: string;
   readonly shorten?: ShortenText;
 }
 
@@ -30,6 +31,7 @@ export interface PrTextInput {
   readonly risk?: PrRisk | null | undefined;
   readonly cleanRiskText?: (text: string) => string;
   readonly closingRefs?: readonly string[] | undefined;
+  readonly marker?: string;
   readonly shorten?: ShortenText;
 }
 
@@ -94,6 +96,7 @@ export function joinPrSections(
     verification,
     risk,
     closingRefs = [],
+    marker = "",
     shorten = boundCommentBody,
   }: PrTextSections,
   { pullRequest: { headings } }: TextNames,
@@ -110,6 +113,7 @@ export function joinPrSections(
       `## ${headings.verification}\n\n${parts.checks}`,
       `## ${headings.risk}\n\n${parts.risk}`,
       closing,
+      marker,
     ]);
   const full = {
     summary: summary.trim() || NO_SUMMARY,

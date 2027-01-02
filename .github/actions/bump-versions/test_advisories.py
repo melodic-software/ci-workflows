@@ -10,6 +10,7 @@ from typing import Any
 from unittest import mock
 
 import advisories
+import github_pr
 import pins
 import policy
 import resolve as resolve_mod
@@ -280,6 +281,15 @@ class AdvisoryBypassTest(TextRulesTestCase):
         ):
             body = bump.pr_body(bump_info, [], "u", "p", [])
         self.assertEqual(body, bump.pr_body(bump_info, [], "u", "p", []))
+
+    def test_a_text_that_is_cut_keeps_its_marker_within_the_limit_of_github(
+        self,
+    ) -> None:
+        bump_info = {"paths": [], "targets": "one two"}
+        body = bump.pr_body(bump_info, [], "u", "p", ["x" * 70_000])
+        self.assertLessEqual(len(body), 65_536)
+        marker = github_pr.TARGETS_MARKER.search(body)
+        self.assertEqual(marker and marker.group(1), "one two")
 
     def test_unusable_rules_show_a_warning_and_lose_no_pull_request_text(self) -> None:
         printed = io.StringIO()

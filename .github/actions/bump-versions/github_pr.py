@@ -140,6 +140,7 @@ def pr_body(
         ),
         "verification": "\n".join(checked),
         "unverified": unverified,
+        "marker": f"<!-- version-bump-targets: {bump['targets']} -->",
     }
     rendered = runtime.run_raw(
         ["node", str(RENDER_PR_TEXT)],
@@ -150,7 +151,7 @@ def pr_body(
         raise BumpError(f"{RENDER_PR_TEXT.name} failed: {rendered.stderr.strip()}")
     if rendered.stderr:
         print(rendered.stderr.strip(), flush=True)
-    return f"{rendered.stdout}\n<!-- version-bump-targets: {bump['targets']} -->\n"
+    return rendered.stdout
 
 
 def bot_prs(branch: str, repo: str | None = None) -> list[dict[str, Any]]:

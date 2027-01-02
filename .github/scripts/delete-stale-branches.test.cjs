@@ -129,9 +129,12 @@ const LANE = candidate.name;
 
 function linkedAnswer(pulls, { query, variables }) {
   assert.match(query, /^query\b/u);
-  const { linked } = pulls.find(({ number }) => number === variables.number);
+  const { linked, linkedCount = linked?.length } = pulls.find(
+    ({ number }) => number === variables.number,
+  );
+  if (!linked) return { data: { repository: { pullRequest: null } } };
   const nodes = linked.map(([repo, number]) => ({ number, repository: { nameWithOwner: repo } }));
-  const closingIssuesReferences = { totalCount: nodes.length, nodes };
+  const closingIssuesReferences = { totalCount: linkedCount, nodes };
   return { data: { repository: { pullRequest: { closingIssuesReferences } } } };
 }
 
@@ -228,6 +231,15 @@ test("evaluate reports a branch that a person must judge", async () => {
   }
 });
 
+test("a branch stays when GitHub does not give all linked issues of its pull request", async () => {
+  for (const over of [{ linkedCount: 4 }, { linked: null }]) {
+    const pulls = [pullOf(over)];
+    await assert.rejects(verdictOf({}, { pulls, issues: closedIssues }), /could not all be read/u);
+    const { results } = await planOf(["topic"], { pull: pulls[0] });
+    assert.equal(results[0].verdict, "report");
+  }
+});
+
 test("evaluate names the rule that lets a branch go", async () => {
   const moved = { head: { sha: MOVED } };
   const pullCases = [
@@ -249,16 +261,16 @@ test("evaluate names the rule that lets a branch go", async () => {
   });
 });
 
-async function planOf(names, { env = {}, remaining, failing } = {}) {
+async function planOf(names, { env = {}, remaining, failing, pull = pullOf({ linked: [] }) } = {}) {
   const { plan } = await load("cleanup.mjs");
   const logged = [];
   const call = async (_method, apiPath, body) => {
     if (apiPath === `/repos/${REPO}`) return { default_branch: "main" };
-    if (apiPath === "/graphql") return linkedAnswer([pullOf({ linked: [] })], body);
+    if (apiPath === "/graphql") return linkedAnswer([pull], body);
     if (apiPath.includes("/branches?"))
       return names.map((name) => ({ name, commit: { sha: SHA } }));
     if (failing && apiPath.includes(failing)) throw new Error("down");
-    if (apiPath.includes("/pulls?")) return [pullOf({ linked: [] })];
+    if (apiPath.includes("/pulls?")) return [pull];
     return [];
   };
   if (remaining !== undefined) call.remaining = () => remaining;

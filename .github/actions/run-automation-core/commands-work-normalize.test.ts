@@ -308,8 +308,10 @@ test("normalize-pr-body writes the text with names from the ids when the rules a
   }
 });
 
-test("normalize-pr-body keeps what a line says about the issue that it closes", async () => {
+test("normalize-pr-body keeps what else a line about issues says", async () => {
   for (const [line, kept] of [
+    ["No related issue. This raises the limit.", "This raises the limit."],
+    ["No related issue: v1.2 run. This raises the limit.", "This raises the limit."],
     ["Refs #7, #12", "Issue #7, #12"],
     ["Refs: #7 - only the parser part is done", "Issue #7 - only the parser part is done"],
   ] as const) {

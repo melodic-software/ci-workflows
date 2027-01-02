@@ -56,7 +56,7 @@ export function extractClosedIssueIds(body: string, repository = ""): readonly s
 const REFERENCE = String.raw`(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+`;
 const CLOSING_REFERENCE = String.raw`(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?[ \t]+${REFERENCE}`;
 const LINKAGE_LINE_PATTERN = new RegExp(
-  String.raw`^[ \t]*(?:[-*+][ \t]+)?(?:(?<closing>${CLOSING_REFERENCE}(?:,[ \t]*${CLOSING_REFERENCE})*\.?)|no (?:linked|related) issue\b.*|(?:refs|relates to):?[ \t]+(?<open>${REFERENCE})(?<rest>.*))$`,
+  String.raw`^[ \t]*(?:[-*+][ \t]+)?(?:(?<closing>${CLOSING_REFERENCE}(?:,[ \t]*${CLOSING_REFERENCE})*\.?)|no (?:linked|related) issue\b(?:[^.\n]|\.(?=\S))*\.?(?<note>.*)|(?:refs|relates to):?[ \t]+(?<open>${REFERENCE})(?<rest>.*))$`,
   "gim",
 );
 const SECTION_HEADING_PATTERN = /^ {0,3}##[ \t]+.*$/gmu;
@@ -92,9 +92,9 @@ function closeOpenFence(text: string): string {
 function replaceLinkageLines(body: string, closed: readonly string[]): string {
   const fences = findFences(body);
   return body.replace(LINKAGE_LINE_PATTERN, (line, ...rest) => {
-    const groups = rest.at(-1) as Record<"closing" | "open" | "rest", string | undefined>;
+    const groups = rest.at(-1) as Record<"closing" | "note" | "open" | "rest", string | undefined>;
     if (isInside(fences, rest.at(-3) as number)) return line;
-    if (groups.open === undefined) return "";
+    if (groups.open === undefined) return groups.note?.trim() ?? "";
     if (groups.rest?.trim()) return `Issue ${groups.open}${groups.rest}`;
     return closed.includes(groups.open) ? "" : `Issue ${groups.open} stays open.`;
   });
