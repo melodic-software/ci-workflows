@@ -189,27 +189,14 @@ test("triage leaves skipped reasons empty and acts only on what the apply step p
   );
 
   const runs = (name, steps) => evaluate(stepOf(jobs["apply-triage"], name).if, { steps });
-  const killed = {
-    mint: { outputs: { "skip-status": "skipped-kill-switch" } },
-    handoff: { outputs: { "handoff-artifact-name": "" } },
-  };
+  const killed = { mint: { outputs: { "skip-status": "skipped-kill-switch" } } };
   const applied = {
     mint: { outputs: { "skip-status": "" } },
-    apply: { outputs: { "should-comment": "true", "investigation-chain-allowed": "true" } },
-    handoff: { outputs: { "handoff-artifact-name": "handoff-1" } },
+    apply: { outputs: { "should-comment": "true" } },
   };
-  const names = [
-    "Post or update sticky triage comment",
-    "Upload triage investigation handoff artifact",
-  ];
   assert.equal(runs("Apply triage labels and prepare payloads", killed), false);
-  assert.deepEqual(
-    names.map((name) => [runs(name, killed), runs(name, applied)]),
-    [
-      [false, true],
-      [false, true],
-    ],
-  );
+  assert.equal(runs("Post or update sticky triage comment", killed), false);
+  assert.equal(runs("Post or update sticky triage comment", applied), true);
 });
 
 test("the unblock context artifact keeps its name", async () => {

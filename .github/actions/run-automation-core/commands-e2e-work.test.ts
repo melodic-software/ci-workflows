@@ -5,7 +5,6 @@ import path from "node:path";
 import process from "node:process";
 import test from "node:test";
 
-import { resolveTriageInvestigationHandoff } from "#automation-core";
 import { writeGithubOutputs } from "#automation-core/runtime";
 
 import { executeCommandAsync } from "./cli.ts";
@@ -490,7 +489,7 @@ test("evaluate-unblock skips PRs with existing hold labels and Dependabot PRs wi
   }
 });
 
-test("work-triage and investigation commands execute cleanly and round-trip handoff", async () => {
+test("work-triage and investigation commands execute cleanly", async () => {
   const tmp = makeTempDir("triage-invest-e2e-");
   try {
     const admRes = await executeCommandAsync({
@@ -556,24 +555,6 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
       },
     });
     assert.match(triageComment.outputs["comment-body"] ?? "", /<!-- automation-work-triage -->/);
-
-    const handoffFile = path.join(tmp, "triage-handoff.json");
-    await executeCommandAsync({
-      command: "build-triage-investigation-handoff",
-      workspaceDir: tmp,
-      traceparent: `00-${"1".repeat(32)}-${"2".repeat(16)}-01`,
-      payload: {
-        issueNumber: 88,
-        commandLabel: "needs-exploration",
-        nextAction: "explore",
-        bodySha256: "deadbeef",
-        outputFile: handoffFile,
-      },
-    });
-    const roundTripped = resolveTriageInvestigationHandoff(
-      JSON.parse(readFileSync(handoffFile, "utf8")),
-    );
-    assert.equal(roundTripped.ok, true);
 
     const fixPre = await executeCommandAsync({
       command: "evaluate-existing-fix-precheck",

@@ -1,5 +1,4 @@
 import {
-  buildTriageInvestigationHandoffPayload,
   evaluateWorkTriageAdmission,
   evaluateWorkTriageDeduplication,
   findTrustedTriageComment,
@@ -43,7 +42,6 @@ const TRIAGE_NEXT_ACTIONS = Object.keys({
   "close-already-fixed": true,
   "hold-human": true,
 } satisfies Record<TriageNextAction, true>) as readonly TriageNextAction[];
-const INVESTIGATION_NEXT_ACTIONS: readonly TriageNextAction[] = ["research", "explore"];
 
 const DEFAULT_SCOPE_PATHS = Object.freeze([".out-of-scope/", "SCOPE.md"]);
 
@@ -179,50 +177,10 @@ function handlePreclassifyWorkTriage(ctx: CommandExecutionContext): CommandResul
   };
 }
 
-function handleBuildTriageInvestigationHandoff(ctx: CommandExecutionContext): CommandResult {
-  const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const traceparent = nonBlankString(ctx.traceparent)?.trim() ?? String(payload.traceparent ?? "");
-  const workItemId = readWorkItemId(payload);
-  const cmdLabel = String(payload.commandLabel ?? "");
-  const nextAction = INVESTIGATION_NEXT_ACTIONS.find((a) => a === payload.nextAction);
-  if (nextAction === undefined) {
-    throw new Error(
-      `build-triage-investigation-handoff needs nextAction research or explore, got ${JSON.stringify(payload.nextAction)}`,
-    );
-  }
-  const handoff = {
-    ...buildTriageInvestigationHandoffPayload({
-      workItemRef: {
-        provider: String(payload.provider ?? "github"),
-        id: workItemId,
-        url: String(payload.url ?? ""),
-      },
-      nextAction,
-      bodySha256: String(payload.bodySha256 ?? "sha256-pending"),
-      ...(Array.isArray(payload.candidatePaths)
-        ? { candidatePaths: toNonEmptyStrings(payload.candidatePaths) }
-        : {}),
-      summary: String(payload.summary ?? `Handoff for ${cmdLabel || nextAction}`),
-    }),
-    ...(traceparent ? { traceparent } : {}),
-  };
-  const encoded = `${JSON.stringify(handoff, null, 2)}\n`;
-  writeRequestedOutputFile(payload, encoded);
-  const artifactName = nonBlankString(payload.artifactName)?.trim() ?? "automation-triage-handoff";
-  return {
-    outputs: {
-      "result-json": JSON.stringify({ ...handoff, artifactName }),
-      "handoff-artifact-name": artifactName,
-    },
-    summaryMarkdown: "",
-  };
-}
-
 export const TRIAGE_COMMANDS: readonly [string, (ctx: CommandExecutionContext) => CommandResult][] =
   [
     ["evaluate-work-triage-admission", handleEvaluateWorkTriageAdmission],
     ["evaluate-work-triage-dedup", handleEvaluateWorkTriageDedup],
     ["render-triage-comment", handleRenderTriageComment],
     ["preclassify-work-triage", handlePreclassifyWorkTriage],
-    ["build-triage-investigation-handoff", handleBuildTriageInvestigationHandoff],
   ];

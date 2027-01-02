@@ -231,7 +231,7 @@ test("the outputs come from whichever resolve job ran", () => {
   assert.equal(evaluate(outputs.traceparent.value, { jobs }), "trace");
 });
 
-test("triage-work-item.yml exposes direct investigation handoff outputs for collapsed triage callers", () => {
+test("triage-work-item.yml exposes the outputs that start an investigation directly", () => {
   const triage = parseWorkflow(
     fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/triage-work-item.yml"), "utf8"),
   );
@@ -292,20 +292,5 @@ test("triage-work-item.yml exposes direct investigation handoff outputs for coll
       },
     }),
     false,
-  );
-  const handoffStep = triage.jobs["apply-triage"].steps.find((step) => step.id === "handoff");
-  assert.equal(
-    evaluate(handoffStep.if, {
-      steps: { apply: { outputs: { "investigation-chain-allowed": "true" } } },
-      needs: { "resolve-config": { outputs: { "skip-handoff-artifact": "true" } } },
-    }),
-    false,
-  );
-  assert.equal(
-    evaluate(handoffStep.if, {
-      steps: { apply: { outputs: { "investigation-chain-allowed": "true" } } },
-      needs: { "resolve-config": { outputs: { "skip-handoff-artifact": "false" } } },
-    }),
-    true,
   );
 });
