@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import tempfile
 import unittest
@@ -278,6 +280,17 @@ class AdvisoryBypassTest(TextRulesTestCase):
         ):
             body = bump.pr_body(bump_info, [], "u", "p", [])
         self.assertEqual(body, bump.pr_body(bump_info, [], "u", "p", []))
+
+    def test_unusable_rules_show_a_warning_and_lose_no_pull_request_text(self) -> None:
+        printed = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as empty,
+            mock.patch.object(policy, "standards_checkout", return_value=Path(empty)),
+            contextlib.redirect_stdout(printed),
+        ):
+            body = bump.pr_body({"paths": [], "targets": "t"}, [], "u", "p", [])
+        self.assertTrue(body.startswith("## Summary\n"))
+        self.assertIn("::warning::This text takes its names from", printed.getvalue())
 
     def test_resolve_matches_the_advisories_to_the_tools_package(self) -> None:
         listed: Response = (200, {}, json.dumps(GH_ADVISORIES))

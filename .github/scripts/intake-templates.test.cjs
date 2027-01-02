@@ -486,21 +486,24 @@ test("templates/intake/worker.mjs still opens the issue while the issue rules ca
         },
       },
     );
-    const response = await handler(
-      new Request("https://intake.workers.dev/v1/intake", {
-        method: "POST",
-        headers: {
-          origin: "https://demo.example",
-          "x-feedback-token": token,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ category: "bug", message: "The page is blank" }),
-      }),
-    );
-    assert.equal(response.status, 201);
-    assert.match(posted[0].body, /^## [A-Z][a-z]+[\s\S]*The page is blank/mu);
+    for (const message of ["The page is blank", "The page is slow"]) {
+      const response = await handler(
+        new Request("https://intake.workers.dev/v1/intake", {
+          method: "POST",
+          headers: {
+            origin: "https://demo.example",
+            "x-feedback-token": token,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ category: "bug", message }),
+        }),
+      );
+      assert.equal(response.status, 201);
+      assert.match(posted.at(-1).body, /^## [A-Z][a-z]+/mu);
+      assert.ok(posted.at(-1).body.includes(message));
+    }
   }
-  assert.equal(logged.calls.length, 2);
+  assert.equal(logged.calls.length, 2, "one failed download counts for both messages");
   assert.match(logged.calls[0].arguments[0], /"kind":"issue_rules_error".*HTTP 503/u);
 });
 

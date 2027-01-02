@@ -141,12 +141,16 @@ def pr_body(
         "verification": "\n".join(checked),
         "unverified": unverified,
     }
-    body = runtime.run(
+    rendered = runtime.run_raw(
         ["node", str(RENDER_PR_TEXT)],
         env={"STANDARDS_DIR": _text_rules_dir()},
         input_text=json.dumps(text),
     )
-    return f"{body}\n<!-- version-bump-targets: {bump['targets']} -->\n"
+    if rendered.returncode != 0:
+        raise BumpError(f"{RENDER_PR_TEXT.name} failed: {rendered.stderr.strip()}")
+    if rendered.stderr:
+        print(rendered.stderr.strip(), flush=True)
+    return f"{rendered.stdout}\n<!-- version-bump-targets: {bump['targets']} -->\n"
 
 
 def bot_prs(branch: str, repo: str | None = None) -> list[dict[str, Any]]:

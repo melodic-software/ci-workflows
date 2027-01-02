@@ -21,7 +21,7 @@ import { hasCriterion } from "./spec.mjs";
 
 const FETCH_TIMEOUT_MS = 600_000;
 const HEAD_REF = "refs/staging/head";
-const STANDARDS_CHECKOUT = path.join(
+export const STANDARDS_CHECKOUT = path.join(
   BUNDLED_ROOT,
   ".github/actions/download-standards/checkout.sh",
 );

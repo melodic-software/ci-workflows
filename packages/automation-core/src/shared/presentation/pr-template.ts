@@ -94,8 +94,9 @@ function replaceLinkageLines(body: string, closed: readonly string[]): string {
   return body.replace(LINKAGE_LINE_PATTERN, (line, ...rest) => {
     const groups = rest.at(-1) as Record<"closing" | "open" | "rest", string | undefined>;
     if (isInside(fences, rest.at(-3) as number)) return line;
-    if (groups.open === undefined || closed.includes(groups.open)) return "";
-    return `Issue ${groups.open}${groups.rest?.trim() ? groups.rest : " stays open."}`;
+    if (groups.open === undefined) return "";
+    if (groups.rest?.trim()) return `Issue ${groups.open}${groups.rest}`;
+    return closed.includes(groups.open) ? "" : `Issue ${groups.open} stays open.`;
   });
 }
 

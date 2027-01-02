@@ -308,6 +308,20 @@ test("normalize-pr-body writes the text with names from the ids when the rules a
   }
 });
 
+test("normalize-pr-body keeps what a line says about the issue that it closes", async () => {
+  for (const [line, kept] of [
+    ["Refs #7, #12", "Issue #7, #12"],
+    ["Refs: #7 - only the parser part is done", "Issue #7 - only the parser part is done"],
+  ] as const) {
+    const { "pr-body": body = "" } = await run("normalize-pr-body", {
+      body: `${line}\n\nText`,
+      issueNumber: 7,
+    });
+    assert.ok(body.startsWith(`## Summary\n\n${kept}\n`), body);
+    assert.ok(body.endsWith("\n\nCloses #7"), body);
+  }
+});
+
 test("normalize-pr-body never leaves a shortened issue number at the cut", async () => {
   for (const reference of ["#123456", "https://github.com/acme/demo/issues/123456"]) {
     const { "pr-body": body = "" } = await run("normalize-pr-body", {

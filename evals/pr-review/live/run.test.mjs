@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -8,10 +9,11 @@ import test from "node:test";
 import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 import { stagedPromptPath } from "#automation-core/config";
 import { compileSchemaFromFile } from "#automation-core/runtime";
+import { readTextRules } from "#automation-core/text-rules";
 
 import { invokeAdapter } from "./invoke.mjs";
 import { LANES, laneSettings } from "./lanes.mjs";
-import { parseCliArgs, runCli, runEval } from "./run.mjs";
+import { parseCliArgs, provideTextRules, runCli, runEval } from "./run.mjs";
 import { syntheticReply } from "./synthetic.mjs";
 
 const FAKE_ADAPTER = path.join(import.meta.dirname, "fake-adapter.mjs");
@@ -697,4 +699,25 @@ test("calls that wait for a slot do not start after a usage limit", async (t) =>
   );
   assert.equal(calls, 1);
   assert.equal(summary.verdict, "not-measured");
+});
+
+test("a local run downloads the rules of standards once, and a job keeps its own checkout", async (t) => {
+  const source = fs.mkdtempSync(path.join(os.tmpdir(), "standards-source-"));
+  t.after(() => fs.rmSync(source, { recursive: true, force: true }));
+  fs.cpSync(path.join(BUNDLED_ROOT, "fixtures/text-rules"), source, { recursive: true });
+  const git = (...args) => execFileSync("git", ["-C", source, ...args], { encoding: "utf8" });
+  git("init", "--quiet", "--initial-branch=main");
+  git("add", ".");
+  git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "rules");
+
+  const { STANDARDS_DIR: _, ...withoutRules } = process.env;
+  const local = { ...withoutRules, STANDARDS_URL: source };
+  await provideTextRules(local);
+  t.after(() => fs.rmSync(path.dirname(local.STANDARDS_DIR), { recursive: true, force: true }));
+  assert.equal(path.basename(local.STANDARDS_DIR), git("rev-parse", "HEAD").trim());
+  assert.ok(readTextRules(local.STANDARDS_DIR).requiredPrSections.length > 0);
+
+  const job = { STANDARDS_DIR: "/given" };
+  await provideTextRules(job);
+  assert.deepEqual(job, { STANDARDS_DIR: "/given" });
 });

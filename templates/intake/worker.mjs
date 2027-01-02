@@ -23,7 +23,8 @@ const APP_TOKEN_PROVIDERS = new Map();
 const ISSUE_RULES_BY_FETCH = new WeakMap();
 const ISSUE_RULES_URL = `https://raw.githubusercontent.com/melodic-software/standards/main/${ISSUE_RULES_FILE}`;
 const ISSUE_RULES_MAX_AGE_MS = 60 * 60 * 1_000;
-const ISSUE_RULES_TIMEOUT_MS = 10_000;
+const ISSUE_RULES_RETRY_MS = 60 * 1_000;
+const ISSUE_RULES_TIMEOUT_MS = 3_000;
 const DEFAULT_FETCH = (url, init) => globalThis.fetch(url, init);
 
 function getIsolateMemoryLimiter(maxRequests) {
@@ -68,11 +69,13 @@ async function downloadIssueRules(fetchImpl) {
 
 async function readIssueRules({ fetchImpl, now = Date.now }) {
   const latest = ISSUE_RULES_BY_FETCH.get(fetchImpl);
-  if (latest && now() - latest.readAt < ISSUE_RULES_MAX_AGE_MS) return latest.rules;
-  try {
-    const rules = await downloadIssueRules(fetchImpl);
-    ISSUE_RULES_BY_FETCH.set(fetchImpl, { rules, readAt: now() });
+  if (latest && now() < latest.readAgainAt) return latest.rules;
+  const keep = (rules, maxAgeMs) => {
+    ISSUE_RULES_BY_FETCH.set(fetchImpl, { rules, readAgainAt: now() + maxAgeMs });
     return rules;
+  };
+  try {
+    return keep(await downloadIssueRules(fetchImpl), ISSUE_RULES_MAX_AGE_MS);
   } catch (error) {
     console.error(
       JSON.stringify({
@@ -81,7 +84,7 @@ async function readIssueRules({ fetchImpl, now = Date.now }) {
         reason: error instanceof Error ? error.message : String(error),
       }),
     );
-    return latest?.rules ?? TEXT_NAMES_FROM_IDS.issue;
+    return keep(latest?.rules ?? TEXT_NAMES_FROM_IDS.issue, ISSUE_RULES_RETRY_MS);
   }
 }
 

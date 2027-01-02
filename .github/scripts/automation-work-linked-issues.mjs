@@ -26,14 +26,13 @@ export async function addLinkedIssues(github, repo, { openPullRequests, maxPages
     for (const { number, closingIssuesReferences } of pullRequests) {
       if (!wanted.has(number)) continue;
       const { totalCount, nodes } = closingIssuesReferences;
-      const issues = nodes.filter(Boolean);
-      if (issues.length !== totalCount) {
+      if (nodes.length !== totalCount) {
         throw new Error(
-          `GitHub returned ${issues.length} of ${totalCount} linked issues of #${number}, so the work queue cannot tell which issues are taken. Fix: link fewer issues to #${number}.`,
+          `GitHub returned ${nodes.length} of ${totalCount} linked issues of #${number}, so the work queue cannot tell which issues are taken. Fix: link fewer issues to #${number}.`,
         );
       }
-      const ids = issues
-        .filter(({ repository }) => repository.nameWithOwner.toLowerCase() === fullName)
+      const ids = nodes
+        .filter((issue) => issue?.repository.nameWithOwner.toLowerCase() === fullName)
         .map((issue) => String(issue.number));
       linked.set(number, ids);
     }
