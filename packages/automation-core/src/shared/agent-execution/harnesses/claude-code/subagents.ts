@@ -43,7 +43,6 @@ export function mergeSubagentSettings(
       CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: String(timeoutMs),
       CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1",
     },
-    ultracode: false,
   };
 }
 

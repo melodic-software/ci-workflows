@@ -137,6 +137,7 @@ export function buildClaudeSettingsDocument(params: {
   return {
     ...params.subagentSettings,
     disableAllHooks: true,
+    ultracode: false,
     cleanupPeriodDays: 1,
     ...(params.sandboxEnabled
       ? {

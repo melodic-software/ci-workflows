@@ -190,14 +190,7 @@ test("no subagent gets more than the agent that starts it, and the run records a
 });
 
 const AGENTS = Array.from({ length: 30 }, (_, index) => `Go ${index}.`);
-const REPOSITORY_SETTINGS = {
-  env: {
-    CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: "9",
-    CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS: "1",
-  },
-  workflowSizeGuideline: "small",
-  ultracode: true,
-};
+const REPOSITORY_SETTINGS = { workflowSizeGuideline: "small", ultracode: true };
 
 test("a workflow of many agents ends normally, with as many at the same time as the defaults say", async (t) => {
   const { report, seen, mostAtOnce } = await runAgent(

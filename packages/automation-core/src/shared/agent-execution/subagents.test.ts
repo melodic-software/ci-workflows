@@ -56,7 +56,6 @@ test("an empty setting loads both tools and uses the defaults, all in the settin
     CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1",
   });
   assert.equal(settings.workflowSizeGuideline, "medium");
-  assert.equal(settings.ultracode, false, "with it on, the limit of subagents does not hold");
   assert.deepEqual(
     Object.keys(env).filter((name) => HELPER_NAMES.test(name)),
     [],
@@ -100,6 +99,16 @@ test("without the setting, and in a run without tools, nothing is loaded", () =>
       false,
     );
     assert.equal(/subagent|\[orchestration\]/u.test(off.prompt), false);
+  }
+});
+
+test("ultracode is off in every run, because the limit of subagents does not hold with it on", () => {
+  for (const overrides of [
+    { tools: ["Read"], harnessSettings: {} },
+    { tools: ["Read", "Agent"] },
+    { tools: [] },
+  ]) {
+    assert.equal(prepare(overrides).settings.ultracode, false, JSON.stringify(overrides));
   }
 });
 
