@@ -31,7 +31,7 @@ export interface AttemptKeyInput {
   readonly headSha: string;
   readonly failedHeadSha?: string | undefined;
   readonly triggerEvent?: string | undefined;
-  readonly rejectedRunId?: string | undefined;
+  readonly rejectionId?: string | undefined;
 }
 
 export interface ActiveAuthorCooldownInput {
@@ -202,8 +202,8 @@ export function computeAttemptKey(input: AttemptKeyInput): string {
   if (head === "") {
     return "";
   }
-  if (input.rejectedRunId !== undefined) {
-    return `${head}:rejected:${normalizeAttemptKeySegment(input.rejectedRunId)}`;
+  if (input.rejectionId !== undefined) {
+    return `${head}:rejected:${normalizeAttemptKeySegment(input.rejectionId)}`;
   }
   const failed = normalizeAttemptKeySegment(input.failedHeadSha);
   const trigger = normalizeAttemptKeySegment(input.triggerEvent);

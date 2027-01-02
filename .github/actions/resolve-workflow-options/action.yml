@@ -54,6 +54,9 @@ outputs:
   approval-environment:
     description: Resolved `approval-environment` option.
     value: ${{ steps.resolve.outputs.approval-environment }}
+  approving-review:
+    description: Resolved `approving-review` option.
+    value: ${{ steps.resolve.outputs.approving-review }}
   artifact-name:
     description: Resolved `artifact-name` option.
     value: ${{ steps.resolve.outputs.artifact-name }}

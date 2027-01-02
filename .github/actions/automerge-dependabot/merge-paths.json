@@ -74,6 +74,7 @@
         ".github/actions/select-model-credential/**",
         ".github/actions/setup-api-budget/**",
         ".github/actions/validate-pr-review-inputs/**",
+        ".github/scripts/approving-review-request.mjs",
         ".github/scripts/automation-pr-*",
         ".github/scripts/collect-owner-release.mjs",
         ".github/scripts/find-approval-environment.mjs",

@@ -10,14 +10,17 @@ const {
   readTrustedList,
 } = require("./codex-request.mjs");
 const { readReviewThreads } = require("./review-threads.cjs");
+const { REVIEW_CALLER_PATH } = require("#automation-core/code-hosting");
 const { readRejectionComment } = require("../resolve-review-status/approval.mjs");
+const { CHANGES_REQUESTED_JOB_NAME } = require("../resolve-review-status/approving-review.mjs");
+const { findAnswer } = require("../resolve-review-status/find-answer.mjs");
 
 const MARKER_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
 const FAILING_CONCLUSIONS = new Set(["failure", "timed_out", "action_required"]);
 const RED_MAIN_REVERT_BRANCH_RE = /^red-main-revert\/[0-9a-f]{7,40}$/u;
 const BREAK_GLASS_LABELS = new Set(["break-glass"]);
 const REVIEW_CHECK_NAME_RE =
-  /(?:^| \/ )(?:Publish Pipeline Verdict|CI Status|Approve Merge|Record Approval|(?:Review Code|Review Security|Verify Spec|Assess Merge Risk) \/ .+)$/u;
+  /(?:^| \/ )(?:Publish Pipeline Verdict|CI Status|Approve Merge|Record Approval|Report Requested Changes|(?:Review Code|Review Security|Verify Spec|Assess Merge Risk) \/ .+)$/u;
 const CHECKS_PER_PAGE = 100;
 const MAX_CHECK_PAGES = 10;
 const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
@@ -467,6 +470,23 @@ function pullRequestMetadata(pr) {
   };
 }
 
+async function readRequestedChanges({ github, context, core, reviews, filter }) {
+  const workflowRun = context.payload?.workflow_run;
+  const answer = findAnswer(reviews, filter);
+  if (workflowRun?.path !== REVIEW_CALLER_PATH || answer?.state !== "CHANGES_REQUESTED") return {};
+  const jobs = await listWorkflowRunJobs({
+    github,
+    repo: context.repo,
+    core,
+    runId: workflowRun.id,
+  });
+  const isFailedForIt = selectFailing(jobs).some(({ name }) =>
+    String(name).endsWith(` / ${CHANGES_REQUESTED_JOB_NAME}`),
+  );
+  if (!isFailedForIt) return {};
+  return { rejectionComment: answer.body ?? "", rejectionId: String(answer.id) };
+}
+
 async function collectFeedback({
   github,
   context,
@@ -533,8 +553,14 @@ async function collectFeedback({
   });
   const rejection =
     rejectionComment === undefined
-      ? {}
-      : { rejectionComment, rejectedRunId: String(context.payload.workflow_run.id) };
+      ? await readRequestedChanges({
+          github,
+          context,
+          core,
+          reviews: allReviews,
+          filter: { trustedPeople: people, headSha },
+        })
+      : { rejectionComment, rejectionId: String(context.payload.workflow_run.id) };
   return {
     configuredBots,
     comments,

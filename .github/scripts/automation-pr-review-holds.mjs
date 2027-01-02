@@ -265,9 +265,14 @@ export async function holdForPerson(target, { env, reduced }) {
     return NO_REVIEW_HOLD;
   }
   if (!reduced.mergeRiskHold) return NO_REVIEW_HOLD;
-  if (!env.APPROVAL_ENVIRONMENT) return tryApplyReviewHold({ ...target, headSha: env.HEAD_SHA });
+  const waitsForApprovingReview = env.APPROVING_REVIEW === "true";
+  if (!env.APPROVAL_ENVIRONMENT && !waitsForApprovingReview) {
+    return tryApplyReviewHold({ ...target, headSha: env.HEAD_SHA });
+  }
   if (reduced.pipelineOutcome === PIPELINE_OUTCOME.FAIL) return NO_REVIEW_HOLD;
-  if (reduced.releaseOffered) {
+  if (reduced.releaseOffered && waitsForApprovingReview) {
+    target.core.setOutput("approving-review", "true");
+  } else if (reduced.releaseOffered) {
     target.core.setOutput("approval-environment", env.APPROVAL_ENVIRONMENT);
   }
   return { hold: { sha: env.HEAD_SHA, labelEventId: "" }, holdError: "" };

@@ -247,6 +247,7 @@ export function renderVerdictCommentIfRequested(
     fullReview: proof.review ? fullReviewLink(payload) : undefined,
     coverageBlocked: ctx.coverageBlocked,
     approval: approvalLink(payload),
+    approvingReview: payload.approvingReview === true,
   };
 
   if (commentOutFile !== "") {

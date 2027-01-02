@@ -125,6 +125,9 @@ outputs:
   approval-environment:
     description: Environment in which a held pull request waits for approval, or empty when no approval is asked.
     value: ${{ steps.js.outputs.approval-environment }}
+  approving-review:
+    description: "`true` when a held pull request waits for an approving review, or empty."
+    value: ${{ steps.js.outputs.approving-review }}
   needs-approval:
     description: "Whether a change that the review left waiting needs approval: `true` or `false`."
     value: ${{ steps.js.outputs.needs-approval }}

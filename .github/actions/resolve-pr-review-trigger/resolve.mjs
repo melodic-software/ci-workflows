@@ -212,7 +212,8 @@ export async function resolveReviewTrigger(options, request) {
       );
     }
     const workflowRun = options.payload?.workflow_run;
-    if (workflowRun?.actor?.id === DEPENDABOT_USER_ID) {
+    const isReviewEvent = workflowRun?.event === "pull_request_review";
+    if (workflowRun?.actor?.id === DEPENDABOT_USER_ID && !isReviewEvent) {
       if (workflowRun.status === "completed" && workflowRun.conclusion !== "success") {
         return { proceed: false, reason: "checks-not-successful" };
       }

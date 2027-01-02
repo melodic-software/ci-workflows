@@ -406,3 +406,17 @@ test("data that cannot be read starts no review", async () => {
   await assert.rejects(resolve({ comments: new Error("HTTP 502") }), /502/u);
   await assert.rejects(resolve({ policyText: "{}" }), /Dependabot policy: /u);
 });
+
+test("a review that Dependabot submitted or dismissed starts no AI review and reads nothing", async () => {
+  const workflow_run = { event: "pull_request_review", status: "completed", conclusion: "success" };
+  const decision = await resolveReviewTrigger(
+    {
+      eventName: "workflow_run",
+      repository: REPO,
+      repositoryId: String(REPO_ID),
+      payload: { workflow_run: { ...workflow_run, actor: { id: DEPENDABOT_ID } } },
+    },
+    async (route) => assert.fail(route),
+  );
+  assert.deepEqual(decision, { proceed: false, reason: "non-pull-request-workflow-run" });
+});

@@ -5,7 +5,7 @@ import { publishPrVerdict } from "./automation-pr-review-ops.mjs";
 
 const HEAD = "b".repeat(40);
 
-async function publish({ environment = "", ...reduced }) {
+async function publish({ environment = "", approvingReview = "", ...reduced }) {
   const labels = [];
   const failures = [];
   const outputs = {};
@@ -27,6 +27,7 @@ async function publish({ environment = "", ...reduced }) {
       HEAD_SHA: HEAD,
       CTX_RESULT: "success",
       APPROVAL_ENVIRONMENT: environment,
+      APPROVING_REVIEW: approvingReview,
       REDUCED_JSON: JSON.stringify({
         codeVerdict: "pass",
         securityVerdict: "pass",
@@ -36,7 +37,12 @@ async function publish({ environment = "", ...reduced }) {
       }),
     },
   });
-  return { labels, failures: failures.length, approval: outputs["approval-environment"] };
+  return {
+    labels,
+    failures: failures.length,
+    approval: outputs["approval-environment"],
+    ...(approvingReview && { approvingReview: outputs["approving-review"] }),
+  };
 }
 
 describe("a held pull request waits in exactly one place", () => {
@@ -57,6 +63,23 @@ describe("a held pull request waits in exactly one place", () => {
   ]) {
     test(name, async () => {
       assert.deepEqual(await publish(scenario), expected);
+    });
+  }
+
+  for (const environment of ["", "merge-approval"]) {
+    const byApp = { ...hold, environment, approvingReview: "true" };
+    const waits = { labels: [], failures: 0, approval: undefined };
+    test(`on the pull request of an app, with the environment '${environment}'`, async () => {
+      const offered = await publish({ ...byApp, releaseOffered: true });
+      assert.deepEqual(offered, { ...waits, approvingReview: "true" });
+      const refused = await publish({ ...byApp, releaseOffered: false });
+      assert.deepEqual(refused, { ...waits, approvingReview: undefined });
+      const failed = { ...byApp, pipelineOutcome: "fail", releaseOffered: false };
+      assert.deepEqual(await publish(failed), {
+        ...waits,
+        failures: 1,
+        approvingReview: undefined,
+      });
     });
   }
 

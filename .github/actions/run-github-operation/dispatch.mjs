@@ -5,6 +5,7 @@ const investigation = () => import("../../scripts/automation-investigation-ops.m
 const prReview = () => import("../../scripts/automation-pr-review-ops.mjs");
 const prReviewAssignment = () => import("../../scripts/automation-pr-review-assignment.mjs");
 const prReviewApproval = () => import("../../scripts/find-approval-environment.mjs");
+const prReviewApprovingReview = () => import("../../scripts/approving-review-request.mjs");
 const prReviewOwnerRelease = () => import("../../scripts/collect-owner-release.mjs");
 const prReviewState = () => import("../../scripts/automation-pr-review-state.mjs");
 const precheck = () => import("../../scripts/automation-precheck-fetch.mjs");
@@ -41,6 +42,8 @@ export const OPERATIONS = Object.freeze({
     (await investigation()).stageInvestigationFiles(runtime),
   "partitioned-stage:select-pending": async (runtime) =>
     (await partitionedLeg()).selectPendingPartitions(runtime),
+  "pr-review:check-approving-review": async (runtime) =>
+    (await prReviewApprovingReview()).checkApprovingReview(runtime),
   "pr-review:collect-owner-release": async (runtime) =>
     (await prReviewOwnerRelease()).collectOwnerReleaseEvidence(runtime),
   "pr-review:end-assignment": async (runtime) =>
@@ -49,6 +52,8 @@ export const OPERATIONS = Object.freeze({
   "pr-review:find-approval-environment": async (runtime) =>
     (await prReviewApproval()).findApprovalEnvironment(runtime),
   "pr-review:publish-verdict": async (runtime) => (await prReview()).publishPrVerdict(runtime),
+  "pr-review:request-approving-review": async (runtime) =>
+    (await prReviewApprovingReview()).requestApprovingReview(runtime),
   "pr-review:resolve-incremental-state": async (runtime) =>
     (await prReviewState()).resolveIncrementalReviewState(runtime),
   "red-main:assess": async (runtime) => (await redMain()).assessRedMainRecovery(runtime),

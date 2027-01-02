@@ -33,7 +33,7 @@ on:
         type: string
         default: ""
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`. Set `approval-environment` only in a caller that passes the output of the same name on to `pr-review-report-status.yml`, and only where no installed app can write deployments.
+        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`. Set `approval-environment` only in a caller that passes the output of the same name on to `pr-review-report-status.yml`, and only where no installed app can write deployments. Set `approving-review` to `true` only in a caller that passes the output of the same name on to `pr-review-report-status.yml` and runs again after a workflow on `pull_request_review`; a held pull request of an app then waits for an approving review instead. An approving review of the same commit also counts when it is older than the hold.
         type: string
         default: ""
     secrets:
@@ -89,6 +89,9 @@ on:
       approval-environment:
         description: Environment in which the held pull request waits for approval, or empty when no approval is asked.
         value: ${{ jobs.publish-pipeline-verdict.outputs.approval-environment }}
+      approving-review:
+        description: "`true` when the held pull request waits for an approving review, or empty."
+        value: ${{ jobs.publish-pipeline-verdict.outputs.approving-review }}
       needs-approval:
         description: "For the outcome `waiting`: `false` when the change may merge without a review, `true` when it is security-sensitive."
         value: ${{ jobs.publish-pipeline-verdict.outputs.needs-approval }}
@@ -219,6 +222,7 @@ jobs:
       verify-hold: ${{ steps.publish.outputs.verify-hold }}
       pipeline-outcome: ${{ steps.publish.outputs.pipeline-outcome }}
       approval-environment: ${{ steps.publish.outputs.approval-environment }}
+      approving-review: ${{ steps.publish.outputs.approving-review }}
       needs-approval: ${{ steps.publish.outputs.needs-approval }}
       review-status-required: ${{ steps.publish.outputs.review-status-required }}
       mint-skip-status: ${{ steps.mint.outputs.skip-status }}
