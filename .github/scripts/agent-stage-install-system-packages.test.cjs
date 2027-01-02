@@ -21,7 +21,11 @@ if [[ $* == *" update" ]]; then
   rm -f "$STALE_LISTS"
   exit 0
 fi
-[[ ! -e "$STALE_LISTS" && $* != *" broken"* ]]`,
+if [[ $* == *" dpkg --configure -a" ]]; then
+  rm -f "$INTERRUPTED_DPKG"
+  exit 0
+fi
+[[ ! -e "$STALE_LISTS" && ! -e "$INTERRUPTED_DPKG" && $* != *" broken"* ]]`,
   "apt-cache": `[[ "$*" == pkgnames ]] && printf '%s\\n' jq g++ gcc curl zsh broken libc6 libc6.1-dev
 [[ -e "$STALE_LISTS" ]] || echo new-package`,
   "dpkg-query": '[[ " $* " == *" present " ]] && printf installed',
@@ -34,7 +38,10 @@ function toApiAnswer(files) {
   });
 }
 
-function install(files, { hasStaleLists = false, apiFailures = 0 } = {}) {
+function install(
+  files,
+  { hasStaleLists = false, hasInterruptedDpkg = false, apiFailures = 0 } = {},
+) {
   const root = makeTemporaryDirectory("system-packages-");
   const bin = path.join(root, "bin");
   fs.mkdirSync(bin);
@@ -45,6 +52,8 @@ function install(files, { hasStaleLists = false, apiFailures = 0 } = {}) {
   const apiCalls = path.join(root, "api-calls");
   const staleLists = path.join(root, "stale-lists");
   if (hasStaleLists) fs.writeFileSync(staleLists, "");
+  const interruptedDpkg = path.join(root, "interrupted-dpkg");
+  if (hasInterruptedDpkg) fs.writeFileSync(interruptedDpkg, "");
   const { status, stdout, stderr } = spawnSync(
     "bash",
     [path.join(__dirname, "agent-stage-install-system-packages.sh")],
@@ -61,6 +70,7 @@ function install(files, { hasStaleLists = false, apiFailures = 0 } = {}) {
         GH_API_RETRY_BASE_SECONDS: "0",
         CALLS: calls,
         STALE_LISTS: staleLists,
+        INTERRUPTED_DPKG: interruptedDpkg,
       },
     },
   );
@@ -144,8 +154,15 @@ test("a failed install refreshes the package lists and tries again", () => {
   assert.equal(status, 0, stderr);
   assert.deepEqual(
     commands.map((command) => command.split(" ").slice(-1)[0]),
-    ["zsh", "update", "zsh"],
+    ["zsh", "-a", "update", "zsh"],
   );
+});
+
+test("an install that stopped in the middle is repaired before the next one", () => {
+  const files = { "mise.cloud.toml": packages('"apt:zsh" = "latest"') };
+  const { status, stdout, commands } = install(files, { hasInterruptedDpkg: true });
+  assert.equal(status, 0, stdout);
+  assert.ok(commands[1].endsWith(" dpkg --configure -a"), commands[1]);
 });
 
 test("a package that only the refreshed lists have is installed", () => {

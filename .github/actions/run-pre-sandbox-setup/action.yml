@@ -7,8 +7,9 @@ description: >-
   commit or patch is applied. The command may only leave files that Git ignores,
   and changes to Git hooks and settings are discarded. Its HOME is a folder of
   the job that the agent can read but not change. Folders in it that the command
-  appends to GITHUB_PATH go on the PATH of the agent's shell only, so no process
-  outside the sandbox runs their programs.
+  appends to GITHUB_PATH go on the PATH of the agent's shell. In Claude Code and
+  Codex, only the shell gets them. Gemini CLI, which has a shell only with
+  `sandbox` set to external, gets them on its own PATH too.
 
 inputs:
   command:

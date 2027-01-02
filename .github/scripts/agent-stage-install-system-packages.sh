@@ -64,7 +64,10 @@ if [[ -n "$unknown" ]]; then
   exit 1
 fi
 install=("${apt[@]}" install -y --no-install-recommends "${missing[@]}")
-"${limit[@]}" 240 "${install[@]}" || { "${limit[@]}" 60 "${apt[@]}" update && "${limit[@]}" 240 "${install[@]}"; } || {
+"${limit[@]}" 180 "${install[@]}" || {
+  "${limit[@]}" 40 dpkg --configure -a || echo "::warning::dpkg could not finish the interrupted installation."
+  "${limit[@]}" 60 "${apt[@]}" update && "${limit[@]}" 180 "${install[@]}"
+} || {
   echo "::error::apt-get ended with exit code $? (124: stopped at the time limit), so the agent would miss packages that the default branch declares: ${missing[*]}"
   exit 1
 }
