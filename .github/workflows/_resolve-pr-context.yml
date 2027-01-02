@@ -108,10 +108,6 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.context-artifact }}
       partition-summary-json:
         value: ${{ jobs.resolve-pr-context.outputs.partition-summary-json }}
-      triage-auto-resolve-ids:
-        value: ${{ jobs.resolve-pr-context.outputs.triage-auto-resolve-ids }}
-      triage-invariant-protected-count:
-        value: ${{ jobs.resolve-pr-context.outputs.triage-invariant-protected-count }}
       partition-count:
         value: ${{ jobs.resolve-pr-context.outputs.partition-count }}
       coverage-mode:
@@ -234,8 +230,6 @@ jobs:
       merge-risk-escalated: ${{ steps.risk.outputs.merge-risk-escalated || 'false' }}
       context-artifact: ${{ steps.cred.outputs.all-ai-disabled != 'true' && steps.fetch.outputs.context-artifact || '' }}
       partition-summary-json: ${{ steps.partition.outputs.partition-summary-json || '' }}
-      triage-auto-resolve-ids: ${{ steps.triage-inline.outputs.auto-resolve-ids || '[]' }}
-      triage-invariant-protected-count: ${{ steps.triage-inline.outputs.invariant-protected-count }}
       partition-count: ${{ steps.partition.outputs.partition-count || '1' }}
       coverage-mode: ${{ steps.partition.outputs.coverage-mode || 'full' }}
       partition-matrix: ${{ steps.partition.outputs.partition-matrix }}
@@ -344,7 +338,7 @@ jobs:
         if: ${{ steps.trigger.outputs.proceed != 'false' }}
         continue-on-error: true
         uses: $/.github/actions/download-standards
-      - name: Fetch PR metadata, review threads, and open PR files
+      - name: Fetch PR metadata and open PR files
         id: fetch
         if: ${{ steps.trigger.outputs.proceed != 'false' }}
         uses: $/.github/actions/run-github-operation
@@ -367,14 +361,6 @@ jobs:
           CHECKED_OUT_SHA: ${{ steps.validate.outputs.base-sha }}
         with:
           script: automation-pr-diff-stage.sh
-      - name: Triage bot review threads inline
-        id: triage-inline
-        if: ${{ steps.trigger.outputs.proceed != 'false' }}
-        uses: $/.github/actions/run-automation-core
-        with:
-          command: triage-bot-threads
-          payload-file: ${{ runner.temp }}/pr-threads-input.json
-          write-summary: "false"
       - name: Select diff paths needing patch content
         id: select-paths
         if: ${{ steps.trigger.outputs.proceed != 'false' && steps.cred.outputs.all-ai-disabled != 'true' }}

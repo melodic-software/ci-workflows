@@ -58,7 +58,6 @@ test("computeReviewContractDigest hashes all review-reachable contract files via
     ".github/scripts/review-contract-shell-paths.mjs",
     ".github/actions/run-automation-core/command-modules.ts",
     ".github/actions/run-automation-core/commands/telemetry.ts",
-    ".github/actions/run-automation-core/commands/work-simplify.ts",
     ".github/actions/run-automation-core/commands/harness-problems.ts",
     ".github/actions/scan-upload/scan.cjs",
     ".github/actions/scan-upload/leak-scan.mjs",

@@ -444,17 +444,15 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   assert.equal(savedR2.round, 2);
 });
 
-test("fetchPrMetadataAndThreads enforces zero-magic-ID Dependabot pull_request_target guard", async () => {
-  const { fetchPrMetadataAndThreads } = await loadEsm(
-    ".github/scripts/automation-pr-review-ops.mjs",
-  );
+test("fetchPrMetadata enforces zero-magic-ID Dependabot pull_request_target guard", async () => {
+  const { fetchPrMetadata } = await loadEsm(".github/scripts/automation-pr-review-ops.mjs");
   const { DEPENDABOT_USER_ID, BOT_ACTORS } = await loadEsm(
     "packages/automation-core/src/shared/code-hosting/index.ts",
   );
   const tmp = makeTemporaryDirectory("prt-guard-");
 
   const makeMock = (prData, eventName = "pull_request_target", sender = null) =>
-    fetchPrMetadataAndThreads({
+    fetchPrMetadata({
       github: {
         rest: {
           pulls: { get: async () => ({ data: prData }), listCommits: async () => ({ data: [] }) },
@@ -474,7 +472,6 @@ test("fetchPrMetadataAndThreads enforces zero-magic-ID Dependabot pull_request_t
         RUN_ATTEMPT: "1",
         GITHUB_REPOSITORY_ID: "42",
         META_FILE: path.join(tmp, "meta.json"),
-        THREADS_FILE: path.join(tmp, "threads.json"),
         DEPENDABOT_FILE: path.join(tmp, "dep.json"),
       },
     });
