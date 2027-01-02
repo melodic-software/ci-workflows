@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 
-import fs from "node:fs";
 import process from "node:process";
+import { text } from "node:stream/consumers";
 
 import { parseGitRawCachedDiff, validateStagedEntries } from "#automation-core/code-hosting";
 
-const rawDiff = fs.readFileSync(0, "utf8");
+const rawDiff = await text(process.stdin);
 if (!rawDiff) {
   process.exit(0);
 }
