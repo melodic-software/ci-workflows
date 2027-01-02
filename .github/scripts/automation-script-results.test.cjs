@@ -38,27 +38,25 @@ test("fetchCandidateQueue reserves a slot for each older active run and keeps th
   const { core, messages } = recordingCore();
   const broken = {
     id: 3,
+    workflow_id: 5,
     get run_attempt() {
       throw new Error("unreadable run");
     },
   };
+  const runs = [
+    { id: 9, workflow_id: 5, run_attempt: 1 },
+    { id: 7, workflow_id: 5, run_attempt: 1 },
+    { id: 2, workflow_id: 5, run_attempt: 1 },
+    { id: 1, workflow_id: 5, run_attempt: 2 },
+    broken,
+  ];
   await fetchCandidateQueue({
     github: {
       rest: {
         pulls: { list: async () => ({ data: [] }) },
         actions: {
           getWorkflowRun: async () => ({ data: { workflow_id: 5 } }),
-          listWorkflowRuns: async () => ({
-            data: {
-              workflow_runs: [
-                { id: 9, run_attempt: 1 },
-                { id: 7, run_attempt: 1 },
-                { id: 2, run_attempt: 1 },
-                { id: 1, run_attempt: 2 },
-                broken,
-              ],
-            },
-          }),
+          listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: runs } }),
           listWorkflowRunArtifacts: async ({ run_id }) => ({
             data: { artifacts: [{ name: `automation-work-context-4${run_id}-1` }] },
           }),
@@ -71,8 +69,8 @@ test("fetchCandidateQueue reserves a slot for each older active run and keeps th
     env: { PAYLOAD_FILE: payloadFile, RUN_ATTEMPT: "1", STANDARDS_DIR },
   });
   assert.deepEqual(JSON.parse(fs.readFileSync(payloadFile, "utf8")).activeWork, [
-    { issueNumber: 42, slotId: "slot-1" },
-    { issueNumber: -1, slotId: "slot-2" },
+    { issueNumber: 42, runId: 2, slotId: "slot-1" },
+    { issueNumber: -1, runId: 1, slotId: "slot-2" },
   ]);
   assert.deepEqual(messages, ["Skipping active workflow-run CONWIP check: unreadable run"]);
 });
@@ -88,7 +86,9 @@ for (const [name, issue, blockedBy] of [
     const payloadFile = path.join(makeTemporaryDirectory("deps-"), "p.json");
     await fetchCandidateQueue({
       github: {
+        graphql: async () => ({ repository: { issue: null } }),
         rest: {
+          actions: { listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: [] } }) },
           pulls: { list: async () => ({ data: [] }) },
           issues: {
             get: async ({ issue_number }) => {

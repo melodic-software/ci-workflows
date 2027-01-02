@@ -73,7 +73,7 @@ test("disabled automation switches still skip without reporting a budget pause",
 test("the trusted job stages the named issues before it hands the context to the agent", () => {
   const wf = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
   const resolve = wf.jobs["resolve-ad-hoc"];
-  const order = ["Prepare", "Stage the issues", "Upload"].map((name) =>
+  const order = ["Prepare", "Stage the issues"].map((name) =>
     resolve.steps.findIndex((step) => step.name?.startsWith(name)),
   );
   assert.ok(
@@ -154,6 +154,7 @@ test("every run that started ends in a job that is named after its outcome", () 
   assert.deepEqual(caller.needs, [
     "verify-trigger",
     "resolve-ad-hoc",
+    "request-issue-claim",
     "run-ad-hoc-agent",
     "push-ad-hoc-draft",
     "publish-ad-hoc-result",
@@ -197,6 +198,26 @@ test("every run that started ends in a job that is named after its outcome", () 
     assert.equal(evaluate(job.name, { inputs }), name);
     assert.equal(readScriptOutputs(needs).outcome, name);
     assert.deepEqual(JSON.parse(evaluate(step.env.RESULTS_JSON, { inputs })), needs);
+  }
+});
+
+test("a start that the claim refuses ends as refused with its reason, and a broken claim as failed", () => {
+  const caller = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["report-outcome"];
+  const refusal = "issue-already-claimed: the run 1 already works on #7. Fix: wait.";
+  for (const [outputs, outcome, reason] of [
+    [{ refusal }, "refused", refusal],
+    [{ refusal: "" }, "failed", ""],
+  ]) {
+    const needs = {
+      "verify-trigger": { result: "success", outputs: { proceed: "true" } },
+      "resolve-ad-hoc": { result: "success", outputs: { "should-run": "true" } },
+      "request-issue-claim": { result: "failure", outputs },
+      "publish-ad-hoc-result": { result: "skipped", outputs: {} },
+    };
+    assert.equal(evaluate(caller.with.outcome, { needs }), outcome);
+    const reported = readScriptOutputs(needs);
+    assert.equal(reported.outcome, outcome);
+    assert.equal(reported["refusal-reason"], reason);
   }
 });
 

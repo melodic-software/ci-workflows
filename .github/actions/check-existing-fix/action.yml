@@ -1,0 +1,47 @@
+name: Check Existing Fix
+description: >-
+  Look in the open pull requests and the newest commits for a fix that an
+  issue already has.
+
+inputs:
+  issue-number:
+    description: Number of the issue.
+    required: true
+  default-branch:
+    description: Branch whose newest commits are read.
+    required: true
+  github-token:
+    description: Token that reads the pull requests and commits of this repository.
+    required: true
+
+outputs:
+  existing-fix-pivot:
+    description: "`true` when a fix exists already."
+    value: ${{ steps.precheck.outputs.existing-fix-pivot }}
+  existing-fix-mode:
+    description: How the agent treats the existing fix.
+    value: ${{ steps.precheck.outputs.existing-fix-mode }}
+  existing-fix-evidence:
+    description: Where the fix was found, or empty.
+    value: ${{ steps.precheck.outputs.existing-fix-evidence }}
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch open pull requests and commits
+      uses: $/.github/actions/run-github-operation
+      env:
+        SELECTED_ISSUE: ${{ inputs.issue-number }}
+        DEFAULT_BRANCH: ${{ inputs.default-branch }}
+        PRECHECK_INPUT: ${{ runner.temp }}/work-precheck-input.json
+      with:
+        github-token: ${{ inputs.github-token }}
+        operation: work:precheck-fetch
+
+    - name: Evaluate existing-fix pre-check
+      id: precheck
+      uses: $/.github/actions/run-automation-core
+      with:
+        command: evaluate-existing-fix-precheck
+        payload-file: ${{ runner.temp }}/work-precheck-input.json
+        write-summary: "false"

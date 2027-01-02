@@ -77,6 +77,7 @@ const AGENT_WORKFLOWS = [
 const JOB_PERMISSIONS = {
   "implement-work-item.yml:select-work-slot": { contents: "read", "id-token": "write" },
   "implement-work-item.yml:report-stopped-orders": {},
+  "implement-work-item.yml:request-issue-claim": { contents: "read", "id-token": "write" },
   "implement-work-item.yml:implement-issue": { contents: "read" },
   "implement-work-item.yml:push-work": { contents: "read", "id-token": "write" },
   "implement-work-item.yml:publish-work": { contents: "read", "id-token": "write" },
@@ -98,6 +99,18 @@ const JOB_PERMISSIONS = {
   "unblock-pull-request.yml:publish-unblock": { contents: "read", "id-token": "write" },
   "ad-hoc-agent.yml:verify-trigger": { actions: "read", contents: "read", issues: "read" },
   "ad-hoc-agent.yml:resolve-ad-hoc": { contents: "read", issues: "read", "pull-requests": "read" },
+  "ad-hoc-agent.yml:request-issue-claim": {
+    actions: "read",
+    contents: "read",
+    issues: "read",
+    "pull-requests": "read",
+  },
+  "_request-issue-claim.yml:request-issue-claim": {
+    actions: "read",
+    contents: "read",
+    issues: "read",
+    "pull-requests": "read",
+  },
   "ad-hoc-agent.yml:stage-context-repos": { contents: "read", "id-token": "write" },
   "ad-hoc-agent.yml:run-ad-hoc-agent": { contents: "read" },
   "ad-hoc-agent.yml:push-ad-hoc-draft": { contents: "read", "id-token": "write" },

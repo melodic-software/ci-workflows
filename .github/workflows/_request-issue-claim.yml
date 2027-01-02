@@ -1,0 +1,45 @@
+name: _Request Issue Claim
+
+on:
+  workflow_call:
+    inputs:
+      issue-number:
+        description: Number of the issue that the run wants to work on.
+        type: string
+        required: true
+      own-branch:
+        description: Branch that only this run writes.
+        type: string
+        required: true
+    outputs:
+      refusal:
+        description: Which run, pull request or branch already works on the issue, and what to do, or empty.
+        value: ${{ jobs.request-issue-claim.outputs.refusal }}
+
+permissions: {}
+
+jobs:
+  request-issue-claim:
+    name: "Request Issue Claim #${{ inputs.issue-number }}"
+    concurrency:
+      group: issue-claim-${{ inputs.issue-number }}
+      cancel-in-progress: false
+      queue: max
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      refusal: ${{ steps.claim.outputs.refusal }}
+    steps:
+      - name: Refuse the start when the issue already has an agent
+        id: claim
+        uses: $/.github/actions/request-issue-claim
+        with:
+          issue-number: ${{ inputs.issue-number }}
+          own-branch: ${{ inputs.own-branch }}
+          github-token: ${{ github.token }}

@@ -186,25 +186,14 @@ jobs:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           operation: work:resolve-wip-branch
 
-      - name: Fetch open PRs for existing-fix pre-check
-        if: ${{ steps.allocate.outputs.selected-issue != '' }}
-        uses: $/.github/actions/run-github-operation
-        env:
-          SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
-          PRECHECK_INPUT: ${{ runner.temp }}/work-precheck-input.json
-        with:
-          github-token: ${{ steps.mint.outputs.token || github.token }}
-          operation: work:precheck-fetch
-
-      - name: Evaluate existing-fix pre-check
+      - name: Check for an existing fix
         id: precheck
         if: ${{ steps.allocate.outputs.selected-issue != '' }}
-        uses: $/.github/actions/run-automation-core
+        uses: $/.github/actions/check-existing-fix
         with:
-          command: evaluate-existing-fix-precheck
-          payload-file: ${{ runner.temp }}/work-precheck-input.json
-          write-summary: "false"
+          issue-number: ${{ steps.allocate.outputs.selected-issue }}
+          default-branch: ${{ github.event.repository.default_branch || 'main' }}
+          github-token: ${{ steps.mint.outputs.token || github.token }}
 
       - name: Resolve PR template
         id: pr-template
@@ -275,17 +264,58 @@ jobs:
     cache-mode: none
     permissions: {}
     steps:
-      - name: Fail for orders that somebody has to change
+      - name: Fail for orders that do not start
         env:
           STOPPED_ORDERS: ${{ needs.select-work-slot.outputs.stopped-orders }}
         run: |
-          echo "::error::Not started until somebody changes something: $STOPPED_ORDERS. The comment on each issue names the next step; the job Select Work Slot warns when it could not write one."
+          echo "::error::$STOPPED_ORDERS"
           exit 1
+
+  request-issue-claim:
+    name: "Request Issue Claim #${{ needs.select-work-slot.outputs.selected-issue }}"
+    needs: select-work-slot
+    if: ${{ needs.select-work-slot.outputs.selected-issue != '' }}
+    concurrency:
+      group: issue-claim-${{ needs.select-work-slot.outputs.selected-issue }}
+      queue: max
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Mint OIDC claim token
+        id: mint
+        if: ${{ needs.select-work-slot.outputs.broker-url != '' && needs.select-work-slot.outputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ needs.select-work-slot.outputs.broker-url }}
+          broker-audience: ${{ needs.select-work-slot.outputs.broker-audience }}
+          lane: implement-work-item
+          activity: open-pr
+
+      - name: Refuse the start when the issue already has an agent
+        uses: $/.github/actions/request-issue-claim
+        with:
+          issue-number: ${{ needs.select-work-slot.outputs.selected-issue }}
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+
+      - name: Revoke claim lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
 
   implement-issue:
     name: Implement Issue
-    needs: select-work-slot
+    needs: [select-work-slot, request-issue-claim]
     if: ${{ needs.select-work-slot.outputs.selected-issue != '' }}
+    concurrency:
+      group: agent-for-issue-${{ needs.select-work-slot.outputs.selected-issue }}
+      queue: max
     permissions:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml
@@ -373,8 +403,8 @@ jobs:
 
   publish-work:
     name: Publish Work
-    needs: [select-work-slot, implement-issue, push-work]
-    if: ${{ always() && !cancelled() && needs.select-work-slot.outputs.selected-issue != '' }}
+    needs: [select-work-slot, request-issue-claim, implement-issue, push-work]
+    if: ${{ always() && !cancelled() && needs.select-work-slot.outputs.selected-issue != '' && needs.request-issue-claim.result == 'success' }}
     concurrency:
       group: report-harness-problem
       cancel-in-progress: false

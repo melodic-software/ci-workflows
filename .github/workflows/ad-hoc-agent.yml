@@ -213,18 +213,9 @@ jobs:
         uses: $/.github/actions/collect-named-issues
         with:
           context-dir: ${{ steps.prepare.outputs.context-dir }}
+          artifact-name: ${{ steps.prepare.outputs.artifact-name }}
           closes-issue: ${{ steps.prepare.outputs.closes-issue }}
           github-token: ${{ github.token }}
-
-      - name: Upload ad-hoc context artifact
-        if: ${{ steps.prepare.outputs.should-run == 'true' && steps.prepare.outputs.artifact-name != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.prepare.outputs.artifact-name }}
-          path: ${{ steps.prepare.outputs.context-dir }}
-          retention-days: 1
-          if-no-files-found: error
-          overwrite: false
 
   stage-context-repos:
     name: Stage Cross-Repo Context
@@ -239,13 +230,6 @@ jobs:
     outputs:
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
     steps:
-      - name: Download base ad-hoc context artifact
-        if: ${{ needs.resolve-ad-hoc.outputs.context-artifact != '' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.resolve-ad-hoc.outputs.context-artifact }}
-          path: ${{ runner.temp }}/ad-hoc-context-enriched
-
       - name: Mint OIDC cross-repo read token
         id: mint
         if: ${{ needs.resolve-ad-hoc.outputs.broker-url != '' && needs.resolve-ad-hoc.outputs.broker-audience != '' && needs.resolve-ad-hoc.outputs.context-repo-ids != '' }}
@@ -257,7 +241,7 @@ jobs:
           activity: cross-repo-read
           options-json: ${{ format('{{"repository-ids":{0}}}', toJSON(needs.resolve-ad-hoc.outputs.context-repo-ids)) }}
 
-      - name: Clone read-only context repositories into .automation-context/repos
+      - name: Add read-only clones of the context repositories to the context
         id: stage
         uses: $/.github/actions/run-ad-hoc-agent-ops
         env:
@@ -265,19 +249,11 @@ jobs:
           CONTEXT_REPO_IDS: ${{ needs.resolve-ad-hoc.outputs.context-repo-ids }}
           CALLER_REPO_VISIBILITY: ${{ github.event.repository.visibility || '' }}
           CONTEXT_DIR: ${{ runner.temp }}/ad-hoc-context-enriched
-          TARGET_ARTIFACT_NAME: ${{ needs.resolve-ad-hoc.outputs.context-artifact }}-repos
         with:
           operation: stage-repos
+          context-artifact: ${{ needs.resolve-ad-hoc.outputs.context-artifact }}
           github-token: ${{ steps.mint.outputs.token || github.token }}
 
-      - name: Upload enriched ad-hoc context artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.stage.outputs.artifact-name }}
-          path: ${{ steps.stage.outputs.context-dir }}
-          include-hidden-files: true
-          retention-days: 1
-          if-no-files-found: error
       - name: Revoke lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
@@ -286,14 +262,31 @@ jobs:
         with:
           token: ${{ steps.mint.outputs.token }}
 
+  request-issue-claim:
+    name: Request Issue Claim
+    needs: resolve-ad-hoc
+    if: ${{ needs.resolve-ad-hoc.outputs.should-run == 'true' && needs.resolve-ad-hoc.outputs.closes-issue != '' }}
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: $/.github/workflows/_request-issue-claim.yml
+    with:
+      issue-number: ${{ needs.resolve-ad-hoc.outputs.closes-issue }}
+      own-branch: ${{ needs.resolve-ad-hoc.outputs.target-branch }}
+
   run-ad-hoc-agent:
     name: Agent
-    needs: [resolve-ad-hoc, stage-context-repos]
+    needs: [resolve-ad-hoc, request-issue-claim, stage-context-repos]
     if: >-
       ${{ always() && !cancelled()
       && needs.resolve-ad-hoc.outputs.should-run == 'true'
-      && needs.stage-context-repos.result != 'failure'
-      && needs.stage-context-repos.result != 'cancelled' }}
+      && contains('success skipped', needs.request-issue-claim.result)
+      && contains('success skipped', needs.stage-context-repos.result) }}
+    concurrency:
+      group: agent-for-issue-${{ needs.resolve-ad-hoc.outputs.closes-issue || format('none-{0}', github.run_id) }}
+      queue: max
     permissions:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml
@@ -391,8 +384,8 @@ jobs:
 
   publish-ad-hoc-result:
     name: Publish Ad-Hoc Result
-    needs: [resolve-ad-hoc, run-ad-hoc-agent, push-ad-hoc-draft]
-    if: ${{ always() && !cancelled() && needs.resolve-ad-hoc.outputs.should-run == 'true' }}
+    needs: [resolve-ad-hoc, request-issue-claim, run-ad-hoc-agent, push-ad-hoc-draft]
+    if: ${{ always() && !cancelled() && needs.resolve-ad-hoc.outputs.should-run == 'true' && contains('success skipped', needs.request-issue-claim.result) }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -481,7 +474,14 @@ jobs:
   report-outcome:
     name: Report Outcome
     needs:
-      [verify-trigger, resolve-ad-hoc, run-ad-hoc-agent, push-ad-hoc-draft, publish-ad-hoc-result]
+      [
+        verify-trigger,
+        resolve-ad-hoc,
+        request-issue-claim,
+        run-ad-hoc-agent,
+        push-ad-hoc-draft,
+        publish-ad-hoc-result,
+      ]
     if: >-
       ${{ !cancelled() && (needs.verify-trigger.result != 'skipped'
       || (github.event_name == 'workflow_dispatch' && vars.WORKFLOWS_DISABLED != 'true'
@@ -495,6 +495,6 @@ jobs:
       mode: ${{ inputs.mode }}
       options-json: ${{ inputs.options-json }}
       issue-artifact-ref: ${{ inputs.issue-artifact-ref }}
-      outcome: ${{ needs.publish-ad-hoc-result.outputs.outcome || (needs.publish-ad-hoc-result.result == 'skipped' && contains('success skipped', needs.verify-trigger.result) && contains('success skipped', needs.resolve-ad-hoc.result) && 'refused') || 'failed' }}
+      outcome: ${{ needs.publish-ad-hoc-result.outputs.outcome || (needs.publish-ad-hoc-result.result == 'skipped' && contains('success skipped', needs.verify-trigger.result) && contains('success skipped', needs.resolve-ad-hoc.result) && (contains('success skipped', needs.request-issue-claim.result) || needs.request-issue-claim.outputs.refusal != '') && 'refused') || 'failed' }}
       results-json: ${{ toJSON(needs) }}
       stored-report: ${{ needs.publish-ad-hoc-result.outputs.report-url != '' && needs.publish-ad-hoc-result.outputs.report-artifact || '' }}

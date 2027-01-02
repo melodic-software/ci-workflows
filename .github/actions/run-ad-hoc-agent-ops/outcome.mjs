@@ -31,7 +31,7 @@ const UNKNOWN_EVENT =
   "event-not-supported: the on-demand agent starts by hand or on a schedule. Fix: start it that way.";
 const NO_RESULT = "The run stored no result. Read the log of the job that failed.";
 
-function findRefusal(trigger, preparation) {
+function findRefusal(trigger, preparation, claim) {
   if (trigger.result === "skipped") return BUDGET_PAUSED;
   if (trigger.result !== "success") return "";
   if (trigger.outputs.proceed !== "true") {
@@ -40,7 +40,8 @@ function findRefusal(trigger, preparation) {
   if (preparation.result === "skipped") return UNKNOWN_EVENT;
   if (preparation.result !== "success") return "";
   if (preparation.outputs["skip-reason"]) return preparation.outputs["skip-reason"];
-  return preparation.outputs["should-run"] ? "" : STAGE_DISABLED;
+  if (!preparation.outputs["should-run"]) return STAGE_DISABLED;
+  return claim?.outputs.refusal ?? "";
 }
 
 function describeOutcome(outcome, published) {
@@ -64,7 +65,11 @@ function storeRefusal(reason, env) {
 }
 
 function judgeRun(results, env) {
-  const refusal = findRefusal(results["verify-trigger"], results["resolve-ad-hoc"]);
+  const refusal = findRefusal(
+    results["verify-trigger"],
+    results["resolve-ad-hoc"],
+    results["request-issue-claim"],
+  );
   if (refusal) {
     const isPlanned = env.EVENT_NAME === "schedule" && PLANNED_ON_SCHEDULE.test(refusal);
     return {

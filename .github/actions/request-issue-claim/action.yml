@@ -1,0 +1,41 @@
+name: Request Issue Claim
+description: >-
+  Fail when another run, an open pull request or a linked branch already works
+  on an issue, and name it. The name of the calling job ends with
+  `Request Issue Claim #<number>`, and its concurrency group is
+  `issue-claim-<number>`: later starts recognize a granted claim by that job.
+
+inputs:
+  issue-number:
+    description: Number of the issue that the run wants to work on.
+    required: true
+  own-branch:
+    description: Branch that only this run writes, so that a rerun continues its own pull request, or empty.
+    required: false
+    default: ""
+  github-token:
+    description: Token that reads the runs, pull requests and issues of this repository.
+    required: true
+
+outputs:
+  refusal:
+    description: Which run, pull request or branch already works on the issue, and what to do, or empty.
+    value: ${{ steps.claim.outputs.refusal }}
+
+runs:
+  using: composite
+  steps:
+    - name: Download standards
+      id: standards
+      uses: $/.github/actions/download-standards
+
+    - name: Refuse the start when the issue already has an agent
+      id: claim
+      uses: $/.github/actions/run-github-operation
+      env:
+        ISSUE_NUMBER: ${{ inputs.issue-number }}
+        OWN_BRANCH: ${{ inputs.own-branch }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        operation: work:request-issue-claim

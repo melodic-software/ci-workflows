@@ -1,4 +1,10 @@
-export { type ClaimingPullRequest, resolveClaimedWorkItemIds } from "./claimed-work-items.ts";
+export {
+  type ClaimHolder,
+  type ClaimingBranch,
+  type ClaimingPullRequest,
+  type ClaimingRun,
+  resolveClaimedWorkItemIds,
+} from "./claimed-work-items.ts";
 export {
   classifyOpenPullRequestsForWip,
   type OpenWorkPullRequest,

@@ -1,12 +1,16 @@
 name: Collect Named Issues
 description: >-
   Write the issues and pull requests that the task of an ad-hoc run names into
-  the context folder of the run, before the folder is handed to the agent.
+  the context folder of the run, then upload the folder for the agent.
 
 inputs:
   context-dir:
     description: Folder with the `context.json` of the run.
     required: true
+  artifact-name:
+    description: Name of the artifact that hands the folder to the agent, or empty to upload none.
+    required: false
+    default: ""
   closes-issue:
     description: Number of the issue that the run completes, or empty.
     required: false
@@ -38,3 +42,13 @@ runs:
       with:
         github-token: ${{ inputs.github-token }}
         operation: ad-hoc:stage-named-issues
+
+    - name: Upload the context
+      if: ${{ inputs.artifact-name != '' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.context-dir }}
+        retention-days: 1
+        if-no-files-found: error
+        overwrite: false

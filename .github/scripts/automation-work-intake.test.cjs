@@ -307,6 +307,9 @@ test("work queue reads its limit from automation.json and falls back when subIss
             repository: { issue: { timelineItems: { nodes: [orderedBy(LISTED_PERSON, 3)] } } },
           };
         }
+        if (query.includes("linkedBranches")) {
+          return { repository: { issue: { linkedBranches: { nodes: [] } } } };
+        }
         sawFallbackQuery = true;
         return {
           repository: {
@@ -343,6 +346,7 @@ test("work queue reads its limit from automation.json and falls back when subIss
         actions: {
           getWorkflowRun: async () => ({ data: {} }),
           listWorkflowRuns: async () => ({ data: { workflow_runs: [] } }),
+          listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: [] } }),
         },
       },
     },
@@ -784,7 +788,7 @@ test("work queue probes .github/automation.json, paginates >100 active runs, and
     { page: 1, per_page: 100 },
     { page: 2, per_page: 100 },
   ]);
-  assert.deepEqual(active, [{ issueNumber: 77, slotId: "slot-1" }]);
+  assert.deepEqual(active, [{ issueNumber: 77, runId: 200, slotId: "slot-1" }]);
 
   const dependentIssue = readyIssue({
     number: 30,

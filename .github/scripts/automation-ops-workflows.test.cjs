@@ -134,11 +134,13 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
       actions: {
         getWorkflowRun: async () => ({ data: { workflow_id: 1 } }),
         listWorkflowRuns: async () => ({ data: { workflow_runs: [] } }),
+        listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: [] } }),
       },
     },
     graphql: async () => ({
       repository: {
         issue: {
+          linkedBranches: { nodes: [] },
           timelineItems: { nodes: [{ label: { name: "run:implement" }, actor: LISTED_PERSON }] },
         },
         issues: {

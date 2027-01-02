@@ -294,8 +294,11 @@ outputs:
     description: Opened or reused red-main auto-revert pull request number, or empty.
     value: ${{ steps.js.outputs.revert-pr-number }}
   stopped-orders:
-    description: Ordered issues that cannot start until somebody changes something, each with its reason code, or empty.
+    description: Which ordered issues do not start, why and what to do, or empty.
     value: ${{ steps.js.outputs.stopped-orders }}
+  refusal:
+    description: Which run, pull request or branch already works on the issue, and what to do, or empty.
+    value: ${{ steps.js.outputs.refusal }}
 
 runs:
   using: composite

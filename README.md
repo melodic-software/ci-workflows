@@ -51,6 +51,20 @@ The job `Report Outcome / <outcome>` of [`ad-hoc-agent.yml`](.github/workflows/a
 - Mode `pr` opens a pull request only when the task is finished and every check passed.
 - In modes `draft-pr` and `pr`, a run for an issue that ends without a pull request comments on the issue: the reason and what is left to do. So the caller must grant `issues: write`; with less, GitHub does not start the workflow in any mode.
 
+## One agent for each issue
+
+An issue never has two agents at the same time. This holds for ad hoc runs with `closes_issue` and for `run:implement`. Nobody sets or releases anything: before the agent starts, the job `Request Issue Claim #<number>` asks GitHub who already works on the issue. These hold it:
+
+- an active run whose job `Request Issue Claim #<number>` passed
+- an open pull request that closes the issue
+- a branch under "Development" on the issue, unless all its pull requests are closed
+
+The second start ends red and names the holder. The claim is gone when the run ends without a pull request, when the pull request is closed, or when the branch is deleted or unlinked.
+
+- A rerun of an ad hoc run continues its own pull request.
+- "Re-run failed jobs" does not repeat a claim that passed. If another run has the issue by then, the agent of the rerun waits for that run and then starts.
+- `run:implement` refuses at once what its queue already sees as taken. The label stays, and the queue takes the issue when it is free.
+
 ## Set up security triage
 
 [`on-security-triage.yml`](.github/workflows/on-security-triage.yml) reports a skip until its App exists:

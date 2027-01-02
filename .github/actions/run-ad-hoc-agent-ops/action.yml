@@ -16,6 +16,10 @@ inputs:
     description: Optional boolean (`true`/`false`) to apply the `needs-human` hold label when opening a non-draft PR (`mode=pr`).
     required: false
     default: ""
+  context-artifact:
+    description: Artifact with the context that `stage-repos` extends in `CONTEXT_DIR` and uploads again as `<name>-repos`.
+    required: false
+    default: ""
   report-artifact:
     description: Name of the artifact that keeps the report for 7 days, or empty to upload no report.
     required: false
@@ -132,6 +136,13 @@ runs:
       continue-on-error: true
       uses: $/.github/actions/download-standards
 
+    - name: Download the context that gets the cloned repositories
+      if: ${{ inputs.operation == 'stage-repos' && inputs.context-artifact != '' }}
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ inputs.context-artifact }}
+        path: ${{ env.CONTEXT_DIR }}
+
     - name: Run ad-hoc agent operation
       id: run
       shell: bash
@@ -140,6 +151,7 @@ runs:
         GH_TOKEN: ${{ inputs.github-token }}
         HOLD_INPUT: ${{ inputs.hold }}
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+        TARGET_ARTIFACT_NAME: ${{ inputs.context-artifact }}-repos
       run: node "$GITHUB_ACTION_PATH/dispatch.mjs"
 
     - name: Keep the recording with the pull request
@@ -163,3 +175,13 @@ runs:
         retention-days: 7
         if-no-files-found: error
         overwrite: false
+
+    - name: Upload the context with the cloned repositories
+      if: ${{ inputs.operation == 'stage-repos' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.run.outputs.artifact-name }}
+        path: ${{ steps.run.outputs.context-dir }}
+        include-hidden-files: true
+        retention-days: 1
+        if-no-files-found: error

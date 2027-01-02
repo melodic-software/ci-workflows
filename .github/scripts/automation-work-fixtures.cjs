@@ -40,7 +40,15 @@ const argumentOf = (query, field) =>
 
 function githubWith(
   issue,
-  { pulls = [], unreadable = false, others = [], posted = [], builds = [], refuseComment } = {},
+  {
+    pulls = [],
+    unreadable = false,
+    others = [],
+    posted = [],
+    builds = [],
+    branches = [],
+    refuseComment,
+  } = {},
 ) {
   const listComments = () => {};
   const listEvents = () => {};
@@ -87,6 +95,9 @@ function githubWith(
           },
         }));
         return { repository: { pullRequests: { pageInfo: { hasNextPage: false }, nodes } } };
+      }
+      if (query.includes("linkedBranches")) {
+        return { repository: { issue: { linkedBranches: { nodes: branches } } } };
       }
       if (query.includes("issues(states: OPEN")) {
         return {

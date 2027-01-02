@@ -58,6 +58,9 @@ const githubWith = (issue, others = []) => ({
     if (query.includes("issues(states: OPEN")) {
       return { repository: { issues: { pageInfo: { hasNextPage: false }, nodes: issues } } };
     }
+    if (query.includes("linkedBranches")) {
+      return { repository: { issue: { linkedBranches: { nodes: [] } } } };
+    }
     const found = issues.find((one) => one.number === number);
     if (query.includes("timelineItems") && found.unreadable) {
       throw new Error("Something went wrong");
@@ -90,6 +93,7 @@ const githubWith = (issue, others = []) => ({
     actions: {
       getWorkflowRun: async () => ({ data: {} }),
       listWorkflowRuns: async () => ({ data: { workflow_runs: [] } }),
+      listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: [] } }),
     },
   },
 });

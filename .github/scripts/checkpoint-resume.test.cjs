@@ -86,13 +86,23 @@ test("checkpoint/resume workflows wire patch-kind, prior-patch-artifact, WIP bra
     /wip-branch-sha != '' && needs\.implement-issue\.outputs\.outcome == 'success' && needs\.implement-issue\.outputs\.patch-kind == 'none'/u,
   );
 
-  const adHocWf = parseWorkflow(
-    fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/ad-hoc-agent.yml"), "utf8"),
+  const adHocOps = parseWorkflow(
+    fs.readFileSync(
+      path.join(REPO_ROOT, ".github/actions/run-ad-hoc-agent-ops/action.yml"),
+      "utf8",
+    ),
   );
-  const uploadEnriched = adHocWf.jobs["stage-context-repos"].steps.find(
-    (s) => s.name === "Upload enriched ad-hoc context artifact",
+  const uploadEnriched = adHocOps.runs.steps.find(
+    (s) => s.name === "Upload the context with the cloned repositories",
   );
   assert.equal(uploadEnriched.with["include-hidden-files"], true);
+  const names = adHocOps.runs.steps.map(({ name }) => name);
+  const [download, clone, upload] = [
+    "Download the context that gets the cloned repositories",
+    "Run ad-hoc agent operation",
+    uploadEnriched.name,
+  ].map((name) => names.indexOf(name));
+  assert.ok(download >= 0 && download < clone && clone < upload);
 });
 
 test("agent-stage-export-patch.sh emits patch-kind=checkpoint on failure and strips .automation-context repos/fetched", () => {

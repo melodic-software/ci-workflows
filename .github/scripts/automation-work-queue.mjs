@@ -4,8 +4,10 @@ import process from "node:process";
 
 import { resolveClaimedWorkItemIds } from "#automation-core/capabilities/work-implementation";
 import { DEFAULT_AUTOMATION_CONFIG } from "#automation-core/config";
+import { asWorkItemId } from "#automation-core/types";
 import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
+import { describeClaim, listClaimingRuns, listLinkedBranches } from "./automation-issue-claims.mjs";
 import { readOrderHold, requireTrustedList } from "./automation-issue-hold.mjs";
 import { isTrustedAuthor } from "./automation-work-comments.mjs";
 import {
@@ -27,7 +29,7 @@ import {
   readLabelNames,
   UNREAD_COMMENTS,
 } from "./automation-work-markers.mjs";
-import { skipOrder } from "./automation-work-stopped-orders.mjs";
+import { describeStoppedOrders, skipOrder } from "./automation-work-stopped-orders.mjs";
 
 export { getCandidateSkipReason, parseLatestFailureMarker };
 
@@ -302,7 +304,7 @@ export async function listActiveWork({ github, context, core }) {
         core,
         run.run_attempt,
       );
-      activeWork.push({ issueNumber, slotId: `slot-${activeWork.length + 1}` });
+      activeWork.push({ issueNumber, runId: run.id, slotId: `slot-${activeWork.length + 1}` });
     }
   } catch (error) {
     core?.info?.(`Skipping active workflow-run CONWIP check: ${error?.message || error}`);
@@ -352,6 +354,14 @@ export async function listAllOpenPullRequests(github, repo, trustedList) {
     if (batch.length < OPEN_PR_PAGE_SIZE) break;
   }
   return openPullRequests;
+}
+
+export async function listLinkedOpenPullRequests(github, repo, trustedList) {
+  return addLinkedIssues(github, repo, {
+    openPullRequests: await listAllOpenPullRequests(github, repo, trustedList),
+    maxPages: MAX_OPEN_PR_PAGES,
+    retry: withBoundedRetry,
+  });
 }
 
 export async function fetchIssueComments(github, repo, issueNumber) {
@@ -645,14 +655,18 @@ export async function fetchCandidateQueue({
   const { maxConcurrent } = loadQueuePolicyConfig(env, core);
   const { repo } = context;
   const trustedList = requireTrustedList(env);
-  const openPullRequests = await addLinkedIssues(github, repo, {
-    openPullRequests: await listAllOpenPullRequests(github, repo, trustedList),
-    maxPages: MAX_OPEN_PR_PAGES,
-    retry: withBoundedRetry,
-  });
+  const openPullRequests = await listLinkedOpenPullRequests(github, repo, trustedList);
   const activeWork = await listActiveWork({ github, context, core });
-  const repository = `${repo.owner}/${repo.repo}`;
-  const claimedIds = resolveClaimedWorkItemIds(openPullRequests, activeWork, repository);
+  const retry = withBoundedRetry;
+  const activeRuns = [...activeWork, ...(await listClaimingRuns({ github, context, retry }))];
+  const resolveClaims = (linkedBranches) =>
+    resolveClaimedWorkItemIds(
+      openPullRequests,
+      activeRuns,
+      `${repo.owner}/${repo.repo}`,
+      linkedBranches,
+    );
+  const claimedIds = resolveClaims([]);
   const stoppedOrders = [];
   const intake = { github, context, repo, core, trustedList, nowMs, claimedIds, stoppedOrders };
   const number = Number(explicitIssue);
@@ -661,6 +675,17 @@ export async function fetchCandidateQueue({
     explicitIssue === ""
       ? await pickReadyIssues({ ...intake, openPullRequests })
       : await pick({ ...intake, number });
-  core?.setOutput?.("stopped-orders", stoppedOrders.join(", "));
-  writePayload(env, { candidates, activeWork, openPullRequests, maxConcurrent });
+  const linkedBranches = [];
+  for (const { number: issueNumber } of candidates) {
+    linkedBranches.push(...(await listLinkedBranches({ github, context, issueNumber, retry })));
+  }
+  const claims = resolveClaims(linkedBranches);
+  const holder = explicitIssue === "" ? undefined : claims.get(asWorkItemId(explicitIssue));
+  const reasons = [
+    ...(holder ? [describeClaim(holder, number, context)] : []),
+    ...(stoppedOrders.length > 0 ? [describeStoppedOrders(stoppedOrders)] : []),
+  ];
+  core?.setOutput?.("stopped-orders", reasons.join(" "));
+  const claimedIssues = [...claims.keys()];
+  writePayload(env, { candidates, activeWork, openPullRequests, claimedIssues, maxConcurrent });
 }

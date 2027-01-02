@@ -24,7 +24,7 @@ on:
         type: string
         required: true
       results-json:
-        description: The `needs` context of the caller as JSON, with `verify-trigger`, `resolve-ad-hoc`, `run-ad-hoc-agent`, `push-ad-hoc-draft` and `publish-ad-hoc-result`.
+        description: The `needs` context of the caller as JSON, with `verify-trigger`, `resolve-ad-hoc`, `request-issue-claim`, `run-ad-hoc-agent`, `push-ad-hoc-draft` and `publish-ad-hoc-result`.
         type: string
         required: true
       stored-report:

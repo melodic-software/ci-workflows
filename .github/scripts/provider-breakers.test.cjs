@@ -107,6 +107,7 @@ const GATES = {
   "ad-hoc-agent.yml": {
     steps: [],
     jobs: {
+      "request-issue-claim": SHOULD_RUN,
       "run-ad-hoc-agent": SHOULD_RUN,
       "push-ad-hoc-draft": ".outputs.can-publish == 'true'",
       "publish-ad-hoc-result": SHOULD_RUN,
@@ -117,9 +118,10 @@ const GATES = {
     jobs: { "explore-issue": ".outputs.run-explore == 'true'", "publish-investigation": ENABLED },
   },
   "implement-work-item.yml": {
-    steps: [...Array(3).fill(STAGE_ON), ...Array(5).fill(ISSUE_SELECTED)],
+    steps: [...Array(3).fill(STAGE_ON), ...Array(4).fill(ISSUE_SELECTED)],
     jobs: {
       "report-stopped-orders": ".outputs.stopped-orders != ''",
+      "request-issue-claim": SELECTED,
       "implement-issue": SELECTED,
       "push-work": SELECTED,
       "publish-work": SELECTED,

@@ -15,6 +15,7 @@ const unblock = () => import("../../scripts/automation-unblock-ops.mjs");
 const unblockResolvePr = () => import("../../scripts/automation-unblock-resolve-pr.mjs");
 const work = () => import("../../scripts/automation-work-ops.mjs");
 const wipBranch = () => import("../../scripts/automation-wip-branch.mjs");
+const requestIssueClaim = () => import("../../scripts/automation-request-issue-claim.mjs");
 const workStart = () => import("../../scripts/automation-work-start.mjs");
 const workQueue = () => import("../../scripts/automation-work-queue.mjs");
 const workTriage = () => import("../../scripts/automation-work-triage-ops.mjs");
@@ -81,6 +82,8 @@ export const OPERATIONS = Object.freeze({
     (await workTriage()).postWorkTriageComment(runtime),
   "work-triage:stage-context": async (runtime) =>
     (await workTriage()).stageWorkTriageContext(runtime),
+  "work:request-issue-claim": async (runtime) =>
+    (await requestIssueClaim()).requestIssueClaim(runtime),
   "work:fetch-org-pr-template": async (runtime) => (await work()).fetchOrgPrTemplate(runtime),
   "work:fetch-queue": async (runtime) => (await workQueue()).fetchCandidateQueue(runtime),
   "work:precheck-fetch": async (runtime) => (await precheck()).fetchPrecheckContext(runtime),
