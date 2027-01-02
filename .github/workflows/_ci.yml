@@ -115,6 +115,8 @@ jobs:
               .github/actions/check-static-analysis/tools/**
               .github/scripts/merge-action-options.mts
               .github/scripts/workflow-commands.cjs
+              packages/automation-core/src/capabilities/repository-checks/**
+              packages/automation-core/src/shared/**
             lua:
               .github/workflows/pr-require-checks.yml
               .github/workflows/_ci.yml
@@ -142,7 +144,7 @@ jobs:
               .github/scripts/workflow-permissions.cjs
               .github/scripts/workflow-yaml.cjs
               .github/actions/download-standards/**
-              packages/automation-core/src/shared/code-hosting/**
+              packages/automation-core/src/shared/**
               vendor/yaml.min.cjs
             caller-settings:
               .github/workflows/pr-require-checks.yml
