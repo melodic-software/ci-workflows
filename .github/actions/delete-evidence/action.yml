@@ -1,0 +1,29 @@
+name: Delete Evidence
+description: >-
+  Delete the evidence of pull requests that were merged or closed at least
+  `evidence.retentionDaysAfterClose` days ago. Open pull requests are not touched.
+
+inputs:
+  settings:
+    description: The resolved `evidence` settings as JSON, from the `evidence` output of `resolve-config`.
+    required: true
+  dry-run:
+    description: Unless `false`, report what would be deleted and delete nothing.
+    required: false
+    default: "true"
+  token:
+    description: GitHub token with actions:write and pull-requests:read.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Delete the evidence of closed pull requests
+      shell: bash
+      env:
+        SETTINGS: ${{ inputs.settings }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+        REPOSITORY: ${{ github.repository }}
+      run: node "$GITHUB_ACTION_PATH/delete.mjs"
