@@ -1,8 +1,8 @@
 name: Collect Unblock Context
 description: >-
   Fetch pull request metadata, failing check annotations and GitHub Actions job
-  logs, trusted review findings, unresolved review threads, and trusted round
-  markers for pull-request unblocking, writing the normalized evaluation
+  logs, trusted review findings, unresolved review threads, the submitted review
+  that asks for the round, and trusted round markers for pull-request unblocking, writing the normalized evaluation
   payload JSON to disk.
 
 inputs:
@@ -16,8 +16,8 @@ inputs:
     description: >-
       Optional JSON object carrying `unblock-enabled`, `reviewers-trusted-bots`,
       `max-rounds`, `pipeline-outcome`, `trigger-event`, `failed-run-id`,
-      `failed-head-sha`, `merge-group-base-sha`, `stale-base-sync`,
-      `conflict-action`, and `active-author-cooldown-minutes`.
+      `failed-head-sha`, `merge-group-base-sha`, `submitted-review-id`,
+      `stale-base-sync`, `conflict-action`, and `active-author-cooldown-minutes`.
     required: false
     default: "{}"
   standards-dir:

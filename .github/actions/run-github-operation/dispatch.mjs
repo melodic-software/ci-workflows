@@ -60,6 +60,7 @@ export const OPERATIONS = Object.freeze({
   "telemetry:collect-runs": async (runtime) => (await telemetry()).collectTelemetryRuns(runtime),
   "tidy:prepare-context": async (runtime) => (await tidy()).prepareTidyContext(runtime),
   "tidy:publish-result": async (runtime) => (await tidy()).publishTidyResult(runtime),
+  "unblock:answer-review": async (runtime) => (await unblock()).answerSubmittedReview(runtime),
   "unblock:deterministic-fix": async (runtime) =>
     (await unblock()).applyDeterministicDependabotFix(runtime),
   "unblock:finalize-resolution": async (runtime) =>

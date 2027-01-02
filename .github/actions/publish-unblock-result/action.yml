@@ -1,11 +1,12 @@
 name: Publish Unblock Result
 description: >-
-  Reply to resolved review threads, update the sticky unblock status comment,
-  and emit step summary and trace telemetry.
+  Reply to resolved review threads, answer the comments of a submitted review,
+  update the sticky unblock status comment, and emit step summary and trace
+  telemetry.
 
 inputs:
   github-token:
-    description: GitHub token used for review thread replies and sticky unblock comments.
+    description: GitHub token used for review thread replies and answers, and for sticky unblock comments.
     required: false
     default: ${{ github.token }}
   pr-number:
@@ -61,6 +62,13 @@ runs:
         name: ${{ steps.opts.outputs.artifact-name }}
         path: ${{ runner.temp }}/unblock-out
 
+    - name: Download unblock context artifact
+      if: ${{ steps.opts.outputs.target-mode == 'resolve-review' && steps.opts.outputs.context-artifact != '' }}
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ steps.opts.outputs.context-artifact }}
+        path: ${{ runner.temp }}/unblock-context
+
     - name: Reply to resolved review threads
       if: ${{ !cancelled() && steps.opts.outputs.resolved-thread-count != '' && steps.opts.outputs.resolved-thread-count != '0' }}
       uses: $/.github/actions/run-github-operation
@@ -110,6 +118,22 @@ runs:
       with:
         github-token: ${{ inputs.github-token }}
         operation: unblock:stage-publish
+
+    - name: Answer the comments of the submitted review
+      if: ${{ !cancelled() && steps.opts.outputs.target-mode == 'resolve-review' && steps.opts.outputs.context-artifact != '' }}
+      uses: $/.github/actions/run-github-operation
+      env:
+        UNBLOCK_CONTEXT_FILE: ${{ runner.temp }}/unblock-context/context.json
+        ARTIFACT_NAME: ${{ steps.opts.outputs.artifact-name }}
+        OUTPUT_DIR: ${{ runner.temp }}/unblock-out
+        UNBLOCK_STATUS: ${{ steps.stage-publish.outputs.unblock-status }}
+        PATCH_NAME: ${{ steps.opts.outputs.patch-name }}
+        PUSHED: ${{ steps.opts.outputs.pushed }}
+        NEW_HEAD_SHA: ${{ steps.opts.outputs.new-head-sha }}
+        OLD_HEAD_SHA: ${{ steps.opts.outputs.old-head-sha }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        operation: unblock:answer-review
 
     - name: Render sticky unblock comment
       id: render-comment

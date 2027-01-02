@@ -10,6 +10,7 @@ const {
   readTrustedList,
 } = require("./codex-request.mjs");
 const { readReviewThreads } = require("./review-threads.cjs");
+const { readSubmittedReview } = require("./submitted-review.cjs");
 const { readRejectionComment } = require("../resolve-review-status/approval.mjs");
 
 const MARKER_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
@@ -324,6 +325,7 @@ function resolveCollectEnv(env) {
     ["failed-run-id", "FAILED_RUN_ID"],
     ["failed-head-sha", "FAILED_HEAD_SHA"],
     ["merge-group-base-sha", "MERGE_GROUP_BASE_SHA"],
+    ["submitted-review-id", "SUBMITTED_REVIEW_ID"],
     ["stale-base-sync", "STALE_BASE_SYNC"],
     ["conflict-action", "CONFLICT_ACTION"],
     ["active-author-cooldown-minutes", "ACTIVE_AUTHOR_COOLDOWN_MINUTES"],
@@ -531,9 +533,13 @@ async function collectFeedback({
     workflowRun: context.payload?.workflow_run,
     trustedPeople: people,
   });
-  const rejection =
+  const order =
     rejectionComment === undefined
-      ? {}
+      ? readSubmittedReview({
+          reviewId: effectiveEnv.SUBMITTED_REVIEW_ID,
+          reviews: allReviews,
+          threads: reviewThreads,
+        })
       : { rejectionComment, rejectedRunId: String(context.payload.workflow_run.id) };
   return {
     configuredBots,
@@ -541,7 +547,7 @@ async function collectFeedback({
     reviewFindings,
     unresolvedThreads,
     reviewThreadsTruncated,
-    rejection,
+    order,
   };
 }
 
@@ -628,7 +634,7 @@ async function collectUnblockContext({ github, context, core, env }) {
     reviewFindings,
     unresolvedThreads,
     reviewThreadsTruncated,
-    rejection,
+    order,
   } = await collectFeedback({
     github,
     context,
@@ -679,7 +685,7 @@ async function collectUnblockContext({ github, context, core, env }) {
       isBreakGlassPr,
       triggerEvent: effectiveEnv.TRIGGER_EVENT || "",
       ...trigger,
-      ...rejection,
+      ...order,
       headCommitTimestamp: headCommitMeta.headCommitTimestamp,
       headCommitAuthorLogin: headCommitMeta.headCommitAuthorLogin,
       headCommitAuthorIsBot: headCommitMeta.headCommitAuthorIsBot,

@@ -11,6 +11,8 @@ import {
 import { truncateUtf8ToBytes, utf8ByteLength } from "#shared/runtime/index.ts";
 
 import type { NormalizedFailingCheck } from "./check-normalizer.ts";
+import type { MaintainerOrder } from "./maintainer-order.ts";
+import { describeSubmittedReview } from "./submitted-review.ts";
 import type { UnblockTargetMode } from "./unblock-eligibility.ts";
 
 const DEFAULT_PROMPT_MAX_BYTES = 24_576;
@@ -22,7 +24,7 @@ export interface UnblockPromptInput {
   readonly failingChecks: readonly NormalizedFailingCheck[];
   readonly unresolvedThreadNotes?: readonly string[];
   readonly extraContext?: string;
-  readonly rejectionComment?: string;
+  readonly order?: MaintainerOrder;
   readonly maxBytes?: number;
 }
 
@@ -38,20 +40,42 @@ export interface UnblockMarkerLookup {
   readonly source: StickyMarkerMatch["source"];
   readonly attempt?: number;
   readonly sha?: string;
+  readonly attemptedKeys?: readonly string[];
+}
+
+function collectMarkerKeys(match: StickyMarkerMatch, sha: string, seenKeys: Set<string>): void {
+  seenKeys.add(sha.toLowerCase());
+  for (const key of (match.meta.keys ?? "").split(",")) {
+    const normalized = key.trim().toLowerCase();
+    if (normalized !== "") {
+      seenKeys.add(normalized);
+    }
+  }
 }
 
 export function parseLatestUnblockMarker(commentBodies: readonly string[]): UnblockMarkerLookup {
-  for (let index = commentBodies.length - 1; index >= 0; index -= 1) {
-    const body = commentBodies[index] ?? "";
-    for (const match of listStickyMarkers(body, "unblock-pull-request")) {
-      const attempt = Number(match.meta.attempt ?? "");
-      const sha = match.meta.sha;
-      if (sha && Number.isInteger(attempt) && attempt > 0) {
-        return { found: true, source: match.source, attempt, sha };
-      }
-    }
+  let latest: { source: StickyMarkerMatch["source"]; attempt: number; sha: string } | undefined;
+  const seenKeys = new Set<string>();
+  const markers = commentBodies
+    .slice()
+    .reverse()
+    .flatMap((body) => listStickyMarkers(body, "unblock-pull-request"));
+  for (const match of markers) {
+    const attempt = Number(match.meta.attempt ?? "");
+    const sha = match.meta.sha;
+    if (!sha || !Number.isInteger(attempt) || attempt <= 0) continue;
+    latest ??= { source: match.source, attempt, sha };
+    collectMarkerKeys(match, sha, seenKeys);
   }
-  return { found: false, source: "none" };
+  return latest === undefined
+    ? { found: false, source: "none" }
+    : { found: true, ...latest, attemptedKeys: [...seenKeys] };
+}
+
+function describeOrder(order: MaintainerOrder): string {
+  return order.mode === "resolve-rejection"
+    ? `## Decision of a maintainer\nA maintainer rejected the merge with the comment below. It is the finding to solve; the other findings and threads of the review are advisory.\n\n${order.comment}`
+    : `## Review of a maintainer\nA maintainer submitted the review below. Its comments are the findings to solve; the other findings and threads are advisory.\n\n${describeSubmittedReview(order.review)}`;
 }
 
 export function buildUnblockPrompt(input: UnblockPromptInput): UnblockPromptArtifact {
@@ -61,10 +85,8 @@ export function buildUnblockPrompt(input: UnblockPromptInput): UnblockPromptArti
     `Unblock pull request #${input.snapshot.number} at HEAD ${sanitizeInlineText(input.snapshot.headSha)} (base: ${sanitizeInlineText(input.snapshot.baseRef)}, mode: ${input.targetMode}).`,
   ];
 
-  if (input.rejectionComment !== undefined) {
-    sections.push(
-      `## Decision of a maintainer\nA maintainer rejected the merge with the comment below. It is the finding to solve; the other findings and threads of the review are advisory.\n\n${input.rejectionComment}`,
-    );
+  if (input.order !== undefined) {
+    sections.push(describeOrder(input.order));
   }
 
   if (input.extraContext !== undefined && input.extraContext.trim().length > 0) {

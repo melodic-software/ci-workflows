@@ -10,7 +10,7 @@ const REVIEW_THREADS_QUERY = `query($owner: String!, $repo: String!, $number: In
         pageInfo { hasNextPage endCursor }
         nodes {
           id isResolved path line
-          comments(first: 1) { nodes { author { __typename login ... on User { databaseId } } authorAssociation body pullRequestReview { submittedAt } } }
+          comments(first: 1) { nodes { author { __typename login ... on User { databaseId } } authorAssociation body pullRequestReview { fullDatabaseId submittedAt } } }
         }
       }
     }

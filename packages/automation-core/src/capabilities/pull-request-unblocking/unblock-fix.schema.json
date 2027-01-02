@@ -39,6 +39,20 @@
         }
       }
     },
+    "review_answers": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "settled", "reply"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "settled": { "type": "boolean" },
+          "reply": { "type": "string", "minLength": 1, "maxLength": 400 }
+        }
+      }
+    },
     "harness_problems": { "$ref": "../../shared/telemetry/harness-problems.schema.json" }
   }
 }

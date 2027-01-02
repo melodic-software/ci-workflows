@@ -13,6 +13,7 @@ const ROOT = path.resolve(import.meta.dirname, "../../..");
 const HEAD = "a".repeat(40);
 const OTHER = "b".repeat(40);
 const RUN_ID = 77;
+const REVIEW_ID = "3000000001";
 const load = createRequire(import.meta.url);
 const { makeTemporaryDirectory } = load(
   path.join(ROOT, ".github/scripts/temporary-directories.cjs"),
@@ -55,6 +56,7 @@ interface Setup {
   readonly pushedAt?: string;
   readonly staleBaseSync?: string;
   readonly failedRun?: FailedRun;
+  readonly reviewedSha?: string;
 }
 
 interface FailedRun {
@@ -78,6 +80,7 @@ async function unblock({
   pushedAt = "",
   staleBaseSync = "",
   failedRun,
+  reviewedSha,
 }: Setup) {
   const tmp: string = makeTemporaryDirectory("unblock-hold-");
   const payloadFile = path.join(tmp, "eval.json");
@@ -152,6 +155,12 @@ async function unblock({
         FAILED_HEAD_SHA: failedRun.headSha ?? HEAD,
         TRIGGER_EVENT: "workflow_run",
       }),
+      ...(reviewedSha && {
+        SUBMITTED_REVIEW_ID: REVIEW_ID,
+        STALE_BASE_SYNC: staleBaseSync,
+        FAILED_HEAD_SHA: reviewedSha,
+        TRIGGER_EVENT: "pull_request_review",
+      }),
     },
   });
   const { outputs, summaryMarkdown } = await executeCommandAsync({
@@ -190,6 +199,7 @@ async function unblock({
     mergesBase: outputs["stale-base-should-merge"],
     reason: outputs["unblock-reason"] ?? "",
     round: outputs["unblock-round"],
+    mode: outputs["unblock-target-mode"],
     prompt: outputs["unblock-prompt"] ?? "",
     marker: outputs["unblock-marker"] ?? "",
     summary: summaryMarkdown,
@@ -197,6 +207,7 @@ async function unblock({
     posts: staged["should-post"],
     escalationLabel: staged["escalation-label"],
     status: staged["unblock-status"],
+    submittedReview: agentContext.submittedReview,
     work: [agentContext.comments, agentContext.reviewFindings, agentContext.unresolvedThreads],
     checks: agentContext.failingChecks.map((check: { name: string }) => check.name),
   };
@@ -589,6 +600,145 @@ for (const [name, setup, status] of [
     const result = await unblockRejected([rejected], setup);
     assert.equal(result.starts, false);
     assert.equal(result.status, status);
+  });
+}
+
+const openedBy = (reviewId: string, id: string, body: string, more: object = {}) => ({
+  id,
+  isResolved: false,
+  path: "a.ts",
+  line: 4,
+  comments: {
+    nodes: [
+      {
+        author: { __typename: "User", login: "writer", databaseId: 99 },
+        authorAssociation: "COLLABORATOR",
+        body,
+        pullRequestReview: { fullDatabaseId: reviewId },
+      },
+    ],
+  },
+  ...more,
+});
+const ORDERED_THREAD = openedBy(REVIEW_ID, "T-ordered", "split this function");
+
+async function unblockReviewed(setup: Partial<Setup> = {}) {
+  return unblock({
+    failing: [],
+    threads: [ORDERED_THREAD],
+    reviews: [{ id: Number(REVIEW_ID), state: "COMMENTED", body: "", user: { id: 99 } }],
+    reviewedSha: HEAD,
+    ...setup,
+    comments: [...(setup.comments ?? []), await verdictComment("hold")],
+  });
+}
+const assertReviewStarts = async () =>
+  assert.equal((await unblockReviewed()).starts, true, "control");
+
+test("a submitted review starts a round on a pull request that waits for approval, and the agent gets its comments", async () => {
+  const result = await unblockReviewed({
+    threads: [
+      THREAD,
+      ORDERED_THREAD,
+      openedBy("3000000002", "T-earlier", "from an earlier review"),
+      openedBy(REVIEW_ID, "T-closed", "closed since", { isResolved: true }),
+    ],
+    reviews: [{ id: Number(REVIEW_ID), state: "CHANGES_REQUESTED", body: "Two things." }],
+  });
+  assert.equal(result.starts, true);
+  assert.equal(result.mode, "resolve-review");
+  assert.deepEqual(result.submittedReview, {
+    id: REVIEW_ID,
+    body: "Two things.",
+    threads: [{ id: "T-ordered", path: "a.ts", line: 4, body: "split this function" }],
+  });
+  const [, order = ""] = result.prompt.split("## Review of a maintainer\n");
+  const [review] = order.split("\n\n## ");
+  assert.match(
+    review ?? "",
+    /Two things\.\n\n### Thread T-ordered \(a\.ts:4\)\nsplit this function$/u,
+  );
+  assert.doesNotMatch(review ?? "", /rename it|from an earlier review|closed since/u);
+});
+
+test("a submitted review starts a round soon after a push, because a person asks", async () => {
+  const result = await unblockReviewed({ pushedAt: new Date().toISOString() });
+  assert.equal(result.starts, true);
+});
+
+test("a submitted review gets one round, and the next review on the commit gets its own until the limit", async () => {
+  const first = await unblockReviewed();
+  assert.equal(first.round, "1");
+  assert.ok(first.marker.includes(`sha=${HEAD}:review:${REVIEW_ID} attempt=1`), first.marker);
+  const again = await unblockReviewed({ comments: [{ user: BOT, body: first.marker }] });
+  assert.equal(again.starts, false);
+  assert.equal(again.status, "already-attempted-head");
+
+  const earlier = first.marker.replace(REVIEW_ID, "3000000002");
+  const second = await unblockReviewed({ comments: [{ user: BOT, body: earlier }] });
+  assert.equal(second.starts, true);
+  assert.equal(second.round, "2");
+  const used = second.marker.replaceAll(REVIEW_ID, "3000000003");
+  const third = await unblockReviewed({ comments: [{ user: BOT, body: used }] });
+  assert.equal(third.starts, false);
+  assert.equal(third.status, "escalate-max-rounds");
+});
+
+test("an earlier review stays recorded after a second review completes a round on the same commit", async () => {
+  const first = await unblockReviewed();
+  assert.equal(first.starts, true);
+  assert.equal(first.round, "1");
+
+  const secondReviewId = "3000000002";
+  const earlier = first.marker.replace(REVIEW_ID, secondReviewId);
+  const second = await unblockReviewed({ comments: [{ user: BOT, body: earlier }] });
+  assert.equal(second.starts, true);
+  assert.equal(second.round, "2");
+  assert.ok(
+    second.marker.includes(`keys=${HEAD}:review:${secondReviewId},${HEAD}:review:${REVIEW_ID}`),
+    second.marker,
+  );
+
+  const afterOtherReview = second.marker.replace(
+    `sha=${HEAD}:review:${REVIEW_ID}`,
+    `sha=${HEAD}:review:${secondReviewId}`,
+  );
+  const replayFirst = await unblockReviewed({ comments: [{ user: BOT, body: afterOtherReview }] });
+  assert.equal(replayFirst.starts, false);
+  assert.equal(replayFirst.status, "already-attempted-head");
+});
+
+test("a submitted review is handled before a merge of the base, which would lose it", async () => {
+  const result = await unblockReviewed({ staleBaseSync: "merge" });
+  assert.equal(result.starts, true);
+  assert.equal(result.mergesBase, "false");
+});
+
+test("a submitted review does not count for a newer commit", async () => {
+  await assertReviewStarts();
+  const result = await unblockReviewed({ reviewedSha: OTHER });
+  assert.equal(result.starts, false);
+  assert.match(result.reason, /review was submitted for a commit that is no longer the head/u);
+});
+
+for (const [name, setup, status, escalationLabel] of [
+  ["a fork", { fork: true }, "skipped-fork", ""],
+  ["a draft", { draft: true }, "skipped", ""],
+  ["the label needs-human", { labels: ["needs-human"] }, "skipped", ""],
+  ["the label do-not-merge", { labels: ["do-not-merge"] }, "skipped", ""],
+  [
+    "a used-up round limit",
+    { comments: [roundComment(OTHER, 3)] },
+    "escalate-max-rounds",
+    "needs-session",
+  ],
+] as const) {
+  test(`a submitted review keeps the limit for ${name}`, async () => {
+    await assertReviewStarts();
+    const result = await unblockReviewed(setup);
+    assert.equal(result.starts, false);
+    assert.equal(result.status, status);
+    assert.equal(result.escalationLabel, escalationLabel);
   });
 }
 

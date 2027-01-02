@@ -706,7 +706,6 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
   assert.equal(unblocksAfter("failure", "42"), false, "a failed resolver names no pull request");
   assert.equal(unblocksAfter("cancelled", "42"), false, "a cancelled resolver names none");
 
-  const coalesced = `\${{ inputs.pr-number || needs.resolve-pr.outputs.pr-number }}`;
   assert.equal(
     evaluateTemplate(job.concurrency.group, {
       ...context({ eventName: "workflow_run", prNumber: "42" }),
@@ -735,7 +734,6 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
     }),
     "pull-request-unblocking-pr-42-refused-99",
   );
-  assert.equal(gateStep.env.PR_NUMBER, coalesced);
   assert.equal(job.outputs["pr-number"], `\${{ steps.gate.outputs.pr-number }}`);
   assert.equal(job.outputs["entity-id"], `\${{ steps.gate.outputs.pr-number }}`);
   const gateIdx = job.steps.indexOf(gateStep);
@@ -776,7 +774,7 @@ test("unblock-pull-request.yml skips resolve-pr for an explicit pull request wit
   }
 });
 
-test("unblock-pull-request.yml hands the failed test merge and its base commit from the resolver to the collector", () => {
+test("unblock-pull-request.yml hands the failed test merge, its base commit, and the submitted review from the resolver to the collector", () => {
   const read = (file) =>
     parseWorkflow(fs.readFileSync(path.join(__dirname, "../workflows", file), "utf8"));
   const collected = (resolved, options) => {
@@ -809,16 +807,27 @@ test("unblock-pull-request.yml hands the failed test merge and its base commit f
       needs: { "resolve-pr": { outputs } },
       steps: { config: { outputs: {} }, opts: { outputs: options } },
     });
-    const { "failed-head-sha": failed, "merge-group-base-sha": base } = JSON.parse(payload);
-    return { failed, base };
+    const {
+      "failed-head-sha": failed,
+      "merge-group-base-sha": base,
+      "submitted-review-id": review,
+    } = JSON.parse(payload);
+    return { failed, base, review };
   };
   const resolved = { "pr-number": "255", "head-sha": "queue", "merge-group-base-sha": "base" };
   assert.deepEqual(collected(resolved, { "failed-head-sha": "queue" }), {
     failed: "queue",
     base: "base",
+    review: "",
+  });
+  const reviewed = { ...resolved, "merge-group-base-sha": "", "submitted-review-id": "31" };
+  assert.deepEqual(collected(reviewed, { "failed-head-sha": "run", "merge-group-base-sha": "" }), {
+    failed: "queue",
+    base: "",
+    review: "31",
   });
   assert.deepEqual(
     collected({}, { "failed-head-sha": "given", "merge-group-base-sha": "given-base" }),
-    { failed: "given", base: "given-base" },
+    { failed: "given", base: "given-base", review: "" },
   );
 });
