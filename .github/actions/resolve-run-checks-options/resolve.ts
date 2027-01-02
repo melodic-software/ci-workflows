@@ -3,7 +3,6 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import workflowContracts from "../../scripts/workflow-contracts-component.cjs";
 import {
   annotate,
   formatGithubOutput,
@@ -44,7 +43,7 @@ import {
 import { settingsKeptFromBase, strictestSettings } from "./strictest-settings.ts";
 import { settingsForEvent } from "./whole-repository-events.ts";
 
-const { WORKFLOW_CONTRACTS, WORKFLOW_CONTRACTS_FILES } = workflowContracts;
+const WORKFLOW_CONTRACTS_FILE = ".github/workflow-contracts.json";
 
 export {
   type CheckMode,
@@ -87,15 +86,12 @@ export function resolveRunChecks(params: ResolveRunChecksParams): ResolvedRunChe
   const executionMode = coerceExecutionMode(params.executionMode);
   const followsWorkflowContracts =
     (params.isPrivate ?? false) ||
-    WORKFLOW_CONTRACTS_FILES.some(
-      (file) =>
-        fs.existsSync(path.join(rootDir, file)) ||
-        (baseRef !== "" && isOnBaseBranch(rootDir, baseRef, file)),
-    );
+    fs.existsSync(path.join(rootDir, WORKFLOW_CONTRACTS_FILE)) ||
+    (baseRef !== "" && isOnBaseBranch(rootDir, baseRef, WORKFLOW_CONTRACTS_FILE));
 
   return {
     outputs: {
-      "enforced-policies": followsWorkflowContracts ? WORKFLOW_CONTRACTS : "",
+      "enforced-policies": followsWorkflowContracts ? "workflow-contracts" : "",
       "config-path": configPath,
       ...settings,
       ...deriveJobOutputs(settings, executionMode),

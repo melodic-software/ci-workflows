@@ -271,8 +271,9 @@ export interface GardeningConfig {
 }
 
 export interface EvidenceConfig {
-  /** Days that the recordings of a pull request are kept. */
+  /** Days that the evidence of a pull request is kept. */
   readonly retentionDays: number;
+  readonly retentionDaysAfterClose: number;
 }
 
 export interface PreviewsConfig {

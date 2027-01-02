@@ -1,6 +1,6 @@
 # Let cloud agents start subagents
 
-The owner decided that cloud agents with Claude Code may start subagents and dynamic workflows, where a repository allows it. The setting is `execution.harnessSettings["claude-code"]` in `automation.json`. It is off by default, and an empty object turns it on with the defaults.
+The owner decided that cloud agents with Claude Code may start subagents and dynamic workflows. The setting is `execution.harnessSettings["claude-code"]` in `automation.json`. It is on by default; a repository turns it off with an empty `execution.harnessSettings`. Reviews never get it, because the pull request under review supplies `.claude/agents`, and its author could plant a subagent for the reviewer.
 
 - **Claude Code's own settings.** The object holds a small part of [Claude Code's settings format](https://code.claude.com/docs/en/settings-reference), with its key names: `env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`, `env.CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS` and `workflowSizeGuideline`. The configuration refuses every other key, such as `permissions`, `sandbox`, `hooks` and other variables. Its presence loads the tools `Agent` and `Workflow`.
 - **Limits.** Claude Code limits how many agents work at the same time. The pipeline records how many a run started and stops no run for their number; the limits of turns and time still hold. The defaults are in `default-settings.json` next to the driver: 12 agents of a workflow at the same time, because Claude Code would allow only about 2 on four processors, and the guideline `medium`. Claude Code sets the limit of subagents.
@@ -22,4 +22,4 @@ The setting sits under the harness it belongs to. The configuration refuses it f
 - The size guideline is advice to the model, not a limit.
 - Subagents share the usage limit of the login. When it is reached, the affected subagents fail, and Claude Code goes on without them: https://code.claude.com/docs/en/workflows
 - That auto mode judges each action of a subagent rests on the documentation, because its check runs on a server: https://code.claude.com/docs/en/permission-modes
-- Four workflows loaded `Agent` before this decision. Without the setting they keep it, with the limit of Claude Code.
+- Four workflows loaded `Agent` before this decision. Where a repository turns the setting off, they keep it, with the limit of Claude Code.

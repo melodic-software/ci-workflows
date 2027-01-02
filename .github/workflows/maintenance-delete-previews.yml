@@ -97,6 +97,7 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Publish the ended document
+        if: ${{ steps.delete.outputs.outcome == 'deleted' }}
         uses: $/.github/actions/publish-github-artifact
         env:
           ARTIFACT_REQUIRED: "true"

@@ -66,7 +66,7 @@ test("Go quality exposes only the consumer-owned path contract", () => {
   assert.deepEqual(
     Object.keys(parsedWorkflow.on.workflow_call.inputs),
     ["config", "working-directory", "go-version-file"],
-    "pr-run-checks-go.yml: on.workflow_call.inputs changed. Fix: restore the inputs, or make the change in the order that `Contract revision lockstep` in standards components/runner-policy/README.md gives, then update this list. Updating only this list is not a fix.",
+    "pr-run-checks-go.yml: on.workflow_call.inputs changed. Fix: restore the inputs, or make the change in the order that `Contract revision lockstep` in standards components/workflow-contracts/README.md gives, then update this list. Updating only this list is not a fix.",
   );
 });
 

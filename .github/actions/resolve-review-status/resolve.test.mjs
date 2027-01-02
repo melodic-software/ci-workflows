@@ -555,6 +555,10 @@ describe("the status on the head commit", () => {
     ],
     ["a sync that deletes a file", sync({ filename: MANAGED, status: "removed" })],
     ["a sync of an unmanaged file", sync({ filename: "src/app.js", status: "modified" })],
+    [
+      "a sync that adds a workflow lockfile",
+      sync({ filename: ".github/workflows/actions.lock", status: "added" }),
+    ],
     ["a release that changes code", release({ filename: "src/app.js", status: "modified" })],
     ["a Dependabot update that needs a review", update("major", "7.0.0")],
     [

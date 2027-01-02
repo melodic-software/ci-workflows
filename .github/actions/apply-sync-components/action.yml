@@ -1,7 +1,7 @@
 name: Apply Sync Components
 description: >-
-  Write managed components into the target checkout, update recorded shared
-  file commits when supported and decide whether its ci-workflows lock advances.
+  Write managed components into the target checkout and update recorded shared
+  file commits when supported.
 
 inputs:
   manifest:
@@ -11,22 +11,10 @@ inputs:
     description: Full `owner/repo` name of the target.
     required: true
 
-outputs:
-  advance-own:
-    description: "`true` when the ci-workflows lock of the target should advance."
-    value: ${{ steps.apply.outputs.advance-own }}
-  managed-workflows:
-    description: Workflow paths that the sync manages in the target, one per line.
-    value: ${{ steps.apply.outputs.managed-workflows }}
-  retired-workflows:
-    description: Workflow paths that the sync removed from the target, one per line.
-    value: ${{ steps.apply.outputs.retired-workflows }}
-
 runs:
   using: composite
   steps:
     - name: Apply managed components
-      id: apply
       shell: bash
       env:
         MANIFEST: ${{ inputs.manifest }}

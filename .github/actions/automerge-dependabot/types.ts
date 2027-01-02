@@ -1,3 +1,5 @@
+import type { BotReviewThread } from "#automation-core/capabilities/pull-request-merging";
+
 import type { User as Account, ReviewRun, Sleep } from "../check-trusted-trigger/types.ts";
 import type { GATE_STATES, MERGE_OUTCOMES, MERGE_STRATEGIES } from "./constants.cjs";
 
@@ -53,6 +55,24 @@ interface BranchRule {
   };
 }
 
+interface CheckRun {
+  readonly id: number;
+  readonly name: string;
+  readonly conclusion: string | null;
+  readonly check_suite: { readonly id: number };
+}
+
+interface WorkflowRun {
+  readonly workflow_id: number;
+  readonly check_suite_id: number;
+  readonly event: string;
+}
+
+interface CommitStatus {
+  readonly state: string;
+  readonly total_count: number;
+}
+
 interface RunArtifact {
   readonly id: number;
   readonly name: string;
@@ -84,7 +104,9 @@ interface Endpoints {
       RepositoryRef & PageSize & { basehead: string },
       { files?: ChangedFile[]; merge_base_commit: { sha: string } }
     >;
+    readonly getCombinedStatusForRef: Endpoint<RepositoryRef & { ref: string }, CommitStatus>;
   };
+  readonly checks: { readonly listForRef: ListEndpoint<{ ref: string }, CheckRun> };
   readonly pulls: {
     readonly get: Endpoint<RepositoryRef & PullNumber, PullRequest>;
     readonly list: ListEndpoint<{ state: typeof GATE_STATES.OPEN }, PullRequest>;
@@ -100,6 +122,7 @@ interface Endpoints {
   };
   readonly actions: {
     readonly listWorkflowRuns: ListEndpoint<RunFilter, ReviewRun>;
+    readonly listWorkflowRunsForRepo: ListEndpoint<{ head_sha: string }, WorkflowRun>;
     readonly listWorkflowRunArtifacts: ListEndpoint<{ run_id: number; name: string }, RunArtifact>;
     readonly downloadArtifact: Endpoint<RepositoryRef & ArtifactDownload, ArrayBuffer>;
   };
@@ -181,6 +204,7 @@ interface PullState {
   readonly isDraft: boolean;
   readonly isInMergeQueue: boolean;
   readonly mergeStateStatus: MergeStateStatus;
+  readonly reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
   readonly headRefOid: string;
   readonly baseRefName: string;
   readonly changedFiles: number;
@@ -188,6 +212,7 @@ interface PullState {
   readonly baseChanges: Nodes<TypedEvent>;
   readonly labelEvents: Page<LabelNode>;
   readonly queueEvents: Nodes<QueueEvent>;
+  readonly reviewThreads: Nodes<BotReviewThread>;
 }
 
 interface SameBranchPull {
@@ -253,6 +278,7 @@ export interface RepositoryTarget {
   readonly isPublic: boolean;
   readonly log: Log;
   readonly appSlug: string;
+  readonly uncheckedPulls: Set<number>;
 }
 
 export interface ReviewOnlyEntry {
@@ -313,12 +339,18 @@ interface MergeRules {
 export type JudgeContext = Omit<RepositoryTarget, "log"> & MergeRules & { readonly sleep: Sleep };
 
 export type Verdict =
-  | { readonly merge: true; readonly workflows: boolean; readonly refused?: never }
+  | {
+      readonly merge: true;
+      readonly workflows: boolean;
+      readonly refused?: never;
+      readonly settledThreads?: never;
+    }
   | {
       readonly merge?: never;
       readonly reason: string;
       readonly refused?: boolean;
       readonly listed?: ListedPath;
+      readonly settledThreads?: number;
     };
 
 export interface PlannedPull {
@@ -330,6 +362,7 @@ export interface MergePlan {
   merges: PlannedPull[];
   comments: (ListedPath & { readonly number: number })[];
   disarms: PlannedPull[];
+  closes: PlannedPull[];
   workflows: boolean;
   unreadable: boolean;
   counts: Record<MergeOutcome, number>;

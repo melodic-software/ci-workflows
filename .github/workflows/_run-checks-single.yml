@@ -236,12 +236,6 @@ jobs:
             with:
               paths: ${{ steps.opts.outputs.zizmor-paths }}
               options-json: ${{ format('{{"fail-on-severity":{0},"config":{1},"degraded-fails":{2}}}', toJSON(steps.opts.outputs.zizmor-fail-on-severity), toJSON(steps.zizmor_config.outputs.config), toJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) }}
-          - name: Verify actions.lock
-            id: actions_lock
-            if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') && hashFiles('.github/workflows/actions.lock') != '' }}
-            continue-on-error: true
-            timeout-minutes: 5
-            uses: github/gh-actions-lock@5fa07d19c267d19e29f4341f10fdf7f516375038 # verify/v0.5.1
           - name: Check runner roles
             id: runner_roles
             if: ${{ !cancelled() && github.repository_owner == 'melodic-software' }}

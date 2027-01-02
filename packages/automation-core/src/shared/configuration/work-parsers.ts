@@ -21,6 +21,7 @@ const DISCOVERY_KEYS: ReadonlySet<string> = new Set([
 
 const EVIDENCE_KEYS: ReadonlySet<string> = new Set([
   "retentionDays",
+  "retentionDaysAfterClose",
 ] satisfies (keyof ResolvedAutomationConfig["evidence"])[]);
 
 const PREVIEWS_KEYS: ReadonlySet<string> = new Set([
@@ -95,6 +96,11 @@ export function parseEvidenceConfig(
     retentionDays:
       readOptionalInteger(raw, "retentionDays", "evidence", rejections, { min: 1, max: 90 }) ??
       defaults.retentionDays,
+    retentionDaysAfterClose:
+      readOptionalInteger(raw, "retentionDaysAfterClose", "evidence", rejections, {
+        min: 0,
+        max: 90,
+      }) ?? defaults.retentionDaysAfterClose,
   };
 }
 

@@ -185,8 +185,7 @@ outputs:
   enforced-policies:
     description: >-
       `workflow-contracts` when the repository is private or has
-      `.github/workflow-contracts.json` or its former name
-      `.github/runner-policy.json`, here or on the base branch; else empty.
+      `.github/workflow-contracts.json`, here or on the base branch; else empty.
       `check-workflow-policies` then runs without `zizmor` too and fails on
       that policy in every mode.
     value: ${{ steps.resolve.outputs.enforced-policies }}

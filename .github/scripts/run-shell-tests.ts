@@ -14,10 +14,6 @@ const SHELL_TEST_PATTERNS = [".github/actions/**/*.test.sh", ".github/scripts/**
 
 export const TOKEN_TESTS: ReadonlyMap<string, string> = new Map([
   [
-    ".github/actions/repin-actions-lock/advance-live.test.sh",
-    "resolves live action tags through the GitHub API",
-  ],
-  [
     ".github/scripts/verify-actionlint-attestation.test.sh",
     "verifies a build attestation through the GitHub API",
   ],

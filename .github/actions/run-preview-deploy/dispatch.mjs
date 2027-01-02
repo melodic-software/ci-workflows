@@ -409,7 +409,7 @@ async function runSelectDue(env, fetchImpl, now) {
     const isDue =
       target !== null &&
       isPreviewDue({ closedAt: target.closedAt, retentionDaysAfterClose: retentionDays, now });
-    if (isDue) due.push({ ...preview, targetKind: target.kind });
+    if (isDue) due.push({ ...preview, targetKind: target.kind, closedAt: target.closedAt });
     const kept = target === null ? "kept: target not found" : "kept";
     rows.push({ preview, result: isDue ? "due" : kept });
   }
@@ -421,13 +421,24 @@ async function runSelectDue(env, fetchImpl, now) {
   return { outputs };
 }
 
-async function findPreview({ adapter, connection, plan, env }) {
+async function hasTargetChanged({ record, plan, env, fetchImpl }) {
+  if (record?.closedAt === undefined) return false;
+  const { targetNumber } = plan;
+  const target = await readTarget({
+    targetNumber,
+    repository: readRepository(env),
+    env,
+    fetchImpl,
+  });
+  return target?.closedAt !== record.closedAt;
+}
+
+async function findPreview({ adapter, connection, plan, record, env }) {
   const isWanted = (preview) =>
     preview.alias === plan.previewAlias && preview.repository === readRepository(env);
   const hosted = (await adapter.list(connection)).find(isWanted);
   if (hosted !== undefined) return { preview: hosted, isHosted: true };
-  const recorded = JSON.parse(envStr(env, "PREVIEW_RECORD") || "null");
-  return { preview: recorded, isHosted: false };
+  return { preview: record, isHosted: false };
 }
 
 async function runDelete(env, fetchImpl, wait) {
@@ -435,8 +446,14 @@ async function runDelete(env, fetchImpl, wait) {
   if (plan.targetNumber === null || plan.lifecycle === "persistent") {
     throw new Error("delete needs a target number and removes only ephemeral previews");
   }
+  const record = JSON.parse(envStr(env, "PREVIEW_RECORD") || "null");
+  if (await hasTargetChanged({ record, plan, env, fetchImpl })) {
+    const outputs = { ...describePlan(plan), outcome: "kept" };
+    writeGithubOutputs(outputs, envStr(env, "GITHUB_OUTPUT"));
+    return { outputs };
+  }
   const { adapter, connection } = connect({ plan, descriptor, env, fetchImpl });
-  const { preview, isHosted } = await findPreview({ adapter, connection, plan, env });
+  const { preview, isHosted } = await findPreview({ adapter, connection, plan, record, env });
   if (preview === null) {
     const outputs = { ...describePlan(plan), outcome: "not-found" };
     writeGithubOutputs(outputs, envStr(env, "GITHUB_OUTPUT"));

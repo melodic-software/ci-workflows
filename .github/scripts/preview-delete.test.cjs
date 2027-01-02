@@ -226,6 +226,20 @@ test("a second try after the deletion still finishes the document", async () => 
   assert.equal(outputs.outcome, "not-found");
 });
 
+test("a preview stays when its issue was opened or closed again after the selection", async () => {
+  const world = createWorld({ issues: { 3: { closed_at: daysAgo(2) } } });
+  await world.deploy(3, "<title>A page</title>");
+  const [record] = await world.selectDue();
+  const env = { PREVIEW_TARGET_NUMBER: "3", PREVIEW_RECORD: JSON.stringify(record) };
+  for (const closedAt of [null, daysAgo(0)]) {
+    world.issues[3] = { closed_at: closedAt };
+    const { outputs } = await world.run("delete", { PREVIEW_ALIAS: record.alias, ...env });
+    assert.equal(outputs.outcome, "kept");
+    assert.equal(outputs["document-file"], undefined);
+  }
+  assert.equal(world.previews.size, 1);
+});
+
 test("delete refuses a preview of another issue, no issue, and a persistent deployment", async () => {
   const world = createWorld();
   await world.deploy(3, "<title>A page</title>", { PREVIEW_ALIAS: "shared" });
@@ -295,4 +309,7 @@ test("the workflow deletes on schedule and on close, and only reports when start
   const [remove, publish] = jobs["delete-preview"].steps;
   assert.equal(remove.with.operation, "delete");
   assert.equal(publish.uses, "$/.github/actions/publish-github-artifact");
+  const publishesAfter = (outcome) =>
+    evaluate(publish.if, { steps: { delete: { outputs: { outcome } } } });
+  assert.deepEqual(["deleted", "kept", "not-found"].map(publishesAfter), [true, false, false]);
 });
