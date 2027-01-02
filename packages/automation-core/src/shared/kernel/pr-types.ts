@@ -101,7 +101,6 @@ export interface SemanticClassifierVerdictRecord {
   readonly axis: SemanticRiskAxis;
   readonly confidence: number;
   readonly scopeDeltaChanged: boolean;
-  readonly breakGlassApproved: boolean;
   readonly rationale: string;
   readonly evidencePaths?: readonly string[] | undefined;
 }
@@ -115,7 +114,6 @@ export interface SemanticClassifierOutcome {
   readonly confidence: number;
   readonly scopeDeltaChanged: boolean;
   readonly policySelfEdit: boolean;
-  readonly breakGlassApplied: boolean;
   readonly reason: string;
 }
 

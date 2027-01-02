@@ -17,7 +17,6 @@ function classifierOutput(headSha, flagged) {
     axis: flagged ? "design-change" : "none",
     confidence: 1,
     scopeDeltaChanged: false,
-    breakGlassApproved: false,
     rationale: "synthetic",
     evidencePaths: [],
   };

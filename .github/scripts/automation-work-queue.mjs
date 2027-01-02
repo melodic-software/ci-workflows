@@ -656,6 +656,10 @@ export async function fetchCandidateQueue({
   const { repo } = context;
   const trustedList = requireTrustedList(env);
   const openPullRequests = await listLinkedOpenPullRequests(github, repo, trustedList);
+  const linked = openPullRequests.filter(({ workItemIds = [] }) => workItemIds.length > 0);
+  core?.info?.(
+    `Issues that GitHub links to open pull requests: ${linked.map(({ number, workItemIds }) => `#${number} closes ${workItemIds.map((id) => `#${id}`).join(", ")}`).join("; ") || "none"}`,
+  );
   const activeWork = await listActiveWork({ github, context, core });
   const retry = withBoundedRetry;
   const activeRuns = [...activeWork, ...(await listClaimingRuns({ github, context, retry }))];

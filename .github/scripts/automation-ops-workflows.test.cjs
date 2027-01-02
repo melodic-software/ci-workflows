@@ -164,10 +164,11 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
     }),
   };
 
+  const logged = [];
   await fetchCandidateQueue({
     github,
     context: { repo: { owner: "acme", repo: "demo" }, runId: 500 },
-    core: { info() {} },
+    core: { info: (line) => logged.push(line) },
     env: {
       EXPLICIT_ISSUE: "",
       IS_MANUAL_DISPATCH: "false",
@@ -176,6 +177,10 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
       PAYLOAD_FILE: payloadFile,
     },
   });
+  assert.ok(
+    logged.includes("Issues that GitHub links to open pull requests: #71 closes #102"),
+    logged.join("\n"),
+  );
   const allocRes = await executeCommandAsync({
     command: "allocate-wip-slots",
     workspaceDir: tmpDir,

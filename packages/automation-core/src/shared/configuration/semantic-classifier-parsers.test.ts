@@ -7,19 +7,6 @@ import {
   resolveSemanticClassifierMode,
 } from "./index.ts";
 
-test("policy cascade defaults to enabled and fails closed on self-edits", () => {
-  const defaults = loadConfigStrict({ schemaVersion: 1 }).policyCascade;
-  assert.equal(defaults?.enabled, true);
-  assert.equal(defaults?.failClosedOnSelfEdit, true);
-
-  const overridden = loadConfigStrict({
-    schemaVersion: 1,
-    policyCascade: { failClosedOnSelfEdit: false },
-  }).policyCascade;
-  assert.equal(overridden?.enabled, true);
-  assert.equal(overridden?.failClosedOnSelfEdit, false);
-});
-
 test("an enabled merge-risk classifier defaults to enforcing mode", () => {
   const config = loadConfigStrict({
     schemaVersion: 1,

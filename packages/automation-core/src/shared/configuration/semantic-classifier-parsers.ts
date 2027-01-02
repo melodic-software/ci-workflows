@@ -1,31 +1,13 @@
-import { readOptionalStringArray } from "./list-readers.ts";
 import { movedSettingMessage } from "./review-policy.ts";
-import type {
-  PolicyCascadeConfig,
-  Rejection,
-  SemanticClassifierConfig,
-  SemanticClassifierMode,
-} from "./types.ts";
+import type { Rejection, SemanticClassifierConfig, SemanticClassifierMode } from "./types.ts";
 import {
   acceptsObject,
   DEFAULT_THEN_APPLIES,
   readOptionalBoolean,
   readOptionalEnumValue,
-  readOptionalString,
   rejectKeysOutside,
-  rejectUnknownKeys,
   unknownKeyMessage,
 } from "./validators.ts";
-
-const POLICY_CASCADE_KNOWN_KEYS = new Set([
-  "enabled",
-  "orgDefaultsPath",
-  "repoPolicyPath",
-  "fallbackThreatModelPath",
-  "nestedFilename",
-  "failClosedOnSelfEdit",
-  "breakGlassLabels",
-]);
 
 const SEMANTIC_CLASSIFIER_KNOWN_KEYS = new Set(["enabled", "mode", "allowScopeDeltaCarryForward"]);
 
@@ -34,16 +16,6 @@ const SEMANTIC_CLASSIFIER_MODES: readonly SemanticClassifierMode[] = [
   "advisory",
   "enforcing",
 ];
-
-export const DEFAULT_POLICY_CASCADE_CONFIG: PolicyCascadeConfig = Object.freeze({
-  enabled: true,
-  orgDefaultsPath: "standards/review/policy-defaults.md",
-  repoPolicyPath: "docs/review/policy.md",
-  fallbackThreatModelPath: "docs/review/owner-threat-model.md",
-  nestedFilename: "REVIEW-POLICY.md",
-  failClosedOnSelfEdit: true,
-  breakGlassLabels: Object.freeze(["break-glass"]),
-});
 
 export const DEFAULT_SEMANTIC_CLASSIFIER_CONFIG: SemanticClassifierConfig = Object.freeze({
   enabled: true,
@@ -57,43 +29,6 @@ export function resolveSemanticClassifierMode(value: unknown): SemanticClassifie
     SEMANTIC_CLASSIFIER_MODES.find((mode) => mode === value) ??
     DEFAULT_SEMANTIC_CLASSIFIER_CONFIG.mode
   );
-}
-
-export function parsePolicyCascadeConfig(
-  raw: unknown,
-  rejections: Rejection[],
-): PolicyCascadeConfig {
-  if (raw === undefined) {
-    return DEFAULT_POLICY_CASCADE_CONFIG;
-  }
-  if (!acceptsObject(raw, "policyCascade", "policyCascade", rejections))
-    return DEFAULT_POLICY_CASCADE_CONFIG;
-  rejectUnknownKeys(raw, POLICY_CASCADE_KNOWN_KEYS, "policyCascade", rejections);
-  return Object.freeze({
-    enabled:
-      readOptionalBoolean(raw, "enabled", "policyCascade", rejections) ??
-      DEFAULT_POLICY_CASCADE_CONFIG.enabled,
-    orgDefaultsPath:
-      readOptionalString(raw, "orgDefaultsPath", "policyCascade", rejections) ??
-      DEFAULT_POLICY_CASCADE_CONFIG.orgDefaultsPath,
-    repoPolicyPath:
-      readOptionalString(raw, "repoPolicyPath", "policyCascade", rejections) ??
-      DEFAULT_POLICY_CASCADE_CONFIG.repoPolicyPath,
-    fallbackThreatModelPath:
-      readOptionalString(raw, "fallbackThreatModelPath", "policyCascade", rejections) ??
-      DEFAULT_POLICY_CASCADE_CONFIG.fallbackThreatModelPath,
-    nestedFilename:
-      readOptionalString(raw, "nestedFilename", "policyCascade", rejections) ??
-      DEFAULT_POLICY_CASCADE_CONFIG.nestedFilename,
-    failClosedOnSelfEdit:
-      readOptionalBoolean(raw, "failClosedOnSelfEdit", "policyCascade", rejections) ??
-      DEFAULT_POLICY_CASCADE_CONFIG.failClosedOnSelfEdit,
-    breakGlassLabels: Object.freeze(
-      readOptionalStringArray(raw, "breakGlassLabels", "policyCascade", rejections) ?? [
-        ...DEFAULT_POLICY_CASCADE_CONFIG.breakGlassLabels,
-      ],
-    ),
-  });
 }
 
 export function parseSemanticClassifierConfig(

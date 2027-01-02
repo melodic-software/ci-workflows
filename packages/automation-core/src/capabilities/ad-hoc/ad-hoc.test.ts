@@ -116,7 +116,7 @@ test("perf-hill-climb always enforces maxOpenPrs=1 even if caller requests a hig
   assert.equal(skipped.context?.target_branch, buildAdHocBranchName("perf-hill-climb", "999"));
 });
 
-test("a schedule stops at 3 open pull requests, a start on demand does not", () => {
+test("a schedule stops at 3 open pull requests, a workflow dispatch does not", () => {
   const prepare = (eventName: string, openPrCount: number, maxOpenPrs?: number) =>
     prepareAdHocContext({
       eventName,

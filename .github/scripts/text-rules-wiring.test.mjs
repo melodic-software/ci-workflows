@@ -78,7 +78,6 @@ const STEPS = {
     COMMAND("filter-architecture-disclosures"),
     ["workflows/scan-architecture.yml"],
   ],
-  "dead link issue": [RUNS("update-rollup.sh"), ["actions/file-dead-links/action.yml"]],
   "recurring issue": [RUNS("file-due.mjs"), ["actions/file-recurring-issues/action.yml"]],
   "security issue": [
     (step) => step.name === "Reconcile security issues",

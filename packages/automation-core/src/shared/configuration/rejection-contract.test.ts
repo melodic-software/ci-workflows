@@ -341,3 +341,14 @@ for (const [section, stage, code] of [
     );
   });
 }
+
+test("v1 accepts the section policyCascade, ignores it and names its removal date", () => {
+  const result = parseAutomationConfig({ schemaVersion: 1, policyCascade: { enabled: true } });
+  assert.equal(result.ok, true);
+  assert.equal("policyCascade" in result.config, false);
+  assert.deepEqual(
+    result.warnings.map(({ path, code }) => ({ path, code })),
+    [{ path: "policyCascade", code: "deprecated-policy-cascade" }],
+  );
+  assert.match(result.warnings[0]?.message ?? "", /removed on 2027-04-01/u);
+});

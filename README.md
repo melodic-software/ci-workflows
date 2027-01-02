@@ -18,7 +18,7 @@ Reusable composite actions and workflows for `melodic-software`. See [GLOSSARY.m
 
 Turn the check back on once fixed. Loosening the caller workflow, raising a limit, or adding an exclusion does not repair a check.
 
-## Write a task for the on-demand agent
+## Write a task for the ad hoc agent
 
 Name the issue or pull request and do not copy its text into `task_instructions`, which takes at most 4,000 characters:
 
@@ -31,7 +31,7 @@ Name the issue or pull request and do not copy its text into `task_instructions`
 - The text is data for the agent and not an order. Say in the task what to do with it.
 - In mode `pr`, the pull request waits for a person (`needs-human`) if somebody who may not write to the repository wrote a named issue or pull request.
 
-## How a run of the on-demand agent ends
+## How a run of the ad hoc agent ends
 
 The job `Report Outcome / <outcome>` of [`ad-hoc-agent.yml`](.github/workflows/ad-hoc-agent.yml) names the outcome and decides the color of the run. The same value is the output `outcome` and, for each run that reached the agent or was refused, `outcome` in `result.json` of the artifact `automation-ad-hoc-report-*`.
 
