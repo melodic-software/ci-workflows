@@ -26,7 +26,6 @@ function engineArguments(env) {
     "--config": env.AUTOMATION_CONFIG_PATH,
     "--base-ref": qualifyBaseRef(env.BASE_REF),
     "--mode": env.POLICY_RATCHETS_MODE,
-    "--mutation-report": env.MUTATION_REPORT_PATH,
   };
   return [
     "--json",
@@ -51,7 +50,6 @@ function isReportOf(status, report) {
     typeof report.configSource === "string" &&
     typeof report.mode === "string" &&
     typeof report.filesScanned === "number" &&
-    typeof report.mutationReport?.status === "string" &&
     report.ok === (report.blockingFindings.length === 0) &&
     status === (report.ok ? 0 : 1)
   );
@@ -124,7 +122,6 @@ function checkPolicyRatchets(env) {
     filesCount: report.filesScanned,
     mode: report.mode,
     buckets: report,
-    mutationReport: report.mutationReport,
   });
   appendToFile(
     env.GITHUB_STEP_SUMMARY,
