@@ -358,9 +358,6 @@ outputs:
   pipeline-outcome:
     description: Resolved `pipeline-outcome` option.
     value: ${{ steps.resolve.outputs.pipeline-outcome }}
-  plugin-dirs:
-    description: Resolved `plugin-dirs` option.
-    value: ${{ steps.resolve.outputs.plugin-dirs }}
   policy-digest:
     description: Resolved `policy-digest` option.
     value: ${{ steps.resolve.outputs.policy-digest }}

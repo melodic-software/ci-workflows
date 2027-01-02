@@ -203,7 +203,7 @@ export function resolveOutcomeAndPublish(
     return blocked(
       "failed",
       `Nothing was pushed: ${input.rejectedReason}`,
-      "Start the run again with instructions that avoid the finding.",
+      "Follow the reason above, then start the run again.",
     );
   }
   const keepsUnprovenChange = input.mode === "draft-pr" && input.hasNonEmptyPatch;
