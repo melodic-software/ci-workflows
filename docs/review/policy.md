@@ -1,6 +1,6 @@
 # Review policy
 
-Repository-specific review policy for `melodic-software/ci-workflows` (public reusable GitHub Actions workflows, composite actions, `packages/automation-core` engine, and `evals/pr-review/` outcome evals shared across `melodic-software`). Inherits the organization four-axis baseline and owner stop contract in [`standards/review/policy-defaults.md`](https://github.com/melodic-software/standards/blob/main/standards/review/policy-defaults.md).
+Repository-specific review policy for `melodic-software/ci-workflows` (public reusable GitHub Actions workflows, composite actions, `packages/automation-core` engine, and `evals/pr-review/` outcome evals shared across `melodic-software`). Inherits the organization baseline and owner stop contract in [`standards/review/policy-defaults.md`](https://github.com/melodic-software/standards/blob/main/standards/review/policy-defaults.md).
 
 ## Risk
 
@@ -18,7 +18,3 @@ Repository-specific review policy for `melodic-software/ci-workflows` (public re
 
 - Escalate breaking changes to `schemas/v1/` contracts, reusable workflow interfaces, default stage enablement, or semantic classifier enforcement flips (`advisory` to `enforcing`).
 - Routine bug fixes, pure-slice unit tests, eval fixture additions, and backward-compatible workflow refinements proceed autonomously.
-
-## Break-glass
-
-- Inherits [`policy-defaults.md`](https://github.com/melodic-software/standards/blob/main/standards/review/policy-defaults.md) for red-`main` reverts and urgent security or fleet-blocking workflow hotfixes labeled `break-glass` once `npm run verify` and trusted-trigger tests pass; never relaxes SHA-pinning, trusted-trigger verification, default-branch policy loading, or `docs/review/policy.md` self-edit review.
