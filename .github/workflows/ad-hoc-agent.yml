@@ -372,7 +372,7 @@ jobs:
           branch: ${{ needs.resolve-ad-hoc.outputs.target-branch }}
           commit-headline: "${{ steps.evaluate.outputs.pr-title || format('chore(ad-hoc): {0}', needs.resolve-ad-hoc.outputs.capability) }}"
           token: ${{ steps.mint.outputs.token }}
-          options-json: ${{ format('{{"base-sha":{0},"create-branch":true,"reset-to-base":true,"patch-file":{1}}}', toJSON(needs.resolve-ad-hoc.outputs.head-sha), toJSON(format('{0}/ad-hoc-patch/{1}', runner.temp, needs.run-ad-hoc-agent.outputs.patch-artifact))) }}
+          options-json: ${{ format('{{"base-sha":{0},"create-branch":true,"reset-to-base":true,"draft-only":{1},"patch-file":{2}}}', toJSON(needs.resolve-ad-hoc.outputs.head-sha), toJSON(needs.resolve-ad-hoc.outputs.mode == 'pr' && needs.resolve-ad-hoc.outputs.hold == 'true'), toJSON(format('{0}/ad-hoc-patch/{1}', runner.temp, needs.run-ad-hoc-agent.outputs.patch-artifact))) }}
 
       - name: Stop when the patch was rejected
         if: ${{ steps.push.outputs.rejected-reason != '' }}

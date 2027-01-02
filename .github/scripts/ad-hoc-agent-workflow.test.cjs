@@ -592,6 +592,24 @@ test("push and report jobs check out the target before downloading agent artifac
   }
 });
 
+test("only a held pull request of mode pr limits the push to a draft", () => {
+  const { steps } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["push-ad-hoc-draft"];
+  const push = steps.find(({ id }) => id === "push");
+  for (const [mode, hold, draftOnly] of [
+    ["pr", "true", true],
+    ["pr", "false", false],
+    ["draft-pr", "true", false],
+  ]) {
+    const needs = {
+      "resolve-ad-hoc": { outputs: { mode, hold, "head-sha": "a".repeat(40) } },
+      "run-ad-hoc-agent": { outputs: { "patch-artifact": "p" } },
+    };
+    const options = evaluate(push.with["options-json"], { needs, runner: { temp: "/t" } });
+    assert.equal(JSON.parse(options)["draft-only"], draftOnly, `${mode} ${hold}`);
+    assert.equal(JSON.parse(options)["patch-file"], "/t/ad-hoc-patch/p");
+  }
+});
+
 test("only the evaluated title feeds the verified commit and PR", () => {
   const { jobs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
   const pushJob = jobs["push-ad-hoc-draft"];

@@ -142,7 +142,6 @@ export async function ensureDraftPullRequest({
   headBranch,
   baseBranch,
   draft = true,
-  isHeld = false,
   fetchImpl = fetch,
   retryOptions,
 }) {
@@ -156,14 +155,6 @@ export async function ensureDraftPullRequest({
     { title, body, head: headBranch, base: baseBranch, draft: Boolean(draft) },
     retryOptions,
   );
-  if (!isNew && isHeld && !pr.isDraft) {
-    throw attachPrContext(
-      new Error(
-        `PR #${pr.number} is ready for review, so nothing holds the new commit of this run. Fix: convert it to a draft, or review the commit.`,
-      ),
-      pr,
-    );
-  }
   if (!isNew) await describePullRequest({ ...target, pr, title, body });
   if (!isNew && !draft && pr.isDraft) await markPullRequestReadyForReview({ ...target, pr });
   return { number: pr.number, url: pr.url };
@@ -214,7 +205,6 @@ async function maybeOpenDraftPr({
     headBranch: (env.TARGET_BRANCH ?? "").trim(),
     baseBranch: (env.BASE_BRANCH ?? "main").trim(),
     draft: evaluation.isDraftPr,
-    isHeld: mode === "pr" && hold,
   });
 }
 

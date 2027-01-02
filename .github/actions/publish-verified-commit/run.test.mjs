@@ -456,6 +456,47 @@ test("createVerifiedCommit with createBranch checks expectedHeadOid only when it
   assert.equal(mock.requests.at(-1).body.variables.input.expectedHeadOid, remoteSha);
 });
 
+test("a draft-only commit is refused before any write when the open pull request is ready for review", async (t) => {
+  const { dir, headSha, stageAll } = createGitRepo({ "src/app.mjs": "export const v = 1;\n" });
+  fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const v = 2;\n");
+  stageAll();
+  const newSha = "a".repeat(40);
+  const pullsUrl = "/repos/o/r/pulls?state=open&head=o%3Aautomation%2Fad-hoc-9";
+  const commit = async (pulls, draftOnly) => {
+    const mock = await startMockGitHub(t, (method, url) => {
+      if (url === pullsUrl) return pulls;
+      return method === "GET"
+        ? { status: 200, body: { object: { sha: headSha } } }
+        : { status: 200, body: { data: { createCommitOnBranch: { commit: { oid: newSha } } } } };
+    });
+    const options = { branch: "automation/ad-hoc-9", baseSha: headSha, createBranch: true };
+    const result = commitTo(mock, dir, { ...options, resetToBase: true, draftOnly, headline: "x" });
+    return { mock, result };
+  };
+  const ready = { status: 200, body: [{ number: 9, draft: false }] };
+
+  const refused = await commit(ready, true);
+  const { pushed, rejectedReason } = await refused.result;
+  assert.equal(pushed, false);
+  assert.match(rejectedReason, /^pull request #9 is ready for review/u);
+  assert.deepEqual(
+    refused.mock.requests.map(({ method, url }) => [method, url]),
+    [["GET", pullsUrl]],
+  );
+
+  for (const [pulls, draftOnly] of [
+    [{ status: 200, body: [] }, true],
+    [{ status: 200, body: [{ number: 9, draft: true }] }, true],
+    [ready, false],
+  ]) {
+    assert.equal((await (await commit(pulls, draftOnly)).result).pushed, true);
+  }
+
+  const unreadable = await commit({ status: 403, body: { message: "no access" } }, true);
+  await assert.rejects(unreadable.result, /Failed to list the pull requests .*403.*no access/u);
+  assert.equal(unreadable.mock.requests.length, 1);
+});
+
 test("createVerifiedCommit returns explicit rejectedReason when structured output has verification_passed=false or patch fails check", async (t) => {
   const { dir, headSha } = createGitRepo({ "docs/guide.md": "# Guide\n" });
   const mock = await startMockGitHub(t, () => ({
