@@ -152,6 +152,10 @@ test("the comment on a held visible change names the missing pictures, from the 
     assert.match(shown.comment, /- Hold: visible change .* No picture is missing\n/u);
     const none = await review({ status: "none", approvedIn: "", missingPictures: [] });
     assert.equal(none.pipelineOutcome, "pass");
+    const approvedIn = "https://github.com/acme/app/issues/12";
+    const before = await review({ status: "approved", approvedIn, missingPictures: [] });
+    assert.equal(before.pipelineOutcome, "pass");
+    assert.ok(before.comment.includes(`approved this look in ${approvedIn}`), before.comment);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

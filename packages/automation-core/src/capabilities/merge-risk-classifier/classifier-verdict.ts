@@ -10,6 +10,8 @@ import {
 } from "#shared/kernel/index.ts";
 
 const SHA40_RE = /^[0-9a-f]{40}$/u;
+const GITHUB_ADDRESS_RE =
+  /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull)\/\d+(?:#[\w-]+)?$/u;
 const VALID_AXES = new Set<SemanticRiskAxis>([
   "intent-change",
   "design-change",
@@ -56,9 +58,9 @@ function parseVisibleChange(raw: unknown): VisibleChange | string {
   if (status === "none") return Object.freeze({ status });
   if (status === "approved") {
     const approvedIn = typeof raw.approvedIn === "string" ? raw.approvedIn.trim() : "";
-    return approvedIn === ""
-      ? "visibleChange.approvedIn must name where the owner approved this look"
-      : Object.freeze({ status, approvedIn });
+    return GITHUB_ADDRESS_RE.test(approvedIn)
+      ? Object.freeze({ status, approvedIn })
+      : "visibleChange.approvedIn must be the GitHub address where the owner approved this look";
   }
   if (status === "new" || status === "unsure") {
     return Array.isArray(raw.missingPictures)
@@ -218,6 +220,9 @@ function evaluateValidatedVerdict(params: {
     confidence: verdict.confidence,
     scopeDeltaChanged: verdict.scopeDeltaChanged,
     policySelfEdit,
+    ...(verdict.visibleChange.status === "approved" && {
+      approvedLook: verdict.visibleChange.approvedIn,
+    }),
     reason: `semantic classifier passed (axis=${verdict.axis}, confidence=${verdict.confidence.toFixed(2)})`,
   });
 }

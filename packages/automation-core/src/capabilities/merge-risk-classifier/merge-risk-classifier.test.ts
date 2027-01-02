@@ -265,12 +265,17 @@ test("a risk below the limit does not hide a visible change, and both reasons ar
 
 test("a look that the owner approved before is not held again, and the approval needs its place", () => {
   const approved = { status: "approved", missingPictures: [] };
-  for (const approvedIn of ["the prototype in acme/app#12", "pull request acme/app#34"]) {
-    assert.equal(judgeVisible({ ...approved, approvedIn }).status, "pass", approvedIn);
+  for (const place of ["issues/12#issuecomment-34", "pull/56"]) {
+    const approvedIn = `https://github.com/acme/app/${place}`;
+    const outcome = judgeVisible({ ...approved, approvedIn });
+    assert.equal(outcome.status, "pass", place);
+    assert.equal(outcome.approvedLook, approvedIn);
   }
-  const unproven = judgeVisible({ ...approved, approvedIn: " " });
-  assert.equal(unproven.status, "hold");
-  assert.match(unproven.reason, /approvedIn must name where the owner approved/u);
+  for (const approvedIn of [" ", "the owner said yes", "https://example.com/acme/app/issues/1"]) {
+    const unproven = judgeVisible({ ...approved, approvedIn });
+    assert.equal(unproven.status, "hold", approvedIn);
+    assert.match(unproven.reason, /approvedIn must be the GitHub address where the owner/u);
+  }
 });
 
 test("a change without a visible effect is not held, and a missing or wrong answer is", () => {

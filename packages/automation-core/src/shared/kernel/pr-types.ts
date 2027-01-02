@@ -120,6 +120,7 @@ export interface SemanticClassifierOutcome {
   readonly confidence: number;
   readonly scopeDeltaChanged: boolean;
   readonly policySelfEdit: boolean;
+  readonly approvedLook?: string | undefined;
   readonly reason: string;
 }
 

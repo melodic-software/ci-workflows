@@ -43,6 +43,11 @@ export function routeSemanticClassifierOutcome(params: {
     holdReasons.push(outcome.reason);
     return { holds: true };
   }
+  if (outcome.approvedLook) {
+    advisoryReasons.push(
+      `Visible change, not held: the owner approved this look in ${outcome.approvedLook}`,
+    );
+  }
   if (["waiting", "hold", "advisory-hold"].includes(outcome.status)) {
     advisoryReasons.push(`[advisory semantic-classifier] ${outcome.reason}`);
   }
