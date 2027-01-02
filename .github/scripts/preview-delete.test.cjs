@@ -37,7 +37,8 @@ function createWorld({ issues = {}, address = gone } = {}) {
     const { hostname, pathname } = new URL(url);
     if (hostname === "api.github.com") {
       const issue = world.issues[pathname.split("/").pop()];
-      return issue ? Response.json(issue) : new Response("{}", { status: 404 });
+      if (issue === undefined) return new Response("{}", { status: 404 });
+      return Response.json(issue, { status: issue.status ?? 200 });
     }
     if (hostname.endsWith(".workers.dev")) {
       world.probes += 1;
@@ -113,6 +114,24 @@ test("two pages with one title on one issue get separate documents", async () =>
   assert.equal(other["document-name"], "Page one");
 });
 
+test("only a temporary page of the shared project is named after its title", async () => {
+  const { resolveDocumentName } = await import(
+    pathToFileURL(path.join(REPO_ROOT, ".github/actions/run-preview-deploy/document-name.mjs")).href
+  );
+  const files = [{ manifestPath: "/index.html", content: Buffer.from("<title>A page</title>") }];
+  const nameOf = (projectName, lifecycle) =>
+    resolveDocumentName({
+      files,
+      plan: { projectName, lifecycle, previewAlias: "n7", targetNumber: 7 },
+      repository: "Acme/Studio",
+      previews: [],
+    });
+  assert.equal(nameOf(PROJECT, "ephemeral"), "A page");
+  assert.equal(nameOf("first-app", "ephemeral"), "preview-first-app.n7");
+  assert.equal(nameOf("second-app", "ephemeral"), "preview-second-app.n7");
+  assert.equal(nameOf("first-app", "persistent"), "preview-first-app");
+});
+
 test("a page without a usable title falls back to project and alias", async () => {
   const world = createWorld();
   for (const [index, html] of [
@@ -161,6 +180,16 @@ test("only own previews whose issue has been closed for the grace period are due
   assert.deepEqual(numbers(await world.selectDue(readSettings(0))), [2, 3, 4]);
   assert.deepEqual(numbers(await world.selectDue(readSettings(30))), [4]);
   await assert.rejects(() => world.selectDue(readSettings(91)), /retentionDaysAfterClose/u);
+});
+
+test("a deleted issue keeps its preview and does not stop the selection", async () => {
+  const world = createWorld({ issues: { 3: { status: 410 }, 4: { closed_at: daysAgo(2) } } });
+  await world.deploy(3, "<title>Page of a deleted issue</title>");
+  await world.deploy(4, "<title>A page</title>");
+  assert.deepEqual(
+    (await world.selectDue()).map(({ targetNumber }) => targetNumber),
+    [4],
+  );
 });
 
 test("the list follows every page of the API", async () => {

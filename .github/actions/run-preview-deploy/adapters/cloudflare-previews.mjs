@@ -123,7 +123,6 @@ async function readAddressState(url, fetchImpl) {
   return status < 400 && !leavesSite ? "reachable" : "unknown";
 }
 
-// A deleted preview can stay reachable: https://github.com/cloudflare/developer-platform/issues/73
 export async function checkDeletedAddress({ url, fetchImpl, wait }) {
   let state = await readAddressState(url, fetchImpl);
   for (let check = 1; state === "reachable" && check < ADDRESS_CHECKS; check += 1) {

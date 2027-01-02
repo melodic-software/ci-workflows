@@ -20,7 +20,7 @@ outputs:
     description: "`true` when inputs are valid and provider credentials are present."
     value: ${{ steps.run.outputs.should-deploy }}
   outcome:
-    description: Outcome (`deployed`, `deleted`, `not-found`, `ready`, `skipped-unconfigured`, or `failed`).
+    description: Outcome (`deployed`, `deleted`, `kept`, `not-found`, `ready`, `skipped-unconfigured`, or `failed`).
     value: ${{ steps.run.outputs.outcome }}
   provider:
     description: Validated preview provider slug.

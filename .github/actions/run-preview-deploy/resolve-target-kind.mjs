@@ -3,13 +3,17 @@ import { PREVIEW_TARGET_KINDS } from "#automation-core/capabilities/preview-depl
 import { budgetedClient } from "../_shared/github-rest.mjs";
 
 const LOOKUP_TIMEOUT_MS = 15_000;
+const DELETED_ISSUE_STATUS = 410;
 
 export async function readTarget({ targetNumber, repository, env, fetchImpl }) {
   const call = budgetedClient(env, {
     fetchImpl: (url, init) =>
       fetchImpl(url, { ...init, signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) }),
   });
-  const target = await call("GET", `/repos/${repository}/issues/${targetNumber}`);
+  const target = await call("GET", `/repos/${repository}/issues/${targetNumber}`).catch((error) => {
+    if (error.status === DELETED_ISSUE_STATUS) return null;
+    throw error;
+  });
   if (target === null) return null;
   const isPullRequest = (target.pull_request ?? null) !== null;
   return {
