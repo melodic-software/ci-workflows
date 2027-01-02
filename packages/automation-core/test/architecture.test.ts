@@ -38,7 +38,6 @@ const EXPECTED_CAPABILITIES = [
   "repository-checks",
   "research",
   "telemetry-analysis",
-  "work-admission",
   "work-implementation",
   "work-triage",
 ];

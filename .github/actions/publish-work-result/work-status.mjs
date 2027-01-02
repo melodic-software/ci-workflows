@@ -1,5 +1,5 @@
-import { DEFAULT_MAX_FAILURE_ATTEMPTS } from "#automation-core/capabilities/work-admission";
-import { RUN_IMPLEMENT_LABEL, STATUS_FIELD_PLACEHOLDER } from "#automation-core/work-tracking";
+import { DEFAULT_MAX_FAILURE_ATTEMPTS } from "#automation-core/capabilities/work-implementation";
+import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
 import { TODO_STATUS } from "../../scripts/issue-status.mjs";
 import { buildPatchCommands } from "../publish-agent-output/patch-recovery.mjs";
@@ -134,14 +134,13 @@ const formatStoppedOrderMarker = (code) => `<!-- automation-work-stopped reason=
 export const isOrderReportedStopped = (botComments, code) =>
   botComments.some((body) => body.includes(formatStoppedOrderMarker(code)));
 
-export function buildStoppedOrderComment({ code, why, nextStep, statusField, runUrl }) {
-  const fieldName = statusField.replaceAll(/[`\r\n]/gu, " ");
+export function buildStoppedOrderComment({ code, why, nextStep, runUrl }) {
   const lines = [
     formatStoppedOrderMarker(code),
     `### Automation Work: Not Started (${code})`,
     "",
     `- **Reason:** ${why}`,
-    `- **Next Step:** ${nextStep.replaceAll(STATUS_FIELD_PLACEHOLDER, fieldName)}`,
+    `- **Next Step:** ${nextStep}`,
   ];
   if (runUrl) lines.push(`- **Run:** ${runUrl}`);
   lines.push("", `To order the build of this issue again, ${REMOVE_AND_ADD}`);

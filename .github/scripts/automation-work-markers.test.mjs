@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { evaluateWorkEligibility } from "#automation-core/capabilities/work-admission";
+import { evaluateWorkEligibility } from "#automation-core/capabilities/work-implementation";
 
 import { getCandidateSkipReason, parseLatestFailureMarker } from "./automation-work-markers.mjs";
 
@@ -18,8 +18,8 @@ function evaluate(comments, nowMs) {
   const latestFailure = parseLatestFailureMarker(comments);
   const reason = getCandidateSkipReason({ size: "small", latestFailure, nowMs });
   const decision = evaluateWorkEligibility(
-    { workItemId: "7", state: "open", workStatus: "agent-ready", latestFailure },
-    { policy: { enabled: true }, nowMs },
+    { workItemId: "7", state: "open", latestFailure },
+    { nowMs },
   );
   return { reason, decision };
 }
