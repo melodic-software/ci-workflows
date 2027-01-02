@@ -1,3 +1,5 @@
+import { CHECK_SETTINGS_PATTERN } from "#shared/kernel/index.ts";
+
 import {
   changeShapeKey,
   type DeduplicatePatchCopiesOptions,
@@ -55,6 +57,7 @@ const CONTROL_PATTERNS = [
 
 const TIER_A_PATTERNS = [
   ...CONTROL_PATTERNS,
+  CHECK_SETTINGS_PATTERN,
   /^vendor\/playwright\//u,
   /^packages\/automation-core\/src\/capabilities\/[^/]+\/(?:[^/]+\.md|[^/]+\.(?:manifest|schema)\.json)$/u,
   /(?:^|\/).*(?:security|auth|rbac|oauth|token|secret|sandbox|permission|trust|zizmor|gitleaks|billing|cost|runner|pulumi|terraform|bicep|azure|iac|quota|migration|\.sql$)/iu,

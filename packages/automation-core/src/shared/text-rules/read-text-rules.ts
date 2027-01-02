@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   ISSUE_RULES_FILE,
   PR_RULES_FILE,
+  parseTextNames,
   parseTextRules,
   TEXT_NAMES_FROM_IDS,
   type TextNames,
@@ -23,23 +24,30 @@ function readRulesFile(root: string, file: string): unknown {
   }
 }
 
-export function readTextRules(standardsDir: string | undefined): TextRules {
+function readRulesFiles(standardsDir: string | undefined): {
+  readonly policy: unknown;
+  readonly contract: unknown;
+} {
   const root = standardsDir?.trim() ?? "";
   if (root === "") {
     throw new Error(
       `STANDARDS_DIR is not set, so the rules for pull request and issue texts cannot be read from ${PR_RULES_FILE} and ${ISSUE_RULES_FILE}. ${FIX}`,
     );
   }
-  return parseTextRules({
+  return {
     policy: readRulesFile(root, PR_RULES_FILE),
     contract: readRulesFile(root, ISSUE_RULES_FILE),
-  });
+  };
+}
+
+export function readTextRules(standardsDir: string | undefined): TextRules {
+  return parseTextRules(readRulesFiles(standardsDir));
 }
 
 export function readTextNames(standardsDir: string | undefined): TextNames {
   if (!standardsDir?.trim()) return TEXT_NAMES_FROM_IDS;
   try {
-    return readTextRules(standardsDir);
+    return parseTextNames(readRulesFiles(standardsDir));
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     console.error(

@@ -150,7 +150,10 @@ test("the second run opens the issue, and a repeated run changes nothing", async
   await report(2, { daysAgo: 1 });
   assert.deepEqual(writes, [["create", "Fix the environment problem with `GUIDE.md`"]]);
   const [{ body }] = issues;
-  assert.match(body, /^## Goal\n\nNo agent run has the problem with `GUIDE\.md` any more/u);
+  assert.match(
+    body,
+    /^## Summary\n\nNo agent run has the problem with `GUIDE\.md` any more\.\n\n## Motivation\n/u,
+  );
   for (const text of ["`code-review`", "`GUIDE.md`", PROBLEM.summary, "/runs/1\n", "/runs/2"]) {
     assert.ok(body.includes(text), text);
   }

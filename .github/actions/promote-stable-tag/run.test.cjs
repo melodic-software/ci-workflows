@@ -262,7 +262,7 @@ test("one issue follows the canary from its first failure to the next promotion"
   assert.deepEqual(issue.labels, ["recurring"]);
   assert.match(
     issue.body,
-    /^## Goal\n\n`v1` is on the newest commit of `main` that passes the canary/u,
+    /^## Summary\n\n`v1` is on the newest commit of `main` that passes the canary\.\n\n## Motivation\n\nUntil then, the users of `v1` do not get/u,
   );
   assert.match(issue.body, /did not pass\. `v1` is on \[`1111111`\]/u);
   assert.match(issue.body, /^- `check-sandbox`: failure$/mu);

@@ -170,7 +170,8 @@ export function runEcosystemRadar({
     const quarter = currentQuarterLabel(now);
     const rendered = renderIssueBody(
       {
-        goal: "Each tool with a signal in this report has a decision, so that no dependency loses support unnoticed.",
+        summary: "Each tool with a signal in this report has a decision.",
+        motivation: "Without a decision, a dependency can lose its support unnoticed.",
         text: reportMarkdown,
       },
       readTextNames(trimmedRoot).issue,

@@ -71,6 +71,7 @@ export function initFixtureRepo(files) {
   };
   const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
   git("init", "-q", "-b", "main");
+  gitFixtures.turnOffMaintenance(path.join(dir, ".git/config"));
   writeFiles(dir, files);
   git("add", ".");
   git("commit", "-q", "-m", "base");
