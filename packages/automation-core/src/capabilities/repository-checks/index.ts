@@ -3,11 +3,7 @@ export {
   type EvaluateChecksOutcomeParams,
   evaluateChecksOutcome,
 } from "./checks-summary.ts";
-export type {
-  DiffMutationFinding,
-  DiffMutationReport,
-  RatchetViolationFinding,
-} from "./policy-ratchet-types.ts";
+export type { RatchetViolationFinding } from "./policy-ratchet-types.ts";
 export { summarizePolicyRatchets } from "./policy-ratchets.ts";
 export {
   type EvaluateStaticAnalysisRatchetInput,
