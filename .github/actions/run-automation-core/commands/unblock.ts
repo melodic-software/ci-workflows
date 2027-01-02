@@ -302,8 +302,8 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
 
   const trigger = readTrigger(payload);
   const { triggerEvent, failedHeadSha } = trigger;
-  const rejectedRunId = readString(payload.rejectedRunId);
-  const attemptKey = computeAttemptKey({ headSha, failedHeadSha, triggerEvent, rejectedRunId });
+  const rejectionId = readString(payload.rejectionId);
+  const attemptKey = computeAttemptKey({ headSha, failedHeadSha, triggerEvent, rejectionId });
   const { policy, differences } = resolveRepairPolicy(ctx, payload);
   const rounds = readRounds(payload, policy);
   const { priorRounds, maxRounds } = rounds;

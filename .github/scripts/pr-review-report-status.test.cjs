@@ -64,6 +64,7 @@ test("the trigger workflow says when a status is due although no review starts",
   assert.equal(isDue({ label: { name: "needs-human" } }), "true");
   assert.equal(isDue({ label: { name: "documentation" } }), "false");
   assert.equal(isDue(runOf("merge_group")), "true");
+  assert.equal(isDue(runOf("pull_request_review")), "true");
   assert.equal(isDue(runOf("pull_request", "sync[bot]")), "true");
   assert.equal(isDue(runOf("pull_request")), "false");
   assert.equal(isDue(runOf("pull_request"), { WORKFLOWS_DISABLED: "true" }), "true");
@@ -151,6 +152,103 @@ test("PR_REVIEW_STATUS_DISABLED leaves out the success of an unreviewed change, 
   assert.equal(passed({}), "");
   assert.equal(passed({ WORKFLOWS_DISABLED: "true" }), "paused");
   assert.equal(passed({ PR_REVIEW_DISABLED: "true", WORKFLOWS_DISABLED: "true" }), "off");
+});
+
+test("a submitted or dismissed review writes a status and starts no AI review", () => {
+  const { jobs, on } = readWorkflow("pr-review-resolve-trigger.yml");
+  const outputs = on.workflow_call.outputs;
+  const caller = readWorkflow("on-pull-request-review.yml").jobs;
+  for (const login of ["maintainer", "melodic-automation-lanes[bot]"]) {
+    for (const conclusion of ["skipped", "success"]) {
+      const workflow_run = {
+        event: "pull_request_review",
+        conclusion,
+        actor: { login },
+        head_repository: { full_name: "acme/app" },
+      };
+      const context = {
+        github: {
+          event_name: "workflow_run",
+          repository: "acme/app",
+          ref: "refs/heads/main",
+          event: { workflow_run, repository: { default_branch: "main" } },
+        },
+        vars: {
+          AUTOMATION_LANES_ENABLED: "true",
+          AUTOMATION_LANES_REPO_ENABLED: "true",
+          DEPENDABOT_REVIEW_ENABLED: "true",
+        },
+      };
+      const label = `${login} ${conclusion}`;
+      const started = Object.keys(jobs).filter((id) => evaluate(jobs[id].if, context));
+      assert.deepEqual(started, [], label);
+      const skipped = Object.fromEntries(Object.keys(jobs).map((id) => [id, { outputs: {} }]));
+      const read = (name) => evaluateTemplate(outputs[name].value, { ...context, jobs: skipped });
+      const needs = {
+        "resolve-review-trigger": {
+          outputs: { proceed: read("proceed"), "report-status": read("report-status") },
+        },
+        "review-pull-request": { outputs: {} },
+      };
+      assert.equal(evaluate(caller["review-pull-request"].if, { ...context, needs }), false, label);
+      assert.equal(evaluate(caller["report-review-status"].if, { ...context, needs }), true, label);
+    }
+  }
+});
+
+test("an approving review starts the merge, and requested changes with a text fail the run", async () => {
+  const { CHANGES_REQUESTED_JOB_NAME } = await import(
+    "../actions/resolve-review-status/approving-review.mjs"
+  );
+  const { jobs } = readWorkflow("pr-review-report-status.yml");
+  assert.equal(jobs["report-requested-changes"].name, CHANGES_REQUESTED_JOB_NAME);
+  const context = (outputs, result = "success") => ({
+    inputs: { "merge-after-approval": "false" },
+    needs: {
+      "report-review-status": { result, outputs },
+      "record-approval": { result: "skipped", outputs: {} },
+    },
+  });
+  const starts = (id, ...given) => evaluate(jobs[id].if, context(...given));
+  const none = { "approval-environment": "", "start-merge": "", "changes-requested": "" };
+  const approved = { ...none, "start-merge": "true" };
+  const requested = { ...none, "changes-requested": "true" };
+  const ids = ["merge-approved", "report-requested-changes", "approve-merge"];
+  const started = (...given) => ids.filter((id) => starts(id, ...given));
+  assert.deepEqual(started(none), []);
+  assert.deepEqual(started(approved), ["merge-approved"]);
+  assert.deepEqual(started(approved, "failure"), [], "the status was not written");
+  assert.deepEqual(started(requested), ["report-requested-changes"]);
+  assert.deepEqual(started(requested, "failure"), []);
+  assert.match(jobs["report-requested-changes"].steps[0].run, /\nexit 1\n?$/u);
+  for (const name of ["start-merge", "changes-requested"]) {
+    const outputs = { status: { outputs: { [name]: "true" } } };
+    const output = jobs["report-review-status"].outputs[name];
+    assert.equal(evaluateTemplate(output, { steps: outputs }), "true");
+  }
+});
+
+test("a hold waits for an approving review only for a caller that asks for it", () => {
+  const { steps } = readAction("publish-pr-verdict").runs;
+  const check = steps.find(({ id }) => id === "approving-review");
+  const request = steps.find(({ name }) => name === "Request a review of the held pull request");
+  const checks = (option, required) =>
+    evaluate(check.if, {
+      steps: {
+        opts: { outputs: { "approving-review": option } },
+        "review-status": { outputs: { required } },
+      },
+    });
+  assert.deepEqual(
+    [checks("true", "true"), checks("true", ""), checks("", "true")],
+    [true, false, false],
+  );
+  const requests = (waits) =>
+    evaluate(request.if, { steps: { publish: { outputs: { "approving-review": waits } } } });
+  assert.deepEqual([requests("true"), requests("")], [true, false]);
+  assert.equal(request["continue-on-error"], true);
+  const caller = readWorkflow("on-pull-request-review.yml").jobs["review-pull-request"];
+  assert.doesNotMatch(caller.with["options-json"], /approving-review/u);
 });
 
 test("the approval request waits only for a written hold and is withdrawn by the next review", () => {

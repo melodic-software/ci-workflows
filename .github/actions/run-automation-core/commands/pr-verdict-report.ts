@@ -234,6 +234,7 @@ export interface HoldContext {
   readonly fullReview?: string | undefined;
   readonly coverageBlocked?: boolean | undefined;
   readonly approval?: string | undefined;
+  readonly approvingReview?: boolean | undefined;
 }
 
 /** Whether the hold comment tells the owner how to release this commit. */
@@ -255,11 +256,14 @@ export function buildHoldReleaseLines(
   context: HoldContext = {},
 ): readonly string[] {
   if (reduced.pipelineOutcome !== "hold") return [];
-  const { fullReview, coverageBlocked, approval } = context;
+  const { fullReview, coverageBlocked, approval, approvingReview = false } = context;
   const isOffered = offersRelease(reduced, headSha, context);
-  const answer = approval
-    ? `approves the waiting ${approval}. A newer commit gets a new review`
-    : "removes the `needs-human` label";
+  const hasNoLabel = approvingReview || Boolean(approval);
+  const answer = approvingReview
+    ? "approves the pull request. To have it changed, the owner requests changes and says what to change. A newer commit gets a new review"
+    : approval
+      ? `approves the waiting ${approval}. A newer commit gets a new review`
+      : "removes the `needs-human` label";
   const release = `- To release commit \`${formatShortSha(headSha)}\`, the owner ${answer}.`;
   if (coverageBlocked) {
     return [
@@ -268,11 +272,11 @@ export function buildHoldReleaseLines(
     ];
   }
   if (!isOffered) {
-    if (approval) return [START_BY_HAND_LINE];
+    if (hasNoLabel) return [START_BY_HAND_LINE];
     return [isReleasable(reduced, headSha) ? NOT_RELEASABLE_LINE : HOLD_RELEASE_LINE];
   }
   if (fullReview) return [fullReview, release];
-  return approval ? [release] : [HOLD_RELEASE_LINE, release];
+  return hasNoLabel ? [release] : [HOLD_RELEASE_LINE, release];
 }
 
 function appendArtifactSection(lines: string[], title: string, items: readonly string[]): void {

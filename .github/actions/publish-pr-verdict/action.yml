@@ -43,6 +43,9 @@ outputs:
   approval-environment:
     description: Environment in which the held pull request waits for approval, or empty when no approval is asked.
     value: ${{ steps.publish.outputs.approval-environment }}
+  approving-review:
+    description: "`true` when the held pull request waits for an approving review, or empty."
+    value: ${{ steps.publish.outputs.approving-review }}
   needs-approval:
     description: "For the outcome `waiting`: `false` when the change may merge without a review, `true` when it is security-sensitive."
     value: ${{ steps.publish.outputs.needs-approval }}
@@ -123,6 +126,17 @@ runs:
         github-token: ${{ github.token }}
         operation: pr-review:find-approval-environment
 
+    - name: Check whether a hold waits for an approving review
+      id: approving-review
+      if: ${{ !cancelled() && steps.opts.outputs.approving-review == 'true' && steps.review-status.outputs.required == 'true' }}
+      continue-on-error: true
+      uses: $/.github/actions/run-github-operation
+      env:
+        PR_NUMBER: ${{ inputs.pr-number }}
+      with:
+        github-token: ${{ github.token }}
+        operation: pr-review:check-approving-review
+
     - name: Stage reduction input and poll Codex fallback
       id: prepare-reduce
       if: ${{ !cancelled() && inputs.mint-skip-status == '' }}
@@ -176,6 +190,7 @@ runs:
         SEMANTIC_CLASSIFIER_JSON: ${{ steps.opts.outputs.semantic-classifier-json }}
         OWNER_RELEASE_FILE: ${{ runner.temp }}/owner-release-evidence.json
         APPROVAL_ENVIRONMENT: ${{ steps.approval.outputs.approval-environment }}
+        APPROVING_REVIEW: ${{ steps.approving-review.outputs.approving-review }}
         REDUCE_PAYLOAD: ${{ runner.temp }}/reduce-verdicts-payload.json
       with:
         script: stage-workflow-payload:pr-reduce-payload
@@ -213,6 +228,7 @@ runs:
         REVIEWED_BASE_REF: ${{ steps.opts.outputs.base-ref }}
         REDUCED_JSON: ${{ steps.reduce.outputs.result-json }}
         APPROVAL_ENVIRONMENT: ${{ steps.approval.outputs.approval-environment }}
+        APPROVING_REVIEW: ${{ steps.approving-review.outputs.approving-review }}
         REVIEW_STATUS_REQUIRED: ${{ steps.review-status.outputs.required }}
         COVERAGE_MODE: ${{ steps.opts.outputs.coverage-mode }}
         PARTITION_COUNT: ${{ steps.opts.outputs.partition-count }}
@@ -229,6 +245,18 @@ runs:
       with:
         github-token: ${{ inputs.github-token }}
         operation: pr-review:publish-verdict
+
+    - name: Request a review of the held pull request
+      if: ${{ !cancelled() && steps.publish.outputs.approving-review == 'true' }}
+      continue-on-error: true
+      uses: $/.github/actions/run-github-operation
+      env:
+        PR_NUMBER: ${{ inputs.pr-number }}
+        HEAD_SHA: ${{ steps.opts.outputs.head-sha }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+      with:
+        github-token: ${{ github.token }}
+        operation: pr-review:request-approving-review
 
     - name: Upload review state artifact
       if: ${{ !cancelled() && inputs.mint-skip-status == '' && steps.publish.outputs.pipeline-outcome == 'pass' }}

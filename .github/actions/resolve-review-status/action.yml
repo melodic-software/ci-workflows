@@ -7,7 +7,9 @@ description: >-
   While a pull request carries `needs-human`, a pass is reported as pending;
   without the label, a review that already passed counts again. A hold that names
   an approval environment waits there, and the answer of a trusted person decides
-  the status. While the AI review is down, switched off, or paused with all workflows, the status is a success that says that nobody reviewed the change.
+  the status. With `approving-review`, the hold waits for an approving review
+  of a trusted person instead, and the `workflow_run` event of a
+  `pull_request_review` run reads the reviews again. While the AI review is down, switched off, or paused with all workflows, the status is a success that says that nobody reviewed the change.
   A security-sensitive change whose security review is down waits for approval.
   While auto-merge is armed, an unreviewed change stays pending. A review that
   failed or holds keeps its status. GitHub does not say whether an app answered
@@ -29,6 +31,14 @@ inputs:
     default: ""
   approval-environment:
     description: Environment in which a held pull request waits for approval, or empty when no approval is asked.
+    required: false
+    default: ""
+  approving-review:
+    description: "`true` when a held pull request waits for an approving review."
+    required: false
+    default: ""
+  merge-after-approval:
+    description: "`true` when an approving review may start the merge."
     required: false
     default: ""
   needs-approval:
@@ -63,6 +73,12 @@ outputs:
   approval-environment:
     description: Environment in which the approval must be asked now, or empty.
     value: ${{ steps.resolve.outputs.approval-environment }}
+  start-merge:
+    description: "`true` when an approving review starts the merge, else `false` or empty."
+    value: ${{ steps.resolve.outputs.start-merge }}
+  changes-requested:
+    description: "`true` when a review requested changes and says which, else `false` or empty."
+    value: ${{ steps.resolve.outputs.changes-requested }}
 
 runs:
   using: composite
@@ -85,6 +101,8 @@ runs:
         HEAD_SHA: ${{ inputs.head-sha }}
         NO_REVIEW: ${{ inputs.no-review }}
         APPROVAL_ENVIRONMENT: ${{ inputs.approval-environment }}
+        APPROVING_REVIEW: ${{ inputs.approving-review }}
+        MERGE_AFTER_APPROVAL: ${{ inputs.merge-after-approval }}
         NEEDS_APPROVAL: ${{ inputs.needs-approval }}
         APPROVAL_RESULT: ${{ inputs.approval-result }}
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}

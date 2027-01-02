@@ -223,6 +223,22 @@ test("a hold with an approval environment names the waiting request instead of t
   }
 });
 
+test("a hold that waits for an approving review says how to release it and how to have it changed", () => {
+  const render = (verdicts: Partial<ReducedPipelineVerdicts>, approvingReview = true) =>
+    buildHoldReleaseLines(
+      { ...BASE_REDUCED, pipelineOutcome: "hold", mergeRiskHold: true, ...verdicts },
+      "a".repeat(40),
+      { approvingReview, approval: "[`merge-approval` request](https://example.com)" },
+    ).join("\n");
+  assert.match(
+    render({}),
+    /^- To release commit `a{7}`, the owner approves the pull request\. To have it changed, the owner requests changes and says what to change\./u,
+  );
+  assert.doesNotMatch(render({}), /merge-approval|label/u);
+  assert.doesNotMatch(render({ releaseBlocked: true }), /approves|label/u);
+  assert.match(render({}, false), /approves the waiting \[`merge-approval` request\]/u);
+});
+
 test("a hold for a file that no reviewer was shown says how to release it unless a reviewer asks for a person", () => {
   const render = (verdicts: Partial<ReducedPipelineVerdicts>) =>
     buildHoldReleaseLines(

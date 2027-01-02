@@ -13,6 +13,11 @@ on:
         required: false
         type: string
         default: ""
+      approving-review:
+        description: "`true` when a held pull request waits for an approving review; the output of the same name of `review-pull-request.yml`."
+        required: false
+        type: string
+        default: ""
       needs-approval:
         description: "Output of the same name of `review-pull-request.yml`. Without `false`, an unreviewed change counts as security-sensitive."
         required: false
@@ -55,6 +60,8 @@ jobs:
       statuses: read
     outputs:
       approval-environment: ${{ steps.status.outputs.approval-environment }}
+      start-merge: ${{ steps.status.outputs.start-merge }}
+      changes-requested: ${{ steps.status.outputs.changes-requested }}
       pr-number: ${{ steps.status.outputs.pr-number }}
       sha: ${{ steps.status.outputs.sha }}
     steps:
@@ -70,6 +77,8 @@ jobs:
           review-outcome: ${{ inputs.review-outcome }}
           no-review: ${{ vars.PR_REVIEW_DISABLED == 'true' && 'off' || vars.WORKFLOWS_DISABLED == 'true' && 'paused' || '' }}
           approval-environment: ${{ inputs.approval-environment }}
+          approving-review: ${{ inputs.approving-review }}
+          merge-after-approval: ${{ inputs.merge-after-approval }}
           needs-approval: ${{ inputs.needs-approval }}
           head-sha: ${{ inputs.head-sha }}
           token: ${{ github.token }}
@@ -109,6 +118,20 @@ jobs:
         uses: $/.github/actions/delete-lane-token
         with:
           token: ${{ steps.mint.outputs.token }}
+
+  report-requested-changes:
+    name: Report Requested Changes
+    needs: [report-review-status]
+    if: ${{ !cancelled() && needs.report-review-status.result == 'success' && needs.report-review-status.outputs.changes-requested == 'true' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions: {}
+    steps:
+      - name: Fail so that the repair starts
+        run: |
+          echo "::error::A review requested changes, so this run fails and the repair of the pull request can start."
+          exit 1
 
   approve-merge:
     name: Approve Merge
@@ -197,7 +220,7 @@ jobs:
   merge-approved:
     name: Merge Pull Request
     needs: [report-review-status, record-approval]
-    if: ${{ !cancelled() && inputs.merge-after-approval == 'true' && needs.record-approval.outputs.state == 'success' }}
+    if: ${{ !cancelled() && ((needs.report-review-status.result == 'success' && needs.report-review-status.outputs.start-merge == 'true') || (inputs.merge-after-approval == 'true' && needs.record-approval.outputs.state == 'success')) }}
     permissions:
       contents: read
       id-token: write

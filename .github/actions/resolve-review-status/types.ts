@@ -1,5 +1,5 @@
 import type { ExemptBot } from "../_review-verdict/types.ts";
-import type { User } from "../check-trusted-trigger/types.ts";
+import type { User, WorkflowRun } from "../check-trusted-trigger/types.ts";
 import type { DependabotPull, Reader } from "../resolve-pr-review-trigger/types.ts";
 
 type FileRules = NonNullable<ExemptBot["fileRules"]>;
@@ -36,6 +36,7 @@ export interface CommitStatus {
   state: string;
   description: string | null;
   creator: User | null;
+  created_at: string;
 }
 /** As GraphQL returns it: `state` is in capitals. */
 export interface EarlierStatus {
@@ -61,7 +62,39 @@ export interface Verdict {
   state: State;
   description: string;
   approvalEnvironment?: string;
+  /** Whether an approving review starts the merge. */
+  startsMerge?: boolean;
+  /** Whether a review requested changes and says which. */
+  changesRequested?: boolean;
 }
+export interface PullRequestReview {
+  id: number;
+  state: string;
+  body?: string | null;
+  commit_id: string | null;
+  submitted_at: string;
+  user: User | null;
+}
+export interface VerdictFilter {
+  trustedPeople: ReadonlySet<number>;
+  headSha: string;
+}
+export type ReviewAnswer = Reader & VerdictFilter & { number: number };
+export type ReviewEvent = ReviewAnswer & {
+  /** The own statuses of the head commit, newest first. */
+  statuses: CommitStatus[];
+  isLabelHold: (status: CommitStatus) => boolean;
+};
+export type NewestReviewRequest = Reader & {
+  statuses: CommitStatus[];
+  result: CommitStatus;
+  headSha: string;
+  number: number;
+};
+export type OwnRun = Pick<WorkflowRun, "id" | "display_title" | "head_sha" | "status"> & {
+  created_at: string;
+  run_started_at: string;
+};
 export interface RunApproval {
   state: string;
   comment?: string | null;
@@ -89,6 +122,12 @@ export type ReportRequest = Reader & {
   /** Why no review starts: workflows are paused, or AI reviews are switched off. */
   noReview: "" | "paused" | "off";
   approvalEnvironment: string;
+  /** Whether the hold waits for an approving review. */
+  approvingReview: boolean;
+  /** Whether an approval may start the merge. */
+  mergeAfterApproval: boolean;
+  /** Whether a review was submitted or dismissed. */
+  isReviewEvent: boolean;
   /** Whether a change that the review left waiting is security-sensitive. */
   needsApproval: boolean;
   approvalAnswer: ApprovalAnswer | null;

@@ -10,6 +10,7 @@ const EXACT_VERDICT_CHECKS = [
   CI_STATUS_CHECK_NAME,
   "Approve Merge",
   "Record Approval",
+  "Report Requested Changes",
 ] as const;
 const REVIEW_STAGE_PREFIXES = [
   "Review Code / ",

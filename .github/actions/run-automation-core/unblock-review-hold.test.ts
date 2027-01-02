@@ -62,6 +62,7 @@ interface FailedRun {
   readonly path?: string;
   readonly headSha?: string;
   readonly passesRunId?: boolean;
+  readonly jobs?: readonly string[];
 }
 
 async function unblock({
@@ -124,6 +125,13 @@ async function unblock({
     rest: {
       issues: { listComments },
       pulls: { listReviews },
+      actions: {
+        listJobsForWorkflowRun: async () => ({
+          data: {
+            jobs: (failedRun?.jobs ?? []).map((name, id) => ({ id, name, conclusion: "failure" })),
+          },
+        }),
+      },
       checks: {
         listForRef: async () => ({
           data: {
@@ -577,6 +585,53 @@ test("a rejection does not count for a newer commit", async () => {
   assert.match(result.reason, /no longer the head/u);
 });
 
+const requestedChanges = {
+  id: 31,
+  state: "CHANGES_REQUESTED",
+  body: COMMENT,
+  commit_id: HEAD,
+  user: { id: LISTED_PERSON.databaseId, login: LISTED_PERSON.login, type: "User" },
+};
+const unblockRequested = async (
+  review: object = {},
+  failedRun: Partial<FailedRun> = {},
+  setup: Partial<Setup> = {},
+) =>
+  unblock({
+    failing: [],
+    reviews: [{ ...requestedChanges, ...review }],
+    failedRun: { approvals: [], jobs: ["Review Status / Report Requested Changes"], ...failedRun },
+    ...setup,
+    comments: [...(setup.comments ?? []), await verdictComment("hold")],
+  });
+
+test("requested changes start one round, and the agent gets their text unchanged", async () => {
+  const result = await unblockRequested();
+  assert.equal(result.starts, true);
+  assert.equal(result.round, "1");
+  assert.ok(result.prompt.includes(COMMENT));
+  const again = { comments: [{ user: BOT, body: result.marker }] };
+  const sameReview = await unblockRequested({}, {}, again);
+  assert.equal(sameReview.status, "already-attempted-head");
+  const newReview = await unblockRequested({ id: 32 }, {}, again);
+  assert.equal(newReview.starts, true);
+  assert.equal(newReview.round, "2");
+});
+
+for (const [name, review, failedRun] of [
+  ["without a text", { body: " \n" }, {}],
+  ["by an account that is not trusted", { user: { id: 999, type: "User" } }, {}],
+  ["for an earlier commit", { commit_id: OTHER }, {}],
+  ["that were dismissed", { state: "DISMISSED" }, {}],
+  ["in a run that did not fail for them", {}, { jobs: [VERDICT_JOB] }],
+  ["in a run that is no review", {}, { path: ".github/workflows/pr-require-checks.yml" }],
+] as const) {
+  test(`requested changes ${name} start no round`, async () => {
+    assert.equal((await unblockRequested()).starts, true, "control");
+    assert.equal((await unblockRequested(review, failedRun)).starts, false);
+  });
+}
+
 for (const [name, setup, status] of [
   ["a fork", { fork: true }, "skipped-fork"],
   ["a draft", { draft: true }, "skipped"],
@@ -622,7 +677,11 @@ test("the review's jobs have the names that the lane looks for", () => {
     const answers = [...reportJobs, "Report Review Status"].filter((name) =>
       isReviewVerdictCheck(`${caller} / ${name}`),
     );
-    assert.deepEqual(answers, ["Approve Merge", "Record Approval"], caller);
+    assert.deepEqual(
+      answers,
+      ["Report Requested Changes", "Approve Merge", "Record Approval"],
+      caller,
+    );
   }
 });
 

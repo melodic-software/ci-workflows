@@ -160,6 +160,8 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.role }}
       approval-environment:
         value: ${{ jobs.resolve-pr-context.outputs.approval-environment }}
+      approving-review:
+        value: ${{ jobs.resolve-pr-context.outputs.approving-review }}
       config-path:
         value: ${{ jobs.resolve-pr-context.outputs.config-path }}
       broker-url:
@@ -254,6 +256,7 @@ jobs:
       stage: ${{ steps.opts.outputs.stage }}
       role: ${{ steps.opts.outputs.role }}
       approval-environment: ${{ steps.opts.outputs.approval-environment }}
+      approving-review: ${{ steps.opts.outputs.approving-review }}
       config-path: ${{ steps.opts.outputs.config-path }}
       broker-url: ${{ steps.opts.outputs.broker-url }}
       broker-audience: ${{ steps.opts.outputs.broker-audience }}

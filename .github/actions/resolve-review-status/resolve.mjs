@@ -24,6 +24,12 @@ import { readAll, SHA_RE } from "../resolve-pr-review-trigger/eligibility.mjs";
 import { hasPassedReview } from "../resolve-pr-review-trigger/passed-review.mjs";
 import { createRequest } from "../resolve-pr-review-trigger/resolve.mjs";
 import { readTrustedAnswers } from "./approval.mjs";
+import {
+  CHANGES_REQUESTED,
+  decideHold,
+  decideReviewEvent,
+  WAITS_FOR_APPROVING_REVIEW,
+} from "./approving-review.mjs";
 import { createGraphql, readEarlierStatuses } from "./earlier-reviews.mjs";
 import { findExemption, POLICY } from "./exemption.mjs";
 
@@ -135,10 +141,15 @@ function allowUnreviewed(reason, pull, mayAutoMerge = false) {
 const isLabelHold = ({ description }) => description === HELD_BY_LABEL.description;
 
 /** @param {CommitStatus} status */
-const isBlockedByReview = ({ state, description }) =>
-  state === "failure" ||
-  description === WAITS_FOR_REVIEW_DECISION ||
-  description === WAITS_FOR_APPROVAL;
+const waitsForApprovingReview = ({ description }) =>
+  Boolean(description?.startsWith(WAITS_FOR_APPROVING_REVIEW));
+
+/** @param {CommitStatus} status */
+const isBlockedByReview = (status) =>
+  status.state === "failure" ||
+  status.description === WAITS_FOR_REVIEW_DECISION ||
+  status.description === WAITS_FOR_APPROVAL ||
+  waitsForApprovingReview(status);
 
 /** @param {CommitStatus} status */
 const isAllowedUnreviewed = ({ description }) => Boolean(description?.startsWith(NOT_REVIEWED));
@@ -163,7 +174,8 @@ async function readEarlierResult(params, pull) {
       Object.values(EARLIER_CAUSES).some((cause) => status.description?.includes(cause)),
   );
   if (last ? last.createdAt <= rewrittenAt : isPartial || rewrittenAt) return "unknown";
-  if (last?.state === "PENDING" || last?.description === REJECTED) return "held";
+  const isRefused = last?.description === REJECTED || last?.description === CHANGES_REQUESTED;
+  if (last?.state === "PENDING" || isRefused) return "held";
   return last?.state === "FAILURE" ? "failed" : "";
 }
 
@@ -172,7 +184,9 @@ async function decideOutage(params, pull) {
   const { request, repository, headSha, approvalEnvironment } = params;
   const statuses = await readOwnStatuses(params, headSha);
   const reviewed = statuses.find(isReviewResult);
-  if (reviewed?.description === WAITS_FOR_APPROVAL && approvalEnvironment && !isHeld(pull)) {
+  const isWaiting =
+    reviewed && (reviewed.description === WAITS_FOR_APPROVAL || waitsForApprovingReview(reviewed));
+  if (isWaiting && approvalEnvironment && !isHeld(pull)) {
     return { state: "pending", description: WAITS_FOR_APPROVAL, approvalEnvironment };
   }
   if (reviewed && isBlockedByReview(reviewed)) return null;
@@ -235,12 +249,30 @@ async function decideAnswered(params, pull) {
 }
 
 /** @param {ReportRequest} params @param {Pull} pull @returns {Promise<Verdict | null>} */
+async function decideSubmittedReview(params, pull) {
+  if (pull.user?.type !== "Bot") return null;
+  const statuses = await readOwnStatuses(params, params.headSha);
+  const verdict = await decideReviewEvent({
+    ...params,
+    number: pull.number,
+    statuses,
+    isLabelHold,
+  });
+  if (!verdict || verdict.state === "failure" || !isHeld(pull)) return verdict;
+  return statuses[0] && isLabelHold(statuses[0]) ? null : HELD_BY_LABEL;
+}
+
+/** @param {ReportRequest} params @param {Pull} pull @returns {Promise<Verdict | null>} */
 async function decide(params, pull) {
   const { reviewOutcome, approvalEnvironment, approvalAnswer } = params;
+  if (params.isReviewEvent) return decideSubmittedReview(params, pull);
   if (approvalAnswer) return decideAnswered({ ...params, approvalAnswer }, pull);
   if (!reviewOutcome) return decideUnreviewed(params, pull);
   if (reviewOutcome === WAITING) return decideOutage(params, pull);
   const verdict = decideReviewed(reviewOutcome, pull);
+  if (verdict.state === "pending" && params.approvingReview && !isHeld(pull)) {
+    return decideHold({ ...params, number: pull.number });
+  }
   return verdict.state === "pending" && approvalEnvironment && !isHeld(pull)
     ? { ...verdict, description: WAITS_FOR_APPROVAL, approvalEnvironment }
     : verdict;
@@ -323,6 +355,9 @@ async function main(env) {
     reviewOutcome: env.REVIEW_OUTCOME ?? "",
     noReview: readNoReview(env.NO_REVIEW ?? ""),
     approvalEnvironment: env.APPROVAL_ENVIRONMENT ?? "",
+    approvingReview: env.APPROVING_REVIEW === "true",
+    mergeAfterApproval: env.MERGE_AFTER_APPROVAL === "true",
+    isReviewEvent: run?.event === "pull_request_review",
     needsApproval: env.NEEDS_APPROVAL !== "false",
     approvalAnswer: env.APPROVAL_RESULT
       ? { runId: env.GITHUB_RUN_ID ?? "", result: env.APPROVAL_RESULT }
@@ -345,6 +380,8 @@ async function main(env) {
       sha: report?.sha,
       "pr-number": report?.prNumber,
       "approval-environment": report?.approvalEnvironment,
+      "start-merge": report?.startsMerge,
+      "changes-requested": report?.changesRequested,
     },
     env.GITHUB_OUTPUT,
   );

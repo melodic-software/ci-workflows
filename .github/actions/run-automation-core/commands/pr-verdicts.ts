@@ -303,7 +303,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
   const inputs = stageInputs(payload);
   const reduced = reducePrPipelineVerdicts({
     heldReview,
-    asksForApproval: Boolean(payload.approvalEnvironment),
+    asksForApproval: Boolean(payload.approvalEnvironment || payload.approvingReview),
     headSha,
     ...inputs,
     specArtifactData: artifacts.specArtifactData,
