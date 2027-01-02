@@ -267,6 +267,14 @@ echo 'case: an ignored group beside the defaults is a configuration error'
 run_case 1 pull_request false "$files_markdown" "$assigned" run-checks
 expect_log "'ignored' cannot be combined with defaults"
 
+echo 'case: the former name run-nothing alone is a configuration error that names ignored'
+run_case 1 pull_request false "$files_markdown" "${assigned/ignored:/run-nothing:}"
+expect_log "'run-nothing' is now called 'ignored'"
+
+echo 'case: run-nothing beside ignored is an ordinary group'
+run_case 0 pull_request false "$temporary_directory/files-unassigned.txt" "$assigned"$'\nrun-nothing:\n  LICENSE'
+expect_results '{"markdown":"true","powershell":"true","ignored":"true","run-nothing":"true"}'
+
 echo 'case: with an ignored group, a file name that Git quotes makes every group relevant'
 printf '%s\n' 'docs/übersicht.md' >"$temporary_directory/files-quoted.txt"
 run_case 0 pull_request false "$temporary_directory/files-quoted.txt" "$assigned"

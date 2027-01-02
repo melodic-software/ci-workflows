@@ -88,6 +88,11 @@ add_groups() {
 
 add_groups "$filters_config"
 ignored_index="$(index_of_group ignored)"
+former_index="$(index_of_group run-nothing)"
+if [[ -z "$ignored_index" && -n "$former_index" ]]; then
+  echo "::error::The filter group 'run-nothing' is now called 'ignored'. Under the old name, a changed file that no group lists would start no job. Fix: rename the group to 'ignored'."
+  exit 1
+fi
 if [[ -n "$ignored_index" && -n "$defaults" ]]; then
   echo "::error::The filter group 'ignored' cannot be combined with defaults: a file that only a default group matches would count as assigned, and no job of the caller would run for it. Fix: move the caller's groups to a detect-changes step without defaults, or remove 'ignored'."
   exit 1
