@@ -8,7 +8,11 @@
     "context": { "heading": "Context" },
     "reproduction": {
       "heading": "Reproduction",
-      "lines": [{ "id": "steps", "label": "Steps" }, { "id": "trigger", "label": "Trigger" }]
+      "lines": [
+        { "id": "steps", "label": "Steps" },
+        { "id": "trigger", "label": "Trigger" },
+        { "id": "frequency", "label": "Frequency" }
+      ]
     },
     "expected-behavior": { "heading": "Expected behavior" },
     "actual-behavior": { "heading": "Actual behavior" },

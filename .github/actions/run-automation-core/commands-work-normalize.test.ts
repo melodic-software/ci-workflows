@@ -313,8 +313,11 @@ test("normalize-pr-body keeps what else a line about issues says", async () => {
     ["No related issue. This raises the limit.", "This raises the limit."],
     ["No related issue: v1.2 run. This raises the limit.", "This raises the limit."],
     ["Refs #7, #12", "See #7, #12"],
-    ["This change\nrelates to #5 and #6.", "This change\nrelates to #5 and #6."],
-    ["There is\nno related issue for it.", "There is\nno related issue for it."],
+    ["This change\nrelates to #5 and #6.", "This change relates to #5 and #6."],
+    ["There is\nno related issue for it.", "There is no related issue for it."],
+    ["Adds it.\nrefs: #12", "Adds it.\nSee #12."],
+    ["Adds it\nrefs #12", "Adds it\nSee #12."],
+    ["Adds it.\nno related issue", "Adds it."],
     ["Refs: #7 - only the parser part is done", "See #7 - only the parser part is done"],
   ] as const) {
     const { "pr-body": body = "" } = await run("normalize-pr-body", {

@@ -59,6 +59,8 @@ const LINKAGE_LINE_PATTERN = new RegExp(
   String.raw`^[ \t]*(?:[-*+][ \t]+)?(?:(?<closing>${CLOSING_REFERENCE}(?:,[ \t]*${CLOSING_REFERENCE})*\.?)|no (?:linked|related) issue\b(?:[^.\n]|\.(?=\S))*\.?(?<note>.*)|(?:refs|relates to):?[ \t]+(?<open>${REFERENCE})(?<rest>.*))$`,
   "gim",
 );
+const WRAPPED_SENTENCE_PATTERN =
+  /^(?![ \t]*#)(.*[^\s.!?:])[ \t]*\n(?=(?:relates to|no (?:linked|related) issue)\b)/gmu;
 const SECTION_HEADING_PATTERN = /^ {0,3}##[ \t]+.*$/gmu;
 
 export interface PrTextCompletion {
@@ -89,18 +91,19 @@ function closeOpenFence(text: string): string {
   return marker ? `${text}\n${marker}` : text;
 }
 
-function continuesSentence(body: string, offset: number): boolean {
-  const before = body.slice(body.lastIndexOf("\n", offset - 2) + 1, offset).trim();
-  return before !== "" && !before.startsWith("#") && /[a-z]/u.test(body.charAt(offset));
+function joinWrappedSentences(body: string): string {
+  const fences = findFences(body);
+  return body.replace(WRAPPED_SENTENCE_PATTERN, (line, start: string, offset: number) =>
+    isInside(fences, offset) ? line : `${start} `,
+  );
 }
 
-function replaceLinkageLines(body: string, closed: readonly string[]): string {
+function replaceLinkageLines(text: string, closed: readonly string[]): string {
+  const body = joinWrappedSentences(text);
   const fences = findFences(body);
   return body.replace(LINKAGE_LINE_PATTERN, (line, ...rest) => {
     const groups = rest.at(-1) as Record<"closing" | "note" | "open" | "rest", string | undefined>;
-    const offset = rest.at(-3) as number;
-    if (isInside(fences, offset)) return line;
-    if (groups.closing === undefined && continuesSentence(body, offset)) return line;
+    if (isInside(fences, rest.at(-3) as number)) return line;
     if (groups.open === undefined) return groups.note?.trim() ?? "";
     if (groups.rest?.trim()) return `See ${groups.open}${groups.rest}`;
     return closed.includes(groups.open) ? "" : `See ${groups.open}.`;

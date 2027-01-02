@@ -18,7 +18,11 @@ const ISSUE_SECTION_IDS = [
   "expected-behavior",
   "actual-behavior",
 ] as const;
-const ISSUE_LINE_SECTIONS = { steps: "reproduction" } as const;
+const ISSUE_LINE_SECTIONS = {
+  steps: "reproduction",
+  trigger: "reproduction",
+  frequency: "reproduction",
+} as const;
 const STATE_IDS = ["unknown", "undecided", "unverified", "none-known"] as const;
 
 type PrSectionId = (typeof PR_SECTION_IDS)[number];

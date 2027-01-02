@@ -25,12 +25,15 @@ const isInState = (text: string, state: TextState): boolean =>
     : isSameName(text.replace(/[.!]$/u, ""), state.text);
 
 function isAnswer(text: string, { openStates }: TextRules): boolean {
-  const plain = text.replace(LIST_MARKER, "").replaceAll(/[*_`]/gu, "").trim();
-  return (
-    plain !== "" &&
-    !isSameName(plain.replace(/[.!]$/u, ""), EMPTY_FORM_FIELD) &&
-    !openStates.some((state) => isInState(plain, state))
-  );
+  const item = text.replace(LIST_MARKER, "");
+  return [item, item.replace(LINE_LABEL, "")]
+    .map((part) => part.replaceAll(/[*_`]/gu, "").trim())
+    .every(
+      (plain) =>
+        plain !== "" &&
+        !isSameName(plain.replace(/[.!]$/u, ""), EMPTY_FORM_FIELD) &&
+        !openStates.some((state) => isInState(plain, state)),
+    );
 }
 
 export function isAnsweredSectionText(text: string, rules: TextRules): boolean {
@@ -58,13 +61,16 @@ function extractReproductionSteps(markdown: string, { issue }: TextRules): strin
   );
   const stepsLine = lines[first];
   if (stepsLine === undefined) return "";
-  const indentOf = (line: string): number | undefined =>
-    LINE_LABEL.exec(line)?.groups?.indent?.length;
   const sameLine = stepsLine.replace(LINE_LABEL, "").trim();
-  const ownIndent = sameLine === "" ? (indentOf(stepsLine) ?? 0) : Number.POSITIVE_INFINITY;
+  const ownIndent =
+    sameLine === ""
+      ? (LINE_LABEL.exec(stepsLine)?.groups?.indent?.length ?? 0)
+      : Number.POSITIVE_INFINITY;
+  const ruleLabels = Object.values(issue.labels);
   const endsSteps = (line: string): boolean => {
-    const indent = indentOf(line);
-    return indent !== undefined && indent <= ownIndent;
+    const { indent, label = "" } = LINE_LABEL.exec(line)?.groups ?? {};
+    const isRuleLabel = ruleLabels.some((name) => isSameName(label, name));
+    return indent !== undefined && (isRuleLabel || indent.length <= ownIndent);
   };
   const rest = lines.slice(first + 1);
   const next = rest.findIndex((line) => endsSteps(line) || /^\s*#{1,6}\s/u.test(line));
