@@ -37,7 +37,7 @@ test("the required sections come from the policy, never from the list of heading
   );
 });
 
-test("a writer gets names from the ids without a checkout, and the rules from a checkout", () => {
+test("a writer gets names from the ids without usable rules, and the rules from a checkout", (t) => {
   const { pullRequest, issue, states } = TEXT_RULES;
   for (const unset of [undefined, "", " "]) {
     assert.deepEqual(readTextNames(unset), { pullRequest, issue, states });
@@ -45,7 +45,12 @@ test("a writer gets names from the ids without a checkout, and the rules from a 
   const { standardsDir, remove } = makeRenamedCheckout();
   assert.equal(readTextNames(standardsDir).pullRequest.headings.risk, "Hazards");
   remove();
-  assert.throws(() => readTextNames(standardsDir), new RegExp(PR_RULES_FILE, "u"));
+  const logged = t.mock.method(console, "error", () => {}).mock;
+  assert.deepEqual(readTextNames(standardsDir), { pullRequest, issue, states });
+  assert.match(
+    String(logged.calls[0]?.arguments[0]),
+    /^::warning::This text takes its names from the ids: .*policy\.json/u,
+  );
 });
 
 test("a renamed heading, label or state is read under the same id", () => {

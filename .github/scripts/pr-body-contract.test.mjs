@@ -173,6 +173,16 @@ const bumpRow = {
 };
 
 const writtenBody = "## Summary\n\nAdds it.\n\n## Verification\n\nTests.";
+const WORK_PAYLOADS = [
+  { body: writtenBody },
+  { body: "Text" },
+  { body: `Refs #12\n\n${writtenBody}` },
+  { body: `Refs: #12 and some prose\n\n${writtenBody}` },
+  { body: "## Summary\n\n## Verification\n\n## Risk\n" },
+  { body: "```\nnever closed" },
+  { body: "", summary: "Adds it." },
+  { body: "" },
+];
 
 const GENERATORS = {
   "packages/automation-core/src/capabilities/code-simplification/simplify-result.ts": {
@@ -215,16 +225,7 @@ const GENERATORS = {
   ".github/actions/run-automation-core/commands/work-simplify.ts": {
     bodies: () =>
       ["7", ""].flatMap((issueNumber) =>
-        [
-          { body: writtenBody },
-          { body: "Text" },
-          { body: `Refs #12\n\n${writtenBody}` },
-          { body: `Refs: #12 and some prose\n\n${writtenBody}` },
-          { body: "## Summary\n\n## Verification\n\n## Risk\n" },
-          { body: "```\nnever closed" },
-          { body: "", summary: "Adds it." },
-          { body: "" },
-        ].map((payload) => normalized({ ...payload, issueNumber })),
+        WORK_PAYLOADS.map((payload) => normalized({ ...payload, issueNumber })),
       ),
   },
   "packages/automation-core/scripts/run-upstream-prompt-sync-step.mjs": {
@@ -249,23 +250,17 @@ const GENERATORS = {
   },
 };
 
-const ONLY_IN_THE_OLD_FORM = /^Missing (?:a "## Fix" section|a native closing keyword) /u;
 const OLD_LINES =
   /^(?:#+ (?:Fix|Changes|Related|Follow-ups?|Not verified|Loosened checks)\b|[-*\s]*(?:No (?:related|linked) issue|Refs:? |Relates to:? ))/imu;
 
 test("the check rejects a body without the sections", () => {
-  const findings = contractFindings("Adds it.").split("\n");
-  assert.ok(findings.some((finding) => finding && !ONLY_IN_THE_OLD_FORM.test(finding)));
+  assert.match(contractFindings("Adds it."), /Missing a "## Summary" section/u);
 });
 
 for (const [file, { bodies }] of Object.entries(GENERATORS)) {
   test(`the bodies of ${file} have the new form and pass the rest of the check`, async () => {
     for (const body of await bodies()) {
-      const findings = contractFindings(body ?? "")
-        .split("\n")
-        .filter(Boolean);
-      const unexpected = findings.filter((finding) => !ONLY_IN_THE_OLD_FORM.test(finding));
-      assert.deepEqual(unexpected, [], `body:\n${body}`);
+      assert.equal(contractFindings(body ?? ""), "", `body:\n${body}`);
       assert.deepEqual(
         body.match(/^## .+$/gmu),
         ["## Summary", "## Verification", "## Risk"],
@@ -277,6 +272,22 @@ for (const [file, { bodies }] of Object.entries(GENERATORS)) {
     }
   });
 }
+
+test("a text closes each issue that it completes, and no other", () => {
+  const closingLines = (body) => body.match(/^Closes .+$/gmu) ?? [];
+  for (const payload of WORK_PAYLOADS) {
+    const body = JSON.stringify(payload);
+    assert.deepEqual(
+      closingLines(normalized({ ...payload, issueNumber: "7" })),
+      ["Closes #7"],
+      body,
+    );
+    assert.deepEqual(closingLines(normalized({ ...payload, issueNumber: "" })), [], body);
+  }
+  const closing = adHoc({ output: adHocOutput, closesIssueNumber: 5 });
+  assert.deepEqual(closingLines(closing), ["Closes #5"]);
+  assert.deepEqual(closingLines(adHoc({ output: adHocOutput, relatedIssueRef: "#5" })), []);
+});
 
 const risky = {
   ...agentOutput(),

@@ -37,5 +37,14 @@ export function readTextRules(standardsDir: string | undefined): TextRules {
 }
 
 export function readTextNames(standardsDir: string | undefined): TextNames {
-  return standardsDir?.trim() ? readTextRules(standardsDir) : TEXT_NAMES_FROM_IDS;
+  if (!standardsDir?.trim()) return TEXT_NAMES_FROM_IDS;
+  try {
+    return readTextRules(standardsDir);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error(
+      `::warning::This text takes its names from the ids: ${reason.replaceAll(/\s+/gu, " ")}`,
+    );
+    return TEXT_NAMES_FROM_IDS;
+  }
 }

@@ -448,12 +448,13 @@ test("a running On Work Implement run counts as an active implementation", async
   assert.deepEqual(await countFrom(200, 500), [400]);
 });
 
-test("the work queue stops when GitHub names more linked issues than it returns", async () => {
+test("the work queue stops when it cannot read all linked issues of a pull request that it counts", async () => {
   const { addLinkedIssues } = await import("./automation-work-linked-issues.mjs");
   const nodes = [{ number: 7, repository: { nameWithOwner: "acme/demo" } }];
-  const read = (totalCount) => {
-    const pull = { number: 12, closingIssuesReferences: { totalCount, nodes } };
-    const pullRequests = { pageInfo: { hasNextPage: false }, nodes: [pull] };
+  const unreadable = { number: 13, closingIssuesReferences: { totalCount: 3, nodes: [null] } };
+  const read = (totalCount, linked = nodes) => {
+    const pull = { number: 12, closingIssuesReferences: { totalCount, nodes: linked } };
+    const pullRequests = { pageInfo: { hasNextPage: false }, nodes: [unreadable, pull] };
     return addLinkedIssues(
       { graphql: async () => ({ repository: { pullRequests } }) },
       { owner: "acme", repo: "demo" },
@@ -461,7 +462,9 @@ test("the work queue stops when GitHub names more linked issues than it returns"
     );
   };
   assert.deepEqual(await read(1), [{ number: 12, workItemIds: ["7"] }]);
-  await assert.rejects(read(2), /1 of 2 linked issues of #12/u);
+  for (const linked of [nodes, [...nodes, null]]) {
+    await assert.rejects(read(2, linked), /1 of 2 linked issues of #12/u);
+  }
 });
 
 test("the required sections are those of the policy, whatever sections the template shows", async () => {

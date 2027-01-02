@@ -87,6 +87,18 @@ test("a failure still opens an issue, or comments on it, when the rules could no
   assert.deepEqual(commented.result, { action: "commented", issue: 5 });
 });
 
+test("a failure still opens an issue when the rules lack an id", async (t) => {
+  const { makeTextRulesCheckout } = await import("#automation-core/text-rules/fixture");
+  const { standardsDir, remove } = makeTextRulesCheckout(({ policy }) => {
+    policy.body.sectionIds = {};
+  });
+  t.after(remove);
+  const logged = t.mock.method(console, "error", () => {}).mock;
+  const { result } = await report([], { BODY: "Bump failed.", STANDARDS_DIR: standardsDir });
+  assert.deepEqual(result, { action: "opened", issue: 7 });
+  assert.equal(logged.calls.length, 1);
+});
+
 test("a failure with the issue open comments and opens no second one", async () => {
   const f = await report([{ number: 5, title: KEY }]);
   assert.deepEqual(f.result, { action: "commented", issue: 5 });

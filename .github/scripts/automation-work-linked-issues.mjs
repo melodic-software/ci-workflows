@@ -15,15 +15,18 @@ export async function addLinkedIssues(github, repo, { openPullRequests, maxPages
     return openPullRequests;
   }
   const fullName = `${repo.owner}/${repo.repo}`.toLowerCase();
+  const wanted = new Set(openPullRequests.map(({ number }) => number));
   const linked = new Map();
   let after = null;
   for (let page = 1; page <= maxPages; page += 1) {
     const data = await retry(() =>
       github.graphql(LINKED_ISSUES_QUERY, { owner: repo.owner, repo: repo.repo, after }),
     );
-    const { nodes, pageInfo } = data.repository.pullRequests;
-    for (const { number, closingIssuesReferences } of nodes) {
-      const { totalCount, nodes: issues } = closingIssuesReferences;
+    const { nodes: pullRequests, pageInfo } = data.repository.pullRequests;
+    for (const { number, closingIssuesReferences } of pullRequests) {
+      if (!wanted.has(number)) continue;
+      const { totalCount, nodes } = closingIssuesReferences;
+      const issues = nodes.filter(Boolean);
       if (issues.length !== totalCount) {
         throw new Error(
           `GitHub returned ${issues.length} of ${totalCount} linked issues of #${number}, so the work queue cannot tell which issues are taken. Fix: link fewer issues to #${number}.`,
