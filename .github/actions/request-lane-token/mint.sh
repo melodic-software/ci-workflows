@@ -181,6 +181,7 @@ budget="${RETRY_BUDGET_SECONDS:-60}"
 attempt=0
 waited=0
 retried=""
+lost=""
 rate_limit=""
 
 retry_after() {
@@ -198,6 +199,13 @@ backoff_delay() {
   fi
   [[ -z "${1:-}" || "$1" -le "$delay" ]] || delay="$1"
   [[ $((waited + delay)) -le "$budget" ]]
+}
+
+retry() {
+  attempt=$((attempt + 1))
+  waited=$((waited + delay))
+  echo "::warning::lane-token-retry: $1; retry $attempt of ${#backoff[@]} in ${delay}s"
+  [[ "$delay" -eq 0 ]] || sleep "$delay"
 }
 
 oidc_sep="&"
@@ -231,10 +239,7 @@ while :; do
     after="$(retry_after "$oidc_headers")" || after=""
     backoff_delay "$after" || fail "$final; the next wait would pass the 1-minute retry budget" "$title"
     retried="a failed OIDC token request ($why)"
-    attempt=$((attempt + 1))
-    waited=$((waited + delay))
-    echo "::warning::lane-token-retry: the OIDC token request failed: $why; retry $attempt of ${#backoff[@]} in ${delay}s"
-    [[ "$delay" -eq 0 ]] || sleep "$delay"
+    retry "the OIDC token request failed: $why"
     continue
   fi
 
@@ -244,15 +249,21 @@ while :; do
   [[ -n "$oidc" ]] || fail "Empty OIDC token response"
   echo "::add-mask::$oidc"
 
-  status=000
-  if code="$(
+  rc=0
+  status="$(
     printf 'Authorization: Bearer %s\n' "$oidc" |
-      curl -sS --proto '=https' --connect-timeout 10 --max-time 60 -o "$resp" -D "$headers" -w '%{http_code}' \
+      curl -sS --proto '=https' --connect-timeout 10 --max-time 30 -o "$resp" -D "$headers" -w '%{http_code}' \
         -X POST -H @- -H 'Content-Type: application/json' --data-binary "$body" "$BROKER_URL"
-  )"; then
-    status="$code"
-  fi
+  )" || rc=$?
   unset oidc
+
+  if [[ "$rc" -ne 0 ]]; then
+    [[ $attempt -lt ${#backoff[@]} && $rc =~ ^(6|7|16|18|28|35|52|55|56|92)$ ]] || break
+    backoff_delay || break
+    lost="; an earlier call got no answer and may have used up this job's one token, so rerun the job"
+    retry "the broker gave no answer (curl exit $rc)"
+    continue
+  fi
 
   reason="$(reason_of)"
   [[ $status == 503 && $attempt -lt ${#backoff[@]} && $reason =~ ^github-(unavailable|rate-limited)$ ]] || break
@@ -281,14 +292,11 @@ while :; do
   fi
   detail="$(detail_of)"
   retried="503 with reason ${reason}${detail:+: $detail}"
-  attempt=$((attempt + 1))
-  waited=$((waited + delay))
-  echo "::warning::lane-token-retry: the broker answered ${retried}; retry $attempt of ${#backoff[@]} in ${delay}s"
-  [[ "$delay" -eq 0 ]] || sleep "$delay"
+  retry "the broker answered ${retried}"
 done
 
-if [[ "$status" == 000 ]]; then
-  fail "broker-unreachable: the lanes token broker gave no response${retried:+, after $retried}"
+if [[ "$rc" -ne 0 ]]; then
+  fail "broker-unreachable: the lanes token broker gave no response (curl exit $rc) on attempt $((attempt + 1)) of $((${#backoff[@]} + 1))${retried:+, after $retried}"
 fi
 
 if [[ "$status" != 200 ]]; then
@@ -320,7 +328,7 @@ if [[ "$status" != 200 ]]; then
       skip_cleanly skipped-pr-other-base pr-other-base "PR #${PR_NUMBER} does not target main"
     fi
   fi
-  fail "lane-token-denied: Broker refused ${LANE}/${ACTIVITY} token (HTTP ${status}, reason: ${reason})${detail:+: $detail}"
+  fail "lane-token-denied: Broker refused ${LANE}/${ACTIVITY} token (HTTP ${status}, reason: ${reason})${detail:+: $detail}${lost}"
 fi
 
 tok="$(field_of token)"
