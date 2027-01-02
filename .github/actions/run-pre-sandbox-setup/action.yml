@@ -7,9 +7,11 @@ description: >-
   commit or patch is applied. The command may only leave files that Git ignores,
   and changes to Git hooks and settings are discarded. Its HOME is a folder of
   the job that the agent can read but not change. Folders in it that the command
-  appends to GITHUB_PATH go on the PATH of the agent's shell. In Claude Code and
-  Codex, only the shell gets them. Gemini CLI, which has a shell only with
-  `sandbox` set to external, gets them on its own PATH too.
+  appends to GITHUB_PATH go on the PATH of the agent's shell. A folder outside it
+  stops the run. In Claude Code and Codex, only the shell gets the folders.
+  Gemini CLI, which has a shell only with `sandbox` set to external, gets them on
+  its own PATH too, at the end, so that they never replace Gemini CLI or its
+  Node.js.
 
 inputs:
   command:
@@ -31,7 +33,7 @@ inputs:
 
 outputs:
   shell-path:
-    description: Folders that the command appended to GITHUB_PATH, joined with colons, for the start of the PATH of the agent's shell, or empty.
+    description: Folders that the command appended to GITHUB_PATH, joined with colons, for the PATH of the agent's shell, or empty.
     value: ${{ steps.run.outputs.shell-path }}
 
 runs:

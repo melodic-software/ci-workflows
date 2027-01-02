@@ -254,7 +254,7 @@ test("geminiDriver names the standards checkout and the folders of the setup onl
   assert.deepEqual(readVariables("shell"), [
     "/runner/standards",
     "/runner/standards/components/preflight-providers/manifest.json",
-    `/setup/b:/setup/a:${HOSTED_ENV.PATH ?? ""}`,
+    `${HOSTED_ENV.PATH ?? ""}:/setup/b:/setup/a`,
   ]);
   assert.deepEqual(readVariables("write_file"), [undefined, undefined, HOSTED_ENV.PATH]);
 });

@@ -249,7 +249,7 @@ export const geminiDriver: HarnessDriver = Object.freeze({
             : standardsVariables(standardsDir)),
           ...(shellPath === undefined || !toolPolicy.includesShell
             ? {}
-            : { PATH: `${shellPath}:${basePath}` }),
+            : { PATH: `${basePath}:${shellPath}` }),
           AUTOMATION_HARNESS_MANIFEST: manifestPath,
           GEMINI_CLI_SYSTEM_SETTINGS_PATH: settingsPath,
           NO_COLOR: "1",
