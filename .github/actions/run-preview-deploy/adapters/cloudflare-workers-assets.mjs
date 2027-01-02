@@ -4,7 +4,9 @@ import {
   ALLOWED_INTAKE_RELAY_PROJECTS,
   ALLOWED_INTAKE_SERVICE_NAMES,
   ALLOWED_PERSISTENT_EVENTS,
+  DEFAULT_PRIVATE_PREVIEW_PROJECT,
   DEFAULT_PUBLIC_PREVIEW_PROJECT,
+  DEFAULT_SHARED_PREVIEW_PROJECT,
   isAllowedPersistentEvent,
   isSharedEphemeralPreviewProject,
   parsePreviewLifecycle,
@@ -12,11 +14,20 @@ import {
 } from "#automation-core/capabilities/preview-deploy";
 
 import { accountUrl, fetchCloudflareJson, UPLOAD_TIMEOUT_MS } from "./cloudflare-api.mjs";
-import { createPreviewDeployment, listPreviews, savePreview } from "./cloudflare-previews.mjs";
+import {
+  createPreviewDeployment,
+  listPreviews,
+  requireLogin,
+  savePreview,
+} from "./cloudflare-previews.mjs";
 import { scanPreviewAssets } from "./content-scan.mjs";
 import { collectStaticFiles } from "./static-assets.mjs";
 
 const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+const PROJECTS_BEHIND_LOGIN = new Set([
+  DEFAULT_PRIVATE_PREVIEW_PROJECT,
+  DEFAULT_SHARED_PREVIEW_PROJECT,
+]);
 const CONTROL_CONFIG_FILES = new Set(["/_headers", "/_redirects"]);
 
 function partitionWorkersAssets(files) {
@@ -340,6 +351,7 @@ export async function deployCloudflareWorkersAssets({
   intakeRelay = null,
   relayModuleSource = "",
   resolveDocumentName,
+  wait,
 }) {
   const { apiToken, fetchImpl } = connection;
   const { projectName, previewAlias, commitSha } = plan;
@@ -388,6 +400,9 @@ export async function deployCloudflareWorkersAssets({
   );
   if (!urlCheck.ok) {
     throw new Error(`Workers preview URL is invalid: ${urlCheck.error}`);
+  }
+  if (!isPersistent && (isDeclaredPrivate || PROJECTS_BEHIND_LOGIN.has(projectName))) {
+    await requireLogin({ url: urlCheck.url, fetchImpl, wait });
   }
 
   const completionJwt = await uploadStaticAssetsSession({

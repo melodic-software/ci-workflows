@@ -3,6 +3,9 @@ import { accountUrl, fetchCloudflareJson, UPLOAD_TIMEOUT_MS } from "./cloudflare
 const PAGE_SIZE = 100;
 const ADDRESS_CHECKS = 7;
 const ADDRESS_CHECK_INTERVAL_MS = 15_000;
+const LOGIN_CHECKS = 4;
+const LOGIN_CHECK_INTERVAL_MS = 5000;
+const LOGIN_HOST_SUFFIX = ".cloudflareaccess.com";
 const JSON_HEADERS = { "content-type": "application/json" };
 const RECORD_TAGS = Object.freeze({
   repository: "repository",
@@ -64,10 +67,16 @@ function findProtectedUrl(urls, { projectName, alias }) {
     const { hostname } = new URL(url);
     return hostname.startsWith(`${alias}-${projectName}.`) && hostname.endsWith(".workers.dev");
   };
-  const url = (urls ?? []).find(isProtected);
+  const [url, ...others] = urls ?? [];
   if (url === undefined) {
     throw new Error(
       `Worker "${projectName}" has no workers.dev address for preview "${alias}"; turn on its preview URLs`,
+    );
+  }
+  const unexpected = [url, ...others].find((one) => !isProtected(one));
+  if (unexpected !== undefined) {
+    throw new Error(
+      `Preview "${alias}" would also answer at ${unexpected}, outside the workers.dev login`,
     );
   }
   return url;
@@ -107,6 +116,24 @@ export async function deletePreview(connection, { alias }) {
     url: `${previewsUrl(connection)}/${encodeURIComponent(alias)}`,
     method: "DELETE",
   });
+}
+
+async function asksForLogin(url, fetchImpl) {
+  const { headers } = await fetchImpl(url, {
+    redirect: "manual",
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => ({ headers: new Headers() }));
+  const target = headers.get("location");
+  return target !== null && new URL(target, url).hostname.endsWith(LOGIN_HOST_SUFFIX);
+}
+
+export async function requireLogin({ url, fetchImpl, wait }) {
+  for (let check = 1; !(await asksForLogin(url, fetchImpl)); check += 1) {
+    if (check === LOGIN_CHECKS) {
+      throw new Error(`${url} does not ask for a login, so no page was uploaded`);
+    }
+    await wait(LOGIN_CHECK_INTERVAL_MS);
+  }
 }
 
 async function readAddressState(url, fetchImpl) {

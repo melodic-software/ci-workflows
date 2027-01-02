@@ -200,6 +200,12 @@ function buildMockWorkersFetch({
   });
   return async (url, init = {}) => {
     calls.push({ url, method: init.method ?? "GET" });
+    if (new URL(url).hostname.endsWith(".workers.dev")) {
+      return new Response(null, {
+        status: 302,
+        headers: { location: "https://melodicacct.cloudflareaccess.com/cdn-cgi/access/login" },
+      });
+    }
     const response = await previewsApi(url, init);
     if (response) return response;
     const match = handlers.find(([suffix]) => url.endsWith(suffix));

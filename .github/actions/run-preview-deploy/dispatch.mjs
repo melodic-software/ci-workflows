@@ -13,7 +13,6 @@ import {
   evaluateProviderReadiness,
   formatPreviewArtifactName,
   formatPreviewMarker,
-  isPreviewDue,
   PREVIEW_RESULT_SCHEMA_VERSION,
   renderEndedPreviewDocument,
   renderPreviewDocument,
@@ -23,9 +22,10 @@ import {
   validatePreviewInput,
   validatePreviewUrl,
 } from "#automation-core/capabilities/preview-deploy";
-import { DEFAULT_CONFIG_PATH, loadConfig } from "#automation-core/config";
+import { CONFIG_DISCOVERY_PATHS, loadConfig } from "#automation-core/config";
 import { escapeMarkdownTableCell } from "#automation-core/presentation";
 import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
+import { isRetentionOver } from "#scripts/retention-after-close.mjs";
 import workflowCommands from "#scripts/workflow-commands";
 
 import {
@@ -252,7 +252,7 @@ async function runPrepare(env) {
   return { outputs };
 }
 
-async function runDeploy(env, fetchImpl) {
+async function runDeploy(env, fetchImpl, wait) {
   const { plan, descriptor, intakeRelay } = resolveValidatedPlan(env);
   const { adapter, connection } = connect({ plan, descriptor, env, fetchImpl });
   const deployed = await adapter.deploy({
@@ -266,6 +266,7 @@ async function runDeploy(env, fetchImpl) {
     intakeRelay,
     relayModuleSource: intakeRelay ? readFileSync(resolveRelayWorkerTemplatePath(), "utf8") : "",
     resolveDocumentName,
+    wait,
   });
   const marker = formatPreviewMarker({
     provider: plan.provider,
@@ -360,9 +361,13 @@ async function runRender(env, fetchImpl) {
 }
 
 function readRetentionDays(env) {
-  const file = path.join(env.WORKSPACE_DIR || process.cwd(), DEFAULT_CONFIG_PATH);
-  const raw = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { schemaVersion: 1 };
-  return loadConfig({ raw }).previews.retentionDaysAfterClose;
+  const folder = env.WORKSPACE_DIR || process.cwd();
+  const sourcePath = CONFIG_DISCOVERY_PATHS.find((name) => existsSync(path.join(folder, name)));
+  const found = sourcePath && {
+    jsonText: readFileSync(path.join(folder, sourcePath), "utf8"),
+    sourcePath,
+  };
+  return loadConfig(found || {}).previews.retentionDaysAfterClose;
 }
 
 function renderDueSummary({ rows, retentionDays, isDryRun }) {
@@ -408,7 +413,7 @@ async function runSelectDue(env, fetchImpl, now) {
     });
     const isDue =
       target !== null &&
-      isPreviewDue({ closedAt: target.closedAt, retentionDaysAfterClose: retentionDays, now });
+      isRetentionOver({ closedAt: target.closedAt, retentionDaysAfterClose: retentionDays, now });
     if (isDue) due.push({ ...preview, targetKind: target.kind, closedAt: target.closedAt });
     const kept = target === null ? "kept: target not found" : "kept";
     rows.push({ preview, result: isDue ? "due" : kept });
@@ -507,7 +512,7 @@ export async function runPreviewDeployOperation({
 } = {}) {
   const operation = envStr(env, "PREVIEW_OPERATION");
   if (operation === "prepare") return await runPrepare(env);
-  if (operation === "deploy") return await runDeploy(env, fetchImpl);
+  if (operation === "deploy") return await runDeploy(env, fetchImpl, wait);
   if (operation === "render") return await runRender(env, fetchImpl);
   if (operation === "select-due") return await runSelectDue(env, fetchImpl, now);
   if (operation === "delete") return await runDelete(env, fetchImpl, wait);

@@ -32,7 +32,7 @@ function createWorld({ issues = {}, address = gone } = {}) {
     bucketsMode: "empty",
     previews,
   });
-  const world = { previews, calls, issues, address, probes: 0, waits: [] };
+  const world = { previews, calls, issues, address, entrance: login, probes: 0, waits: [] };
   const fetchImpl = async (url, init) => {
     const { hostname, pathname } = new URL(url);
     if (hostname === "api.github.com") {
@@ -41,12 +41,14 @@ function createWorld({ issues = {}, address = gone } = {}) {
       return Response.json(issue, { status: issue.status ?? 200 });
     }
     if (hostname.endsWith(".workers.dev")) {
+      if (world.operation === "deploy") return world.entrance();
       world.probes += 1;
       return world.address(world.probes);
     }
     return await cloudflare(url, init);
   };
   world.run = async (operation, env = {}) => {
+    world.operation = operation;
     const { runPreviewDeployOperation } = await import(
       pathToFileURL(path.join(REPO_ROOT, ".github/actions/run-preview-deploy/dispatch.mjs")).href
     );
@@ -86,10 +88,11 @@ function createWorld({ issues = {}, address = gone } = {}) {
   return world;
 }
 
-const readSettings = (retentionDaysAfterClose) => {
+const readSettings = (retentionDaysAfterClose, file = "automation.json") => {
   const workspace = makeTemporaryDirectory("preview-settings-");
+  fs.mkdirSync(path.join(workspace, ".github"));
   const settings = { schemaVersion: 1, previews: { retentionDaysAfterClose } };
-  fs.writeFileSync(path.join(workspace, "automation.json"), JSON.stringify(settings));
+  fs.writeFileSync(path.join(workspace, file), JSON.stringify(settings));
   return { WORKSPACE_DIR: workspace };
 };
 
@@ -154,6 +157,32 @@ test("deploy stops when the preview has no address behind the Access wildcard", 
     world.calls.some(({ url }) => url.endsWith("/deployments")),
     false,
   );
+});
+
+test("nothing is uploaded to an address without a login, or with a second address", async () => {
+  const isUpload = ({ url }) => /\/deployments|assets-upload-session/u.test(url);
+  const open = createWorld();
+  open.entrance = page;
+  await assert.rejects(() => open.deploy(7, "<title>A page</title>"), /does not ask for a login/u);
+  assert.equal(open.waits.length, 3);
+  assert.equal(open.calls.some(isUpload), false);
+
+  const second = createWorld();
+  second.previews.set = (name, preview) => {
+    preview.urls.push("https://pages.example.com");
+    return Map.prototype.set.call(second.previews, name, preview);
+  };
+  await assert.rejects(() => second.deploy(7, "<title>A page</title>"), /also answer at/u);
+  assert.equal(second.calls.some(isUpload), false);
+});
+
+test("the settings count in both places where a repository may keep them", async () => {
+  const world = createWorld({ issues: { 3: { closed_at: daysAgo(2) } } });
+  await world.deploy(3, "<title>A page</title>");
+  for (const name of ["automation.json", ".github/automation.json"]) {
+    assert.deepEqual(await world.selectDue(readSettings(30, name)), [], name);
+  }
+  assert.equal((await world.selectDue()).length, 1);
 });
 
 test("only own previews whose issue has been closed for the grace period are due", async () => {

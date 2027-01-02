@@ -448,7 +448,7 @@ test("run-preview-deploy skips bucket upload on empty buckets, supports PREVIEW_
     }),
   });
   assert.equal(cachedRes.outputs.outcome, "deployed");
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 5);
 
   await assert.rejects(
     () =>
@@ -543,7 +543,7 @@ test("run-preview-deploy attaches /v1/* intake relay on shared pool, supports pr
     }),
   });
   assert.equal(sharedRes.outputs.outcome, "deployed");
-  assert.equal(sharedCalls.length, 4);
+  assert.equal(sharedCalls.length, 5);
 
   const privateCalls = [];
   const privatePrep = await runPreviewDeployOperation({

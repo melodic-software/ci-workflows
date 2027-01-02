@@ -19,7 +19,6 @@ import {
   formatPreviewDocumentName,
   formatPreviewMarker,
   isAllowedPersistentEvent,
-  isPreviewDue,
   isSharedEphemeralPreviewProject,
   listPreviewProviders,
   PREVIEW_ACCESS_TIERS,
@@ -393,17 +392,6 @@ describe("preview-deploy capability seam", () => {
       assert.equal(formatPreviewDocumentName(title), name);
     }
     assert.equal(formatPreviewDocumentName(`a ${"b".repeat(200)}`).length, 80);
-  });
-
-  it("calls a preview due exactly when its grace period has passed", () => {
-    const now = Date.parse("2027-01-10T12:00:00Z");
-    const isDue = (closedAt: string | null, retentionDaysAfterClose: number) =>
-      isPreviewDue({ closedAt, retentionDaysAfterClose, now });
-    assert.equal(isDue(null, 0), false);
-    assert.equal(isDue("2027-01-10T12:00:00Z", 0), true);
-    assert.equal(isDue("2027-01-09T12:00:00Z", 1), true);
-    assert.equal(isDue("2027-01-09T12:00:01Z", 1), false);
-    assert.throws(() => isDue("soon", 1), /closing time/u);
   });
 
   it("keeps document cells inside their table row and refuses a URL it cannot link", () => {
