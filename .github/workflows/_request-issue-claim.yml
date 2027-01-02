@@ -15,6 +15,9 @@ on:
       refusal:
         description: Which run, pull request or branch already works on the issue, and what to do, or empty.
         value: ${{ jobs.request-issue-claim.outputs.refusal }}
+      claim:
+        description: When the check began, as `<run attempt>@<Unix time>`.
+        value: ${{ jobs.request-issue-claim.outputs.claim }}
 
 permissions: {}
 
@@ -35,6 +38,7 @@ jobs:
       pull-requests: read
     outputs:
       refusal: ${{ steps.claim.outputs.refusal }}
+      claim: ${{ steps.claim.outputs.claim }}
     steps:
       - name: Refuse the start when the issue already has an agent
         id: claim

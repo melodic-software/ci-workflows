@@ -150,6 +150,7 @@ runs:
         AD_HOC_OPERATION: ${{ inputs.operation }}
         GH_TOKEN: ${{ inputs.github-token }}
         HOLD_INPUT: ${{ inputs.hold }}
+        CALLER_REPO_VISIBILITY: ${{ github.event.repository.visibility }}
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         TARGET_ARTIFACT_NAME: ${{ inputs.context-artifact }}-repos
       run: node "$GITHUB_ACTION_PATH/dispatch.mjs"

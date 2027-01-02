@@ -3,6 +3,11 @@ import process from "node:process";
 import { setInProgressStatus, setTodoStatus } from "./issue-status.mjs";
 
 const LANES_APP_LOGIN = "melodic-automation-lanes[bot]";
+const OPEN_PULL_REQUESTS_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    issue(number: $number) { closedByPullRequestsReferences(first: 1) { totalCount } }
+  }
+}`;
 
 async function readOwnAssignees({ github, context, issueNumber }) {
   const request = { ...context.repo, issue_number: issueNumber };
@@ -47,5 +52,9 @@ export async function startWorkIssue({ github, context, core, env = process.env 
 }
 
 export async function returnCancelledWorkIssue({ github, context, core, env = process.env }) {
-  await setTodoStatus({ github, context, core, issueNumber: Number(env.SELECTED_ISSUE) });
+  const issueNumber = Number(env.SELECTED_ISSUE);
+  const variables = { ...context.repo, number: issueNumber };
+  const { repository } = await github.graphql(OPEN_PULL_REQUESTS_QUERY, variables);
+  if (repository.issue?.closedByPullRequestsReferences.totalCount > 0) return;
+  await setTodoStatus({ github, context, core, issueNumber });
 }

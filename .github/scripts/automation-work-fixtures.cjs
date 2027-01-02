@@ -38,6 +38,20 @@ const readyIssue = (overrides = {}) => ({
 const argumentOf = (query, field) =>
   Number(new RegExp(`${field}\\(last: (\\d+)`, "u").exec(query)?.[1] ?? 0);
 
+const implementRun = (issueNumber) => ({
+  id: 100 + issueNumber,
+  status: "in_progress",
+  referenced_workflows: [
+    { path: "melodic-software/ci-workflows/.github/workflows/implement-work-item.yml@v1" },
+  ],
+});
+const claimJob = (issueNumber) => ({
+  name: `Implement Work Item / Request Issue Claim #${issueNumber}`,
+  run_attempt: 1,
+  status: "completed",
+  conclusion: "success",
+});
+
 function githubWith(
   issue,
   {
@@ -48,6 +62,7 @@ function githubWith(
     builds = [],
     branches = [],
     refuseComment,
+    refuseRuns,
   } = {},
 ) {
   const listComments = () => {};
@@ -156,19 +171,12 @@ function githubWith(
       },
       pulls: { list: async () => ({ data: pulls }) },
       actions: {
-        getWorkflowRun: async () => ({ data: {} }),
-        listWorkflowRuns: async () => ({ data: { workflow_runs: [] } }),
-        listWorkflowRunsForRepo: async () => ({
-          data: {
-            workflow_runs: builds.map((number) => ({
-              id: 100 + number,
-              run_attempt: 1,
-              path: ".github/workflows/on-work-implement.yml",
-            })),
-          },
-        }),
-        listWorkflowRunArtifacts: async ({ run_id: runId }) => ({
-          data: { artifacts: [{ name: `automation-work-context-${runId - 100}-1` }] },
+        listWorkflowRunsForRepo: async () => {
+          if (refuseRuns) throw refuseRuns;
+          return { data: { workflow_runs: builds.map(implementRun) } };
+        },
+        listJobsForWorkflowRun: async ({ run_id: runId }) => ({
+          data: { jobs: [claimJob(runId - 100)] },
         }),
       },
     },
@@ -213,6 +221,8 @@ module.exports = {
   orderedBy,
   chatter,
   readyIssue,
+  implementRun,
+  claimJob,
   githubWith,
   runStep,
 };

@@ -1,0 +1,29 @@
+name: Check Issue Claim
+description: >-
+  Fail when an issue claim is from an earlier attempt of the run or older than
+  5 minutes. Another agent may have worked on the issue since.
+
+inputs:
+  issue-claim:
+    description: Claim from `request-issue-claim`, as `<run attempt>@<Unix time>`.
+    required: true
+  has-turn:
+    description: "`true` when an earlier agent of this attempt already has the turn of the issue, so that the age does not count."
+    required: false
+    default: "false"
+
+outputs:
+  refusal:
+    description: Why no agent may start and what to do, or empty.
+    value: ${{ steps.check.outputs.refusal }}
+
+runs:
+  using: composite
+  steps:
+    - name: Compare the claim with this attempt and the time
+      id: check
+      shell: bash
+      env:
+        ISSUE_CLAIM: ${{ inputs.issue-claim }}
+        HAS_TURN: ${{ inputs.has-turn }}
+      run: bash "$GITHUB_ACTION_PATH/check.sh"

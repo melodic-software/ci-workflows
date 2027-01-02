@@ -7,7 +7,12 @@ import { DEFAULT_AUTOMATION_CONFIG } from "#automation-core/config";
 import { asWorkItemId } from "#automation-core/types";
 import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
-import { describeClaim, listClaimingRuns, listLinkedBranches } from "./automation-issue-claims.mjs";
+import {
+  describeClaim,
+  isClaiming,
+  listActiveAgentRuns,
+  listLinkedBranches,
+} from "./automation-issue-claims.mjs";
 import { readOrderHold, requireTrustedList } from "./automation-issue-hold.mjs";
 import { isTrustedAuthor } from "./automation-work-comments.mjs";
 import {
@@ -50,14 +55,9 @@ export const WORK_ISSUE_COMMENTS_QUERY =
 
 const MAX_OPEN_PR_PAGES = 20;
 const OPEN_PR_PAGE_SIZE = 100;
-const CONTEXT_ARTIFACT_PATTERN = /^automation-work-context-([1-9][0-9]*)-([1-9][0-9]*)$/u;
-const IMPLEMENTATION_WORKFLOW_PATTERN =
-  /(?:^|\/)(?:on-)?(?:implement-work-item|work-implement)\.ya?ml$/iu;
 const SUB_ISSUE_SCHEMA_ERROR_PATTERN = /\b(?:subIssuesSummary|parent)\b/iu;
 
 const CONFIG_PROBE_CANDIDATES = Object.freeze(["automation.json", ".github/automation.json"]);
-const MAX_ACTIVE_RUN_PAGES = 5;
-const ACTIVE_RUN_PAGE_SIZE = 100;
 
 function resolveAutomationConfigPath(env) {
   const explicitPath = String(env.AUTOMATION_CONFIG_PATH || "").trim();
@@ -178,138 +178,6 @@ export async function withBoundedRetry(fn) {
       await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
   }
-}
-
-export async function resolveActiveRunIssueNumber(github, repo, runId, core, runAttempt = 1) {
-  if (typeof github?.rest?.actions?.listWorkflowRunArtifacts !== "function") {
-    return -runId;
-  }
-  const parsedAttempt = Number.parseInt(String(runAttempt ?? ""), 10);
-  const expectedAttempt =
-    Number.isSafeInteger(parsedAttempt) && parsedAttempt > 0 ? parsedAttempt : 1;
-  try {
-    const res = await withBoundedRetry(() =>
-      github.rest.actions.listWorkflowRunArtifacts({ ...repo, run_id: runId, per_page: 100 }),
-    );
-    const artifacts = res?.data?.artifacts || [];
-    for (const artifact of artifacts) {
-      const match = CONTEXT_ARTIFACT_PATTERN.exec(String(artifact?.name || ""));
-      if (!match) continue;
-      const issueNumber = Number.parseInt(match[1], 10);
-      const artifactAttempt = Number.parseInt(match[2], 10);
-      if (
-        artifactAttempt === expectedAttempt &&
-        Number.isSafeInteger(issueNumber) &&
-        issueNumber > 0
-      ) {
-        return issueNumber;
-      }
-    }
-  } catch (error) {
-    core?.info?.(
-      `Could not list artifacts for active run ${runId}; falling back to synthetic reservation: ${error?.message || error}`,
-    );
-  }
-  return -runId;
-}
-
-function isImplementationWorkflowRun(run) {
-  const workflowPath = String(run?.path || "").trim();
-  const workflowName = String(run?.name || "").trim();
-  return (
-    IMPLEMENTATION_WORKFLOW_PATTERN.test(workflowPath) ||
-    /\bimplement(?:ing)?\s+work\s+item\b/iu.test(workflowName)
-  );
-}
-
-async function readCurrentWorkflowId(github, context) {
-  if (typeof github.rest?.actions?.getWorkflowRun !== "function" || !context.runId) {
-    return null;
-  }
-  const currentRun = await withBoundedRetry(() =>
-    github.rest.actions.getWorkflowRun({ ...context.repo, run_id: context.runId }),
-  );
-  return currentRun.data?.workflow_id ?? null;
-}
-
-function shouldCountActiveRun(run, currentWorkflowId, currentRunId) {
-  if (!run || run.id === currentRunId) return false;
-  if (currentWorkflowId !== null && run.workflow_id === currentWorkflowId) {
-    return run.id < currentRunId;
-  }
-  return isImplementationWorkflowRun(run);
-}
-
-async function collectPaginatedRuns({ listPage, filterRun, runsById }) {
-  let hitCap = false;
-  for (let page = 1; page <= MAX_ACTIVE_RUN_PAGES; page += 1) {
-    const response = await withBoundedRetry(() => listPage(page));
-    const runs = response.data?.workflow_runs || [];
-    for (const run of runs) {
-      if (filterRun(run)) runsById.set(run.id, run);
-    }
-    if (runs.length < ACTIVE_RUN_PAGE_SIZE) {
-      return false;
-    }
-    hitCap = page === MAX_ACTIVE_RUN_PAGES;
-  }
-  return hitCap;
-}
-
-async function fetchActiveWorkflowRuns(github, context, currentWorkflowId) {
-  const runsById = new Map();
-  const hasRepoList = typeof github.rest?.actions?.listWorkflowRunsForRepo === "function";
-  const hasWorkflowList =
-    Boolean(currentWorkflowId) && typeof github.rest?.actions?.listWorkflowRuns === "function";
-  if (hasRepoList) {
-    const hitCap = await collectPaginatedRuns({
-      listPage: (page) =>
-        github.rest.actions.listWorkflowRunsForRepo({
-          ...context.repo,
-          status: "in_progress",
-          per_page: ACTIVE_RUN_PAGE_SIZE,
-          page,
-        }),
-      filterRun: (run) => shouldCountActiveRun(run, currentWorkflowId, context.runId),
-      runsById,
-    });
-    if (!hitCap || !hasWorkflowList) return runsById;
-  }
-  if (!hasWorkflowList) return runsById;
-  await collectPaginatedRuns({
-    listPage: (page) =>
-      github.rest.actions.listWorkflowRuns({
-        ...context.repo,
-        workflow_id: currentWorkflowId,
-        status: "in_progress",
-        per_page: ACTIVE_RUN_PAGE_SIZE,
-        page,
-      }),
-    filterRun: (run) => Boolean(run && run.id < context.runId),
-    runsById,
-  });
-  return runsById;
-}
-
-export async function listActiveWork({ github, context, core }) {
-  const activeWork = [];
-  try {
-    const currentWorkflowId = await readCurrentWorkflowId(github, context);
-    const runsById = await fetchActiveWorkflowRuns(github, context, currentWorkflowId);
-    for (const run of runsById.values()) {
-      const issueNumber = await resolveActiveRunIssueNumber(
-        github,
-        context.repo,
-        run.id,
-        core,
-        run.run_attempt,
-      );
-      activeWork.push({ issueNumber, runId: run.id, slotId: `slot-${activeWork.length + 1}` });
-    }
-  } catch (error) {
-    core?.info?.(`Skipping active workflow-run CONWIP check: ${error?.message || error}`);
-  }
-  return activeWork;
 }
 
 export async function isPrivateRepoWithoutReadToken({ github, context, env = process.env }) {
@@ -643,6 +511,15 @@ function buildOpenNumberSet(issues, openPullRequests = []) {
   return openNumbers;
 }
 
+function reserveSlots(activeRuns, ownRunId) {
+  return activeRuns
+    .filter((run) => run.isWorkQueueRun && (isClaiming(run) || run.runId < ownRunId))
+    .map(({ runId, issueNumber = -runId }, index) => ({
+      issueNumber,
+      slotId: `slot-${index + 1}`,
+    }));
+}
+
 export async function fetchCandidateQueue({
   github,
   context,
@@ -660,13 +537,13 @@ export async function fetchCandidateQueue({
   core?.info?.(
     `Issues that GitHub links to open pull requests: ${linked.map(({ number, workItemIds }) => `#${number} closes ${workItemIds.map((id) => `#${id}`).join(", ")}`).join("; ") || "none"}`,
   );
-  const activeWork = await listActiveWork({ github, context, core });
   const retry = withBoundedRetry;
-  const activeRuns = [...activeWork, ...(await listClaimingRuns({ github, context, retry }))];
+  const activeRuns = await listActiveAgentRuns({ github, context, core, retry, nowMs });
+  const activeWork = reserveSlots(activeRuns, context.runId);
   const resolveClaims = (linkedBranches) =>
     resolveClaimedWorkItemIds(
       openPullRequests,
-      activeRuns,
+      activeRuns.filter(isClaiming),
       `${repo.owner}/${repo.repo}`,
       linkedBranches,
     );
@@ -674,22 +551,26 @@ export async function fetchCandidateQueue({
   const stoppedOrders = [];
   const intake = { github, context, repo, core, trustedList, nowMs, claimedIds, stoppedOrders };
   const number = Number(explicitIssue);
-  const pick = isManualDispatch(env) ? pickManualIssue : pickExplicitIssue;
+  const isManual = isManualDispatch(env);
+  const pick = isManual ? pickManualIssue : pickExplicitIssue;
   const candidates =
     explicitIssue === ""
       ? await pickReadyIssues({ ...intake, openPullRequests })
       : await pick({ ...intake, number });
   const linkedBranches = [];
   for (const { number: issueNumber } of candidates) {
-    linkedBranches.push(...(await listLinkedBranches({ github, context, issueNumber, retry })));
+    const branches = await listLinkedBranches({ github, context, issueNumber, retry });
+    linkedBranches.push(...branches);
+    if (isManual || branches.length === 0) continue;
+    if (branches.some(({ hasOpenPullRequest }) => hasOpenPullRequest)) continue;
+    await skipOrder(intake, issueNumber, "branch-without-pull-request");
   }
   const claims = resolveClaims(linkedBranches);
   const holder = explicitIssue === "" ? undefined : claims.get(asWorkItemId(explicitIssue));
-  const reasons = [
-    ...(holder ? [describeClaim(holder, number, context)] : []),
-    ...(stoppedOrders.length > 0 ? [describeStoppedOrders(stoppedOrders)] : []),
-  ];
-  core?.setOutput?.("stopped-orders", reasons.join(" "));
+  core?.setOutput?.(
+    "stopped-orders",
+    holder ? describeClaim(holder, number, context) : describeStoppedOrders(stoppedOrders),
+  );
   const claimedIssues = [...claims.keys()];
   writePayload(env, { candidates, activeWork, openPullRequests, claimedIssues, maxConcurrent });
 }

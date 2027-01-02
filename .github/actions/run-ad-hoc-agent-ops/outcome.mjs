@@ -31,7 +31,7 @@ const UNKNOWN_EVENT =
   "event-not-supported: the ad hoc agent starts by hand or on a schedule. Fix: start it that way.";
 const NO_RESULT = "The run stored no result. Read the log of the job that failed.";
 
-function findRefusal(trigger, preparation, claim) {
+function findRefusal(trigger, preparation, claim, agent) {
   if (trigger.result === "skipped") return BUDGET_PAUSED;
   if (trigger.result !== "success") return "";
   if (trigger.outputs.proceed !== "true") {
@@ -41,7 +41,7 @@ function findRefusal(trigger, preparation, claim) {
   if (preparation.result !== "success") return "";
   if (preparation.outputs["skip-reason"]) return preparation.outputs["skip-reason"];
   if (!preparation.outputs["should-run"]) return STAGE_DISABLED;
-  return claim?.outputs.refusal ?? "";
+  return claim?.outputs.refusal || agent?.outputs["claim-refusal"] || "";
 }
 
 function describeOutcome(outcome, published) {
@@ -69,6 +69,7 @@ function judgeRun(results, env) {
     results["verify-trigger"],
     results["resolve-ad-hoc"],
     results["request-issue-claim"],
+    results["run-ad-hoc-agent"],
   );
   if (refusal) {
     const isPlanned = env.EVENT_NAME === "schedule" && PLANNED_ON_SCHEDULE.test(refusal);

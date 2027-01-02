@@ -61,9 +61,10 @@ An issue never has two agents at the same time. This holds for ad hoc runs with 
 
 The second start ends red and names the holder. The claim is gone when the run ends without a pull request, when the pull request is closed, or when the branch is deleted or unlinked.
 
-- A rerun of an ad hoc run continues its own pull request.
-- "Re-run failed jobs" does not repeat a claim that passed. If another run has the issue by then, the agent of the rerun waits for that run and then starts.
-- `run:implement` refuses at once what its queue already sees as taken. The label stays, and the queue takes the issue when it is free.
+- The agents of an issue also take turns in one concurrency group. An agent whose turn comes more than 5 minutes after its claim does not start, because another agent may have worked on the issue since. This also covers repositories where the token may not read workflow runs.
+- "Re-run all jobs" of an ad hoc run checks again and continues its own pull request. "Re-run failed jobs" does not check again, so it starts no agent for an issue.
+- `run:implement` refuses at once what its queue already sees as taken. The label stays, and the queue takes the issue when it is free. If a linked branch has no pull request, the queue says so once on the issue.
+- In mode `pr`, runs wait for each other on their base branch. A run for an issue does not wait, so it is refused at once. For this, the caller names its input `closes_issue`, as the distributed caller does.
 
 ## Set up security triage
 

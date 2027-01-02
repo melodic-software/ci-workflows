@@ -47,6 +47,9 @@ on:
       GEMINI_API_KEY:
         description: Optional metered Gemini API key secret (gated by METERED_API_KEYS_ENABLED).
     outputs:
+      claim-refusal:
+        description: Why no agent started on the `issue-claim` and what to do, or empty.
+        value: ${{ jobs.run-agent.outputs.claim-refusal }}
       has-gemini-key:
         description: Whether the hosted agent has a dedicated Gemini key available.
         value: ${{ jobs.run-agent.outputs.has-gemini-key }}
@@ -121,6 +124,7 @@ jobs:
     permissions: { contents: read }
     env: { NODE_DISABLE_COMPILE_CACHE: "1" }
     outputs:
+      claim-refusal: ${{ steps.claim.outputs.refusal }}
       has-gemini-key: ${{ runner.environment == 'github-hosted' && secrets.GEMINI_API_KEY != '' }}
       provider: ${{ steps.prepare.outputs.provider }}
       outcome: ${{ steps.normalize.outputs.outcome }}
@@ -156,6 +160,14 @@ jobs:
         with:
           timeout-minutes: ${{ steps.opts.outputs.timeout-minutes }}
           options-json: ${{ steps.opts.outputs.resolved-json }}
+
+      - name: Refuse a claim from before another agent's turn
+        id: claim
+        if: ${{ steps.opts.outputs.issue-claim != '' }}
+        uses: $/.github/actions/check-issue-claim
+        with:
+          issue-claim: ${{ steps.opts.outputs.issue-claim }}
+          has-turn: ${{ steps.opts.outputs.has-issue-turn }}
 
       - name: Install subprocess isolation on Linux runners
         if: ${{ runner.os == 'Linux' }}

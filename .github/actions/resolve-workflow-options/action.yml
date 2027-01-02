@@ -223,6 +223,9 @@ outputs:
   harness-settings:
     description: Resolved `harness-settings` option.
     value: ${{ steps.resolve.outputs.harness-settings }}
+  has-issue-turn:
+    description: Resolved `has-issue-turn` option (`true` when an agent of this attempt already started for the issue).
+    value: ${{ steps.resolve.outputs.has-issue-turn }}
   has-primary-credential:
     description: Resolved `has-primary-credential` option.
     value: ${{ steps.resolve.outputs.has-primary-credential }}
@@ -250,6 +253,9 @@ outputs:
   is-same-repo:
     description: Resolved `is-same-repo` option.
     value: ${{ steps.resolve.outputs.is-same-repo }}
+  issue-claim:
+    description: Resolved `issue-claim` option (the claim from `request-issue-claim`).
+    value: ${{ steps.resolve.outputs.issue-claim }}
   issue-number:
     description: Resolved `issue-number` option.
     value: ${{ steps.resolve.outputs.issue-number }}

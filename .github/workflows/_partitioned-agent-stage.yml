@@ -12,7 +12,7 @@ on:
         type: string
         required: true
       options-json:
-        description: JSON object of kebab-case stage options. The order of `allowed-harnesses` sets the fallback preference among eligible providers.
+        description: JSON object of kebab-case stage options. `issue-claim` is the claim from `request-issue-claim`; its calling job holds the concurrency group `agent-for-issue-<number>`. The order of `allowed-harnesses` sets the fallback preference among eligible providers.
         type: string
         default: "{}"
       partition-matrix:
@@ -54,6 +54,9 @@ on:
         description: Optional metered Gemini API key secret (gated by METERED_API_KEYS_ENABLED).
         required: false
     outputs:
+      claim-refusal:
+        description: Why no agent started on the `issue-claim` and what to do, or empty.
+        value: ${{ jobs.run-fallback.outputs.claim-refusal || jobs.run-primary.outputs.claim-refusal }}
       provider:
         description: Effective agent provider from the winning unit.
         value: ${{ jobs.run-fallback.outputs.provider || jobs.run-primary.outputs.provider }}
@@ -148,6 +151,7 @@ jobs:
     needs: run-primary
     if: >-
       ${{ !cancelled()
+      && !needs.run-primary.outputs.claim-refusal
       && (needs.run-primary.result != 'success'
         || needs.run-primary.outputs.needs-fallback == 'true'
         || needs.run-primary.outputs.outcome == inputs.retry-outcome) }}
@@ -226,7 +230,7 @@ jobs:
       leg-id: p${{ matrix.partition.id }}-fallback
       fallback-reason: ${{ needs.select-fallback-partitions.outputs.fallback-reason }}
       install-packages: ${{ inputs.install-packages }}
-      options-json: ${{ format('{{"defaults":{{"tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch","allowed-tools":"Read\nGrep\nGlob","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":{5},"provider":{6},"model":{7},"tool-profile":{8},"context-artifact":{1},"context-subdir":{2},"max-turns":{3},"prior-patch-artifact":{4},"failure-class":{9}}}', inputs.options-json || '{}', toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || ''), toJSON(contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && !needs.run-primary.outputs.patch-rejected-reason && needs.run-primary.outputs.patch-artifact || ''), toJSON(needs.select-fallback-partitions.outputs.fallback-credential-kind), toJSON(needs.select-fallback-partitions.outputs.fallback-provider), toJSON(needs.select-fallback-partitions.outputs.fallback-model), toJSON(needs.select-fallback-partitions.outputs.fallback-tool-profile), toJSON(needs.run-primary.outputs.failure-class || '')) }}
+      options-json: ${{ format('{{"defaults":{{"tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch","allowed-tools":"Read\nGrep\nGlob","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":{5},"provider":{6},"model":{7},"tool-profile":{8},"context-artifact":{1},"context-subdir":{2},"max-turns":{3},"prior-patch-artifact":{4},"failure-class":{9},"has-issue-turn":{10}}}', inputs.options-json || '{}', toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || ''), toJSON(contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && !needs.run-primary.outputs.patch-rejected-reason && needs.run-primary.outputs.patch-artifact || ''), toJSON(needs.select-fallback-partitions.outputs.fallback-credential-kind), toJSON(needs.select-fallback-partitions.outputs.fallback-provider), toJSON(needs.select-fallback-partitions.outputs.fallback-model), toJSON(needs.select-fallback-partitions.outputs.fallback-tool-profile), toJSON(needs.run-primary.outputs.failure-class || ''), toJSON(needs.run-primary.outputs.provider != '')) }}
     secrets:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.select-fallback-partitions.outputs.fallback-credential-kind == 'fallback' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN || '' }}
       GEMINI_API_KEY: ${{ needs.select-fallback-partitions.outputs.fallback-credential-kind == 'api-key' && vars.METERED_API_KEYS_ENABLED == 'true' && secrets.GEMINI_API_KEY || '' }}

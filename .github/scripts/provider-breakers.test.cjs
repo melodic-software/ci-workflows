@@ -118,7 +118,7 @@ const GATES = {
     jobs: { "explore-issue": ".outputs.run-explore == 'true'", "publish-investigation": ENABLED },
   },
   "implement-work-item.yml": {
-    steps: [...Array(3).fill(STAGE_ON), ...Array(4).fill(ISSUE_SELECTED)],
+    steps: [...Array(3).fill(STAGE_ON), ...Array(3).fill(ISSUE_SELECTED)],
     jobs: {
       "report-stopped-orders": ".outputs.stopped-orders != ''",
       "request-issue-claim": SELECTED,
@@ -185,13 +185,19 @@ const REPORTS_WITHOUT_TOKEN = "report-outcome";
 const canOnlyReport = ({ permissions, secrets }) =>
   !secrets && JSON.stringify(permissions) === '{"contents":"read","issues":"write"}';
 const isRequired = (condition, gate) => {
-  const conjunction = condition.replaceAll(/&& \([^()]*\)/gu, "");
+  const conjunction = condition.replaceAll(/&& \((?:[^()]|\(\))*\)/gu, "");
   return !conjunction.includes("||") && conjunction.includes(gate);
 };
 
 test("a gate counts only when nothing beside it can start the job", () => {
   assert.ok(isRequired("gate && (one || two)", "gate"));
-  for (const condition of ["gate || one", "one && (gate || two)", "(gate || one) && two", "one"]) {
+  assert.ok(isRequired("zero && (one() || two) && gate", "gate"));
+  for (const condition of [
+    "gate || one",
+    "one && (gate || two())",
+    "(gate || one) && two",
+    "one",
+  ]) {
     assert.ok(!isRequired(condition, "gate"), condition);
   }
 });

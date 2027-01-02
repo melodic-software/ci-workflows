@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { claimJob, implementRun } = require("./automation-work-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
@@ -32,33 +33,20 @@ function recordingCore() {
   };
 }
 
-test("fetchCandidateQueue reserves a slot for each older active run and keeps them when a later read fails", async () => {
+test("fetchCandidateQueue reserves a slot for each build that chose an issue and for each older one that did not yet", async () => {
   const { fetchCandidateQueue } = await loadEsm("automation-work-queue.mjs");
   const payloadFile = path.join(makeTemporaryDirectory("slots-"), "p.json");
   const { core, messages } = recordingCore();
-  const broken = {
-    id: 3,
-    workflow_id: 5,
-    get run_attempt() {
-      throw new Error("unreadable run");
-    },
-  };
-  const runs = [
-    { id: 9, workflow_id: 5, run_attempt: 1 },
-    { id: 7, workflow_id: 5, run_attempt: 1 },
-    { id: 2, workflow_id: 5, run_attempt: 1 },
-    { id: 1, workflow_id: 5, run_attempt: 2 },
-    broken,
-  ];
+  const other = { id: 5, status: "in_progress", referenced_workflows: [] };
+  const runs = [2, 9, 1, 8, 7].map((id) => ({ ...implementRun(0), id }));
   await fetchCandidateQueue({
     github: {
       rest: {
         pulls: { list: async () => ({ data: [] }) },
         actions: {
-          getWorkflowRun: async () => ({ data: { workflow_id: 5 } }),
-          listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: runs } }),
-          listWorkflowRunArtifacts: async ({ run_id }) => ({
-            data: { artifacts: [{ name: `automation-work-context-4${run_id}-1` }] },
+          listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: [...runs, other] } }),
+          listJobsForWorkflowRun: async ({ run_id: runId }) => ({
+            data: { jobs: [2, 9].includes(runId) ? [claimJob(40 + runId)] : [] },
           }),
         },
       },
@@ -69,13 +57,11 @@ test("fetchCandidateQueue reserves a slot for each older active run and keeps th
     env: { PAYLOAD_FILE: payloadFile, RUN_ATTEMPT: "1", STANDARDS_DIR },
   });
   assert.deepEqual(JSON.parse(fs.readFileSync(payloadFile, "utf8")).activeWork, [
-    { issueNumber: 42, runId: 2, slotId: "slot-1" },
-    { issueNumber: -1, runId: 1, slotId: "slot-2" },
+    { issueNumber: 42, slotId: "slot-1" },
+    { issueNumber: 49, slotId: "slot-2" },
+    { issueNumber: -1, slotId: "slot-3" },
   ]);
-  assert.deepEqual(messages, [
-    "Issues that GitHub links to open pull requests: none",
-    "Skipping active workflow-run CONWIP check: unreadable run",
-  ]);
+  assert.deepEqual(messages, ["Issues that GitHub links to open pull requests: none"]);
 });
 
 for (const [name, issue, blockedBy] of [

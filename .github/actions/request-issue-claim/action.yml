@@ -1,9 +1,9 @@
 name: Request Issue Claim
 description: >-
   Fail when another run, an open pull request or a linked branch already works
-  on an issue, and name it. The name of the calling job ends with
+  on an issue, and name it. The name of the calling job is
   `Request Issue Claim #<number>`, and its concurrency group is
-  `issue-claim-<number>`: later starts recognize a granted claim by that job.
+  `issue-claim-<number>`: later starts recognize an active run by that job.
 
 inputs:
   issue-number:
@@ -13,14 +13,21 @@ inputs:
     description: Branch that only this run writes, so that a rerun continues its own pull request, or empty.
     required: false
     default: ""
+  start-issue:
+    description: "`true` to set the issue to In progress once the check passed."
+    required: false
+    default: "false"
   github-token:
-    description: Token that reads the runs, pull requests and issues of this repository.
+    description: Token that reads the pull requests and issues of this repository, and its runs where it may. With `start-issue` it also writes the issue.
     required: true
 
 outputs:
   refusal:
     description: Which run, pull request or branch already works on the issue, and what to do, or empty.
     value: ${{ steps.claim.outputs.refusal }}
+  claim:
+    description: When the check began, as `<run attempt>@<Unix time>`. The agent stage starts no agent on an old claim.
+    value: ${{ steps.clock.outputs.claim }}
 
 runs:
   using: composite
@@ -28,6 +35,11 @@ runs:
     - name: Download standards
       id: standards
       uses: $/.github/actions/download-standards
+
+    - name: Note the time of the check
+      id: clock
+      shell: bash
+      run: echo "claim=$GITHUB_RUN_ATTEMPT@$(date +%s)" >>"$GITHUB_OUTPUT"
 
     - name: Refuse the start when the issue already has an agent
       id: claim
@@ -39,3 +51,13 @@ runs:
       with:
         github-token: ${{ inputs.github-token }}
         operation: work:request-issue-claim
+
+    - name: Mark the issue as started and remove own assignments
+      if: ${{ inputs.start-issue == 'true' }}
+      continue-on-error: true
+      uses: $/.github/actions/run-github-operation
+      env:
+        SELECTED_ISSUE: ${{ inputs.issue-number }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        operation: work:start-issue

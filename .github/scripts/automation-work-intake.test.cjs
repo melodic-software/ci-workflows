@@ -343,11 +343,7 @@ test("work queue reads its limit from automation.json and falls back when subIss
       },
       rest: {
         pulls: { list: async () => ({ data: [] }) },
-        actions: {
-          getWorkflowRun: async () => ({ data: {} }),
-          listWorkflowRuns: async () => ({ data: { workflow_runs: [] } }),
-          listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: [] } }),
-        },
+        actions: { listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: [] } }) },
       },
     },
     context: { repo: { owner: "acme", repo: "demo" }, runId: 10 },
@@ -363,90 +359,12 @@ test("work queue reads its limit from automation.json and falls back when subIss
   assert.equal(queuePayload.maxConcurrent, 5);
 });
 
-test("listActiveWork counts active implement-work-item runs when called from another workflow", async () => {
-  const { listActiveWork } = await import("./automation-work-queue.mjs");
-  const activeWork = await listActiveWork({
-    github: {
-      rest: {
-        actions: {
-          getWorkflowRun: async () => ({ data: { workflow_id: 100 } }),
-          listWorkflowRunsForRepo: async () => ({
-            data: {
-              workflow_runs: [
-                {
-                  id: 50,
-                  workflow_id: 100,
-                  path: ".github/workflows/triage-work-item.yml",
-                  run_attempt: 1,
-                },
-                {
-                  id: 999,
-                  workflow_id: 200,
-                  path: ".github/workflows/implement-work-item.yml",
-                  run_attempt: 1,
-                },
-                {
-                  id: 1000,
-                  workflow_id: 300,
-                  path: ".github/workflows/run-checks.yml",
-                  run_attempt: 1,
-                },
-              ],
-            },
-          }),
-          listWorkflowRunArtifacts: async ({ run_id }) => ({
-            data: { artifacts: run_id === 999 ? [{ name: "automation-work-context-42-1" }] : [] },
-          }),
-        },
-      },
-    },
-    context: { repo: { owner: "acme", repo: "demo" }, runId: 50 },
-    core: { info() {} },
-  });
-  assert.equal(activeWork.length, 1);
-  assert.equal(activeWork[0].issueNumber, 42);
-});
-
-test("a running On Work Implement run counts as an active implementation", async () => {
-  const { listActiveWork } = await import("./automation-work-queue.mjs");
-  const implementRun = (id) => ({
-    id,
-    workflow_id: 200,
-    name: "On Work Implement",
-    path: ".github/workflows/on-work-implement.yml",
-    run_attempt: 1,
-  });
-  const countFrom = async (workflowId, runId) => {
-    const active = await listActiveWork({
-      github: {
-        rest: {
-          actions: {
-            getWorkflowRun: async () => ({ data: { workflow_id: workflowId } }),
-            listWorkflowRunsForRepo: async () => ({
-              data: { workflow_runs: [implementRun(400), implementRun(600)] },
-            }),
-            listWorkflowRunArtifacts: async ({ run_id }) => ({
-              data: { artifacts: [{ name: `automation-work-context-${run_id}-1` }] },
-            }),
-          },
-        },
-      },
-      context: { repo: { owner: "acme", repo: "demo" }, runId },
-      core: { info() {} },
-    });
-    return active.map(({ issueNumber }) => issueNumber);
-  };
-  assert.deepEqual(await countFrom(100, 500), [400, 600]);
-  assert.deepEqual(await countFrom(200, 500), [400]);
-});
-
-test("the work queue stops when it cannot read all linked issues of a pull request that it counts", async () => {
+test("a link to an issue that the token cannot read holds no issue here, and too many links stop the start", async () => {
   const { addLinkedIssues } = await import("./automation-work-linked-issues.mjs");
   const nodes = [{ number: 7, repository: { nameWithOwner: "acme/demo" } }];
-  const unreadable = { number: 13, closingIssuesReferences: { totalCount: 3, nodes: [null] } };
   const read = (totalCount, linked = nodes) => {
     const pull = { number: 12, closingIssuesReferences: { totalCount, nodes: linked } };
-    const pullRequests = { pageInfo: { hasNextPage: false }, nodes: [unreadable, pull] };
+    const pullRequests = { pageInfo: { hasNextPage: false }, nodes: [pull] };
     return addLinkedIssues(
       { graphql: async () => ({ repository: { pullRequests } }) },
       { owner: "acme", repo: "demo" },
@@ -455,8 +373,9 @@ test("the work queue stops when it cannot read all linked issues of a pull reque
   };
   assert.deepEqual(await read(1), [{ number: 12, workItemIds: ["7"] }]);
   assert.deepEqual(await read(2, [...nodes, null]), [{ number: 12, workItemIds: ["7"] }]);
-  await assert.rejects(read(2), /1 of 2 linked issues of #12.*Fix: give the token .*read access/u);
-  await assert.rejects(read(101), /1 of 101 linked issues of #12.*Fix: link fewer issues to #12/u);
+  assert.deepEqual(await read(2), [{ number: 12, workItemIds: ["7"] }]);
+  assert.deepEqual(await read(1, []), [{ number: 12, workItemIds: [] }]);
+  await assert.rejects(read(101), /first 100 of 101 linked issues of #12.*Fix: link fewer/u);
 });
 
 test("the required sections are those of the policy, whatever sections the template shows", async () => {
@@ -741,8 +660,8 @@ test("manual dispatch of a blocked issue allocates a WIP slot through fetchCandi
   assert.equal(allocRes.outputs["slot-id"], "slot-1");
 });
 
-test("work queue probes .github/automation.json, paginates >100 active runs, and treats open PRs as Depends on blockers", async () => {
-  const { fetchCandidateQueue, listActiveWork, loadQueuePolicyConfig } = await import(
+test("work queue probes .github/automation.json and treats open PRs as Depends on blockers", async () => {
+  const { fetchCandidateQueue, loadQueuePolicyConfig } = await import(
     "./automation-work-queue.mjs"
   );
   const dir = makeTemporaryDirectory("work-probe-paginate-deps-");
@@ -756,39 +675,6 @@ test("work queue probes .github/automation.json, paginates >100 active runs, and
     { warning() {} },
   );
   assert.deepEqual(loaded, { maxConcurrent: 6 });
-
-  const page1Runs = Array.from({ length: 100 }, (_, i) => ({
-    id: 1000 + i,
-    workflow_id: 99,
-    path: ".github/workflows/ci.yml",
-  }));
-  const page2Runs = [
-    { id: 200, workflow_id: 42, path: ".github/workflows/implement-work-item.yml", run_attempt: 1 },
-  ];
-  const requestedPages = [];
-  const active = await listActiveWork({
-    github: {
-      rest: {
-        actions: {
-          getWorkflowRun: async () => ({ data: { workflow_id: 42 } }),
-          listWorkflowRunsForRepo: async ({ page, per_page }) => {
-            requestedPages.push({ page, per_page });
-            return { data: { workflow_runs: page === 1 ? page1Runs : page2Runs } };
-          },
-          listWorkflowRunArtifacts: async () => ({
-            data: { artifacts: [{ name: "automation-work-context-77-1" }] },
-          }),
-        },
-      },
-    },
-    context: { repo: { owner: "acme", repo: "demo" }, runId: 500 },
-    core: { warning() {} },
-  });
-  assert.deepEqual(requestedPages, [
-    { page: 1, per_page: 100 },
-    { page: 2, per_page: 100 },
-  ]);
-  assert.deepEqual(active, [{ issueNumber: 77, runId: 200, slotId: "slot-1" }]);
 
   const dependentIssue = readyIssue({
     number: 30,

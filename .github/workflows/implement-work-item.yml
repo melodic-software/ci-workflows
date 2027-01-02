@@ -237,16 +237,6 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
-      - name: Set the issue to In progress and remove own assignments
-        if: ${{ steps.allocate.outputs.selected-issue != '' }}
-        continue-on-error: true
-        uses: $/.github/actions/run-github-operation
-        env:
-          SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
-        with:
-          github-token: ${{ steps.mint.outputs.token || github.token }}
-          operation: work:start-issue
-
       - name: Revoke selection lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
@@ -284,6 +274,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    outputs:
+      claim: ${{ steps.claim.outputs.claim }}
     steps:
       - name: Mint OIDC claim token
         id: mint
@@ -296,9 +288,11 @@ jobs:
           activity: open-pr
 
       - name: Refuse the start when the issue already has an agent
+        id: claim
         uses: $/.github/actions/request-issue-claim
         with:
           issue-number: ${{ needs.select-work-slot.outputs.selected-issue }}
+          start-issue: "true"
           github-token: ${{ steps.mint.outputs.token || github.token }}
 
       - name: Revoke claim lane token
@@ -323,7 +317,7 @@ jobs:
       stage: work-implementation
       role: ${{ needs.select-work-slot.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.select-work-slot.outputs.use-metered-api-keys || 'false' }};partitions=1;provider=${{ needs.select-work-slot.outputs.provider || 'claude' }}
-      options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/work-implementation/implement.schema.json","export-patch":true,"export-checkpoint":true,"tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch\nEdit\nWrite\nBash\nSkill\nAgent","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","checkout-ref":{1}}}', toJSON(needs.select-work-slot.outputs), toJSON(needs.select-work-slot.outputs.wip-branch-sha || github.sha)) }}
+      options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/work-implementation/implement.schema.json","export-patch":true,"export-checkpoint":true,"tools":"Read\nGrep\nGlob\nWebFetch\nWebSearch\nEdit\nWrite\nBash\nSkill\nAgent","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash\nSkill\nAgent","checkout-ref":{1},"issue-claim":{2}}}', toJSON(needs.select-work-slot.outputs), toJSON(needs.select-work-slot.outputs.wip-branch-sha || github.sha), toJSON(needs.request-issue-claim.outputs.claim)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -404,7 +398,7 @@ jobs:
   publish-work:
     name: Publish Work
     needs: [select-work-slot, request-issue-claim, implement-issue, push-work]
-    if: ${{ always() && !cancelled() && needs.select-work-slot.outputs.selected-issue != '' && needs.request-issue-claim.result == 'success' }}
+    if: ${{ always() && !cancelled() && needs.select-work-slot.outputs.selected-issue != '' && needs.request-issue-claim.result == 'success' && !needs.implement-issue.outputs.claim-refusal }}
     concurrency:
       group: report-harness-problem
       cancel-in-progress: false
@@ -458,8 +452,8 @@ jobs:
 
   return-cancelled-work:
     name: Return Cancelled Work
-    needs: [select-work-slot, publish-work]
-    if: ${{ always() && cancelled() && needs.select-work-slot.outputs.selected-issue != '' && needs.publish-work.outputs.pr-number == '' }}
+    needs: [select-work-slot, implement-issue, publish-work]
+    if: ${{ always() && (cancelled() || needs.implement-issue.outputs.claim-refusal) && needs.select-work-slot.outputs.selected-issue != '' && needs.publish-work.outputs.pr-number == '' }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none

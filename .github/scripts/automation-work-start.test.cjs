@@ -26,7 +26,7 @@ const assigned = (assignee, assigner) => ({
   assigner: { login: assigner },
 });
 
-function fakeGithub({ issue = {}, events = [], patch } = {}) {
+function fakeGithub({ issue = {}, events = [], openPullRequests = 0, patch } = {}) {
   const writes = [];
   const warnings = [];
   const current = { state: "open", assignees: [], ...issue };
@@ -36,6 +36,9 @@ function fakeGithub({ issue = {}, events = [], patch } = {}) {
       writes.push(["status", request.status]);
       return patch ? patch() : { data: { status: { name: request.status } } };
     },
+    graphql: async () => ({
+      repository: { issue: { closedByPullRequestsReferences: { totalCount: openPullRequests } } },
+    }),
     paginate: async () => events,
     rest: {
       issues: {
@@ -132,36 +135,32 @@ for (const [name, patch] of [
   });
 }
 
-test("the selection ends by setting the status with its one token, which cannot change code", () => {
-  const { steps } = jobs["select-work-slot"];
+test("the claim sets the status with its one token, which cannot change code", () => {
+  const { steps } = jobs["request-issue-claim"];
   const mint = steps.find(({ id }) => id === "mint");
-  const [start, revoke] = steps.slice(-2);
+  const [claim, revoke] = steps.slice(-2);
   assert.equal(mint.with.activity, "open-pr");
-  assert.equal(start.with.operation, "work:start-issue");
-  assert.equal(start["continue-on-error"], true);
-  assert.match(start.with["github-token"], /steps\.mint\.outputs\.token/u);
+  assert.equal(claim.with["start-issue"], "true");
+  assert.match(claim.with["github-token"], /steps\.mint\.outputs\.token/u);
   assert.match(revoke.with.token, /steps\.mint\.outputs\.token/u);
-  for (const [selected, runs] of [
-    ["7", true],
-    ["", false],
-  ]) {
-    const context = { steps: { allocate: { outputs: { "selected-issue": selected } } } };
-    assert.equal(evaluate(start.if, context), runs);
-  }
-  assert.ok([jobs["implement-issue"].needs].flat().includes("select-work-slot"));
+  assert.ok([jobs["implement-issue"].needs].flat().includes("request-issue-claim"));
 });
 
-test("only a cancelled run with a chosen issue and no pull request returns the issue", () => {
+test("a cancelled run and a run refused at its turn return the issue when they have no pull request", () => {
   const job = jobs["return-cancelled-work"];
-  const runs = ({ cancelled, selected = "7", pr = "" }) =>
-    evaluate(job.if.replace("cancelled()", String(cancelled)), {
-      needs: {
-        "select-work-slot": { outputs: { "selected-issue": selected } },
-        "publish-work": { outputs: { "pr-number": pr } },
-      },
-    });
+  const runs = ({ cancelled, refusal = "", selected = "7", pr = "" }) =>
+    Boolean(
+      evaluate(job.if.replace("cancelled()", String(cancelled)), {
+        needs: {
+          "select-work-slot": { outputs: { "selected-issue": selected } },
+          "implement-issue": { outputs: { "claim-refusal": refusal } },
+          "publish-work": { outputs: { "pr-number": pr } },
+        },
+      }),
+    );
   assert.equal(runs({ cancelled: true }), true);
   assert.equal(runs({ cancelled: false }), false);
+  assert.equal(runs({ cancelled: false, refusal: "issue-claim-expired" }), true);
   assert.equal(runs({ cancelled: true, selected: "" }), false);
   assert.equal(runs({ cancelled: true, pr: "12" }), false);
   assert.ok(jobs["publish-work"].if.includes("!cancelled()"), "no failed attempt is recorded");
@@ -175,4 +174,8 @@ test("the return step sets Todo and leaves labels, comments and assignees alone"
   fake.github.rest = {};
   await dispatch(step.with.operation, fake);
   assert.deepEqual(fake.writes, [["status", "Todo"]]);
+
+  const taken = fakeGithub({ openPullRequests: 1 });
+  await dispatch(step.with.operation, taken);
+  assert.deepEqual(taken.writes, [], "the pull request of another run keeps the status");
 });

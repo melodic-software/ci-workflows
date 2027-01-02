@@ -12,13 +12,9 @@ const LINKED_ISSUES_QUERY = `query($owner: String!, $repo: String!, $after: Stri
 }`;
 
 function readAllNodes(number, { totalCount, nodes }) {
-  if (nodes.length === totalCount) return nodes;
-  const fix =
-    totalCount > MAX_LINKED_ISSUES
-      ? "link fewer issues to"
-      : "give the token of the queue read access to the repositories of the missing issues, or remove their links from";
+  if (totalCount <= MAX_LINKED_ISSUES) return nodes;
   throw new Error(
-    `GitHub returned ${nodes.length} of ${totalCount} linked issues of #${number}, so the work queue cannot tell which issues are taken. Fix: ${fix} #${number}.`,
+    `GitHub returned the first ${MAX_LINKED_ISSUES} of ${totalCount} linked issues of #${number}, so nobody can tell which issues are taken. Fix: link fewer issues to #${number}.`,
   );
 }
 

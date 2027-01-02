@@ -3,7 +3,12 @@ import process from "node:process";
 import { resolveClaimedWorkItemIds } from "#automation-core/capabilities/work-implementation";
 import { asWorkItemId } from "#automation-core/types";
 
-import { describeClaim, listClaimingRuns, listLinkedBranches } from "./automation-issue-claims.mjs";
+import {
+  describeClaim,
+  isClaiming,
+  listActiveAgentRuns,
+  listLinkedBranches,
+} from "./automation-issue-claims.mjs";
 import { requireTrustedList } from "./automation-issue-hold.mjs";
 import { listLinkedOpenPullRequests, withBoundedRetry } from "./automation-work-queue.mjs";
 
@@ -18,7 +23,7 @@ export async function requestIssueClaim({ github, context, core, env = process.e
   const retry = withBoundedRetry;
   const claims = resolveClaimedWorkItemIds(
     openPullRequests.filter(({ headRef }) => !isOwn(headRef)),
-    await listClaimingRuns({ github, context, retry }),
+    (await listActiveAgentRuns({ github, context, core, retry })).filter(isClaiming),
     `${repo.owner}/${repo.repo}`,
     (await listLinkedBranches({ github, context, issueNumber, retry })).filter(
       ({ name }) => !isOwn(name),

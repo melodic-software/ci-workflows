@@ -35,4 +35,6 @@ export async function skipOrder({ stoppedOrders, claimedIds, ...order }, issueNu
 }
 
 export const describeStoppedOrders = (stoppedOrders) =>
-  `Not started until somebody changes something: ${stoppedOrders.join(", ")}. The comment on each issue names the next step; the job Select Work Slot warns when it could not write one.`;
+  stoppedOrders.length === 0
+    ? ""
+    : `Not started until somebody changes something: ${stoppedOrders.join(", ")}. The comment on each issue names the next step; the job Select Work Slot warns when it could not write one.`;

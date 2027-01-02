@@ -23,6 +23,10 @@ export const SKIP_REASONS = Object.freeze({
     "This issue has a label that says it is blocked, but it names no open issue that blocks it.",
     "If nothing blocks it any more, remove the label `blocked` or `status:blocked`.",
   ),
+  "branch-without-pull-request": stopped(
+    "A branch without a pull request is linked to this issue, so somebody may already work on it.",
+    'Continue on that branch and open its pull request, or remove the branch from "Development" on this issue.',
+  ),
   "failure-circuit-breaker": stopped(
     "Earlier builds of this issue failed as often as one order allows, or used up all their turns.",
     "Read the comments about the failed builds and remove the cause. If one build is too small for the work, split the work into smaller issues.",
