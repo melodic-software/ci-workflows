@@ -12,7 +12,7 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
-test("scan-architecture.yml matches runner-policy contracts 1:1 with retention bounds", () => {
+test("scan-architecture.yml matches its workflow contract 1:1 with retention bounds", () => {
   const expectedInputs = ["role", "options-json"];
   const expectedSecrets = [
     "AGENT_CREDENTIAL",
@@ -28,13 +28,13 @@ test("scan-architecture.yml matches runner-policy contracts 1:1 with retention b
   assert.deepEqual(
     new Set(Object.keys(call.inputs)),
     new Set(expectedInputs),
-    "scan-architecture.yml inputs must match runner-policy allowedInputs 1:1",
+    "scan-architecture.yml inputs must match the allowedInputs of its workflow contract 1:1",
   );
   assert.equal(call.inputs.role.default, "automations");
   assert.deepEqual(
     new Set(Object.keys(call.secrets)),
     new Set(expectedSecrets),
-    "scan-architecture.yml secrets must match runner-policy 1:1",
+    "scan-architecture.yml secrets must match its workflow contract 1:1",
   );
   assert.deepEqual(requestedPermissions(archDoc), {
     contents: "read",

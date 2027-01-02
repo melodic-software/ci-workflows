@@ -7,7 +7,7 @@ export const DEFAULT_RESTRICTED_OVERLAP_PATTERNS: readonly RegExp[] = Object.fre
   /^schemas\//u,
   /^packages\/automation-core\/src\/shared\/kernel\//u,
   /^packages\/automation-core\/src\/shared\/configuration\//u,
-  /(?:^|\/)runner-policy(?:\/|$)/u,
+  /(?:^|\/)(?:runner-policy|workflow-contracts)(?:\/|$)/u,
   /(?:^|\/)(?:package\.json|tsconfig\.json|automation\.json|CODEOWNERS)$/u,
 ]);
 

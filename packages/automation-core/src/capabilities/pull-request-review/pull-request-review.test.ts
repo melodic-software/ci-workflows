@@ -185,6 +185,15 @@ test("D6 detectOpenPrOverlap warns advisories on normal overlap and escalates on
   assert.equal(escalated.shouldEscalate, true);
   assert.equal(escalated.severity, "escalate");
   assert.deepEqual(escalated.restrictedOverlappingFiles, ["schemas/v1/otel-span.schema.json"]);
+
+  for (const component of ["runner-policy", "workflow-contracts"]) {
+    const changedFiles = [`components/${component}/policy.json`];
+    const overlap = detectOpenPrOverlap({
+      changedFiles,
+      openPrs: [{ prNumber: 16, changedFiles }],
+    });
+    assert.deepEqual(overlap.restrictedOverlappingFiles, changedFiles);
+  }
 });
 
 test("spec-verify soundness rejects empty criteria, missing evidence or a non-zero exit code on pass", () => {
