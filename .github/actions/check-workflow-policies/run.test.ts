@@ -34,7 +34,7 @@ const STEPS_JOB = `    runs-on: ubuntu-24.04
     steps:
       - run: 'true'
 `;
-const UNDECLARED_INPUT_JOB = `    uses: melodic-software/ci-workflows/.github/workflows/check-links-online.yml@main
+const UNDECLARED_INPUT_JOB = `    uses: melodic-software/ci-workflows/.github/workflows/check-links-online.yml@v1
     with:
       not-an-input: value
 `;
