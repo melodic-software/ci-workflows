@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import {
   isPostContextReviewJob,
   isReviewContextJob,
+  REVIEW_CALLER_PATH,
   REVIEW_JOB_PREFIX,
   REVIEW_VERDICT_JOB_NAME,
 } from "#automation-core/code-hosting";
@@ -20,9 +21,10 @@ import {
   stopIfHeld,
   targetsDefaultBranch,
 } from "./eligibility.mjs";
+import { changesReviewCaller, isHoldReleased } from "./released-hold.mjs";
 import { standardsSyncNeedsReview } from "./standards-sync-review.mjs";
 
-/** @import { Reader, RunReader, HeadRequest, WorkflowRequest, Decision, Stop, BotBranch, Candidate, SyncRequest } from "./types.ts" */
+/** @import { Reader, RunReader, HeadRequest, ReleaseRequest, WorkflowRequest, Decision, Stop, BotBranch, Candidate, SyncRequest } from "./types.ts" */
 /** @import { WorkflowRun, Job, Jobs, Runs, TriggerPull } from "../check-trusted-trigger/types.ts" */
 /** @import { PullComment } from "../automerge-dependabot/types.ts" */
 
@@ -69,7 +71,7 @@ async function fetchFullPullRequest({ request, repository, prNumber }) {
 }
 
 /**
- * @param {Omit<WorkflowRequest, "request" | "runId"> & { pr: TriggerPull, workflowRun: WorkflowRun }} params
+ * @param {Omit<WorkflowRequest, "request" | "runId" | "trustedPeople"> & { pr: TriggerPull, workflowRun: WorkflowRun }} params
  * @returns {Stop | (BotBranch & { proceed: true, headSha: string})}
  */
 function validatePullRequest({ pr, workflowRun, repository, repositoryId, payload, trustedIds }) {
@@ -259,6 +261,13 @@ function validateWorkflowRunEnvelope({ workflowRun, repository, repositoryId }) 
   return null;
 }
 
+/** @param {ReleaseRequest} params @returns {Promise<Stop | null>} */
+async function stopUnlessReleased(params) {
+  if (!(await changesReviewCaller(params))) return stop("review-caller-unchanged");
+  if (!(await isHoldReleased(params))) return stop("hold-not-released");
+  return (await hasPassedChecksRun(params)) ? null : stop("checks-not-successful");
+}
+
 /** @param {WorkflowRequest} params @returns {Promise<Decision>} */
 export async function resolveWorkflowRunReview({
   request,
@@ -266,6 +275,7 @@ export async function resolveWorkflowRunReview({
   repositoryId,
   payload = {},
   trustedIds = new Set(),
+  trustedPeople = new Set(),
   runId,
 }) {
   const workflowRun = payload.workflow_run;
@@ -292,6 +302,28 @@ export async function resolveWorkflowRunReview({
     return checked;
   }
 
+  const { headSha } = checked;
+  if (workflowRun.path === REVIEW_CALLER_PATH) {
+    const prNumber = pr.number;
+    const stopped = await stopUnlessReleased({
+      request,
+      repository,
+      prNumber,
+      headSha,
+      trustedPeople,
+    });
+    return (
+      stopped ?? {
+        proceed: true,
+        reason: "hold-released",
+        prNumber: String(prNumber),
+        headSha,
+        prAuthor: checked.authorLogin,
+        headRef: checked.headRef,
+      }
+    );
+  }
+
   let reviewStandardsSync = false;
   if (
     isStandardsSyncBotPr({
@@ -312,15 +344,7 @@ export async function resolveWorkflowRunReview({
     reviewStandardsSync = true;
   }
 
-  if (
-    await isAlreadyReviewed({
-      request,
-      repository,
-      prNumber: pr.number,
-      headSha: checked.headSha,
-      runId,
-    })
-  ) {
+  if (await isAlreadyReviewed({ request, repository, prNumber: pr.number, headSha, runId })) {
     return ALREADY_REVIEWED;
   }
 
@@ -328,7 +352,7 @@ export async function resolveWorkflowRunReview({
     proceed: true,
     reason: reviewStandardsSync ? "standards-sync-needs-review" : "workflow-run-checks-passed",
     prNumber: String(pr.number),
-    headSha: checked.headSha,
+    headSha,
     prAuthor: checked.authorLogin,
     headRef: checked.headRef,
   };
