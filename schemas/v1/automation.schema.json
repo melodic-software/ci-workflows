@@ -126,6 +126,15 @@
           "pattern": "\\S",
           "description": "Local pre-PR check command. No workflow runs it."
         },
+        "gitHookBudgetMs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pre-commit": { "type": "integer", "minimum": 1 },
+            "pre-push": { "type": "integer", "minimum": 1 }
+          },
+          "description": "Longest time in milliseconds that all jobs of this Git hook may take together. A hook that is left out keeps the default, which is in `components/check-defaults/check-defaults.json` of `melodic-software/standards`. No workflow reads it: Git hooks and the command timing do."
+        },
         "ratchets": {
           "$ref": "./ratchet-overrides.schema.json",
           "description": "Overrides for `components/policy-ratchets/policy.json` in `melodic-software/standards`; list only values that differ. In mode `auto` a finding blocks only when it is worse than on the base branch, in `enforcing` also when it is not, and in `advisory` never."
