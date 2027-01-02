@@ -109,12 +109,16 @@ export async function resolveAllowlistedThreads({ github, context, core, env = p
   core.setOutput("resolved-threads-json", JSON.stringify(resolved));
 }
 
-export async function replyToResolvedThreads({ github, core, env = process.env }) {
-  for (const item of JSON.parse(env.RESOLVED_THREADS_JSON || "[]")) {
+export async function replyToThreads({ github, core, replies }) {
+  for (const item of replies) {
     try {
       await github.graphql(REPLY_MUTATION, { threadId: item.id, body: item.reply });
     } catch (err) {
       core.warning(`Failed to reply to thread ${item.id}: ${err.message || err}`);
     }
   }
+}
+
+export async function replyToResolvedThreads({ github, core, env = process.env }) {
+  await replyToThreads({ github, core, replies: JSON.parse(env.RESOLVED_THREADS_JSON || "[]") });
 }

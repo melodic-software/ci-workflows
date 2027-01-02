@@ -221,6 +221,9 @@ outputs:
   merge-group-base-sha:
     description: Newest base branch commit in the test merge of a failed merge queue run.
     value: ${{ steps.js.outputs.merge-group-base-sha }}
+  submitted-review-id:
+    description: ID of the submitted review that asks for an unblock round, or empty.
+    value: ${{ steps.js.outputs.submitted-review-id }}
   head-sha:
     description: 40-hex commit SHA measured at the tip of the base branch.
     value: ${{ steps.js.outputs.head-sha }}

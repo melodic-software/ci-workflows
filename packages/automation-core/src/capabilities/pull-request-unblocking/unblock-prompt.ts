@@ -11,6 +11,8 @@ import {
 import { truncateUtf8ToBytes, utf8ByteLength } from "#shared/runtime/index.ts";
 
 import type { NormalizedFailingCheck } from "./check-normalizer.ts";
+import type { MaintainerOrder } from "./maintainer-order.ts";
+import { describeSubmittedReview } from "./submitted-review.ts";
 import type { UnblockTargetMode } from "./unblock-eligibility.ts";
 
 const DEFAULT_PROMPT_MAX_BYTES = 24_576;
@@ -22,7 +24,7 @@ export interface UnblockPromptInput {
   readonly failingChecks: readonly NormalizedFailingCheck[];
   readonly unresolvedThreadNotes?: readonly string[];
   readonly extraContext?: string;
-  readonly rejectionComment?: string;
+  readonly order?: MaintainerOrder;
   readonly maxBytes?: number;
 }
 
@@ -54,6 +56,12 @@ export function parseLatestUnblockMarker(commentBodies: readonly string[]): Unbl
   return { found: false, source: "none" };
 }
 
+function describeOrder(order: MaintainerOrder): string {
+  return order.mode === "resolve-rejection"
+    ? `## Decision of a maintainer\nA maintainer rejected the merge with the comment below. It is the finding to solve; the other findings and threads of the review are advisory.\n\n${order.comment}`
+    : `## Review of a maintainer\nA maintainer submitted the review below. Its comments are the findings to solve; the other findings and threads are advisory.\n\n${describeSubmittedReview(order.review)}`;
+}
+
 export function buildUnblockPrompt(input: UnblockPromptInput): UnblockPromptArtifact {
   const maxBytes = Math.max(512, Math.trunc(input.maxBytes ?? DEFAULT_PROMPT_MAX_BYTES));
   const includedCheckNames: string[] = [];
@@ -61,10 +69,8 @@ export function buildUnblockPrompt(input: UnblockPromptInput): UnblockPromptArti
     `Unblock pull request #${input.snapshot.number} at HEAD ${sanitizeInlineText(input.snapshot.headSha)} (base: ${sanitizeInlineText(input.snapshot.baseRef)}, mode: ${input.targetMode}).`,
   ];
 
-  if (input.rejectionComment !== undefined) {
-    sections.push(
-      `## Decision of a maintainer\nA maintainer rejected the merge with the comment below. It is the finding to solve; the other findings and threads of the review are advisory.\n\n${input.rejectionComment}`,
-    );
+  if (input.order !== undefined) {
+    sections.push(describeOrder(input.order));
   }
 
   if (input.extraContext !== undefined && input.extraContext.trim().length > 0) {

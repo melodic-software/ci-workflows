@@ -24,7 +24,8 @@ export {
   planAllowScriptsPinFix,
   planPipGroupParityFix,
 } from "./dependabot-deterministic-fix.ts";
-export { findRejectionBlocker, isReviewOnHold, isReviewVerdictCheck } from "./review-hold.ts";
+export { findOrderBlocker, type MaintainerOrder } from "./maintainer-order.ts";
+export { isReviewOnHold, isReviewVerdictCheck } from "./review-hold.ts";
 export {
   type BranchMergeHttpResponse,
   type BranchMergePort,
@@ -47,6 +48,13 @@ export {
   type StaleBaseSyncPlan,
   type StaleBaseSyncPlanInput,
 } from "./stale-base-merger.ts";
+export {
+  planReviewAnswers,
+  type ReviewAnswer,
+  type ReviewRound,
+  type SubmittedReview,
+  type SubmittedReviewThread,
+} from "./submitted-review.ts";
 export {
   type AnnotatedReviewThread,
   type AutoResolvableThreadsResult,

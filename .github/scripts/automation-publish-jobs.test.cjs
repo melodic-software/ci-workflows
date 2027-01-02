@@ -37,6 +37,7 @@ const SPLITS = [
     publishScripts: [
       "unblock:reply-threads",
       "unblock:stage-publish",
+      "unblock:answer-review",
       "unblock:publish-update",
       "pr-review:end-assignment",
     ],

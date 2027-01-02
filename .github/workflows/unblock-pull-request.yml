@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       pr-number:
-        description: Positive integer pull request number to remediate; may be empty on `workflow_run`, in which case the workflow resolves the PR from the same-repository run's display title, failed head SHA, or merge queue branch.
+        description: Positive integer pull request number to remediate; may be empty on `workflow_run`, in which case the workflow resolves the PR from the same-repository run's display title, failed head SHA, or merge queue branch. A run on `pull_request_review` must have the display title `Submitted review <review ID> of PR <number>`, and only that names the pull request; leave this input empty for it, which saves a job when the review starts nothing.
         type: string
         default: ""
       role:
@@ -16,7 +16,7 @@ on:
         type: string
         default: "{}"
       verify-proceed:
-        description: "Pass `needs.verify-trigger.outputs.proceed || 'false'`. `workflow_dispatch` then runs only with `true` and a pull request number, `workflow_run` runs with a pull request number or resolves one for same-repository failure runs, and any other event stops."
+        description: "Pass `needs.verify-trigger.outputs.proceed || 'false'`. `workflow_dispatch` then runs only with `true` and a pull request number, `workflow_run` runs with a pull request number or resolves one for same-repository failure runs and submitted reviews, and any other event stops."
         type: string
         default: "false"
     secrets:
@@ -48,26 +48,26 @@ on:
 permissions: {}
 
 concurrency:
-  group: pull-request-unblocking-${{ inputs.pr-number || (github.event.workflow_run.head_repository.id != '' && github.event.workflow_run.head_repository.id == github.repository_id && github.event.workflow_run.path == '.github/workflows/on-pull-request-review.yml' && github.event.workflow_run.display_title) || github.run_id }}-refused-${{ github.event_name != 'workflow_run' && inputs.verify-proceed != 'true' && github.run_id }}
+  group: pull-request-unblocking-${{ (github.event.workflow_run.event == 'pull_request_review' && github.run_id) || inputs.pr-number || (github.event.workflow_run.head_repository.id != '' && github.event.workflow_run.head_repository.id == github.repository_id && github.event.workflow_run.path == '.github/workflows/on-pull-request-review.yml' && github.event.workflow_run.display_title) || github.run_id }}-refused-${{ github.event_name != 'workflow_run' && inputs.verify-proceed != 'true' && github.run_id }}
   cancel-in-progress: false
 
 jobs:
   resolve-pr:
     name: PR Number
-    if: ${{ vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' && github.event_name == 'workflow_run' && inputs.pr-number == '' && (github.event.workflow_run.path == '.github/workflows/on-pull-request-review.yml' || github.event.workflow_run.event == 'merge_group') && vars.WORKFLOWS_DISABLED != 'true' }}
+    if: ${{ vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' && github.event_name == 'workflow_run' && (github.event.workflow_run.path == '.github/workflows/on-pull-request-review.yml' || github.event.workflow_run.event == 'merge_group' || github.event.workflow_run.event == 'pull_request_review') && vars.WORKFLOWS_DISABLED != 'true' }}
     permissions:
       actions: read
       contents: read
       pull-requests: read
     uses: $/.github/workflows/_unblock-resolve-pr.yml
-    with: { options-json: "${{ inputs.options-json }}" }
+    with: { pr-number: "${{ inputs.pr-number }}", options-json: "${{ inputs.options-json }}" }
 
   resolve-unblock:
     name: Resolve Unblock
     needs: [resolve-pr]
     if: ${{ !cancelled() && (needs.resolve-pr.outputs.pr-number != '' || (inputs.pr-number != '' && vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch'))) }}
     concurrency:
-      group: pull-request-unblocking-pr-${{ inputs.pr-number || needs.resolve-pr.outputs.pr-number }}${{ (github.event_name != 'workflow_run' && !(github.event_name == 'workflow_dispatch' && inputs.verify-proceed == 'true')) && format('-refused-{0}', github.run_id) || '' }}
+      group: pull-request-unblocking-pr-${{ needs.resolve-pr.outputs.pr-number || inputs.pr-number }}${{ ((github.event_name != 'workflow_run' && !(github.event_name == 'workflow_dispatch' && inputs.verify-proceed == 'true')) || (github.event.workflow_run.event == 'pull_request_review' && needs.resolve-pr.outputs.pr-number == '')) && format('-refused-{0}', github.run_id) || '' }}
       cancel-in-progress: false
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
@@ -138,7 +138,7 @@ jobs:
         id: gate
         uses: $/.github/actions/run-github-operation
         env:
-          PR_NUMBER: ${{ inputs.pr-number || needs.resolve-pr.outputs.pr-number }}
+          PR_NUMBER: ${{ needs.resolve-pr.outputs.pr-number || (github.event.workflow_run.event != 'pull_request_review' && inputs.pr-number) || '' }}
           EVENT_NAME: ${{ github.event_name }}
           VERIFY_PROCEED: ${{ inputs.verify-proceed }}
           REPO_VISIBILITY: ${{ github.event.repository.visibility }}
@@ -195,7 +195,7 @@ jobs:
         with:
           pr-number: ${{ steps.gate.outputs.pr-number }}
           eval-payload-file: ${{ runner.temp }}/unblock-eval-payload.json
-          options-json: ${{ format('{{"max-rounds":{10},"unblock-enabled":{0},"pipeline-outcome":{1},"reviewers-trusted-bots":{2},"failed-run-id":{3},"failed-head-sha":{4},"trigger-event":{5},"merge-group-base-sha":{6},"stale-base-sync":{7},"conflict-action":{8},"active-author-cooldown-minutes":{9}}}', toJSON(steps.config.outputs.stage-enabled), toJSON(steps.opts.outputs.pipeline-outcome), toJSON(steps.config.outputs.reviewers-trusted-bots), toJSON(steps.opts.outputs.failed-run-id), toJSON(needs.resolve-pr.outputs.head-sha || steps.opts.outputs.failed-head-sha), toJSON(steps.opts.outputs.trigger-event), toJSON(needs.resolve-pr.outputs.merge-group-base-sha || steps.opts.outputs.merge-group-base-sha), toJSON(steps.opts.outputs.stale-base-sync), toJSON(steps.opts.outputs.conflict-action), toJSON(steps.opts.outputs.active-author-cooldown-minutes), toJSON(steps.opts.outputs.max-rounds)) }}
+          options-json: ${{ format('{{"max-rounds":{10},"unblock-enabled":{0},"pipeline-outcome":{1},"reviewers-trusted-bots":{2},"failed-run-id":{3},"failed-head-sha":{4},"trigger-event":{5},"merge-group-base-sha":{6},"stale-base-sync":{7},"conflict-action":{8},"active-author-cooldown-minutes":{9},"submitted-review-id":{11}}}', toJSON(steps.config.outputs.stage-enabled), toJSON(steps.opts.outputs.pipeline-outcome), toJSON(steps.config.outputs.reviewers-trusted-bots), toJSON(steps.opts.outputs.failed-run-id), toJSON(needs.resolve-pr.outputs.head-sha || steps.opts.outputs.failed-head-sha), toJSON(steps.opts.outputs.trigger-event), toJSON(needs.resolve-pr.outputs.merge-group-base-sha || steps.opts.outputs.merge-group-base-sha), toJSON(steps.opts.outputs.stale-base-sync), toJSON(steps.opts.outputs.conflict-action), toJSON(steps.opts.outputs.active-author-cooldown-minutes), toJSON(steps.opts.outputs.max-rounds), toJSON(needs.resolve-pr.outputs.submitted-review-id)) }}
           standards-dir: ${{ steps.standards.outputs.path }}
           github-token: ${{ github.token }}
       - name: Evaluate unblock eligibility

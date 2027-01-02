@@ -8,6 +8,12 @@ const REPO_FULL_NAME = "melodic-software/standards";
 const REPO_ID = "1276312837";
 const REVIEW_WORKFLOW_PATH = ".github/workflows/on-pull-request-review.yml";
 const REVIEW_RUN_ID = "53109138405";
+const NOTHING_RESOLVED = {
+  "pr-number": "",
+  "head-sha": "",
+  "merge-group-base-sha": "",
+  "submitted-review-id": "",
+};
 const LANES_APP = { login: "melodic-automation-lanes[bot]", type: "Bot" };
 const reviewStatus = (overrides = {}) => ({
   context: "Pull Request Review",
@@ -485,6 +491,7 @@ test("a failed queue run names its pull request, the failed test merge, and the 
     "pr-number": "255",
     "head-sha": SHA_QUEUE,
     "merge-group-base-sha": SHA_QUEUE_BASE,
+    "submitted-review-id": "",
   });
   assert.deepEqual(compared, [`main...${SHA_QUEUE}`]);
 });
@@ -534,7 +541,7 @@ for (const [name, change, notices = []] of [
     const control = await resolveQueueRun();
     assert.equal(control.core.outputs["pr-number"], "255", "the same run without the change");
     const { core, compared } = await resolveQueueRun(change);
-    assert.deepEqual(core.outputs, { "pr-number": "", "head-sha": "", "merge-group-base-sha": "" });
+    assert.deepEqual(core.outputs, NOTHING_RESOLVED);
     assert.deepEqual(core.notices, notices);
     assert.deepEqual(compared, []);
   });
@@ -714,7 +721,7 @@ for (const event of Object.keys(REVIEW_RUNS)) {
     test(`a review that ${event} started starts nothing for ${name}`, async () => {
       await assertReviewRunStarts(event);
       const { outputs, notices: said } = await resolveReviewRun(event, change);
-      assert.deepEqual(outputs, { "pr-number": "", "head-sha": "", "merge-group-base-sha": "" });
+      assert.deepEqual(outputs, NOTHING_RESOLVED);
       assert.deepEqual(said, notices);
     });
   }

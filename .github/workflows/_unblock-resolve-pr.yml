@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       pr-number:
-        description: Optional explicit positive integer pull request number.
+        description: Optional explicit positive integer pull request number. A run on `pull_request_review` ignores it.
         type: string
         required: false
         default: ""
@@ -18,11 +18,14 @@ on:
         description: Resolved positive integer pull request number, or empty when ineligible.
         value: ${{ jobs.resolve.result == 'success' && jobs.resolve.outputs.pr-number || '' }}
       head-sha:
-        description: SHA of the commit whose checks failed, or empty. It is the pull request head, or the test merge for a merge queue run.
+        description: SHA of the commit whose checks failed or that the submitted review is about, or empty. It is the pull request head, or the test merge for a merge queue run.
         value: ${{ jobs.resolve.outputs.head-sha }}
       merge-group-base-sha:
         description: Newest base branch commit in the test merge of a failed merge queue run, or empty when unknown.
         value: ${{ jobs.resolve.outputs.merge-group-base-sha }}
+      submitted-review-id:
+        description: ID of the submitted review that asks for the round, or empty.
+        value: ${{ jobs.resolve.outputs.submitted-review-id }}
       budget-tier:
         description: Optional active CI budget tier forwarded via `options-json` (`budget-tier`), or empty.
         value: ${{ jobs.resolve.outputs.budget-tier }}
@@ -43,6 +46,7 @@ jobs:
       pr-number: ${{ steps.resolve-pr.outputs.pr-number }}
       head-sha: ${{ steps.resolve-pr.outputs.head-sha }}
       merge-group-base-sha: ${{ steps.resolve-pr.outputs.merge-group-base-sha }}
+      submitted-review-id: ${{ steps.resolve-pr.outputs.submitted-review-id }}
       budget-tier: ${{ steps.budget-tier.outputs.value }}
     steps:
       - name: Set up Node

@@ -5,6 +5,10 @@ import { findBlockingPrLabel } from "#automation-core/work-tracking";
 
 import { parseMergeGroupRef } from "../actions/_review-verdict/merge-queue.mjs";
 import { findReviewDoubt } from "./automation-unblock-reviewed-head.mjs";
+import {
+  findReviewRefusal,
+  parseSubmittedReviewTitle,
+} from "./automation-unblock-submitted-review.mjs";
 
 const POSITIVE_INT_RE = /^[1-9][0-9]*$/u;
 const SHA_RE = /^[0-9a-f]{40}$/u;
@@ -92,6 +96,7 @@ function emitResolvedPr(core, { skippedPrNumber, ...resolved }) {
   core.setOutput("pr-number", resolved.prNumber);
   core.setOutput("head-sha", resolved.headSha);
   core.setOutput("merge-group-base-sha", resolved.mergeGroupBaseSha ?? "");
+  core.setOutput("submitted-review-id", resolved.submittedReviewId ?? "");
   if (resolved.reason) {
     core.notice(`Unblock skipped pull request #${skippedPrNumber} (${resolved.reason}).`);
   }
@@ -243,10 +248,22 @@ async function resolvePrByHeadSha({
   return outcomes.find(({ prNumber }) => prNumber !== "") ?? outcomes[0] ?? UNRESOLVED;
 }
 
-async function resolveOnlyReviewedHead({ resolved, ...source }) {
+async function resolveUnlessRefused(resolved, findRefusal) {
   if (resolved.prNumber === "") return resolved;
-  const reason = await findReviewDoubt({ ...source, headSha: resolved.headSha });
+  const reason = await findRefusal(resolved.headSha);
   return reason ? { ...UNRESOLVED, reason, skippedPrNumber: resolved.prNumber } : resolved;
+}
+
+async function resolveSubmittedReview({ meta, ...source }) {
+  const submitted = parseSubmittedReviewTitle(meta.displayTitle);
+  if (!submitted) return UNRESOLVED;
+  const pr = await resolvePrByTitleNumber({ ...source, candidateNumber: submitted.prNumber });
+  const resolved = await resolveUnlessRefused(pr, (headSha) =>
+    findReviewRefusal({ ...source, ...submitted, headSha }),
+  );
+  return resolved.prNumber === ""
+    ? resolved
+    : { ...resolved, submittedReviewId: submitted.reviewId };
 }
 
 function readWorkflowRunMeta(context, env) {
@@ -267,15 +284,12 @@ function readWorkflowRunMeta(context, env) {
   };
 }
 
-async function resolveFailedRunPr({ github, owner, repo, meta, failedHeadSha, eligibility }) {
+async function resolveFailedRunPr({ meta, failedHeadSha, ...source }) {
   const titleTarget = resolveTitleTarget(meta);
   if (titleTarget?.kind === "pr") {
     return resolvePrByTitleNumber({
-      github,
-      owner,
-      repo,
+      ...source,
       candidateNumber: titleTarget.prNumber,
-      eligibility,
       requireHeadMatch: titleTarget.requireHeadMatch,
       expectedHeadBranch: meta.headBranch,
       expectedHeadSha: failedHeadSha,
@@ -284,54 +298,53 @@ async function resolveFailedRunPr({ github, owner, repo, meta, failedHeadSha, el
   if (meta.workflowEvent === "workflow_dispatch") return UNRESOLVED;
   const isTitleSha = titleTarget?.kind === "sha";
   return resolvePrByHeadSha({
-    github,
-    owner,
-    repo,
+    ...source,
     targetSha: isTitleSha ? titleTarget.sha : failedHeadSha,
     headBranch: isTitleSha ? "" : meta.headBranch,
     requireHeadBranch: meta.workflowEvent === "pull_request",
     source: isTitleSha ? "display-title-sha" : "failed-head-sha",
-    eligibility,
   });
 }
 
 export async function resolveUnblockPrNumber({ github, context, core, env = process.env }) {
   const explicit = String(env.INPUT_PR_NUMBER || "").trim();
   const rawFailedHeadSha = String(env.FAILED_HEAD_SHA || "").trim();
-  if (POSITIVE_INT_RE.test(explicit)) {
+  const meta = readWorkflowRunMeta(context, env);
+  const isReviewSubmitted = meta.workflowEvent === "pull_request_review";
+  if (!isReviewSubmitted && POSITIVE_INT_RE.test(explicit)) {
     return emitResolvedPr(core, { prNumber: explicit, headSha: rawFailedHeadSha, source: "input" });
   }
-  const meta = readWorkflowRunMeta(context, env);
   const { owner, repo } = context.repo;
   const fullName = `${owner}/${repo}`;
   if (
-    meta.conclusion !== "failure" ||
+    (meta.conclusion !== "failure" && !isReviewSubmitted) ||
     !isSameRepoWorkflowRun({ workflowRun: meta.workflowRun, env, fullName, repoId: meta.repoId })
   ) {
     return emitResolvedPr(core, UNRESOLVED);
   }
   const eligibility = { fullName, defaultBranch: meta.defaultBranch };
+  const source = { github, core, owner, repo, eligibility };
+  if (isReviewSubmitted) {
+    return emitResolvedPr(core, await resolveSubmittedReview({ ...source, meta }));
+  }
   if (meta.workflowEvent === "merge_group") {
     const resolved = await resolveQueuedPr({
-      github,
-      core,
-      owner,
-      repo,
+      ...source,
       headBranch: meta.headBranch,
       queueRunCreatedAt: meta.createdAt,
       testMergeSha: rawFailedHeadSha,
-      eligibility,
     });
     return emitResolvedPr(core, resolved);
   }
-  const target = { github, owner, repo, meta, failedHeadSha: rawFailedHeadSha, eligibility };
-  const resolved = await resolveFailedRunPr(target);
+  const resolved = await resolveFailedRunPr({ ...source, meta, failedHeadSha: rawFailedHeadSha });
   const isReviewOnRequest =
     meta.workflowPath === REVIEW_CALLER_PATH && meta.workflowEvent !== "workflow_run";
   return emitResolvedPr(
     core,
     isReviewOnRequest
-      ? await resolveOnlyReviewedHead({ github, core, owner, repo, runId: meta.runId, resolved })
+      ? await resolveUnlessRefused(resolved, (headSha) =>
+          findReviewDoubt({ ...source, runId: meta.runId, headSha }),
+        )
       : resolved,
   );
 }

@@ -6,11 +6,12 @@ import {
   computeAttemptKey,
   evaluateStaleBaseSyncPlan,
   evaluateUnblockEligibility,
-  findRejectionBlocker,
+  findOrderBlocker,
   formatUnblockRoundMarker,
   hasHumanHoldLabel,
   isReviewOnHold,
   isStartedByHand,
+  type MaintainerOrder,
   type MergeableState,
   normalizeFailingChecks,
   type PrSnapshotIR,
@@ -28,6 +29,7 @@ import { resolveRepairPolicy } from "./review-policy.ts";
 import { readPayload } from "./shared.ts";
 import { buildExtraContext, buildUnblockChecks } from "./unblock-checks.ts";
 import { handleRenderUnblockComment } from "./unblock-comment.ts";
+import { readMaintainerOrder } from "./unblock-order.ts";
 import {
   extractTrustedUnblockCommentBodies,
   handleValidateResolvedThreads,
@@ -136,7 +138,7 @@ interface UnblockCase {
   readonly payload: Payload;
   readonly headSha: string;
   readonly reviewOnHold: boolean;
-  readonly rejectionComment: string | undefined;
+  readonly order: MaintainerOrder | undefined;
   readonly snapshot: PrSnapshotIR;
   readonly trigger: ReturnType<typeof readTrigger>;
   readonly rounds: ReturnType<typeof readRounds>;
@@ -152,8 +154,7 @@ interface UnblockVerdict extends UnblockEligibilityDecision {
 }
 
 function findSkip(unblock: UnblockCase): { status: string; reason: string } | undefined {
-  const { payload, headSha, attemptKey, rounds, reviewOnHold, snapshot, trigger } = unblock;
-  const comment = unblock.rejectionComment;
+  const { payload, headSha, attemptKey, rounds, reviewOnHold, snapshot, trigger, order } = unblock;
   if (!payload.unblockEnabled) {
     return { status: "skipped", reason: "pull-request-unblocking is disabled" };
   }
@@ -163,10 +164,9 @@ function findSkip(unblock: UnblockCase): { status: string; reason: string } | un
       reason: "Cross-repository fork pull requests are not auto-unblocked",
     };
   }
-  const rejectionBlocker =
-    comment !== undefined &&
-    findRejectionBlocker({ comment, rejectedSha: trigger.failedHeadSha, headSha });
-  if (rejectionBlocker) return { status: "skipped", reason: rejectionBlocker };
+  const orderBlocker =
+    order && findOrderBlocker(order, { orderedSha: trigger.failedHeadSha, headSha });
+  if (orderBlocker) return { status: "skipped", reason: orderBlocker };
   const { found, sha } = rounds.lastMarker;
   const isRepeat = found && sha?.toLowerCase() === attemptKey.toLowerCase();
   if (isRepeat && !isStartedByHand(trigger.triggerEvent)) {
@@ -178,7 +178,7 @@ function findSkip(unblock: UnblockCase): { status: string; reason: string } | un
           : `Unblock already attempted for ${attemptKey}`,
     };
   }
-  if (reviewOnHold && comment === undefined && snapshot.checks.length === 0) {
+  if (reviewOnHold && order === undefined && snapshot.checks.length === 0) {
     return {
       status: "skipped",
       reason: `Pull request review is on hold or down for HEAD ${headSha.slice(0, 7)}`,
@@ -212,7 +212,7 @@ function evaluateEligibility(unblock: UnblockCase): UnblockEligibilityDecision {
     ...readHeadCommit(payload),
     activeAuthorCooldownMinutes: unblock.policy.authorCooldownMinutes,
     triggerEvent: trigger.triggerEvent || undefined,
-    isMergeRejected: unblock.rejectionComment !== undefined,
+    order: unblock.order,
   });
 }
 
@@ -237,8 +237,8 @@ function decideUnblock(unblock: UnblockCase): UnblockVerdict {
 
 function planStaleBaseSync(unblock: UnblockCase) {
   const { payload, snapshot, trigger, staleBaseSyncMode, conflictAction } = unblock;
-  if (unblock.rejectionComment !== undefined) {
-    return { shouldMerge: false, reason: "the comment of the rejection comes before a base merge" };
+  if (unblock.order !== undefined) {
+    return { shouldMerge: false, reason: "the order of a maintainer comes before a base merge" };
   }
   return evaluateStaleBaseSyncPlan({
     syncMode: staleBaseSyncMode,
@@ -280,7 +280,7 @@ function renderUnblockPrompt(
     failingChecks,
     ...(threadNotes.length > 0 ? { unresolvedThreadNotes: threadNotes } : {}),
     extraContext,
-    ...omitUndefined({ rejectionComment: unblock.rejectionComment }),
+    ...omitUndefined({ order: unblock.order }),
   }).promptText;
 }
 
@@ -290,8 +290,8 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   const reviewOnHold = isReviewOnHold(toVerdictComments(payload.comments), headSha);
   const { checks, rawLogsByCheckName } = buildUnblockChecks(payload.failingChecks, reviewOnHold);
   const failingChecks = normalizeFailingChecks(checks, rawLogsByCheckName);
-  const rejectionComment = readString(payload.rejectionComment);
-  const isHeld = reviewOnHold && rejectionComment === undefined;
+  const order = readMaintainerOrder(payload);
+  const isHeld = reviewOnHold && order === undefined;
   const work: Payload = isHeld
     ? { ...payload, comments: [], reviewFindings: [], unresolvedThreads: [] }
     : payload;
@@ -302,8 +302,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
 
   const trigger = readTrigger(payload);
   const { triggerEvent, failedHeadSha } = trigger;
-  const rejectedRunId = readString(payload.rejectedRunId);
-  const attemptKey = computeAttemptKey({ headSha, failedHeadSha, triggerEvent, rejectedRunId });
+  const attemptKey = computeAttemptKey({ headSha, failedHeadSha, triggerEvent, order });
   const { policy, differences } = resolveRepairPolicy(ctx, payload);
   const rounds = readRounds(payload, policy);
   const { priorRounds, maxRounds } = rounds;
@@ -316,7 +315,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
     payload,
     headSha,
     reviewOnHold,
-    rejectionComment,
+    order,
     snapshot,
     trigger,
     rounds,
