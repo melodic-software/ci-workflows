@@ -6,7 +6,6 @@ const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 
 const { FIRST_PARTY_WORKFLOW_REFS, sharedWorkflowPath } = require("#automation-core/code-hosting");
-const { workflowContractsPolicy } = require("./workflow-contracts-component.cjs");
 const { parseWorkflowDocument } = require("./workflow-yaml.cjs");
 
 const ACTION_REF = `@${FIRST_PARTY_WORKFLOW_REFS.branch}`;
@@ -15,6 +14,7 @@ const DEFAULT_GRANT = { contents: "read", packages: "read" };
 const CHECKED_AT_ITS_CALLER = "write-all";
 const DEFINITIONS = /^\.github\/(?:workflows\/[^/]+|actions\/.+\/action)\.ya?ml$/u;
 const TEMPLATES = /^components\/(?!.*\/fixtures\/).+\.ya?ml$/u;
+const WORKFLOW_CONTRACTS_POLICY = "components/workflow-contracts/policy.json";
 const NEXT_STEP =
   "How to fix a caller break: keep the old way working in this pull request and merge that first. Then update the callers (change a file that standards syncs in its standards component, and let the sync merge). Remove the old way last, in a later pull request. Where the workflow contracts of standards (policy.json) are named as a caller, a private repository may be the one that uses it: change that repository too, then take the name out of approvedActionContracts, and rerun this check.";
 
@@ -532,7 +532,7 @@ function readCallers({ repository, standards, actionContracts }) {
     return [
       { repository, own: true, rules: readRules(source, source.id) },
       templates,
-      listedCaller(templates.repository, workflowContractsPolicy(standards), actionContracts),
+      listedCaller(templates.repository, WORKFLOW_CONTRACTS_POLICY, actionContracts),
       ...listed
         .filter((entry) => entry.full_name !== repository)
         .map((entry) => ({
@@ -555,6 +555,7 @@ module.exports = Object.freeze({
   CallerReadError,
   DEFINITIONS,
   NEXT_STEP,
+  WORKFLOW_CONTRACTS_POLICY,
   cloneCaller,
   newBreaks,
   newBreaksDetailed,

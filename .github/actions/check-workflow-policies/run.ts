@@ -7,14 +7,12 @@ import { promisify } from "node:util";
 
 import { installStandardsComponent } from "../../scripts/install-standards-component.ts";
 import workflowCommands from "../../scripts/workflow-commands.cjs";
-import workflowContracts from "../../scripts/workflow-contracts-component.cjs";
 
 const execFileAsync = promisify(execFile);
 
 const { escapeData, escapeProperty } = workflowCommands;
-const { WORKFLOW_CONTRACTS, currentPolicyName, workflowContractsComponent } = workflowContracts;
 const NAMING_POLICY = "check-workflow-naming";
-const ANALYZED_POLICIES = [WORKFLOW_CONTRACTS, "concurrency-policy"];
+const ANALYZED_POLICIES = ["workflow-contracts", "concurrency-policy"];
 const ALL_POLICIES = [...ANALYZED_POLICIES, NAMING_POLICY];
 const POLICY_DOCS = "https://github.com/melodic-software/standards/tree/main/components";
 
@@ -43,8 +41,7 @@ function parseMode(raw: string | undefined): Mode {
 }
 
 function parsePolicies(raw: string | undefined): readonly string[] {
-  const given = (raw ?? "").split(/\s+/u).filter((name) => name !== "");
-  const names = [...new Set(given.map(currentPolicyName))];
+  const names = [...new Set((raw ?? "").split(/\s+/u).filter((name) => name !== ""))];
   const unknown = names.find((name) => !ALL_POLICIES.includes(name));
   if (unknown === undefined) return names;
   throw new Error(
@@ -60,12 +57,8 @@ function readFindings(report: string): readonly Finding[] | undefined {
   }
 }
 
-const componentOf = (standardsRoot: string, policy: string): string =>
-  policy === WORKFLOW_CONTRACTS ? workflowContractsComponent(standardsRoot) : policy;
-
 async function analyze(standardsRoot: string, policy: string): Promise<PolicyResult> {
-  const component = componentOf(standardsRoot, policy);
-  const entry = path.join(standardsRoot, "components", component, `${component}.mjs`);
+  const entry = path.join(standardsRoot, "components", policy, `${policy}.mjs`);
   let stdout = "";
   let stderr = "";
   let errText = "";
@@ -142,10 +135,9 @@ async function firstInstallProblem(
   policies: readonly string[],
 ): Promise<string | undefined> {
   const installs = await Promise.all(
-    policies.map((policy) => {
-      const component = componentOf(standardsRoot, policy);
-      return installStandardsComponent({ standardsRoot, component, entry: `${component}.mjs` });
-    }),
+    policies.map((policy) =>
+      installStandardsComponent({ standardsRoot, component: policy, entry: `${policy}.mjs` }),
+    ),
   );
   return installs.find(({ problem }) => problem !== undefined)?.problem;
 }

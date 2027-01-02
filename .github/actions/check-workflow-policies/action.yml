@@ -15,8 +15,7 @@ inputs:
     description: >-
       Whitespace-separated policies to check, from `workflow-contracts`,
       `concurrency-policy` and `check-workflow-naming`. Empty checks all three;
-      any other name fails the step, except `runner-policy`, the former name of
-      `workflow-contracts`.
+      any other name fails the step.
     default: ""
   enforced-policies:
     description: >-
