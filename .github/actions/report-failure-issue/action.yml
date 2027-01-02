@@ -59,6 +59,13 @@ inputs:
       search for the open issue, so keep it on that issue.
     required: false
     default: ""
+  issue-type:
+    description: >-
+      Native GitHub Issue Type for a newly opened issue (`Task`, `Bug` or
+      `Feature`). Defaults to `Task`, matching the `summary`, `motivation` and
+      `context` sections that this action writes.
+    required: false
+    default: Task
   github-token:
     description: >-
       Token with `issues: write` on the repository, from the run or from an App:
@@ -96,6 +103,7 @@ runs:
         ISSUE_MOTIVATION: ${{ inputs.motivation }}
         BODY: ${{ inputs.body }}
         LABELS: ${{ inputs.labels }}
+        ISSUE_TYPE: ${{ inputs.issue-type }}
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       with:
         github-token: ${{ inputs.github-token }}

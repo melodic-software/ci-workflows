@@ -70,6 +70,7 @@ test("a failure with no open issue opens one with the labels and run link", asyn
   assert.deepEqual(f.result, { action: "opened", issue: 7 });
   const [, args] = f.calls.find(([n]) => n === "create");
   assert.equal(args.title, KEY);
+  assert.equal(args.type, "Task");
   assert.deepEqual(args.labels, ["package-sync", "ci"]);
   assert.match(
     args.body,
@@ -152,6 +153,7 @@ test("a bad key, title, marker, or failed value fails before any API call", asyn
     { ISSUE_MARKER: "bad --> marker" },
     { ISSUE_KEY: "bad --> key" },
     { FAILED: "yes" },
+    { ISSUE_TYPE: "Epic" },
   ]) {
     const f = fake([]);
     await assert.rejects(run({ ...f, context, env: env(over) }));
@@ -316,4 +318,12 @@ test("marker-only refuses any other value before an API call", async () => {
     /MARKER_ONLY must be "true" or "false"/u,
   );
   assert.equal(f.calls.length, 0);
+});
+
+test("honors an explicit native issue-type input on issue creation", async () => {
+  for (const issueType of ["Task", "Bug", "Feature"]) {
+    const f = await report([], { ISSUE_TYPE: issueType });
+    const [, args] = f.calls.find(([n]) => n === "create");
+    assert.equal(args.type, issueType);
+  }
 });
