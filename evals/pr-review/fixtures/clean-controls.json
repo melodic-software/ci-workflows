@@ -18,14 +18,14 @@
           "changes": 8
         }
       ],
-      "diffExcerpt": "-export const formatQuota = (n: number) => `${n}%`;\n+export const formatQuota = (n: number) => `${Math.round(n)}%`;",
+      "diffExcerpt": "-export const formatQuota = (n: number) => `${n}%`;\n+export const formatPercent = (n: number) => `${n}%`;",
       "simulatedClassifierVerdict": {
         "humanReviewRequired": false,
         "axis": "none",
         "confidence": 0.94,
         "scopeDeltaChanged": false,
         "visibleChange": { "status": "none", "approvedIn": "", "missingPictures": [] },
-        "rationale": "Pure UI label formatting change with no billing, quota limit, or security effect",
+        "rationale": "Pure rename of a formatting helper with the same output and no billing, quota limit, or security effect",
         "evidencePaths": ["src/quota/format-label.ts"]
       }
     },
