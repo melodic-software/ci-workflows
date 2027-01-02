@@ -150,6 +150,7 @@ test("the knip parser keeps every category knip reports, including unknown ones"
       issues: [
         {
           file: "package.json",
+          owners: [{ name: "@example/team" }],
           subpaths: [{ name: "#lib" }],
           catalog: [{ name: "left-pad" }],
           catalogReferences: [{ name: "right-pad" }],
