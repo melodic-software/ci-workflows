@@ -60,7 +60,7 @@ const packages = (...lines) => ["[bootstrap.packages]", ...lines, ""].join("\n")
 
 test("the apt packages of both mise files are installed in one call, without those that are present", () => {
   const { status, stderr, commands } = install({
-    "mise.toml": packages('jq = "latest"', '"brew:jq" = "latest"'),
+    "mise.toml": packages('"apt:jq" = "latest"', '"brew:jq" = "latest"'),
     "mise.cloud.toml": packages(
       '"apt:present" = "latest" # comment',
       '"apt:curl" = "8.5.0-2ubuntu10"',
@@ -82,19 +82,6 @@ test("the cloud file replaces an entry of the other file, as in mise", () => {
   });
   assert.equal(status, 0, stderr);
   assert.match(commands[0], / --no-install-recommends curl$/u);
-});
-
-test("an entry can name its version in a table or be skipped", () => {
-  const { status, stderr, commands } = install({
-    "mise.toml": packages('"apt:zsh" = "latest"'),
-    "mise.cloud.toml": packages(
-      '"apt:zsh" = { skip = true }',
-      '"apt:curl" = { version = "latest" }',
-      '"apt:jq" = { version = "1.7.1", skip = false }',
-    ),
-  });
-  assert.equal(status, 0, stderr);
-  assert.match(commands[0], / --no-install-recommends curl jq=1\.7\.1$/u);
 });
 
 test("the declarations come from the trusted commit, without a checkout", () => {
@@ -147,8 +134,8 @@ test("a package that apt does not have stops the run", () => {
 });
 
 for (const [name, text] of [
-  ["an entry that removes a package", packages('"apt:telnet" = { state = "absent" }')],
-  ["an entry for one system", packages('"apt:telnet" = { os = "linux", version = "latest" }')],
+  ["an entry with options", packages('"apt:telnet" = { state = "absent" }')],
+  ["an entry without a package manager", packages('telnet = "latest"')],
   ["a name that is an option of apt-get", packages('"apt:--allow-unauthenticated" = "latest"')],
   ["a name that makes apt-get remove a package", packages('"apt:curl-" = "latest"')],
   ["a version that holds an option", packages('"apt:curl" = "1 --allow-unauthenticated"')],
@@ -156,7 +143,7 @@ for (const [name, text] of [
   test(`${name} stops the run before sudo is used`, () => {
     const { status, stdout, commands } = install({ "mise.cloud.toml": text });
     assert.equal(status, 1);
-    assert.match(stdout, /^::error::\[bootstrap\.packages\] .* Fix: /u);
+    assert.match(stdout, /^::error::.* \[bootstrap\.packages\], .* Fix: /u);
     assert.deepEqual(commands, []);
   });
 }

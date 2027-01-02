@@ -21,24 +21,24 @@ cloud="$(jq -r '.data.repository.cloud.text // empty' <<<"$files" | parse_toml)"
 declared="$(jq -r --slurp '
   (.[0].bootstrap.packages // {}) + (.[1].bootstrap.packages // {})
   | to_entries[] | select(.key | startswith("apt:") or (contains(":") | not))
-  | (if (.value | type) == "object" then .value else {version: .value} end) as $entry
-  | select($entry.skip != true)
-  | (.key | ltrimstr("apt:")) + (
-      if ($entry | del(.skip) | keys) != ["version"] then "=\($entry)"
-      elif $entry.version == "latest" then ""
-      else "=\($entry.version)" end)' <<<"$base$cloud")"
+  | "\(.key)=\(.value)"' <<<"$base$cloud")"
 [[ -n "$declared" ]] || exit 0
-mapfile -t packages <<<"$declared"
+mapfile -t entries <<<"$declared"
 
+pattern='^apt:([a-z0-9][a-z0-9+.-]*[a-z0-9+.](:[a-z0-9]+)?)=([A-Za-z0-9]([A-Za-z0-9.+:~-]*[A-Za-z0-9.+~])?)$'
 missing=()
-for package in "${packages[@]}"; do
-  if ! [[ "$package" =~ ^[a-z0-9][a-z0-9+.-]+(:[a-z0-9]+)?(=[A-Za-z0-9][A-Za-z0-9.+:~-]*)?$ && "$package" != *- ]]; then
-    echo "::error::[bootstrap.packages] of mise declares an apt package that the setup of an agent cannot install. Fix: give each package only a version or \"latest\", or set skip = true in mise.cloud.toml."
-    printf '%q\n' "$package"
+for entry in "${entries[@]}"; do
+  if ! [[ "$entry" =~ $pattern ]]; then
+    echo "::error::The setup of an agent cannot install an entry of [bootstrap.packages], which the next line shows. Fix: write it as \"apt:<package>\" = \"latest\" or with a version, without other options."
+    printf '%q\n' "$entry"
     exit 1
   fi
-  [[ "$(dpkg-query --show --showformat='${db:Status-Status}' "${package%%=*}" 2>/dev/null)" == installed && "$package" != *=* ]] ||
-    missing+=("$package")
+  name="${BASH_REMATCH[1]}" version="${BASH_REMATCH[3]}"
+  if [[ "$version" != latest ]]; then
+    missing+=("$name=$version")
+  elif [[ "$(dpkg-query --show --showformat='${db:Status-Status}' "$name" 2>/dev/null)" != installed ]]; then
+    missing+=("$name")
+  fi
 done
 [[ ${#missing[@]} -gt 0 ]] || exit 0
 
