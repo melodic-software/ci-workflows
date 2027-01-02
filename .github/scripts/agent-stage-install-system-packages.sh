@@ -25,20 +25,16 @@ declared="$(jq -r --slurp '
 [[ -n "$declared" ]] || exit 0
 mapfile -t entries <<<"$declared"
 
-pattern='^apt:([a-z0-9][a-z0-9+.-]*[a-z0-9+.](:[a-z0-9]+)?)=([A-Za-z0-9]([A-Za-z0-9.+:~-]*[A-Za-z0-9.+~])?)$'
+pattern='^apt:([a-z0-9][a-z0-9+.-]*[a-z0-9+.](:[a-z0-9]+)?)=latest$'
 missing=()
 for entry in "${entries[@]}"; do
   if ! [[ "$entry" =~ $pattern ]]; then
-    echo "::error::The setup of an agent cannot install an entry of [bootstrap.packages], which the next line shows. Fix: write it as \"apt:<package>\" = \"latest\" or with a version, without other options."
+    echo "::error::The setup of an agent cannot install an entry of [bootstrap.packages], which the next line shows. Fix: write it as \"apt:<package>\" = \"latest\"."
     printf '%q\n' "$entry"
     exit 1
   fi
-  name="${BASH_REMATCH[1]}" version="${BASH_REMATCH[3]}"
-  if [[ "$version" != latest ]]; then
-    missing+=("$name=$version")
-  elif [[ "$(dpkg-query --show --showformat='${db:Status-Status}' "$name" 2>/dev/null)" != installed ]]; then
-    missing+=("$name")
-  fi
+  name="${BASH_REMATCH[1]}"
+  [[ "$(dpkg-query --show --showformat='${db:Status-Status}' "$name" 2>/dev/null)" == installed ]] || missing+=("$name")
 done
 [[ ${#missing[@]} -gt 0 ]] || exit 0
 

@@ -63,14 +63,14 @@ test("the apt packages of both mise files are installed in one call, without tho
     "mise.toml": packages('"apt:jq" = "latest"', '"brew:jq" = "latest"'),
     "mise.cloud.toml": packages(
       '"apt:present" = "latest" # comment',
-      '"apt:curl" = "8.5.0-2ubuntu10"',
+      '"apt:g++" = "latest"',
       '"apt:gcc:arm64" = "latest"',
     ),
   });
   assert.equal(status, 0, stderr);
   assert.equal(commands.length, 1);
   assert.ok(
-    commands[0].endsWith(`${INSTALL} --no-install-recommends jq curl=8.5.0-2ubuntu10 gcc:arm64`),
+    commands[0].endsWith(`${INSTALL} --no-install-recommends jq g++ gcc:arm64`),
     commands[0],
   );
 });
@@ -138,7 +138,7 @@ for (const [name, text] of [
   ["an entry without a package manager", packages('telnet = "latest"')],
   ["a name that is an option of apt-get", packages('"apt:--allow-unauthenticated" = "latest"')],
   ["a name that makes apt-get remove a package", packages('"apt:curl-" = "latest"')],
-  ["a version that holds an option", packages('"apt:curl" = "1 --allow-unauthenticated"')],
+  ["a version", packages('"apt:curl" = "8.5.0-2ubuntu10"')],
 ]) {
   test(`${name} stops the run before sudo is used`, () => {
     const { status, stdout, commands } = install({ "mise.cloud.toml": text });
