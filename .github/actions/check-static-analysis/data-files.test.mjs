@@ -8,7 +8,7 @@ import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs"
 import { changeFixtureRepo, withTool, writeStandards } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
-const JQ_HOOK = ".lefthook/pre-commit/standards-lint-jq.sh";
+const JSON_LINES_CHECK = "components/lefthook/lib/json-lines.mjs";
 const readStandards = (file) => fs.readFileSync(path.join(STANDARDS_ROOT, file), "utf8");
 
 function checkChange(scenario, { tool, mode = "enforcing", standards = {} }) {
@@ -20,7 +20,7 @@ function checkChange(scenario, { tool, mode = "enforcing", standards = {} }) {
   const standardsDir = makeTemporaryDirectory("sa-data-std-");
   writeStandards(standardsDir, {
     ".yamllint.yaml": readStandards(".yamllint.yaml"),
-    [JQ_HOOK]: readStandards(JQ_HOOK),
+    [JSON_LINES_CHECK]: readStandards(JSON_LINES_CHECK),
     ...standards,
   });
   return runStaticAnalysisCheck({
@@ -96,10 +96,3 @@ for (const [what, content] of [
     assert.equal(checkRecords(content).ok, true);
   });
 }
-
-test("a standards checkout without the JSON Lines rule stops the check and names the rule", () => {
-  assert.throws(
-    () => checkRecords("1\n", { standards: { [JQ_HOOK]: "#!/bin/sh\n" } }),
-    /check_json_lines of \.lefthook\/pre-commit\/standards-lint-jq\.sh .*Fix: .*Not a fix: /u,
-  );
-});

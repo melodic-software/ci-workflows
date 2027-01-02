@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import process from "node:process";
 
 import { parseJqCompileFindings, parseJsonLinesFindings } from "#automation-core/checks";
 
@@ -41,26 +42,15 @@ function compileJqFile(cwd, file, env) {
 }
 
 const isJsonLines = (file) => path.posix.extname(file) === ".jsonl";
-const JQ_HOOK = ".lefthook/pre-commit/standards-lint-jq.sh";
-const JSON_LINES_RULE = "check_json_lines";
-const JSON_LINES_RULE_PATTERN = new RegExp(String.raw`^${JSON_LINES_RULE}\(\) \{\n.*?^\}$`, "msu");
-
-function readJsonLinesRule(standardsDir) {
-  const hook = requireStandardsFile(JQ, standardsDir, JQ_HOOK);
-  const [rule] = JSON_LINES_RULE_PATTERN.exec(fs.readFileSync(hook, "utf8")) ?? [];
-  if (rule !== undefined) return rule;
-  throw new Error(
-    `jq checks .jsonl files with the shell function ${JSON_LINES_RULE} of ${JQ_HOOK} in melodic-software/standards, and ${hook} does not define it. Fix: in CI, restore the function on standards main, or correct its name or place in tools/jq.mjs of this action if it moved. In a local run, update the standards checkout in STANDARDS_DIR. Not a fix: excluding the .jsonl files.`,
-  );
-}
+const JSON_LINES_CHECK = "components/lefthook/lib/json-lines.mjs";
 
 function checkJsonLines(cwd, files, { env, standardsDir }) {
   if (files.length === 0) return [];
-  const script = `${readJsonLinesRule(standardsDir)}\n${JSON_LINES_RULE} "$1"`;
+  const script = requireStandardsFile(JQ, standardsDir, JSON_LINES_CHECK);
   return files.flatMap((file) =>
     runScanner({
       tool: JQ,
-      command: ["sh", "-c", script, "sh", file],
+      command: [process.execPath, script, file],
       cwd,
       env,
       input: "",
