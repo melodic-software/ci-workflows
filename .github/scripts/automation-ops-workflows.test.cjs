@@ -79,7 +79,7 @@ function readyIssue(number, labels = []) {
     author: { __typename: "User", login: "member" },
     authorAssociation: "MEMBER",
     labels: { nodes: [{ name: "run:implement" }, ...labels] },
-    issueFieldValues: { nodes: [{ name: "agent-ready", field: { name: "Work status" } }] },
+    issueFieldValues: { nodes: [] },
     comments: { nodes: [] },
   };
 }
@@ -364,7 +364,7 @@ test("triage-work-item.yml should-invoke-investigation triggers on all as well a
   assert.equal(run("true", ""), false);
 });
 
-test("implement-work-item.yml skips cleanly on kill-switch and forwards workAdmission and WORK_STATUS_FIELD config", () => {
+test("implement-work-item.yml skips cleanly on kill-switch and forwards the limit for builds", () => {
   const wf = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/implement-work-item.yml"), "utf8"),
   );
@@ -421,28 +421,10 @@ test("implement-work-item.yml skips cleanly on kill-switch and forwards workAdmi
     }),
     "2",
   );
-  assert.match(fetchStep.env.CONWIP_ENABLED, /work-admission-enabled/u);
-  assert.match(fetchStep.env.LOW_WATER, /work-admission-low-water/u);
   assert.match(fetchStep.env.HIGH_WATER, /work-admission-high-water/u);
-  assert.match(fetchStep.env.BYPASS_LABELS, /work-admission-bypass-tags/u);
-  assert.equal(fetchStep.env.WORK_STATUS_FIELD, `\${{ steps.work-status-field.outputs.value }}`);
   assert.equal(fetchStep.env.AUTOMATION_CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);
   const stageWorkStep = steps.find((s) => s.id === "stage");
   assert.equal(stageWorkStep.env.AUTOMATION_CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);
-
-  const extractStep = steps.find((s) => s.id === "work-status-field");
-  assert.ok(extractStep?.run);
-  const runExtract = (configJson) => {
-    const outFile = path.join(makeTemporaryDirectory("work-status-field-"), "out.txt");
-    execFileSync("bash", ["-euo", "pipefail", "-c", extractStep.run], {
-      env: { PATH: process.env.PATH, GITHUB_OUTPUT: outFile, CONFIG_JSON: configJson },
-    });
-    return fs.readFileSync(outFile, "utf8").trim();
-  };
-  assert.equal(runExtract('{"workTracking":{"statusField":"Status"}}'), "value=");
-  assert.equal(runExtract('{"workTracking":{"statusField":"Work status"}}'), "value=Work status");
-  assert.equal(runExtract('{"workTracking":{"statusField":"Stage"}}'), "value=Stage");
-  assert.equal(runExtract("{}"), "value=");
 });
 
 test("explore.yml and research.yml honor kill-switch skip and research.yml stages trusted explore.md artifact", () => {

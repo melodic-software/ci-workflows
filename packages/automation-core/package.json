@@ -40,7 +40,6 @@
     "./capabilities/repository-checks": "./src/capabilities/repository-checks/index.ts",
     "./capabilities/research": "./src/capabilities/research/index.ts",
     "./capabilities/telemetry-analysis": "./src/capabilities/telemetry-analysis/index.ts",
-    "./capabilities/work-admission": "./src/capabilities/work-admission/index.ts",
     "./capabilities/work-implementation": "./src/capabilities/work-implementation/index.ts",
     "./capabilities/work-triage": "./src/capabilities/work-triage/index.ts"
   },

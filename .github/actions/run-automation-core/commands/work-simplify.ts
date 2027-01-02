@@ -52,9 +52,6 @@ function handleAllocateWipSlots(ctx: CommandExecutionContext): CommandResult {
     ...(Array.isArray(payload.availableSlotIds)
       ? { availableSlotIds: toNonEmptyStrings(payload.availableSlotIds) }
       : {}),
-    ...(Array.isArray(payload.readyLabels)
-      ? { readyLabels: toNonEmptyStrings(payload.readyLabels) }
-      : {}),
     ...(Array.isArray(payload.holdLabels)
       ? { holdLabels: toNonEmptyStrings(payload.holdLabels) }
       : {}),

@@ -18,18 +18,18 @@ test("claimNextSlotId obeys CQS without mutating input ReadonlySet", () => {
   assert.equal(claim.remainingCapacity, 1);
 });
 
-test("allocateWipSlots respects active PRs, ready labels, and CONWIP caps", () => {
+test("allocateWipSlots respects active PRs, hold labels, and CONWIP caps", () => {
   const allocation = allocateWipSlots({
     maxOpenWorkPullRequests: 2,
     openPullRequests: [
       { number: 12, headRefName: "work/slot-1/item-10", workItemId: asWorkItemId("10") },
     ],
     candidates: [
-      { workItemId: asWorkItemId("10"), state: "open", labels: ["agent-ready"] },
-      { workItemId: asWorkItemId("11"), state: "open", labels: ["agent-ready", "needs-human"] },
-      { workItemId: asWorkItemId("14"), state: "open", labels: ["agent-ready", "session-owned"] },
-      { workItemId: asWorkItemId("12"), state: "open", labels: ["agent-ready"] },
-      { workItemId: asWorkItemId("13"), state: "open", labels: ["agent-ready"] },
+      { workItemId: asWorkItemId("10"), state: "open", labels: [], ready: true },
+      { workItemId: asWorkItemId("11"), state: "open", labels: ["needs-human"], ready: true },
+      { workItemId: asWorkItemId("14"), state: "open", labels: ["session-owned"], ready: true },
+      { workItemId: asWorkItemId("12"), state: "open", labels: [], ready: true },
+      { workItemId: asWorkItemId("13"), state: "open", labels: [], ready: true },
     ],
   });
 
@@ -43,7 +43,7 @@ test("allocateWipSlots respects active PRs, ready labels, and CONWIP caps", () =
   assert.equal(classifyOpenPullRequestsForWip([]).occupiedSlotIds.size, 0);
 });
 
-test("allocateWipSlots admits field-ready and manual-dispatch candidates while deriving PR identity and slot occupancy", () => {
+test("allocateWipSlots admits ready and manual-dispatch candidates while deriving PR identity and slot occupancy", () => {
   const allocation = allocateWipSlots({
     maxOpenWorkPullRequests: 3,
     openPullRequests: [
@@ -80,13 +80,13 @@ test("allocateWipSlots admits field-ready and manual-dispatch candidates while d
     ],
     activeWork: [{ issueNumber: 500, slotId: "slot-1" }],
     candidates: [
-      { workItemId: asWorkItemId("500"), state: "open", labels: [], workStatus: "agent-ready" },
-      { workItemId: asWorkItemId("600"), state: "open", labels: [], workStatus: "agent-ready" },
+      { workItemId: asWorkItemId("500"), state: "open", labels: [], ready: true },
+      { workItemId: asWorkItemId("600"), state: "open", labels: [], ready: true },
       {
         workItemId: asWorkItemId("502"),
         state: "open",
         labels: [],
-        workStatus: "agent-ready",
+        ready: true,
         priority: "medium",
       },
       {
@@ -120,7 +120,8 @@ test("allocateWipSlots keeps an item free when a PR closes the same number in an
     candidates: ["104", "105"].map((id) => ({
       workItemId: asWorkItemId(id),
       state: "open",
-      labels: ["agent-ready"],
+      labels: [],
+      ready: true,
     })),
   });
   assert.deepEqual(
@@ -157,13 +158,7 @@ test("allocateWipSlots skips size-large, parent-has-open-sub-issues, and blocked
       maxOpenWorkPullRequests: 4,
       openPullRequests: [],
       candidates: [
-        {
-          workItemId: asWorkItemId("901"),
-          state: "open",
-          workStatus: "agent-ready",
-          labels: [],
-          ...tc.fields,
-        },
+        { workItemId: asWorkItemId("901"), state: "open", ready: true, labels: [], ...tc.fields },
       ],
     });
     assert.deepEqual(autoResult.allocations, [], `auto ${tc.name} should not allocate`);
@@ -176,7 +171,7 @@ test("allocateWipSlots skips size-large, parent-has-open-sub-issues, and blocked
         {
           workItemId: asWorkItemId("901"),
           state: "open",
-          workStatus: "agent-ready",
+          ready: true,
           labels: [],
           explicitManualDispatch: true,
           ...tc.fields,
@@ -190,6 +185,30 @@ test("allocateWipSlots skips size-large, parent-has-open-sub-issues, and blocked
     );
     assert.equal(manualResult.skipped["901"], undefined, `manual ${tc.name}`);
   }
+});
+
+test("allocateWipSlots gives no slot for the old label or the old field value", () => {
+  const oldLabel = {
+    workItemId: asWorkItemId("1"),
+    state: "open",
+    labels: ["agent-ready"],
+  } as const;
+  const oldValue = {
+    workItemId: asWorkItemId("2"),
+    state: "open",
+    labels: [],
+    workStatus: "agent-ready",
+  } as const;
+  const { allocations, skipped } = allocateWipSlots({
+    maxOpenWorkPullRequests: 4,
+    openPullRequests: [],
+    candidates: [oldLabel, oldValue, { ...oldValue, workItemId: asWorkItemId("3"), ready: true }],
+  });
+  assert.deepEqual(
+    allocations.map((entry) => entry.workItemId),
+    ["3"],
+  );
+  assert.deepEqual(skipped, { 1: "missing-ready-status", 2: "missing-ready-status" });
 });
 
 test("a build can end because of its environment without a person", () => {

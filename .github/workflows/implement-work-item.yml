@@ -123,14 +123,6 @@ jobs:
           stage: work-implementation
           options-json: ${{ github.run_attempt > 1 && '{"payload-json":"{\"escalationReason\":\"deterministic-failure\"}"}' || '{}' }}
 
-      - name: Extract work status field
-        id: work-status-field
-        if: ${{ steps.config.outputs.stage-enabled == 'true' }}
-        shell: bash
-        env:
-          CONFIG_JSON: ${{ steps.config.outputs.result-json }}
-        run: echo "value=$(jq -r '(.workTracking.statusField // "") | if . == "Status" then "" else . end' <<<"$CONFIG_JSON")" >>"$GITHUB_OUTPUT"
-
       - name: Derive trace context
         id: trace
         uses: $/.github/actions/run-automation-core
@@ -167,11 +159,7 @@ jobs:
           IS_MANUAL_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
           AUTOMATION_CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
           MAX_CONCURRENT: ${{ steps.opts.outputs.max-concurrent || (steps.config.outputs.work-admission-enabled == 'true' && steps.config.outputs.work-admission-high-water) || '4' }}
-          CONWIP_ENABLED: ${{ steps.config.outputs.work-admission-enabled || 'false' }}
-          LOW_WATER: ${{ steps.config.outputs.work-admission-low-water || '1' }}
           HIGH_WATER: ${{ steps.config.outputs.work-admission-high-water || '3' }}
-          BYPASS_LABELS: ${{ steps.config.outputs.work-admission-bypass-tags || '[]' }}
-          WORK_STATUS_FIELD: ${{ steps.work-status-field.outputs.value }}
           PAYLOAD_FILE: ${{ runner.temp }}/work-alloc-input.json
           STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:

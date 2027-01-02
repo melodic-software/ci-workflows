@@ -90,7 +90,7 @@ test("work items, pull requests and claims keep only filled fields", () => {
   assert.deepEqual(
     normalizeWipCandidates([
       { size: "S" },
-      { id: 4, state: "CLOSED", size: " S ", workStatus: " ", ready: false, blockedByCount: 0 },
+      { id: 4, state: "CLOSED", size: " S ", ready: false, blockedByCount: 0 },
       { number: 5, openSubIssuesCount: 2, blockedByCount: Number.NaN, priority: " High " },
     ]),
     [

@@ -41,10 +41,7 @@ export function normalizeWipCandidates(raw: unknown): readonly WipCandidateWorkI
       workItemId,
       state: String(rec.state ?? "open").toLowerCase() === "closed" ? "closed" : "open",
       labels: toNonEmptyStrings(rec.labels),
-      ...omitUndefined({
-        workStatus: readTrimmedString(rec.workStatus) || undefined,
-        size: readTrimmedString(rec.size) || undefined,
-      }),
+      ...omitUndefined({ size: readTrimmedString(rec.size) || undefined }),
       ...pickFields(rec, "boolean", ["ready", "explicitManualDispatch"]),
       ...omitUndefined({
         priority: normalizePriority(rec.priority),

@@ -1,7 +1,7 @@
 import {
   checkFailureMarker,
   DEFAULT_MAX_FAILURE_ATTEMPTS,
-} from "#automation-core/capabilities/work-admission";
+} from "#automation-core/capabilities/work-implementation";
 import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
 
 import { commentsSinceBuildLabel, parseFailureMarkers } from "./work-failure-markers.mjs";
@@ -19,7 +19,7 @@ function readIssueFieldValue(item, fieldName) {
   return String(field?.name || "").trim();
 }
 
-export function readIssueField(item, fieldName) {
+function readIssueField(item, fieldName) {
   return readIssueFieldValue(item, fieldName).toLowerCase();
 }
 

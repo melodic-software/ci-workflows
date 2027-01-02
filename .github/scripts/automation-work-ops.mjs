@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-import { normalizeWorkSize } from "#automation-core/capabilities/work-admission";
+import { normalizeWorkSize } from "#automation-core/capabilities/work-implementation";
 import { normalizeBotBaseLogin, TRUSTED_ORG_BOT_BASE_LOGINS } from "#automation-core/code-hosting";
 import { readTextRules } from "#automation-core/text-rules";
 
