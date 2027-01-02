@@ -1,3 +1,5 @@
+import type { IssueTextRules } from "#automation-core/text-rules";
+
 import { type Alert, type Feed, normalize, type Source, sources } from "./alerts.ts";
 import { BudgetStop, type GitHub, RequestError } from "./github.ts";
 import {
@@ -21,6 +23,7 @@ interface Scope {
   bot: string;
   repo: string;
   selected: Source[];
+  issueRules: IssueTextRules;
 }
 export type Report = (
   ...event: [Decision["action"] | "failed"] | ["degraded", Source | "inventory"]
@@ -184,7 +187,7 @@ async function snapshot(
   const usableScan = scan?.complete || scan?.count;
   if (!alerts && (!usableScan || hadApiAlerts)) return;
   if (privateSource && !scan && (!alerts?.length || prior.scan)) return;
-  return plan({ ...identity, issues, alerts: alerts ?? [], scan });
+  return plan({ ...identity, issues, alerts: alerts ?? [], scan }, scope.issueRules);
 }
 
 async function fetchFeeds(github: GitHub, scope: Scope, targets: Repository[], report: Report) {

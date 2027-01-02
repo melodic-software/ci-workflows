@@ -73,23 +73,24 @@ function policy(contract, approvedActionContracts = {}) {
 
 const standardsRepositories = new Map();
 
-function standardsRepository(policyText) {
-  const known = standardsRepositories.get(policyText);
+function standardsRepository(policyText, component) {
+  const key = `${component} ${policyText}`;
+  const known = standardsRepositories.get(key);
   if (known) return known;
   const root = makeTemporaryDirectory("surface-standards-");
   git(root, "init", "-q", "-b", "main");
   git(root, "config", "uploadpack.allowAnySHA1InWant", "true");
   const sha = commitFiles(root, {
     "README.md": "standards\n",
-    ...(policyText !== null && { "components/runner-policy/policy.json": policyText }),
+    ...(policyText !== null && { [`components/${component}/policy.json`]: policyText }),
   });
   const repository = { root, sha };
-  standardsRepositories.set(policyText, repository);
+  standardsRepositories.set(key, repository);
   return repository;
 }
 
-function standards(policyText) {
-  const { root, sha } = standardsRepository(policyText);
+function standards(policyText, component) {
+  const { root, sha } = standardsRepository(policyText, component);
   return {
     sha,
     env: {
@@ -133,8 +134,15 @@ function github(callers) {
   };
 }
 
-function check({ base, head, policyText = policy(), callers = {}, env = {} }) {
-  const upstream = standards(policyText);
+function check({
+  base,
+  head,
+  policyText = policy(),
+  component = "workflow-contracts",
+  callers = {},
+  env = {},
+}) {
+  const upstream = standards(policyText, component);
   const root = makeTemporaryDirectory("surface-");
   git(root, "init", "-q", "-b", "main");
   commitFiles(root, base);
@@ -256,7 +264,7 @@ test("adding optional inputs and secrets the contract does not list passes with 
   assert.match(foundWarnings[1], /optional input 'depth' was added/u);
   assert.match(
     foundWarnings[2],
-    /optional secret 'EXTRA_TOKEN' was added, but the standards runner-policy contract does not list it in any secret map yet/u,
+    /optional secret 'EXTRA_TOKEN' was added, but the standards workflow contract does not list it in any secret map yet/u,
   );
   assert.match(
     output,
@@ -407,7 +415,7 @@ test("a new required secret must be in every secret map", () => {
   assert.equal(partial.status, 1);
   assert.match(
     errors(partial.output)[0],
-    /required secret 'NEW_TOKEN' was added, but the standards runner-policy contract does not list it in every secret map/u,
+    /required secret 'NEW_TOKEN' was added, but the standards workflow contract does not list it in every secret map/u,
   );
   const full = check({
     policyText: policy({
@@ -447,24 +455,49 @@ test("a reusable with no contract entry is reported and passes", () => {
     head: { [other]: BASE_REUSABLE.replace("      label:", "      tag:") },
   });
   assert.equal(status, 0, output);
-  assert.match(output, /::notice::.*pr-uncontracted\.yml: no runner-policy contract entry/u);
+  assert.match(output, /::notice::.*pr-uncontracted\.yml: no workflow contract entry/u);
 });
 
-test("standards' contract is checked at the resolved commit", () => {
-  const { status, output, sha } = check({
-    base: { [REUSABLE]: BASE_REUSABLE },
-    head: { [REUSABLE]: WITHOUT_LABEL },
+for (const component of ["workflow-contracts", "runner-policy"]) {
+  const file = `components/${component}/policy.json`;
+
+  test(`standards' contract in components/${component} is checked at the resolved commit`, () => {
+    const refused = check({
+      component,
+      base: { [REUSABLE]: BASE_REUSABLE },
+      head: { [REUSABLE]: WITHOUT_LABEL },
+    });
+    assert.equal(refused.status, 1, refused.output);
+    const [error] = errors(refused.output);
+    assert.match(error, /input 'label' was removed or renamed/u);
+    assert.ok(error.includes(`this path's contract in standards ${file}`), error);
+    assert.ok(error.includes(`standards components/${component}/README.md`), error);
+    const source = `against melodic-software/standards ${file} at ${refused.sha}`;
+    assert.ok(refused.output.includes(source), refused.output);
+    const passing = check({
+      component,
+      base: { [REUSABLE]: BASE_REUSABLE },
+      head: { [REUSABLE]: `${BASE_REUSABLE}# edited\n` },
+    });
+    assert.equal(passing.status, 0, passing.output);
   });
-  assert.equal(status, 1);
-  assert.match(errors(output)[0], /input 'label' was removed or renamed/u);
-  assert.match(
-    output,
-    new RegExp(
-      `against melodic-software/standards components/runner-policy/policy.json at ${sha}`,
-      "u",
-    ),
-  );
-});
+
+  test(`an action call listed in components/${component} is a caller there`, () => {
+    const listed = { [`${REPOSITORY}/${path.dirname(ACTION)}`]: { allowedInputs: ["name"] } };
+    const change = (input) =>
+      check({
+        component,
+        policyText: policy({}, listed),
+        base: { [ACTION]: greet("name") },
+        head: { [ACTION]: greet(input).replace("description: d", "description: e") },
+      });
+    const refused = change("who");
+    assert.equal(refused.status, 1, refused.output);
+    assert.ok(errors(refused.output)[0].endsWith(`${OWNER}/standards ${file}`), refused.output);
+    const passing = change("name");
+    assert.equal(passing.status, 0, passing.output);
+  });
+}
 
 test("a leftover synced copy in the repository is ignored in favor of standards' contract", () => {
   const leftover = ".github/standards/runner-policy-contract/policy.json";
@@ -486,7 +519,7 @@ test("with no contract in standards, the check fails with a named error", () => 
   });
   assert.equal(status, 1);
   assert.deepEqual(errors(output), [
-    `::error::runner-policy contract missing: melodic-software/standards at ${sha} has no components/runner-policy/policy.json.`,
+    `::error::workflow contracts missing: melodic-software/standards at ${sha} has no components/workflow-contracts/policy.json.`,
   ]);
 });
 
@@ -499,7 +532,7 @@ test("an unparsable policy file fails with a named error", () => {
   assert.equal(status, 1);
   const found = errors(output);
   assert.equal(found.length, 1, output);
-  assert.match(found[0], /^::error::runner-policy contract unparsable: /u);
+  assert.match(found[0], /^::error::workflow contracts unparsable: /u);
 });
 
 test("a policy that lacks either kind of contract fails with a named error", () => {
@@ -526,7 +559,7 @@ test("adding a permission the contract does not list fails, naming it and the ch
   assert.deepEqual(rest, []);
   assert.match(error, new RegExp(KEY.replaceAll(".", "\\."), "u"));
   assert.match(error, /permission 'issues: read' was added or raised/u);
-  assert.match(error, /components\/runner-policy\/policy\.json/u);
+  assert.match(error, /components\/workflow-contracts\/policy\.json/u);
   assert.match(
     error,
     /beside the old allowedCallerPermissions map and set allowedCallerPermissionsUntil/u,
@@ -560,7 +593,7 @@ test("a new permission must be in every caller permission map", () => {
   assert.equal(partial.status, 1);
   assert.match(
     errors(partial.output)[0],
-    /permission 'id-token: write' was added or raised, but the standards runner-policy contract does not list it in every allowedCallerPermissions map/u,
+    /permission 'id-token: write' was added or raised, but the standards workflow contract does not list it in every allowedCallerPermissions map/u,
   );
   const full = add(updated, { ...updated, issues: "write" });
   assert.equal(full.status, 0, full.output);
@@ -661,7 +694,7 @@ test("a new reusable with no contract entry fails only when a call here grants t
     });
   const uncalled = add({});
   assert.equal(uncalled.status, 0, uncalled.output);
-  assert.match(uncalled.output, /_new\.yml: no runner-policy contract entry/u);
+  assert.match(uncalled.output, /_new\.yml: no workflow contract entry/u);
   for (const uses of [`$/${added}`, `${REPOSITORY}/${added}@main`]) {
     const short = add({ [caller]: callerOf(uses, "contents: read") });
     assert.equal(short.status, 1, short.output);
@@ -728,7 +761,7 @@ test("when standards cannot be read, the check fails and says to rerun", () => {
   assert.equal(status, 1);
   assert.match(
     output,
-    /::error::runner-policy contract missing: melodic-software\/standards could not be checked out, so nothing was compared; rerun this job/u,
+    /::error::workflow contracts missing: melodic-software\/standards could not be checked out, so nothing was compared; rerun this job/u,
   );
   assert.doesNotMatch(output, /was removed or renamed/u);
 });
@@ -779,7 +812,7 @@ test("a change that breaks an action call listed in standards fails; one that ke
       errors(output),
       problem
         ? [
-            `::error::${ACTION}: ${problem}; this would break 1 caller(s) on main: ${OWNER}/standards components/runner-policy/policy.json`,
+            `::error::${ACTION}: ${problem}; this would break 1 caller(s) on main: ${OWNER}/standards components/workflow-contracts/policy.json`,
           ]
         : [],
     );

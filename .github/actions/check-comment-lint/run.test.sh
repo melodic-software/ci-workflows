@@ -56,6 +56,10 @@ if [ -n "${STUB_POLICY_FILE:-}" ]; then
   git show :narrated.py | sed -n 's/^# narrates.*/narrated.py:1: narration/p' >&2
   exit 1
 fi
+if [ -n "${STUB_ABOVE_LIMIT:-}" ] && [ "${STANDARDS_COMMENT_LINT_MAX_LINES:-5000}" -ne 0 ]; then
+  echo 'code-tidying: comment lint deferred to CI (5001 added line(s) exceeds STANDARDS_COMMENT_LINT_MAX_LINES=5000)' >&2
+  exit 0
+fi
 printf '%b' "${STUB_REPO_OUTPUT:-}" >&2
 exit "${STUB_STATUS:-0}"
 EOF
@@ -229,6 +233,27 @@ grep -qxF "repo mode= files=$(git -C "$origin" ls-files | tr '\n' ' ') python3=$
 
 STUB_STATUS=1 STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run_repo
 expect_exit 1 'repo findings without ratchet'
+
+STUB_ABOVE_LIMIT=1 STUB_STATUS=1 STUB_REPO_OUTPUT='a.py:1: narration\n' run_repo
+expect_exit 1 'repo above the line limit with a finding'
+grep -qxF 'a.py:1: narration' "$tmp/out" || fail "repo above the line limit with a finding: it is not reported ($(<"$tmp/out"))"
+
+STUB_ABOVE_LIMIT=1 STUB_STATUS=0 run_repo
+expect_exit 0 'repo above the line limit without a finding'
+grep -qx 'judged=true' "$GITHUB_OUTPUT" || fail "repo above the line limit without a finding: the step does not say that code was judged"
+
+for unjudged in \
+  'code-tidying: comment lint deferred to CI' \
+  'code-tidying: 9 lines exceed STANDARDS_COMMENT_LINT_MAX_LINES=5' \
+  'code-tidying: comment_lint loud is unknown; the comment lint did not run' \
+  'SKIPPED: pygments (missing)'; do
+  for ceiling in '' 5 unlimited; do
+    COMMENT_LINT_MAX_FINDINGS="$ceiling" STUB_STATUS=0 STUB_REPO_OUTPUT="$unjudged\n" run_repo
+    expect_exit 1 "repo scan, ceiling '$ceiling', that says '$unjudged'"
+    grep -qF "did not judge the repository: $unjudged" "$tmp/out" || fail "repo scan, ceiling '$ceiling', that says '$unjudged': the error does not name the cause ($(<"$tmp/out"))"
+    grep -q '^judged=' "$GITHUB_OUTPUT" && fail "repo scan, ceiling '$ceiling', that says '$unjudged': the step says that code was judged"
+  done
+done
 
 COMMENT_LINT_MAX_FINDINGS=2 STUB_STATUS=1 STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run_repo
 expect_exit 0 'repo findings within ratchet'

@@ -8,6 +8,8 @@ const { test } = require("node:test");
 
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 
+require("../../scripts/use-text-rules-fixture.cjs");
+
 const PULL_REQUEST = "[#7](https://github.com/acme/demo/pull/7)";
 const REPORT_URL = "https://github.com/acme/demo/actions/runs/42/artifacts/9";
 const REPORT_LINK = `[Download the report](${REPORT_URL})`;
@@ -43,6 +45,7 @@ async function showRun({
   if (report) fs.writeFileSync(file("structured.json"), JSON.stringify(report));
   if (hasPatch) fs.writeFileSync(file("a.patch"), "diff --git a/src/parser.ts b/src/parser.ts\n");
   const shared = {
+    STANDARDS_DIR: process.env.STANDARDS_DIR,
     CAPABILITY: "custom",
     MODE: mode,
     GITHUB_REPOSITORY: "acme/demo",

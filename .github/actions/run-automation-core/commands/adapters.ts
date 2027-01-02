@@ -41,7 +41,7 @@ import {
 import { readLock, readSandboxPolicy } from "./adapter-sandbox.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { publishableHarnessProblems } from "./harness-problems.ts";
-import { maxSubagentsFor } from "./harness-settings.ts";
+import { harnessSettingsFor } from "./harness-settings.ts";
 import { nonEmptyString, readTrimmedString } from "./payload.ts";
 import {
   buildResolvedAdapterResult,
@@ -134,7 +134,7 @@ function readInvocation(
     jsonSchemaPath: nonEmptyString(payload.jsonSchemaPath),
     effort: parseEffortLevel(payload.effort),
     maxTurns: readMaxTurns(payload.maxTurns),
-    maxSubagents: maxSubagentsFor(resolved.harness, payload.harnessSettings),
+    harnessSettings: harnessSettingsFor(resolved.harness, payload.harnessSettings),
     ...resolveToolConstraints(payload),
     pluginDirs: nonEmptyList(pluginDirsForRun(ctx, payload, resolved.workingDir)),
     permissionMode: nonEmptyString(payload.permissionMode),

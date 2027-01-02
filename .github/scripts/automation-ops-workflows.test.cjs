@@ -118,7 +118,7 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
             {
               number: 71,
               head: { ref: "feat/human-wip", repo: null },
-              body: "Fixes #102",
+              body: "Human work",
               user: { login: "maintainer", type: "User" },
               author_association: "MEMBER",
               draft: true,
@@ -145,14 +145,28 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
           pageInfo: { hasNextPage: false, endCursor: null },
           nodes: [readyIssue(101), readyIssue(102), readyIssue(103, [{ name: "priority: high" }])],
         },
+        pullRequests: {
+          pageInfo: { hasNextPage: false },
+          nodes: [
+            { number: 70, closingIssuesReferences: { totalCount: 0, nodes: [] } },
+            {
+              number: 71,
+              closingIssuesReferences: {
+                totalCount: 1,
+                nodes: [{ number: 102, repository: { nameWithOwner: "acme/demo" } }],
+              },
+            },
+          ],
+        },
       },
     }),
   };
 
+  const logged = [];
   await fetchCandidateQueue({
     github,
     context: { repo: { owner: "acme", repo: "demo" }, runId: 500 },
-    core: { info() {} },
+    core: { info: (line) => logged.push(line) },
     env: {
       EXPLICIT_ISSUE: "",
       IS_MANUAL_DISPATCH: "false",
@@ -161,6 +175,10 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
       PAYLOAD_FILE: payloadFile,
     },
   });
+  assert.ok(
+    logged.includes("Issues that GitHub links to open pull requests: #71 closes #102"),
+    logged.join("\n"),
+  );
   const allocRes = await executeCommandAsync({
     command: "allocate-wip-slots",
     workspaceDir: tmpDir,

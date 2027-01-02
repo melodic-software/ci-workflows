@@ -74,7 +74,10 @@ test("fetchCandidateQueue reserves a slot for each older active run and keeps th
     { issueNumber: 42, slotId: "slot-1" },
     { issueNumber: -1, slotId: "slot-2" },
   ]);
-  assert.deepEqual(messages, ["Skipping active workflow-run CONWIP check: unreadable run"]);
+  assert.deepEqual(messages, [
+    "Issues that GitHub links to open pull requests: none",
+    "Skipping active workflow-run CONWIP check: unreadable run",
+  ]);
 });
 
 for (const [name, issue, blockedBy] of [

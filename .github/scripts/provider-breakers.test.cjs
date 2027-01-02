@@ -213,7 +213,7 @@ for (const [file, gates] of Object.entries(GATES)) {
       .slice(at + 1)
       .filter(({ uses, with: inputs }) => {
         const acts =
-          /request-lane-token|run-automation-script|run-github-operation|collect-investigation-context/u.test(
+          /request-lane-token|run-automation-script|run-github-operation|collect-investigation-context|resolve-pr-template/u.test(
             uses,
           ) || PICKS_WORK.includes(inputs?.command);
         return acts && !PURE_LOCAL_SCRIPTS.has(inputs?.script ?? inputs?.operation);

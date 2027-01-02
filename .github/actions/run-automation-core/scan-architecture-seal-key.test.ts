@@ -8,6 +8,7 @@ import { unsealLanePayload } from "#automation-core/agent-execution";
 
 import { executeCommandAsync } from "./cli.ts";
 import { makeTemporaryDirectory, withEnv } from "./test-helpers.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 function createDisclosureScanOutput() {
   return {

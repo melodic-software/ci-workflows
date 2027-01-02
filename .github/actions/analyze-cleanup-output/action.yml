@@ -4,6 +4,11 @@ description: >-
   simplification or tidying results with `run-automation-core`.
 
 inputs:
+  standards-path:
+    description: >-
+      Absolute path of a checkout of melodic-software/standards, as the action download-standards
+      returns it. It names the parts of pull request texts.
+    required: true
   mode:
     description: Cleanup workflow mode (`simplify` or `tidy`).
     required: true
@@ -79,6 +84,8 @@ runs:
     - name: Evaluate cleanup output and render briefing
       id: evaluate
       uses: $/.github/actions/run-automation-core
+      env:
+        STANDARDS_DIR: ${{ inputs.standards-path }}
       with:
         command: ${{ inputs.mode }}-code
         config-path: ${{ inputs.config-path }}

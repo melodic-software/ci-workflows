@@ -128,7 +128,7 @@ stage_head_over_policy() {
 }
 
 run_repo_lint() {
-  local output_file status findings scratch repair
+  local output_file status findings scratch repair unjudged
   output_file="$root/repo-lint-output.txt"
   status=0
   scratch="$(mktemp -d "$root/repo-scan.XXXXXX")"
@@ -137,8 +137,11 @@ run_repo_lint() {
   repair="$root/repair-automation.json"
   git show "$change:automation.json" >"$repair" 2>/dev/null || repair=""
   read_level
-  (cd "$scratch" && COMMENT_SETTINGS_REPAIR="$repair" COMMENT_LEVEL_REPAIR="$level" AI_AGENT=ci sh "$engine/comment-lint.sh") >"$output_file" 2>&1 || status=$?
+  (cd "$scratch" && COMMENT_SETTINGS_REPAIR="$repair" COMMENT_LEVEL_REPAIR="$level" STANDARDS_COMMENT_LINT_MAX_LINES=0 AI_AGENT=ci sh "$engine/comment-lint.sh") >"$output_file" 2>&1 || status=$?
   cat "$output_file" >&2
+  unjudged="$(grep -m 1 -E '^code-tidying: .*(comment lint (deferred|did not run)|STANDARDS_COMMENT_LINT_MAX_LINES)|^SKIPPED: ' "$output_file" || true)"
+  [[ -z $unjudged ]] ||
+    fail "comment-lint.sh of melodic-software/standards at $standards_sha did not judge the repository: $unjudged. Fix: make that script judge every file in the repo scope. Turning the comment lint off is not a fix."
   findings="$(grep -cE '^.+:[0-9]+: ' "$output_file" || true)"
   if ((status > 1)) || ((status != 0 && findings == 0)); then
     fail "whole-repo scan exited $status with $findings finding(s); refusing to treat a scanner failure as clean"

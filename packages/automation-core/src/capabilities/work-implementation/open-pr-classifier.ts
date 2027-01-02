@@ -14,6 +14,7 @@ export interface OpenWorkPullRequest {
   readonly authorType?: string;
   readonly slotId?: string;
   readonly workItemId?: WorkItemId;
+  readonly workItemIds?: readonly WorkItemId[];
   readonly isDraft?: boolean;
 }
 
@@ -75,11 +76,6 @@ function extractWorkItemIdsFromBody(
     if (containsNegatedClosingKeyword(line)) {
       continue;
     }
-    for (const match of line.matchAll(/\brefs:?\s+#(\d+)\b/giu)) {
-      if (match[1]) {
-        ids.push(match[1]);
-      }
-    }
     for (const match of line.matchAll(/\bwork[-_]item[-_]id:\s*([A-Za-z0-9_.-]+)/giu)) {
       if (match[1]) {
         ids.push(match[1]);
@@ -93,7 +89,7 @@ function extractWorkItemIdsFromPullRequest(
   pr: OpenWorkPullRequest,
   repository: string | undefined,
 ): readonly WorkItemId[] {
-  const ids = new Set<string>();
+  const ids = new Set<string>(pr.workItemIds);
   if (pr.workItemId !== undefined && pr.workItemId.trim().length > 0) {
     ids.add(pr.workItemId.trim());
   }

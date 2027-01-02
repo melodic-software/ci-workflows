@@ -1,5 +1,5 @@
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "./extension-stage-parsers.ts";
-import { DEFAULT_SEMANTIC_CLASSIFIER_CONFIG } from "./policy-cascade-parsers.ts";
+import { DEFAULT_SEMANTIC_CLASSIFIER_CONFIG } from "./semantic-classifier-parsers.ts";
 import type { StageExecutionConfig } from "./types.ts";
 
 export const DEFAULT_PR_PIPELINE_STAGE_ORDER: readonly string[] = Object.freeze([

@@ -100,6 +100,35 @@ for (const [name, takes, overrides] of BOT_ORDERS) {
   });
 }
 
+test("the work queue takes the issues of a pull request from the link of GitHub", async () => {
+  const pull = (number, linked) => ({
+    number,
+    linked,
+    body: "Refs: #9",
+    head: { ref: `topic-${number}`, repo: { full_name: "acme/demo" } },
+    user: { login: MEMBER.login, type: "User" },
+    author_association: "MEMBER",
+  });
+  const { openPullRequests } = await runStep(
+    "automation-work-queue.mjs",
+    "fetchCandidateQueue",
+    readyIssue(),
+    {
+      pulls: [
+        pull(1, [
+          ["Acme/Demo", 7],
+          ["acme/other", 8],
+        ]),
+        pull(2, []),
+      ],
+    },
+  );
+  assert.deepEqual(
+    openPullRequests.map(({ workItemIds }) => workItemIds),
+    [["7"], []],
+  );
+});
+
 for (const [name, marker] of [
   ["the attempt limit", "class=agent attempt=2"],
   ["a cooldown", `class=agent attempt=1 next-after=${at(9)}`],
@@ -405,6 +434,40 @@ test("a running On Work Implement run counts as an active implementation", async
   };
   assert.deepEqual(await countFrom(100, 500), [400, 600]);
   assert.deepEqual(await countFrom(200, 500), [400]);
+});
+
+test("the work queue stops when it cannot read all linked issues of a pull request that it counts", async () => {
+  const { addLinkedIssues } = await import("./automation-work-linked-issues.mjs");
+  const nodes = [{ number: 7, repository: { nameWithOwner: "acme/demo" } }];
+  const unreadable = { number: 13, closingIssuesReferences: { totalCount: 3, nodes: [null] } };
+  const read = (totalCount, linked = nodes) => {
+    const pull = { number: 12, closingIssuesReferences: { totalCount, nodes: linked } };
+    const pullRequests = { pageInfo: { hasNextPage: false }, nodes: [unreadable, pull] };
+    return addLinkedIssues(
+      { graphql: async () => ({ repository: { pullRequests } }) },
+      { owner: "acme", repo: "demo" },
+      { openPullRequests: [{ number: 12 }], maxPages: 1, retry: (call) => call() },
+    );
+  };
+  assert.deepEqual(await read(1), [{ number: 12, workItemIds: ["7"] }]);
+  assert.deepEqual(await read(2, [...nodes, null]), [{ number: 12, workItemIds: ["7"] }]);
+  await assert.rejects(read(2), /1 of 2 linked issues of #12.*Fix: give the token .*read access/u);
+  await assert.rejects(read(101), /1 of 101 linked issues of #12.*Fix: link fewer issues to #12/u);
+});
+
+test("the required sections are those of the policy, whatever sections the template shows", async () => {
+  const context = await runStep(
+    "automation-work-ops.mjs",
+    "stageWorkContext",
+    readyIssue(),
+    undefined,
+    {
+      PR_TEMPLATE: "## Summary\n\n## Verification\n\n## Risk\n\n## Scope\n",
+      REQUIRED_SECTIONS: '["Summary","Verification","Risk","Scope"]',
+    },
+  );
+  assert.deepEqual(context.required_sections, ["Summary", "Verification"]);
+  assert.equal(context.unverified_label, "Unverified");
 });
 
 test("stageWorkContext stages sanitized parent_issue summary when implementing a child sub-issue", async () => {

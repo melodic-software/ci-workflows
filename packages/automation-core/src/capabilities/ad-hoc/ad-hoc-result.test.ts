@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import {
   AD_HOC_MODES,
   evaluateAdHocResult,
@@ -10,6 +11,7 @@ import {
 
 test("evaluateAdHocResult sanitizes mentions, HTML comments, and closing keywords and reflects pushStatus failures", () => {
   const sanitized = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "doc-ablation",
     mode: "readonly",
     agentOutcome: "success",
@@ -46,6 +48,7 @@ test("evaluateAdHocResult sanitizes mentions, HTML comments, and closing keyword
   assert.match(sanitized.reportMarkdown, /Resolves \(ref 789\)/u);
 
   const failedPush = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "simplify-code",
     mode: "draft-pr",
     agentOutcome: "success",
@@ -72,6 +75,7 @@ test("evaluateAdHocResult sanitizes mentions, HTML comments, and closing keyword
 
 test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProblems, and perf-hill-climb >=10% & >=3σ gates", () => {
   const readonlyEval = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "doc-ablation",
     mode: "readonly",
     agentOutcome: "success",
@@ -97,6 +101,7 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
   assert.deepEqual(readonlyEval.resultJson.harnessProblems, ["slow test runner"]);
 
   const passingPerf = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "perf-hill-climb",
     mode: "draft-pr",
     agentOutcome: "success",
@@ -130,6 +135,7 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
   assert.match(passingPerf.reportMarkdown, /Gate: `PASS`/u);
 
   const noisyPerf = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "perf-hill-climb",
     mode: "pr",
     agentOutcome: "success",
@@ -160,6 +166,7 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
   assert.match(noisyPerf.publishBlockedReason, />=10%/u);
 
   const lowSigmaPerf = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "perf-hill-climb",
     mode: "pr",
     agentOutcome: "success",
@@ -189,6 +196,7 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
   assert.match(lowSigmaPerf.publishBlockedReason, />=3/u);
 
   const fabricatedPct = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "perf-hill-climb",
     mode: "pr",
     agentOutcome: "success",
@@ -218,6 +226,7 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
   assert.match(fabricatedPct.publishBlockedReason, /does not match computed median delta/u);
 
   const unverifiedNonPerf = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "simplify-code",
     mode: "pr",
     agentOutcome: "success",
@@ -240,6 +249,7 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
   assert.match(unverifiedNonPerf.publishBlockedReason, /every check must pass/u);
 
   const fewSamplesPerf = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "perf-hill-climb",
     mode: "pr",
     agentOutcome: "success",
@@ -269,6 +279,7 @@ test("evaluateAdHocResult enforces readonly zero-publish, mandatory harnessProbl
   assert.match(fewSamplesPerf.publishBlockedReason, />=5 samples/u);
 
   const missingBenchPerf = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "perf-hill-climb",
     mode: "pr",
     agentOutcome: "success",
@@ -294,6 +305,7 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
   assert.deepEqual(AD_HOC_MODES, ["readonly", "verify", "draft-pr", "pr"]);
 
   const verifyProposed = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "custom",
     mode: "verify",
     agentOutcome: "success",
@@ -316,6 +328,7 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
   assert.equal(verifyProposed.publishBlockedReason, "");
 
   const verifyFailedCheck = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "custom",
     mode: "verify",
     agentOutcome: "success",
@@ -339,6 +352,7 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
 
   for (const checks of [[], [{ command: " ", result: "passed", detail: "" }]]) {
     const verifyEmptyCommand = evaluateAdHocResult({
+      textRules: TEXT_RULES,
       capability: "custom",
       mode: "verify",
       agentOutcome: "success",
@@ -362,6 +376,7 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
   }
 
   const verifyCleanPass = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "custom",
     mode: "verify",
     agentOutcome: "success",
@@ -399,6 +414,7 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
   assert.equal(prHoldPrepared.context?.target_branch, "automation/ad-hoc-tidy-code-4242");
 
   const evalPrHold = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "tidy-code",
     mode: "pr",
     hold: true,
@@ -424,28 +440,18 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
 
   const { gaps } = evalPrHold;
   const bodyNoIssue = renderAdHocPrBody({
+    textRules: TEXT_RULES,
     capability: "tidy-code",
     mode: "pr",
     hold: true,
     gaps,
     output: evalPrHold.output,
   });
-  assert.match(bodyNoIssue, /^## Summary$/mu);
-  assert.match(bodyNoIssue, /^## Changes$/mu);
-  assert.match(bodyNoIssue, /^## Verification$/mu);
-  assert.match(bodyNoIssue, /^## Related$/mu);
-  assert.match(bodyNoIssue, /No related issue: ad-hoc dispatch \(tidy-code\)/u);
-
-  const bodyWithIssue = renderAdHocPrBody({
-    capability: "simplify-code",
-    mode: "draft-pr",
-    gaps,
-    output: evalPrHold.output,
-    relatedIssueNumber: 99,
-  });
-  assert.match(bodyWithIssue, /Refs: #99/u);
+  assert.deepEqual(bodyNoIssue.match(/^## .+$/gmu), ["## Summary", "## Verification", "## Risk"]);
+  assert.match(bodyNoIssue, /`needs-human` holds this pull request/u);
 
   const unPublishedHold = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "tidy-code",
     mode: "pr",
     hold: true,

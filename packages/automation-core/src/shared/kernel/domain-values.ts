@@ -105,7 +105,6 @@ export const FAILURE_CLASSES = Object.freeze([
   "rate-limit",
   "overloaded",
   "max-turns",
-  "subagent-limit",
   "timeout",
   "install-failed",
   "no-execution",
@@ -122,8 +121,6 @@ export const FAILURE_CLASSES = Object.freeze([
   "other",
 ] as const);
 export type FailureClass = (typeof FAILURE_CLASSES)[number];
-
-export const MAX_SUBAGENTS_SETTING = "execution.harnessSettings.claude-code.maxSubagents";
 
 export const ROUTING_ENFORCEMENTS = Object.freeze([
   "catalog-enforced",

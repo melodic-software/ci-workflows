@@ -28,7 +28,7 @@ const BUDGET_PAUSED =
 const STAGE_DISABLED =
   "stage-disabled: automation.json turns the ad-hoc agent off. Fix: turn it on after owner review.";
 const UNKNOWN_EVENT =
-  "event-not-supported: the on-demand agent starts by hand or on a schedule. Fix: start it that way.";
+  "event-not-supported: the ad hoc agent starts by hand or on a schedule. Fix: start it that way.";
 const NO_RESULT = "The run stored no result. Read the log of the job that failed.";
 
 function findRefusal(trigger, preparation) {

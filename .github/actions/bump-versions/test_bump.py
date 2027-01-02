@@ -28,7 +28,7 @@ _spec.loader.exec_module(bump)
 POLICY = {"cooldownDays": {"own": 0, "patch": 3, "minor": 3, "major": 7}}
 THIRD = {"class": "third-party"}
 NOW = dt.datetime(2026, 11, 2, 12, tzinfo=dt.UTC)
-DISARMED = mock.Mock(returncode=0, stderr="")
+DISARMED = mock.Mock(returncode=0, stdout="", stderr="")
 
 
 def release(version: str, days_old: float) -> sources.Release:

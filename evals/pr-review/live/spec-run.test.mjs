@@ -9,6 +9,7 @@ import { compileSchemaFromFile } from "#automation-core/runtime";
 
 import { laneSettings, SPEC_LANE } from "./lanes.mjs";
 import { runEval } from "./run.mjs";
+import "#scripts/use-text-rules-fixture.cjs";
 
 const HEAD = "a".repeat(40);
 const PLANTED_HEAD = "b".repeat(40);

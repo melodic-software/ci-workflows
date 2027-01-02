@@ -81,6 +81,9 @@ export interface ChecksConfig {
   readonly prContract?: PrContractChecksConfig | undefined;
   readonly affectedTestCommand?: string | undefined;
   readonly prePrCommand?: string | undefined;
+  readonly gitHookBudgetMs?:
+    | { readonly "pre-commit"?: number | undefined; readonly "pre-push"?: number | undefined }
+    | undefined;
   readonly customChecks: readonly CustomCheckConfig[];
   readonly statefulVerification?: StatefulVerificationConfig | undefined;
 }
@@ -138,16 +141,6 @@ export interface SemanticClassifierConfig {
   readonly enabled: boolean;
   readonly mode: SemanticClassifierMode;
   readonly allowScopeDeltaCarryForward: boolean;
-}
-
-export interface PolicyCascadeConfig {
-  readonly enabled: boolean;
-  readonly orgDefaultsPath: string;
-  readonly repoPolicyPath: string;
-  readonly fallbackThreatModelPath: string;
-  readonly nestedFilename: string;
-  readonly failClosedOnSelfEdit: boolean;
-  readonly breakGlassLabels: readonly string[];
 }
 
 export type CommentPolicyPosture = "explanatory" | "necessary" | "none";
@@ -210,8 +203,14 @@ export interface StageExecutionConfig extends ArchitectureScanningConfig {
   readonly prePushSimplify?: boolean | undefined;
 }
 
+export interface ClaudeCodeEnvironment {
+  readonly CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS?: string | undefined;
+  readonly CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS?: string | undefined;
+}
+
 export interface ClaudeCodeSettings {
-  readonly maxSubagents?: number | undefined;
+  readonly env?: ClaudeCodeEnvironment | undefined;
+  readonly workflowSizeGuideline?: "unrestricted" | "small" | "medium" | "large" | undefined;
 }
 
 export interface HarnessSettings {
@@ -336,7 +335,6 @@ export interface ResolvedAutomationConfig {
   readonly dependabot: DependabotConfig;
   readonly reviewers: ReviewersConfig;
   readonly reviewPolicy: ReviewPolicy;
-  readonly policyCascade?: PolicyCascadeConfig | undefined;
   readonly conventions?: ConventionsConfig | undefined;
   readonly extensions: Readonly<Record<string, unknown>>;
 }

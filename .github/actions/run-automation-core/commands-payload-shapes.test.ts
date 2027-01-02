@@ -17,6 +17,7 @@ import {
   normalizeOpenWorkPrs,
   normalizeWipCandidates,
 } from "./commands/work-wip-normalize.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 const NOT_RECORDS = [null, "text", 5, ["list"]];
 
@@ -201,16 +202,16 @@ test("render-unblock-comment shows each detail that is filled", async (t) => {
 test("normalize-pr-body writes a body, or adds what a written one lacks", async (t) => {
   const normalize = async (payload: Readonly<Record<string, unknown>>) =>
     (await run(t, "normalize-pr-body", payload))["pr-body"] ?? "";
-  const composed = await normalize({ summary: " Sum ", fixLines: ["Fix"], issueNumber: "#6" });
-  for (const text of ["Sum", "Fix", "Nothing was recorded as checked", "#6"]) {
+  const composed = await normalize({ summary: " Sum ", issueNumber: "#6", risk: null });
+  for (const text of ["Sum", "Nothing was recorded as checked", "#6"]) {
     assert.ok(composed.includes(text), text);
   }
   assert.doesNotMatch(await normalize({ summary: "Sum" }), /Closes #/);
 
   const written = "## Summary\n\nText";
-  assert.match(await normalize({ body: written, issueNumber: 7 }), /Closes #7[\s\S]*Text/);
+  assert.match(await normalize({ body: written, issueNumber: 7 }), /Text[\s\S]*\n\nCloses #7$/);
   assert.doesNotMatch(await normalize({ body: written }), /Closes/);
-  assert.doesNotMatch(await normalize({ body: "Closes #4", issueNumber: 7 }), /#7/);
+  assert.match(await normalize({ body: "Closes #4", issueNumber: 7 }), /\n\nCloses #7\nCloses #4$/);
   assert.doesNotMatch(await normalize({ body: "Does not close #7", issueNumber: 7 }), /Closes #7/);
 });
 
