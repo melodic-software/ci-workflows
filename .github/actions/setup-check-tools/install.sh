@@ -65,7 +65,7 @@ name_author() {
 }
 
 install_git_hooks() {
-  local repository writable writable_paths=()
+  local repository hooks writable writable_paths=()
   repository="$(git rev-parse --path-format=absolute --git-common-dir)" || {
     printf 'git-hooks\tthe git folder of the checkout was not found\n' >>"$missing"
     return
@@ -85,6 +85,10 @@ install_git_hooks() {
     bash "$here/install-git-hooks.sh" "$library" "$tools" ||
     printf 'git-hooks\tthe sandbox of lefthook install did not start, or stopped before the end\n' >>"$missing"
   find "$repository/hooks" -mindepth 1 ! -name pre-commit ! -name prepare-commit-msg ! -name commit-msg -delete
+  hooks="$(find "$repository/hooks" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort)"
+  hooks="${hooks:-none}"
+  echo "The agent has these git hooks: ${hooks//$'\n'/, }. The hook pre-push is left out on purpose, because git would run it outside the sandbox of the agent." |
+    tee -a "$tools/git-hooks.log"
 }
 
 print_logs() {
@@ -94,26 +98,34 @@ print_logs() {
   done
 }
 
-report_missing() {
-  local subject="$1" tool reason level
-  while IFS=$'\t' read -r tool reason; do
-    level=warning
-    [[ "$reason" != *"$without_build"* ]] || level=notice
-    echo "::$level::$(escape_data "The agent runs without $tool: $reason")"
-  done <"$missing"
-  grep -vF -- "$without_build" "$missing" | jq -Rnc --arg subject "$subject" --argjson room "$room_in_one_problem" '
+add_problem() {
+  jq -Rnc --arg subject "$1" --arg reason "$2" --argjson room "$room_in_one_problem" '
     [inputs | split("\t")[0] | split(":")[0] | split("/")[-1]] as $names
     | reduce $names[] as $name ([];
       if length > 0 and (.[-1] + $name | length) < $room then .[-1] += ", " + $name else . + [$name] end)
     | (if length > 1 then " \($names | length) tools, among them" else "" end) as $total
     | .[]
-    | {category: "silent-degradation", subject: $subject, silentFailure: true, summary: "The agent ran without\($total): \(.)"}
+    | {category: "silent-degradation", silentFailure: true, summary: "The agent ran without\($total): \(.)\($reason)"}
+    | if $subject == "" then . else .subject = $subject end
   ' >>"${RUNNER_TEMP%/}/check-tools-harness-problems.jsonl"
+}
+
+report_missing() {
+  local subject="$1" added tool reason level
+  added="$(printf '%s\n' "${@:2}")"
+  while IFS=$'\t' read -r tool reason; do
+    level=warning
+    [[ "$reason" != *"$without_build"* ]] || level=notice
+    echo "::$level::$(escape_data "The agent runs without $tool: $reason")"
+  done <<<"$added"
+  grep -vF -- "$without_build" <<<"$added" | add_problem "$subject" ""
+  grep -F -- "$without_build" <<<"$added" | add_problem "" " (no pinned build for $(uname -sm))"
 }
 
 logs=()
 mkdir -p "$tools/home" "$tools/tmp"
-: >"$missing"
+touch "$missing"
+mapfile -t known <"$missing"
 case "$part" in
   system-packages) install_system_packages ;;
   tools)
@@ -132,8 +144,9 @@ case "$part" in
     ;;
   *) exit 2 ;;
 esac
-if [[ -s "$missing" ]]; then
+mapfile -t -s "${#known[@]}" added <"$missing"
+if ((${#added[@]} > 0)); then
   print_logs "${logs[@]}"
-  report_missing "$subject"
+  report_missing "$subject" "${added[@]}"
 fi
 echo "Setting up the $part took $SECONDS s."

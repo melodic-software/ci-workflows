@@ -6,7 +6,9 @@ import { test } from "node:test";
 
 import { REAL_NPM, stopInsideItself } from "../../scripts/program-wrappers.cjs";
 import { locate } from "./check-fixture.mjs";
-import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { listDifferences, readFolderState } from "./folder-state.mjs";
+import { initFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
+import { killKnipRun, listOwned, runNextCheck, toolThatWaitsWhen } from "./killed-run.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { linkPackageFolders } from "./tools/package-deps.mjs";
 import {
@@ -118,7 +120,7 @@ function fixture(t, files = FILES) {
     fs.existsSync(`${npm}.ci-args`)
       ? fs.readFileSync(`${npm}.ci-args`, "utf8").trim().split("\n")
       : [];
-  return { dir, git, knip, installs };
+  return { dir, env, git, knip, installs };
 }
 
 function readLog(t, run) {
@@ -319,6 +321,58 @@ test(
     assertNoPackagesLeft(dir, ["."]);
   },
 );
+
+const INSTALLED_BY_USER = {
+  ...WITH_MEMBER,
+  ".gitignore": "node_modules\n",
+  "package-lock.json": lock({
+    ...LOCKED_WITH_MEMBER,
+    "node_modules/installed": { resolved: "packages/installed", link: true },
+    "node_modules/linked": { resolved: "packages/linked", link: true },
+    "packages/installed/node_modules/x": locked("x"),
+    "packages/linked/node_modules/x": locked("x"),
+    "packages/installed": {},
+    "packages/linked": {},
+  }),
+  "packages/installed/package.json": '{"name":"installed"}',
+  "packages/linked/package.json": '{"name":"linked"}',
+};
+
+for (const signal of ["SIGTERM", "SIGINT", "SIGKILL"]) {
+  test(
+    `a run stopped by ${signal} leaves only the packages that the user installed`,
+    POSIX_ONLY,
+    async (t) => {
+      const { dir, env } = fixture(t, INSTALLED_BY_USER);
+      writeFiles(dir, { "packages/installed/node_modules/x/package.json": "{}" });
+      fs.symlinkSync("../installed/node_modules", path.join(dir, "packages/linked/node_modules"));
+      const before = readFolderState(dir);
+      const tools = env.RUNNER_TEMP;
+      const hasLinks = 'fs.existsSync("packages/member/node_modules/member-package")';
+      writePinnedTool(tools, "knip", toolThatWaitsWhen(hasLinks));
+      const temp = path.join(tools, "temp");
+      fs.mkdirSync(temp);
+      const run = {
+        dir,
+        env: {
+          ...env,
+          BASE_REF: "main",
+          ROOT_DIR: dir,
+          TMPDIR: temp,
+          TOOL_CALLS: path.join(tools, "calls"),
+        },
+      };
+      await killKnipRun({ ...run, signal });
+
+      assertNoPackagesLeft(dir, [".", "packages/member"]);
+      assert.deepEqual(listDifferences(before, readFolderState(dir)), []);
+      assert.equal(listOwned(temp).length, 1);
+      runNextCheck(run);
+      assert.deepEqual(listOwned(temp), []);
+      assert.deepEqual(listDifferences(before, readFolderState(dir)), []);
+    },
+  );
+}
 
 test("linking packages removes its own links when it fails partway", POSIX_ONLY, (t) => {
   const { dir } = fixture(t, { "installed/node_modules/a/package.json": "{}", file: "" });
