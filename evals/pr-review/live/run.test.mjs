@@ -721,3 +721,13 @@ test("a local run downloads the rules of standards once, and a job keeps its own
   await provideTextRules(job);
   assert.deepEqual(job, { STANDARDS_DIR: "/given" });
 });
+
+test("the download of the rules does not get the token of the model", async (t) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "fake-bash-"));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  const script = '#!/bin/sh\necho "token:$CLAUDE_CODE_OAUTH_TOKEN"\n';
+  fs.writeFileSync(path.join(bin, "bash"), script, { mode: 0o755 });
+  const env = { PATH: bin, CLAUDE_CODE_OAUTH_TOKEN: "secret" };
+  await provideTextRules(env);
+  assert.deepEqual(env, { ...env, CLAUDE_CODE_OAUTH_TOKEN: "secret", STANDARDS_DIR: "token:" });
+});

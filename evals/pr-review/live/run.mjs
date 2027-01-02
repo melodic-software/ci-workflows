@@ -218,9 +218,10 @@ export function parseCliArgs(args) {
 export async function provideTextRules(env) {
   if (env.STANDARDS_DIR) return;
   const { STANDARDS_CHECKOUT } = await import("./stage.mjs");
+  const { CLAUDE_CODE_OAUTH_TOKEN: _, ...envOfDownload } = env;
   const downloads = fs.mkdtempSync(path.join(os.tmpdir(), "eval-standards-"));
   env.STANDARDS_DIR = execFileSync("bash", [STANDARDS_CHECKOUT], {
-    env: { ...env, STANDARDS_DIR: downloads },
+    env: { ...envOfDownload, STANDARDS_DIR: downloads },
     encoding: "utf8",
     stdio: ["ignore", "pipe", "inherit"],
   }).trim();

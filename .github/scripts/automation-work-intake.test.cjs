@@ -451,7 +451,8 @@ test("the work queue stops when it cannot read all linked issues of a pull reque
   };
   assert.deepEqual(await read(1), [{ number: 12, workItemIds: ["7"] }]);
   assert.deepEqual(await read(2, [...nodes, null]), [{ number: 12, workItemIds: ["7"] }]);
-  await assert.rejects(read(2), /1 of 2 linked issues of #12/u);
+  await assert.rejects(read(2), /1 of 2 linked issues of #12.*Fix: give the token .*read access/u);
+  await assert.rejects(read(101), /1 of 101 linked issues of #12.*Fix: link fewer issues to #12/u);
 });
 
 test("the required sections are those of the policy, whatever sections the template shows", async () => {
