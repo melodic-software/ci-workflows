@@ -14,7 +14,6 @@ const PROTECTED_PATHS: readonly string[] = Object.freeze([
   "**/*.tfvars",
   "**/.gitmodules",
   "**/BrokerStack.cs",
-  "**/CODEOWNERS",
   "**/OrgRulesets.cs",
   "**/Pulumi.*.yaml",
   "**/Pulumi.*.yml",

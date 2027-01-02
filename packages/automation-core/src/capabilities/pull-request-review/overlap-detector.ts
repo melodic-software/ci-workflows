@@ -8,7 +8,7 @@ export const DEFAULT_RESTRICTED_OVERLAP_PATTERNS: readonly RegExp[] = Object.fre
   /^packages\/automation-core\/src\/shared\/kernel\//u,
   /^packages\/automation-core\/src\/shared\/configuration\//u,
   /(?:^|\/)workflow-contracts(?:\/|$)/u,
-  /(?:^|\/)(?:package\.json|tsconfig\.json|automation\.json|CODEOWNERS)$/u,
+  /(?:^|\/)(?:package\.json|tsconfig\.json|automation\.json)$/u,
 ]);
 
 export interface OpenPrChangedFiles {

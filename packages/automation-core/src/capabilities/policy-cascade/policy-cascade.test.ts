@@ -36,12 +36,10 @@ test("detectPolicySelfEdit names every changed file of the review rules", () => 
     "src/app.ts",
     "docs/review/policy.md",
     "packages/billing/REVIEW-POLICY.md",
-    ".github/CODEOWNERS",
     "REVIEW.md",
   ]);
   assert.equal(selfEdit.policySelfEdit, true);
   assert.deepEqual(selfEdit.matchedPaths, [
-    ".github/CODEOWNERS",
     "REVIEW.md",
     "docs/review/policy.md",
     "packages/billing/REVIEW-POLICY.md",

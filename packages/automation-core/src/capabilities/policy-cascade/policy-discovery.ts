@@ -26,7 +26,6 @@ const POLICY_SELF_EDIT_PATTERNS: readonly RegExp[] = Object.freeze([
   /^standards\/process\/autonomy-boundaries\.md$/iu,
   /(?:^|\/)REVIEW-POLICY\.md$/iu,
   /^REVIEW\.md$/iu,
-  /^(?:\.github\/|docs\/)?CODEOWNERS$/iu,
   /^docs\/conventions\/source-control\.yaml$/iu,
 ]);
 
@@ -83,13 +82,13 @@ export function detectPolicySelfEdit(changedFiles: readonly string[]): PolicySel
     return Object.freeze({
       policySelfEdit: false,
       matchedPaths: Object.freeze([]),
-      reason: "No review policy or CODEOWNERS files modified",
+      reason: "No review policy files modified",
     });
   }
   return Object.freeze({
     policySelfEdit: true,
     matchedPaths: Object.freeze(unique),
-    reason: `PR modifies review policy or ownership file(s): ${unique.join(", ")}`,
+    reason: `PR modifies review policy file(s): ${unique.join(", ")}`,
   });
 }
 

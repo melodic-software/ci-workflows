@@ -227,8 +227,6 @@ function collectKnipUnusedFiles(
   }
 }
 
-const KNIP_CODEOWNERS_FIELD = "owners";
-
 function collectKnipRowFindings(
   row: unknown,
   rootDir: string,
@@ -239,7 +237,7 @@ function collectKnipRowFindings(
   const { file: rawFile, ...fields } = row as Record<string, unknown>;
   const file = normalizeFindingPath(String(rawFile || "unknown"), rootDir);
   for (const [category, list] of Object.entries(fields)) {
-    if (!Array.isArray(list) || category === KNIP_CODEOWNERS_FIELD) continue;
+    if (!Array.isArray(list)) continue;
     collectKnipCategoryFindings({ file, category, list, seenFiles, findings });
   }
 }

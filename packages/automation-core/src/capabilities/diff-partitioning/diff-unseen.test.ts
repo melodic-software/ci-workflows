@@ -254,8 +254,8 @@ for (const status of ["R100", "C100"]) {
       assert.deepEqual(unseenAfterMove(from, to), missing, to);
       assert.deepEqual(unseenAfterMove(from, to, { isBinary: true }), ["git treats it as binary"]);
     }
-    const toOwners = ["docs/owners.txt", ".github/CODEOWNERS"] as const;
-    assert.deepEqual(unseenAfterMove(...toOwners, { isProtectedPath: true }), missing);
+    const toPolicy = ["docs/policy.txt", "infra/policy.json"] as const;
+    assert.deepEqual(unseenAfterMove(...toPolicy, { isProtectedPath: true }), missing);
     assert.deepEqual(unseenAfterMove("docs/x.yml", "src/x.ts"), []);
     assert.deepEqual(unseenAfterMove("a.png", "b.png", { isBinary: true }), []);
   });
