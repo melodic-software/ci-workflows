@@ -1,13 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { parseJqCompileFindings } from "#automation-core/checks";
+import { parseJqCompileFindings, parseJsonLinesFindings } from "#automation-core/checks";
 
 import { everyFinding } from "./file-findings.mjs";
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { repoPrefix, withBaseTree } from "./git-snapshots.mjs";
 import { runScanner } from "./npm-provisioner.mjs";
 import { requireOnPath } from "./pinned-tool.mjs";
+import { requireStandardsFile } from "./standards-config.mjs";
 
 const JQ = "jq";
 const VARIABLE_PATTERN = /\$([A-Za-z_]\w*)/gu;
@@ -39,6 +40,36 @@ function compileJqFile(cwd, file, env) {
   return isModule ? compile("-n", `include ${JSON.stringify(name)}; empty`) : findings;
 }
 
+const isJsonLines = (file) => path.posix.extname(file) === ".jsonl";
+const JQ_HOOK = ".lefthook/pre-commit/standards-lint-jq.sh";
+const JSON_LINES_RULE = "check_json_lines";
+const JSON_LINES_RULE_PATTERN = new RegExp(String.raw`^${JSON_LINES_RULE}\(\) \{\n.*?^\}$`, "msu");
+
+function readJsonLinesRule(standardsDir) {
+  const hook = requireStandardsFile(JQ, standardsDir, JQ_HOOK);
+  const [rule] = JSON_LINES_RULE_PATTERN.exec(fs.readFileSync(hook, "utf8")) ?? [];
+  if (rule !== undefined) return rule;
+  throw new Error(
+    `jq checks .jsonl files with the shell function ${JSON_LINES_RULE} of ${JQ_HOOK} in melodic-software/standards, and ${hook} does not define it. Fix: in CI, restore the function on standards main, or correct its name or place in tools/jq.mjs of this action if it moved. In a local run, update the standards checkout in STANDARDS_DIR. Not a fix: excluding the .jsonl files.`,
+  );
+}
+
+function checkJsonLines(cwd, files, { env, standardsDir }) {
+  if (files.length === 0) return [];
+  const script = `${readJsonLinesRule(standardsDir)}\n${JSON_LINES_RULE} "$1"`;
+  return files.flatMap((file) =>
+    runScanner({
+      tool: JQ,
+      command: ["sh", "-c", script, "sh", file],
+      cwd,
+      env,
+      input: "",
+      findingsExitCodes: [1],
+      parse: ({ stderr }) => parseJsonLinesFindings(stderr, file),
+    }),
+  );
+}
+
 const MODULE_DIRECTIVE =
   /\b(?:include|import)\s+"(?<name>[^"]+)"[^;{]*(?<metadata>\{[^}]*\})?[^;]*;/gu;
 const SEARCHED_FOLDERS = /\bsearch"?\s*:\s*(?<folders>"[^"]*"|\[[^\]]*\])/u;
@@ -50,6 +81,7 @@ function listSearchedFolders(metadata = "") {
 }
 
 function listLoadedModules(rootDir, file) {
+  if (isJsonLines(file)) return [];
   const program = fs.readFileSync(path.join(rootDir, file), "utf8");
   return [...program.matchAll(MODULE_DIRECTIVE)].flatMap(({ groups: { name, metadata } }) =>
     listSearchedFolders(metadata).flatMap((folder) =>
@@ -72,7 +104,7 @@ function compileWithBaseModules(rootDir, files, { env, base: { ref, pathOf } }) 
   );
 }
 
-export function checkJq({ rootDir, env, mode, maxFindings, snapshot }) {
+export function checkJq({ rootDir, env, mode, maxFindings, snapshot, standardsDir }) {
   return runFileScopedRatchet({
     tool: "jq",
     rootDir,
@@ -81,12 +113,19 @@ export function checkJq({ rootDir, env, mode, maxFindings, snapshot }) {
     snapshot,
     heldToBase: everyFinding,
     listLoadedFiles: listLoadedModules,
-    emptyMessage: "No jq files found",
+    emptyMessage: "No jq or JSON Lines files found",
     scanDir: (cwd, targets, base) => {
       if (targets.length === 0) return [];
       requireOnPath(JQ, env, HOW_TO_INSTALL_JQ);
-      if (base) return compileWithBaseModules(cwd, targets, { env, base });
-      return targets.flatMap((file) => compileJqFile(cwd, file, env));
+      const { jsonLines = [], programs = [] } = Object.groupBy(targets, (file) =>
+        isJsonLines(file) ? "jsonLines" : "programs",
+      );
+      const findings = checkJsonLines(cwd, jsonLines, { env, standardsDir });
+      if (programs.length === 0) return findings;
+      const compiled = base
+        ? compileWithBaseModules(cwd, programs, { env, base })
+        : programs.flatMap((file) => compileJqFile(cwd, file, env));
+      return [...findings, ...compiled];
     },
   });
 }

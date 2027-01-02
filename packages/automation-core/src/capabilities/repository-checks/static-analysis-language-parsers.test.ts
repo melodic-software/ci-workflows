@@ -7,6 +7,7 @@ import {
   parseGdlintFindings,
   parseGltfReport,
   parseJqCompileFindings,
+  parseJsonLinesFindings,
   parseSqruffJsonFindings,
   parseTombiGithubFindings,
 } from "./index.ts";
@@ -197,6 +198,26 @@ test("jq gives one finding for each kind of error in a file, with the first line
   assert.deepEqual(parseJqCompileFindings("jq: error: module not found: zz\n\n", "a.jq"), [
     { tool: "jq", file: "a.jq", code: "undefined-name", message: "module not found: zz" },
   ]);
+});
+
+test("JSON Lines findings carry the line, and only the file when jq could not read it", () => {
+  const fix = "Fix: write one complete JSON value on each line, with no blank line.";
+  assert.deepEqual(
+    parseJsonLinesFindings(
+      "a:1.jsonl:12: 01 is not valid in JSON\na:1.jsonl: jq: failed\n",
+      "a:1.jsonl",
+    ),
+    [
+      {
+        tool: "jq",
+        file: "a:1.jsonl",
+        line: 12,
+        code: "syntax-error",
+        message: `01 is not valid in JSON. ${fix}`,
+      },
+      { tool: "jq", file: "a:1.jsonl", code: "syntax-error", message: `jq: failed. ${fix}` },
+    ],
+  );
 });
 
 test("gltf keeps errors and extensions that it cannot check, and says where they are", () => {

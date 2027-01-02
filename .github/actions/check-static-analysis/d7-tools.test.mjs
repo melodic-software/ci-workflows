@@ -153,6 +153,7 @@ test("biome keeps a standards rule for the change that turns it off in the root 
 });
 
 const UNFORMATTED = {
+  "demo.code-workspace": '{"folders":[]}',
   "src/biomes.json": '{"a":1}',
   "src/data.json": '{"a":1}',
   "src/icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"><title>a</title></svg  >',

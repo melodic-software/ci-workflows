@@ -217,6 +217,28 @@ export function parseJqCompileFindings(
   );
 }
 
+const NUMBERED_LINE = /^:(?<line>\d+): (?<reason>.*)$/u;
+
+export function parseJsonLinesFindings(
+  text: string,
+  file: string,
+): readonly StaticAnalysisFinding[] {
+  const errors = text.split("\n").filter((error) => error.startsWith(`${file}:`));
+  return Object.freeze(
+    errors.map((error) => {
+      const place = error.slice(file.length);
+      const { line, reason = place.slice(1).trim() } = NUMBERED_LINE.exec(place)?.groups ?? {};
+      return toFinding({
+        tool: "jq",
+        file,
+        line,
+        code: SYNTAX_ERROR_CODE,
+        message: `${reason}. Fix: write one complete JSON value on each line, with no blank line.`,
+      });
+    }),
+  );
+}
+
 export const UNCHECKED_GLTF_EXTENSION_CODE = "UNSUPPORTED_EXTENSION";
 const GLTF_ERROR_SEVERITY = 0;
 

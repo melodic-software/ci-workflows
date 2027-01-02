@@ -82,11 +82,16 @@ export function withBaseContent(
     const abs = path.join(rootDir, file);
     const isRegularFile = fs.lstatSync(abs, { throwIfNoEntry: false })?.isFile();
     if (!isRegularFile || !isInside(realRoot, path.dirname(abs))) return [];
-    const { status, stdout } = spawnSync("git", ["show", `${diffBaseRef}:${pathOnBase(file)}`], {
-      cwd: rootDir,
-      encoding: "buffer",
-      maxBuffer: MAX_BASE_FILE_BYTES,
-    });
+    const { status, stdout } = spawnSync(
+      "git",
+      ["cat-file", "--filters", `--path=${prefix}${file}`, `${diffBaseRef}:${pathOnBase(file)}`],
+      {
+        cwd: rootDir,
+        env: { ...process.env, GIT_LFS_SKIP_SMUDGE: "1" },
+        encoding: "buffer",
+        maxBuffer: MAX_BASE_FILE_BYTES,
+      },
+    );
     return status === 0 && stdout ? [{ file, content: stdout }] : [];
   });
   if (contents.length === 0) return [];
