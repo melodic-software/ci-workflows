@@ -73,6 +73,45 @@ test("the trigger workflow says when a status is due although no review starts",
   assert.equal(isDue({ label: { name: "documentation" } }, paused), "false");
 });
 
+test("a start by hand runs only from main", () => {
+  const { jobs, on } = readWorkflow("pr-review-resolve-trigger.yml");
+  const callerJobs = readWorkflow("on-pull-request-review.yml").jobs;
+  const startsFrom = (ref, switches) => {
+    const context = {
+      github: {
+        event_name: "workflow_dispatch",
+        ref,
+        event: { repository: { default_branch: "main" } },
+      },
+      vars: {
+        AUTOMATION_LANES_ENABLED: "true",
+        AUTOMATION_LANES_REPO_ENABLED: "true",
+        ...switches,
+      },
+    };
+    const isDue = evaluateTemplate(on.workflow_call.outputs["report-status"].value, context);
+    const needs = {
+      "resolve-review-trigger": { outputs: { "report-status": isDue } },
+      "review-pull-request": { outputs: { "pipeline-outcome": "" } },
+    };
+    return {
+      resolves: evaluate(jobs["resolve-dispatch-review"].if, context),
+      reports: evaluate(callerJobs["report-review-status"].if, { ...context, needs }),
+    };
+  };
+  for (const reviews of ["true", "false"]) {
+    for (const workflows of ["true", "false"]) {
+      const switches = { PR_REVIEW_DISABLED: reviews, WORKFLOWS_DISABLED: workflows };
+      const label = JSON.stringify(switches);
+      for (const ref of ["refs/heads/feature", "refs/heads/main-2", "refs/tags/main"]) {
+        assert.deepEqual(startsFrom(ref, switches), { resolves: false, reports: false }, label);
+      }
+      const reports = reviews === "true" || workflows === "true";
+      assert.deepEqual(startsFrom("refs/heads/main", switches), { resolves: true, reports }, label);
+    }
+  }
+});
+
 test("PR_REVIEW_DISABLED starts no AI review, whatever the trigger says", () => {
   const { value } = readWorkflow("pr-review-resolve-trigger.yml").on.workflow_call.outputs.proceed;
   const ids = [
