@@ -175,6 +175,7 @@ async function runStep(file, name, issue, options, env = {}) {
     context: { repo: { owner: "acme", repo: "demo" }, runId: 1 },
     core: {
       info: (message) => messages.push(message),
+      notice: (message) => messages.push(message),
       warning: (message) => messages.push(message),
       setOutput: (name, value) => {
         outputs[name] = value;

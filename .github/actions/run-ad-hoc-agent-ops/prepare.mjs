@@ -17,7 +17,7 @@ import { writeGithubOutputs } from "#automation-core/runtime";
 import workflowCommands from "#scripts/workflow-commands";
 
 import { hasTrustedArtifactProvenance } from "../../scripts/automation-work-ops.mjs";
-import { resolveClosesIssue } from "./closes-issue.mjs";
+import { findIssueRefusal, resolveClosesIssue } from "./closes-issue.mjs";
 import { stageContextFiles } from "./prepare-context.mjs";
 import { readPrepareParams } from "./prepare-inputs.mjs";
 import { fetchAllowlistedDocUrl, resolveContextRepoIds } from "./prepare-prefetch.mjs";
@@ -236,7 +236,10 @@ function applyExternalContextHold(decision, preliminary) {
   return { ctx, effectiveDecision };
 }
 
-async function checkModeAdmission({ params, context, workspace, countOpenPrs }) {
+async function checkModeAdmission({ params, context, closesIssue, workspace, countOpenPrs }) {
+  const ownBranch = context.target_branch;
+  const skipReason = await findIssueRefusal({ ...params, closesIssue, ownBranch });
+  if (skipReason) return { skipReason };
   if (context.mode === "verify" && !params.allowVerifyShell) {
     return {
       skipReason:
@@ -291,6 +294,7 @@ export async function runPrepare({
   const admission = await checkModeAdmission({
     params,
     context,
+    closesIssue,
     workspace: env.GITHUB_WORKSPACE,
     countOpenPrs,
   });

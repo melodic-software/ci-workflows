@@ -654,6 +654,12 @@ export async function fetchCandidateQueue({
   core?.info?.(
     `Issues that GitHub links to open pull requests: ${linked.map(({ number, workItemIds }) => `#${number} closes ${workItemIds.map((id) => `#${id}`).join(", ")}`).join("; ") || "none"}`,
   );
+  const holder = linked.find(({ workItemIds }) => workItemIds.includes(explicitIssue));
+  if (holder) {
+    core?.notice?.(
+      `No agent starts for #${explicitIssue}: the open pull request #${holder.number} closes it already.`,
+    );
+  }
   const activeWork = await listActiveWork({ github, context, core });
   const repository = `${repo.owner}/${repo.repo}`;
   const claimedIds = resolveClaimedWorkItemIds(openPullRequests, activeWork, repository);

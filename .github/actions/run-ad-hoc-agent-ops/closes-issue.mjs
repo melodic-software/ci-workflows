@@ -5,6 +5,12 @@ const AD_HOC_USER_AGENT = "melodic-ci-workflows-ad-hoc-agent";
 const NO_SUCH_ISSUE_STATUSES = new Set([404, 410]);
 const REMEDY = "Fix: enter the number of an existing issue, or leave closes_issue empty.";
 const ISSUE_NUMBER_IN_ADDRESS = /\/issues\/(\d+)$/u;
+const WRITER_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+const CLOSING_PULL_REQUESTS_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) { issue(number: $number) { closedByPullRequestsReferences(first: 100) {
+    nodes { number state isCrossRepository authorAssociation headRefName repository { nameWithOwner } }
+  } } }
+}`;
 
 function noAnswerError(issueNumber, answer, cause) {
   return new Error(
@@ -91,4 +97,36 @@ export async function resolveClosesIssue({
     );
   }
   return String(issueNumber);
+}
+
+async function findClosingPullRequest({ apiUrl, token, repository, closesIssue, ownBranch }) {
+  const [owner, repo] = repository.split("/");
+  const variables = { owner, repo, number: Number(closesIssue) };
+  const response = await fetch(`${apiUrl.replace(/\/$/u, "")}/graphql`, {
+    method: "POST",
+    headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
+    body: JSON.stringify({ query: CLOSING_PULL_REQUESTS_QUERY, variables }),
+  });
+  const answer = response.ok ? await response.json() : undefined;
+  const pulls = answer?.data?.repository?.issue?.closedByPullRequestsReferences?.nodes;
+  if (!pulls) {
+    throw noAnswerError(closesIssue, `list of its pull requests (HTTP ${response.status})`);
+  }
+  const isOther = ({ isCrossRepository, authorAssociation, headRefName }) =>
+    isCrossRepository ? WRITER_ASSOCIATIONS.has(authorAssociation) : headRefName !== ownBranch;
+  return pulls.find(
+    (pull) =>
+      pull?.state === "OPEN" && pull.repository.nameWithOwner === repository && isOther(pull),
+  )?.number;
+}
+
+export async function findIssueRefusal({ closesIssue, issueOfTurn, ...request }) {
+  if (closesIssue === "") return "";
+  if (issueOfTurn !== closesIssue) {
+    return `issue-without-turn: the run took no turn for #${closesIssue}, so another agent may work on it. Fix: enter the plain number ${closesIssue} in the input closes_issue of the workflow that starts the run.`;
+  }
+  const holder = await findClosingPullRequest({ closesIssue, ...request });
+  return holder
+    ? `issue-has-pull-request: the open pull request #${holder} closes #${closesIssue} already. Fix: continue in #${holder}, or close it and start the run again.`
+    : "";
 }

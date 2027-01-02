@@ -767,9 +767,46 @@ test("ad-hoc-agent.yml supports verify mode with readonly-verify profile, instal
   ]) {
     const group = renderString(wf.concurrency.group, {
       inputs: { capability, mode, "base-branch": "main" },
-      github: { run_id: "999" },
+      github: { run_id: "999", event: { inputs: {} } },
     });
     assert.equal(group, `ad-hoc-lane-${capability}-${expectedSuffix}`, `${capability}/${mode}`);
+  }
+});
+
+const renderGroup = (group, context) =>
+  group.replace(/\$\{\{[\s\S]*?\}\}/gu, (expression) => String(evaluate(expression, context)));
+
+test("every start for one issue waits in the group that the caller of run:implement uses", () => {
+  const readWorkflow = (name) =>
+    parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, ".github/workflows", name), "utf8"));
+  const adHoc = readWorkflow("ad-hoc-agent.yml").concurrency;
+  const { workflow_dispatch: dispatch } = readWorkflow("on-ad-hoc-agent.yml").on;
+  assert.ok(dispatch.inputs.closes_issue, "the group reads this input of the caller");
+  const adHocGroup = (mode, event) => {
+    const inputs = { capability: "custom", mode, "base-branch": "main" };
+    return renderGroup(adHoc.group, { inputs, github: { run_id: "999", event } });
+  };
+  for (const mode of ["draft-pr", "pr"]) {
+    const event = { inputs: { closes_issue: "42" } };
+    assert.equal(adHocGroup(mode, event), "on-work-implement-42", mode);
+  }
+  assert.equal(adHocGroup("draft-pr", { inputs: { closes_issue: "" } }), "ad-hoc-lane-custom-999");
+  assert.equal(adHocGroup("draft-pr", {}), "ad-hoc-lane-custom-999", "a schedule");
+
+  const agent = readWorkflow("implement-work-item.yml").jobs["implement-issue"].concurrency;
+  const needs = { "select-work-slot": { outputs: { "selected-issue": "42" } } };
+  const agentGroup = (issue) =>
+    renderGroup(agent.group, {
+      inputs: { "issue-number": issue },
+      needs,
+      github: { run_id: "999" },
+    });
+  assert.equal(agentGroup(""), "on-work-implement-42", "an issue that the queue picked");
+  assert.equal(agentGroup("42"), "implement-issue-999", "its caller holds the group already");
+
+  for (const concurrency of [adHoc, agent]) {
+    assert.equal(concurrency.queue, "max");
+    assert.equal(concurrency["cancel-in-progress"], false);
   }
 });
 
