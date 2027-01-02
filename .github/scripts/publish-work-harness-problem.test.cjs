@@ -222,7 +222,7 @@ test("builds and reviews report one after the other, so that two of them cannot 
   }
 });
 
-test("an on-demand run passes its reports and the settings of the repository to the step that reports", () => {
+test("an ad hoc run passes its reports and the settings of the repository to the step that reports", () => {
   const readYaml = (file) =>
     parseWorkflow(fs.readFileSync(path.join(__dirname, "..", file), "utf8"));
   const { jobs } = readYaml("workflows/on-ad-hoc-agent.yml");
