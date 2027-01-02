@@ -103,6 +103,7 @@ knip:
   **/*.css
   **/*.scss
   **/*.html
+  **/*.svg
   **/*.mdx
   **/*.vue
   **/*.svelte

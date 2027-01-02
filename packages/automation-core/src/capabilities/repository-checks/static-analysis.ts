@@ -198,7 +198,20 @@ function exceedsCeiling(
 const NOT_A_FIX =
   "Not a fix: an inline ignore, an exclusion in the tool's configuration or automation.json, a higher maxFindings, or advisory mode.";
 
-function explainBlock(
+function explainUnreadable(
+  tool: StaticAnalysisTool,
+  unreadable: readonly StaticAnalysisFinding[],
+): readonly string[] {
+  if (unreadable.length === 0) return [];
+  return [
+    `Blocked: this change edits files that ${tool} could not read completely, so it can miss mistakes in them, and an old finding does not excuse that.`,
+    ...unreadable.map((item) => `  ${locationOf(item)} [${item.code}]`),
+    "Fix: do what these findings say in this step's log, so that the tool can read each file.",
+    "Not a fix: an inline ignore, a higher maxFindings, or advisory mode.",
+  ];
+}
+
+function explainComparison(
   input: EvaluateStaticAnalysisRatchetInput,
   mode: "auto" | "enforcing",
   { counts, measures }: Regressions,
@@ -236,8 +249,23 @@ function explainBlock(
       `Fix: correct findings, those this change caused first, until the total is ${String(input.maxFindings)} or less.`,
     );
   }
-  lines.push(NOT_A_FIX);
-  return Object.freeze(lines);
+  return lines.length === 0 ? [] : [...lines, NOT_A_FIX];
+}
+
+function explainBlock(
+  input: EvaluateStaticAnalysisRatchetInput,
+  mode: "auto" | "enforcing",
+  { counts, measures }: Regressions,
+): readonly string[] {
+  const unreadable = input.findings.filter(
+    (item) => input.isUnreadable?.(item) && counts.has(fileRuleKey(item)),
+  );
+  const unreadableKeys = new Set(unreadable.map(fileRuleKey));
+  const risen = new Map([...counts].filter(([key]) => !unreadableKeys.has(key)));
+  return Object.freeze([
+    ...explainUnreadable(input.tool, unreadable),
+    ...explainComparison(input, mode, { counts: risen, measures }),
+  ]);
 }
 
 export interface EvaluateStaticAnalysisRatchetInput {
@@ -249,6 +277,7 @@ export interface EvaluateStaticAnalysisRatchetInput {
   readonly mode?: "auto" | "enforcing" | "advisory";
   readonly heldToBase?: (item: StaticAnalysisFinding) => boolean;
   readonly reportOnly?: (item: StaticAnalysisFinding) => boolean;
+  readonly isUnreadable?: (item: StaticAnalysisFinding) => boolean;
   readonly skippedReason?: string;
 }
 
