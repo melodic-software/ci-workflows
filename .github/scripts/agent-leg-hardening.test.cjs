@@ -52,7 +52,7 @@ test("every agent and the live review eval get the owner's standing instructions
     assert.equal(steps[download].if, undefined);
     assert.equal(
       steps[start].env.AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH,
-      `\${{ steps.standards.outputs.path }}/components/global-agent-instructions/instructions.md`,
+      `\${{ steps.standards.outputs.path }}/components/global-agent-instructions/rendered/cloud.md`,
     );
   }
 });

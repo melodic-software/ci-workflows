@@ -358,7 +358,7 @@ jobs:
           AUTOMATION_INVOKE_HARNESS_SETTINGS: ${{ steps.opts.outputs.harness-settings }}
           AUTOMATION_INVOKE_CREDENTIAL_KIND: ${{ steps.prepare.outputs.provider-fallback-applied == 'true' && 'subscription' || steps.opts.outputs.credential-kind }}
           AUTOMATION_INVOKE_PROMPT_PATH: ${{ steps.prepare.outputs.resolved-prompt-file || steps.opts.outputs.prompt-file }}
-          AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH: ${{ steps.standards.outputs.path }}/components/global-agent-instructions/instructions.md
+          AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH: ${{ steps.standards.outputs.path }}/components/global-agent-instructions/rendered/cloud.md
           AUTOMATION_INVOKE_STANDARDS_DIR: ${{ steps.standards.outputs.path }}
           AUTOMATION_INVOKE_SHELL_PATH: ${{ steps.pre-sandbox-setup.outputs.shell-path }}
           AUTOMATION_INVOKE_SCHEMA_PATH: ${{ steps.prepare.outputs.resolved-schema-file || steps.opts.outputs.json-schema-file }}
