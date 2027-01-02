@@ -33,7 +33,7 @@ function parseList(text) {
   return { identity, sources, tool: list.tool };
 }
 
-function sharedFilesProblem(baseText, headText, modifiedStarter) {
+function sharedFilesProblem(baseText, headText, modifiedWrapper) {
   const base = parseList(baseText);
   const head = parseList(headText);
   if (!base) return "invalid shared files list at the merge base";
@@ -49,8 +49,8 @@ function sharedFilesProblem(baseText, headText, modifiedStarter) {
       return `${name}.commit changed outside the sync repository allowlist`;
     }
   }
-  if (modifiedStarter && base.tool?.commit === head.tool?.commit) {
-    return `${modifiedStarter} changed without a change to tool.commit`;
+  if (modifiedWrapper && base.tool?.commit === head.tool?.commit) {
+    return `${modifiedWrapper} changed without a change to tool.commit`;
   }
   return null;
 }

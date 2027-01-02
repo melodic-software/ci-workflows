@@ -9,7 +9,7 @@ const OWNER = "https://github.com/melodic-software";
 const COMMIT_LENGTH = 40;
 const OLD = "a".repeat(COMMIT_LENGTH);
 const NEW = "1".repeat(COMMIT_LENGTH);
-const STARTER = "shared-files.mjs";
+const WRAPPER = "shared-files.mjs";
 const home = (name) => ({
   repository: `${OWNER}/${name}`,
   commit: OLD,
@@ -21,10 +21,10 @@ const BASE = JSON.stringify({
   homes: [home("ci-workflows"), home("tools"), home("other")],
 });
 
-function change(edit, modifiedStarter) {
+function change(edit, modifiedWrapper) {
   const head = JSON.parse(BASE);
   edit(head);
-  return sharedFilesProblem(BASE, JSON.stringify(head), modifiedStarter);
+  return sharedFilesProblem(BASE, JSON.stringify(head), modifiedWrapper);
 }
 
 test("all three allowed repositories can move beside an unchanged outside home", () => {
@@ -32,7 +32,7 @@ test("all three allowed repositories can move beside an unchanged outside home",
     tool.commit = NEW;
     homes[0].commit = NEW;
     homes[1].commit = NEW;
-  }, STARTER);
+  }, WRAPPER);
   assert.equal(result, null);
 });
 
@@ -66,7 +66,7 @@ test("a list without a tool can move its homes only", () => {
   const moved = JSON.parse(base);
   moved.homes[0].commit = NEW;
   assert.equal(sharedFilesProblem(base, JSON.stringify(moved)), null);
-  assert.match(sharedFilesProblem(base, JSON.stringify(moved), STARTER), /tool\.commit/u);
+  assert.match(sharedFilesProblem(base, JSON.stringify(moved), WRAPPER), /tool\.commit/u);
   moved.homes[1].commit = "short";
   assert.match(sharedFilesProblem(base, JSON.stringify(moved)), /homes\[1\].*40 hex/u);
 });
@@ -123,7 +123,7 @@ test("the allowlist applies to each changed home and tool by exact repository ad
   }
 });
 
-test("a home update cannot accompany a starter edit without a tool update", () => {
-  const problem = change(({ homes }) => Object.assign(homes[0], { commit: NEW }), STARTER);
+test("a home update cannot accompany a wrapper edit without a tool update", () => {
+  const problem = change(({ homes }) => Object.assign(homes[0], { commit: NEW }), WRAPPER);
   assert.match(problem, /tool\.commit/u);
 });

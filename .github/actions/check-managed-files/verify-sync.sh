@@ -57,18 +57,18 @@ cleanup() {
 trap cleanup EXIT
 
 problems=()
-readonly shared_manifest=shared-files.json shared_starter=shared-files.mjs
+readonly shared_manifest=shared-files.json shared_wrapper=shared-files.mjs
 
 check_shared_files() {
   local root="$scratch/shared" base_list="$scratch/base" file mode head_mode problem
   local -a modes=(ls-tree '--format=%(objectmode)')
   mkdir "$root"
-  for file in "$shared_manifest" "$shared_starter"; do
+  for file in "$shared_manifest" "$shared_wrapper"; do
     if ! mode="$(git "${modes[@]}" "$base" -- "$file")" ||
       ! head_mode="$(git "${modes[@]}" "$HEAD_REF" -- "$file")"; then
       fail "could not read the mode of $file at the merge base and the head"
     fi
-    if [[ "$file" == "$shared_starter" && -z "$mode$head_mode" ]]; then
+    if [[ "$file" == "$shared_wrapper" && -z "$mode$head_mode" ]]; then
       continue
     fi
     if [[ ! "$mode" =~ ^100(644|755)$ || "$mode" != "$head_mode" ]]; then
@@ -80,8 +80,8 @@ check_shared_files() {
   git cat-file blob "$base:$shared_manifest" >"$base_list" ||
     fail "could not read $shared_manifest at the merge base"
   if ! problem="$(node "$guard/verify-shared-files.cjs" \
-    "$base_list" "$root" "$shared_manifest" "$modified_starter" 2>&1 >/dev/null)"; then
-    problems+=("$shared_manifest: ${problem:-could not verify recorded commits and starter}")
+    "$base_list" "$root" "$shared_manifest" "$modified_wrapper" 2>&1 >/dev/null)"; then
+    problems+=("$shared_manifest: ${problem:-could not verify recorded commits and wrapper}")
   fi
 }
 
@@ -89,19 +89,19 @@ git diff --name-status -z --no-renames "$BASE_REF...$HEAD_REF" >"$scratch/diff" 
   fail "could not diff $BASE_REF...$HEAD_REF"
 mapfile -d '' -t diff_fields <"$scratch/diff"
 shared_modified=false
-modified_starter=""
+modified_wrapper=""
 i=0
 while ((i < ${#diff_fields[@]})); do
   status="${diff_fields[i]}"
   path="${diff_fields[i + 1]}"
   ((i += 2))
   case "${path##*/}" in
-    "$shared_manifest" | "$shared_starter")
+    "$shared_manifest" | "$shared_wrapper")
       if [[ "$status" != M || "$path" == */* ]]; then
         problems+=("$path: sync can only modify existing root files of this name")
       else
         shared_modified=true
-        if [[ "$path" == "$shared_starter" ]]; then modified_starter="$path"; fi
+        if [[ "$path" == "$shared_wrapper" ]]; then modified_wrapper="$path"; fi
       fi
       continue
       ;;
