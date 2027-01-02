@@ -158,7 +158,7 @@ make_stub "$bins" systemd-analyze 'exit 0'
 if command -v systemd-analyze >/dev/null 2>&1; then
   repo4="$tmp/drop-ins"
   git init -q "$repo4"
-  mkdir -p "$repo4/units/demo.service.d" "$repo4/units/demo.socket.d" "$repo4/units/demo.timer.d" "$repo4/host/absent@.service.d" "$repo4/host/service.d"
+  mkdir -p "$repo4/units/demo.service.d" "$repo4/units/demo.socket.d" "$repo4/units/demo.timer.d" "$repo4/host/absent@.service.d" "$repo4/host/absent@-tmp.service.d" "$repo4/host/service.d"
   printf '[Service]\nExecStart=/bin/true\n' >"$repo4/units/demo.service"
   printf '[Socket]\nListenStream=/run/demo.sock\n' >"$repo4/units/demo.socket"
   printf '[Timer]\nOnCalendar=daily\n' >"$repo4/units/demo.timer"
@@ -168,6 +168,7 @@ if command -v systemd-analyze >/dev/null 2>&1; then
     'units/demo.socket.d/a b.conf|[Socket]|Backlog=5|Backlog=many'
     'units/demo.timer.d/a.conf|[Timer]|OnCalendar=weekly|OnCalendar=weeklyy'
     'host/absent@.service.d/a.conf|[Service]|Environment=NAME=%i|EnvironmentX=NAME=%i'
+    'host/absent@-tmp.service.d/a.conf|[Service]|WorkingDirectory=%I|WorkingDirectoryX=%I'
     'host/service.d/a.conf|[Service]|TimeoutStopSec=5|TimeoutStopSec=soon'
   )
   for drop_in_case in "${drop_in_cases[@]}"; do

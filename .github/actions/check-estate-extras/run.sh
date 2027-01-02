@@ -144,7 +144,7 @@ Fix: correct the awk syntax at the line that gawk names. Not a fix: renaming the
       [[ -n "${defined["$name"]:-}" ]] || calls+="${calls:+, }$name()"
     done
     [[ -n "$calls" ]] || continue
-    record_finding awk "$file calls $calls, but no tracked .awk file that gawk can parse defines it, so gawk refuses to run the program.
+    record_finding awk "$file calls $calls, but no tracked .awk file that gawk can parse defines it, so the program stops when it reaches the call.
 Fix: correct the name, or define the function in a tracked .awk file that the program loads. Not a fix: renaming the file, or leaving it out of this check." "$file"
   done
 }
@@ -179,18 +179,19 @@ Fix: correct the setting or section that systemd-analyze names in $file. Not a f
 }
 
 check_drop_ins_without_their_units() {
-  local file output type unit copy
+  local file output folder unit copy stand_in="$work/stand-in"
   for file in "$@"; do
     [[ -f "$file" ]] || continue
-    type="${file%.d/*}"
-    type="${type##*[./]}"
-    unit="$work/drop-in@.$type"
-    copy="$unit.d/${file##*/}"
-    rm -rf -- "$unit.d"
-    mkdir -- "$unit.d"
-    printf '[Unit]\nDescription=Unit for one drop-in\n' >"$unit"
+    folder="${file%/*}"
+    folder="${folder##*/}"
+    unit="${folder%.d}"
+    [[ "$unit" == *.* ]] || unit="any.$unit"
+    copy="$stand_in/$folder/${file##*/}"
+    rm -rf -- "$stand_in"
+    mkdir -p -- "$stand_in/$folder"
+    printf '[Unit]\nDescription=Unit for one drop-in\n' >"$stand_in/$unit"
     cp -- "$file" "$copy"
-    analyze_unit "$unit"
+    analyze_unit "$stand_in/$unit"
     [[ "$can_analyze" == true ]] || return 0
     output="$(grep -F -- "$copy:" <<<"$unit_messages")" || continue
     record_finding systemd "${output//"$copy"/"$file"}
