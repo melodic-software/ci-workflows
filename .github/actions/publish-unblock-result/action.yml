@@ -153,7 +153,7 @@ runs:
       uses: $/.github/actions/run-github-operation
       env:
         PR_NUMBER: ${{ inputs.pr-number }}
-        ANSWERED_SHA: ${{ steps.opts.outputs.old-head-sha }}
+        ANSWERED_SHA: ${{ steps.opts.outputs.new-head-sha || steps.opts.outputs.stale-base-commit-sha || steps.opts.outputs.old-head-sha }}
       with:
         github-token: ${{ inputs.github-token }}
         operation: pr-review:end-assignment

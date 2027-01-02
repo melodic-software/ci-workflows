@@ -130,7 +130,7 @@ jobs:
           options-json: ${{ format('{{"pr-number":{0},"head-sha":{1},"pipeline-outcome":{2},"verify-hold":{3},"merge-enabled":{4},"is-fork":{5},"is-draft":{6},"base-ref":{7},"merge-mode":{8},"dependabot-review-enabled":{9},"package-auto-merge":{10},"review-only-dependencies":{11},"publisher-allowlist":{12},"standards-ref":{13}}}', toJSON(inputs.pr-number), toJSON(inputs.head-sha), toJSON((steps.opts.outputs.base-ref || github.event.pull_request.base.ref) && inputs.pipeline-outcome || 'fail'), toJSON(steps.opts.outputs.verify-hold), toJSON(steps.opts.outputs.merge-enabled), toJSON(steps.opts.outputs.is-fork), toJSON(steps.opts.outputs.is-draft), toJSON(steps.opts.outputs.base-ref || github.event.pull_request.base.ref), toJSON(steps.opts.outputs.merge-mode), toJSON(steps.opts.outputs.dependabot-review-enabled || vars.DEPENDABOT_REVIEW_ENABLED || ''), toJSON(steps.opts.outputs.package-auto-merge), toJSON(steps.opts.outputs.review-only-dependencies), toJSON(steps.opts.outputs.publisher-allowlist), toJSON(steps.opts.outputs.standards-ref)) }}
 
       - name: End the assignment of the person who approved
-        if: ${{ !cancelled() && inputs.pipeline-outcome == 'pass' && steps.mint.outputs.token != '' }}
+        if: ${{ contains(',armed,already-armed,enqueued,already-queued,merged,', format(',{0},', steps.reconcile.outputs.status)) }}
         continue-on-error: true
         uses: $/.github/actions/run-github-operation
         env:

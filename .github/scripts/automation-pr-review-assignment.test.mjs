@@ -241,18 +241,25 @@ describe("an answer ends the assignment", () => {
     const step = findEnd(
       readSteps("../workflows/merge-pull-request.yml", ({ jobs }) => jobs["merge-pull-request"]),
     );
-    assert.match(step.if, /inputs\.pipeline-outcome == 'pass'/u);
+    assert.equal(
+      step.if,
+      `\${{ contains(',armed,already-armed,enqueued,already-queued,merged,', format(',{0},', steps.reconcile.outputs.status)) }}`,
+    );
     assert.equal(step.env.ANSWERED_SHA, `\${{ inputs.head-sha }}`);
     assert.equal(step["continue-on-error"], true);
     assert.equal(step.with["github-token"], `\${{ steps.mint.outputs.token }}`);
   });
 
   test("after a rejection, in the repair round that answers it", () => {
-    const step = findEnd(
-      readSteps("../actions/publish-unblock-result/action.yml", ({ runs }) => runs),
+    const action = parseWorkflow(
+      fs.readFileSync(
+        new URL("../actions/publish-unblock-result/action.yml", import.meta.url),
+        "utf8",
+      ),
     );
+    const step = findEnd(action.runs.steps);
     assert.match(step.if, /target-mode == 'resolve-rejection'/u);
-    assert.equal(step.env.ANSWERED_SHA, `\${{ steps.opts.outputs.old-head-sha }}`);
+    assert.equal(step.env.ANSWERED_SHA, action.outputs["head-sha"].value);
     assert.equal(step["continue-on-error"], true);
     assert.equal(step.with["github-token"], `\${{ inputs.github-token }}`);
   });

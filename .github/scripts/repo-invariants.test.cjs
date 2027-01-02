@@ -774,9 +774,13 @@ test("the central merge job leaves the script modules that decide on review reus
     branch: "main",
     isPublic: true,
   });
-  const { modules } = collectTransitiveLocalModules([
-    path.join(SCRIPTS_DIR, "automation-pr-review-state.mjs"),
-  ]);
+  const { modules } = collectTransitiveLocalModules(
+    [
+      "automation-pr-review-state.mjs",
+      "automation-pr-review-ops.mjs",
+      "automation-pr-review-assignment.mjs",
+    ].map((name) => path.join(SCRIPTS_DIR, name)),
+  );
   const scripts = modules.filter((file) => path.posix.dirname(file) === ".github/scripts");
   assert.ok(scripts.includes(".github/scripts/review-contract-shell-paths.mjs"));
   const unlisted = new Set();
