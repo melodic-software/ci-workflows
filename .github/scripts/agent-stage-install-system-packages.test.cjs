@@ -10,37 +10,50 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const INSTALL = "apt-get -o DPkg::Lock::Timeout=60 -o Acquire::Retries=3 -qq install -y";
 const FAKES = {
+  gh: 'printf "%s\\n" "$@" >"$API_CALL"; [[ -n "$API_ANSWER" ]] && printf "%s" "$API_ANSWER"',
   sudo: `printf '%s\\n' "$*" >>"$CALLS"
 [[ $* == *" update" || ! -e "$STALE_LISTS" ]] || { rm "$STALE_LISTS"; exit 100; }
 [[ $* != *" missing-from-apt"* ]]`,
   "dpkg-query": '[[ " $* " == *" present " ]] && printf installed',
 };
 
-function install(files, { hasStaleLists = false } = {}) {
+function toApiAnswer(files) {
+  const toBlob = (name) => (Object.hasOwn(files, name) ? { text: files[name] } : null);
+  return JSON.stringify({
+    data: { repository: { base: toBlob("mise.toml"), cloud: toBlob("mise.cloud.toml") } },
+  });
+}
+
+function install(files, { hasStaleLists = false, apiAnswer = toApiAnswer(files) } = {}) {
   const root = makeTemporaryDirectory("system-packages-");
   const bin = path.join(root, "bin");
-  const checkout = path.join(root, "checkout");
-  for (const folder of [bin, checkout]) fs.mkdirSync(folder);
+  fs.mkdirSync(bin);
   for (const [name, body] of Object.entries(FAKES)) {
     fs.writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
   }
-  for (const [name, text] of Object.entries(files)) {
-    fs.writeFileSync(path.join(checkout, name), text);
-  }
   const calls = path.join(root, "calls");
+  const apiCall = path.join(root, "api-call");
   const staleLists = path.join(root, "stale-lists");
   if (hasStaleLists) fs.writeFileSync(staleLists, "");
   const { status, stdout, stderr } = spawnSync(
     "bash",
     [path.join(__dirname, "agent-stage-install-system-packages.sh")],
     {
-      cwd: checkout,
+      cwd: root,
       encoding: "utf8",
-      env: { PATH: `${bin}:${process.env.PATH}`, CALLS: calls, STALE_LISTS: staleLists },
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: "octo-org/octo-repo",
+        TRUSTED_REF: "a".repeat(40),
+        API_ANSWER: apiAnswer,
+        API_CALL: apiCall,
+        CALLS: calls,
+        STALE_LISTS: staleLists,
+      },
     },
   );
   const commands = fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").trim().split("\n") : [];
-  return { status, stdout, stderr, commands };
+  return { status, stdout, stderr, commands, apiCall: fs.readFileSync(apiCall, "utf8") };
 }
 
 const packages = (...lines) => ["[bootstrap.packages]", ...lines, ""].join("\n");
@@ -60,6 +73,26 @@ test("the apt packages of both mise files are installed in one call, without tho
     commands[0].endsWith(`${INSTALL} --no-install-recommends jq curl=8.5.0-2ubuntu10 gcc:arm64`),
     commands[0],
   );
+});
+
+test("the declarations come from the trusted commit, without a checkout", () => {
+  const { status, stderr, apiCall } = install({});
+  assert.equal(status, 0, stderr);
+  const ref = "a".repeat(40);
+  for (const field of [
+    "owner=octo-org",
+    "name=octo-repo",
+    `base=${ref}:mise.toml`,
+    `cloud=${ref}:mise.cloud.toml`,
+  ]) {
+    assert.ok(apiCall.split("\n").includes(field), field);
+  }
+});
+
+test("a failed read of the declarations stops the run", () => {
+  const { status, commands } = install({}, { apiAnswer: "" });
+  assert.notEqual(status, 0);
+  assert.deepEqual(commands, []);
 });
 
 test("nothing runs when no package is missing", () => {

@@ -1,15 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 shopt -s inherit_errexit
+: "${GITHUB_REPOSITORY:?}" "${TRUSTED_REF:?}"
 
-read_configuration() {
-  python3 -I -c 'import json, sys, tomllib; json.dump(tomllib.load(sys.stdin.buffer), sys.stdout, default=str)' <"$1"
+query='query($owner: String!, $name: String!, $base: String!, $cloud: String!) {
+  repository(owner: $owner, name: $name) {
+    base: object(expression: $base) { ... on Blob { text } }
+    cloud: object(expression: $cloud) { ... on Blob { text } }
+  }
+}'
+files="$(gh api graphql -f query="$query" -f owner="${GITHUB_REPOSITORY%/*}" -f name="${GITHUB_REPOSITORY#*/}" \
+  -f base="$TRUSTED_REF:mise.toml" -f cloud="$TRUSTED_REF:mise.cloud.toml")"
+
+parse_toml() {
+  python3 -I -c 'import json, sys, tomllib; json.dump(tomllib.load(sys.stdin.buffer), sys.stdout, default=str)'
 }
 
 packages=()
-for file in mise.toml mise.cloud.toml; do
-  [[ -f "$file" ]] || continue
-  declared="$(read_configuration "$file" | jq -r '
+for file in base cloud; do
+  declared="$(jq -r --arg file "$file" '.data.repository[$file].text // empty' <<<"$files" | parse_toml | jq -r '
     .bootstrap.packages // {} | to_entries[] | select(.key | startswith("apt:"))
     | (.key | ltrimstr("apt:")) + (if .value == "latest" then "" else "=\(.value)" end)')"
   [[ -z "$declared" ]] || mapfile -t -O "${#packages[@]}" packages <<<"$declared"

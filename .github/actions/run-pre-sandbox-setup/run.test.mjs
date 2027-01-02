@@ -324,9 +324,9 @@ test("workflows enforce default-branch sourcing, commit pinning, and setup befor
   const execSteps = readWf("_execute-agent.yml").jobs["run-agent"].steps;
   const stepNames = execSteps.map(({ name }) => name);
   const ordered = [
-    "Check out the trusted default-branch commit for setup",
     "Install the system packages that the default branch declares",
     "Install subprocess isolation on Linux runners",
+    "Check out the trusted default-branch commit for setup",
     "Run pre-sandbox setup command",
     "Check out target repository",
     "Remove setup outputs that the target commit does not ignore",
@@ -339,13 +339,17 @@ test("workflows enforce default-branch sourcing, commit pinning, and setup befor
     stepNames.filter((name) => ordered.includes(name)),
     ordered,
   );
-  const [trustedCheckout, systemPackages, isolation, setup, targetCheckout, removal] = ordered.map(
+  const [systemPackages, isolation, trustedCheckout, setup, targetCheckout, removal] = ordered.map(
     (name) => execSteps.find((step) => step.name === name),
   );
   const hasCommand = "steps.opts.outputs.pre-sandbox-command != ''";
   const setupIsConfigured = expr(hasCommand);
   assert.equal(trustedCheckout.if, setupIsConfigured);
   assert.equal(systemPackages.if, expr(`${hasCommand} && runner.os == 'Linux'`));
+  assert.deepEqual(systemPackages.env, {
+    GH_TOKEN: expr("github.token"),
+    TRUSTED_REF: trustedCheckout.with.ref,
+  });
   assert.deepEqual(isolation.with, { "remove-sudo": "true" });
   assert.equal(setup.if, setupIsConfigured);
   assert.deepEqual(trustedCheckout.with, {
