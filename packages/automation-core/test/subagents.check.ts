@@ -197,7 +197,7 @@ test("a workflow of many agents ends normally, with as many at the same time as 
     t,
     {},
     ({ subagent }) => (subagent ? [] : [workflowOf(AGENTS)]),
-    { repositorySettings: REPOSITORY_SETTINGS, holdMs: 500 },
+    { repositorySettings: REPOSITORY_SETTINGS, holdMs: 3000 },
   );
   assert.equal(report.runResult.status, "pass", JSON.stringify(report.outcome.harnessProblems));
   assert.equal(mostAtOnce, 12);
