@@ -8,6 +8,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import {
+  AGENT_SETUP_DIR,
   buildPreSandboxSetupEnv,
   normalizeStageKey,
   PRE_SANDBOX_ALLOWED_STAGES,
@@ -147,7 +148,7 @@ async function main() {
     trustedRef: process.env.PRE_SANDBOX_TRUSTED_REF ?? "",
     stage: process.env.AUTOMATION_STAGE ?? "",
     trustedPromptsOnly: process.env.TRUSTED_PROMPTS_ONLY ?? "true",
-    setupDir: path.join(process.env.RUNNER_TEMP, "agent-setup"),
+    setupDir: path.join(process.env.RUNNER_TEMP, AGENT_SETUP_DIR),
     baseEnv: process.env,
     timeoutMs,
   });

@@ -118,6 +118,8 @@ test("setup that adds no folder leaves the PATH of the agent's shell alone", asy
 for (const [name, entry] of [
   ["a folder that the agent can write to", "$PWD/tools"],
   ["a link to a folder outside its HOME", "$HOME/link"],
+  ["a link to a folder whose name splits the PATH", "$HOME/colon"],
+  ["a link to a folder whose name runs a command", "$HOME/command"],
   ["its HOME itself", "$HOME"],
   ["a relative folder", "tools"],
   ["a folder that does not exist", "$HOME/missing"],
@@ -126,8 +128,10 @@ for (const [name, entry] of [
   test(`setup refuses to put ${name} on the PATH of the agent's shell`, async () => {
     const { setup } = setupWith(
       `set -e
-mkdir -p tools "$HOME/a" "$HOME/b"
+mkdir -p tools "$HOME/a" "$HOME/b" "$HOME/c:d" "$HOME/"'$(id)'
 ln -s "$PWD/tools" "$HOME/link"
+ln -s "$HOME/c:d" "$HOME/colon"
+ln -s "$HOME/"'$(id)' "$HOME/command"
 echo "${entry}" >>"$GITHUB_PATH"
 `,
       { ".gitignore": "tools/\n" },

@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { AGENT_SETUP_DIR } from "#shared/configuration/index.ts";
 import type { AgentCredential, AgentInvocation } from "#shared/kernel/index.ts";
 
 import { STRIPPED_PROVIDER_ENV_KEYS } from "../../constants.ts";
@@ -74,7 +75,7 @@ const PACKAGE_DIRS: readonly string[] = Object.freeze([
   "agent-dotnet",
   "agent-go",
   "agent-python",
-  "agent-setup",
+  AGENT_SETUP_DIR,
 ]);
 
 export function sharePackages(

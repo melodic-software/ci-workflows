@@ -75,6 +75,15 @@ test("the apt packages of both mise files are installed in one call, without tho
   );
 });
 
+test("the cloud file replaces an entry of the other file, as in mise", () => {
+  const { status, stderr, commands } = install({
+    "mise.toml": packages('"apt:curl" = "8.5.0-2ubuntu10"'),
+    "mise.cloud.toml": packages('"apt:curl" = "latest"'),
+  });
+  assert.equal(status, 0, stderr);
+  assert.match(commands[0], / --no-install-recommends curl$/u);
+});
+
 test("the declarations come from the trusted commit, without a checkout", () => {
   const { status, stderr, apiCall } = install({});
   assert.equal(status, 0, stderr);
@@ -119,12 +128,15 @@ test("a failed install refreshes the package lists and tries again", () => {
 
 test("a package that apt does not have stops the run", () => {
   const files = { "mise.cloud.toml": packages('"apt:missing-from-apt" = "latest"') };
-  assert.notEqual(install(files).status, 0);
+  const { status, stdout } = install(files);
+  assert.equal(status, 1);
+  assert.match(stdout, /^::error::apt-get .*: missing-from-apt$/mu);
 });
 
 for (const [name, text] of [
   ["an entry with options", packages('"apt:telnet" = { state = "absent" }')],
   ["a name that is an option of apt-get", packages('"apt:--allow-unauthenticated" = "latest"')],
+  ["a name that makes apt-get remove a package", packages('"apt:curl-" = "latest"')],
   ["a version that holds an option", packages('"apt:curl" = "1 --allow-unauthenticated"')],
 ]) {
   test(`${name} stops the run before sudo is used`, () => {
