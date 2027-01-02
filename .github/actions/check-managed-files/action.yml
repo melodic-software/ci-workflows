@@ -14,7 +14,7 @@ description: >-
   standards main and not older than the one the last merged sync PR was
   made from, so a sync PR stays valid when standards main moves on while it
   waits. A repository of the standards owner that the manifest does not list
-  fails. Callers reference this action at @main. Advisory-first: wire into
+  fails. Callers reference this action at @v1. Advisory-first: wire into
   ci-status only after a clean soak.
 
 inputs:
