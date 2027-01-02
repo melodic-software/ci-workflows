@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import {
   createFeedbackIngressHandler,
   createGitHubAppTokenProvider,
@@ -16,6 +17,7 @@ describe("feedback-ingress auth, token allowlist, and origin auditing", () => {
       assert.throws(
         () =>
           new GitHubIssueSink({
+            readIssueRules: async () => TEXT_RULES.issue,
             repository: "acme/demo",
             token: disallowedToken,
             fetchImpl: async () => new Response("{}", { status: 201 }),
@@ -125,6 +127,7 @@ describe("feedback-ingress auth, token allowlist, and origin auditing", () => {
     assert.equal(mintCalls, 2);
 
     const badProviderSink = new GitHubIssueSink({
+      readIssueRules: async () => TEXT_RULES.issue,
       repository: "acme/demo",
       tokenProvider: async () => ["github_pat_", "0".repeat(36)].join(""),
       fetchImpl: async () => new Response("{}", { status: 201 }),

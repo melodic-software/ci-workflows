@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { readTextRules } from "#automation-core/text-rules";
+
 import { normalize, readSarif } from "./alerts.ts";
-import { type Issue, plan } from "./issues.ts";
+import { type Issue, plan as planWith } from "./issues.ts";
+import "#scripts/use-text-rules-fixture.cjs";
+
+const { issue: issueRules } = readTextRules(process.env.STANDARDS_DIR);
+const plan = (snapshot: Parameters<typeof planWith>[0]) => planWith(snapshot, issueRules);
 
 const repo = "company/project";
 const bot = "triage[bot]";

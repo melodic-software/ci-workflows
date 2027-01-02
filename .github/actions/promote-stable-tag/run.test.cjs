@@ -14,6 +14,8 @@ const {
 const { run } = require("./run.cjs");
 const { RUN_URL, issueTracker } = require("../report-failure-issue/issue-tracker-fixture.cjs");
 
+require("../../scripts/use-text-rules-fixture.cjs");
+
 const TAG = "v1";
 const BRANCH = "main";
 const [OLD, GOOD, NEW, FOREIGN] = ["1", "2", "3", "f"].map((digit) => digit.repeat(40));
@@ -115,7 +117,13 @@ async function invoke(
       ...runIdentity,
       sha,
     },
-    env: { COMMAND: command, NEEDS: JSON.stringify(needs), TAG, BRANCH },
+    env: {
+      STANDARDS_DIR: process.env.STANDARDS_DIR,
+      COMMAND: command,
+      NEEDS: JSON.stringify(needs),
+      TAG,
+      BRANCH,
+    },
   });
   return { outputs, failures, log, summary };
 }

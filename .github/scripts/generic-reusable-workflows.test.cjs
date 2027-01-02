@@ -10,6 +10,8 @@ const { pathToFileURL } = require("node:url");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
+require("./use-text-rules-fixture.cjs");
+
 const REPO_ROOT = path.join(__dirname, "../..");
 const loadEsm = (relPath) => import(pathToFileURL(path.join(REPO_ROOT, relPath)).href);
 
@@ -139,6 +141,7 @@ test("file-recurring-issues files due items and skips covered or future rows", a
     return null;
   };
   const results = await fileDue({
+    standardsDir: process.env.STANDARDS_DIR,
     schedule: {
       items: [
         { id: "audit-a", title: "Audit A", cadence: "monthly", next_due: "2026-12-01" },
@@ -182,6 +185,7 @@ for (const [user, outcome] of [
       call,
       repo: "org/repo",
       wait: async () => {},
+      standardsDir: process.env.STANDARDS_DIR,
     });
     assert.equal(result.outcome, outcome);
   });
@@ -196,6 +200,7 @@ test("file-recurring-issues supports per-row, schedule-level, and workflow-input
   };
 
   const perRow = await fileDue({
+    standardsDir: process.env.STANDARDS_DIR,
     schedule: {
       items: [
         {
@@ -218,6 +223,7 @@ test("file-recurring-issues supports per-row, schedule-level, and workflow-input
   assert.equal(perRow.find((r) => r.id === "future-row")?.outcome, "not-due");
 
   const scheduleLevel = await fileDue({
+    standardsDir: process.env.STANDARDS_DIR,
     schedule: {
       outputMode: "digest",
       items: [
@@ -232,6 +238,7 @@ test("file-recurring-issues supports per-row, schedule-level, and workflow-input
   assert.equal(scheduleLevel[0]?.outcome, "digested");
 
   const inputLevel = await fileDue({
+    standardsDir: process.env.STANDARDS_DIR,
     schedule: {
       items: [
         { id: "version-check", title: "Version check", cadence: "weekly", next_due: "2026-12-10" },
@@ -298,6 +305,7 @@ test("file-recurring-issues handles mixed digest and issue schedules with preced
     return null;
   };
   const results = await fileDue({
+    standardsDir: process.env.STANDARDS_DIR,
     schedule: {
       outputMode: "digest",
       items: [
@@ -338,6 +346,7 @@ test("file-recurring-issues rejects invalid row, schedule, and input outputMode 
   };
 
   const badRow = await fileDue({
+    standardsDir: process.env.STANDARDS_DIR,
     schedule: {
       items: [
         {
@@ -358,6 +367,7 @@ test("file-recurring-issues rejects invalid row, schedule, and input outputMode 
   assert.match(badRow[0]?.reason, /outputMode must be "digest" or "issue"/u);
 
   const badSchedule = await fileDue({
+    standardsDir: process.env.STANDARDS_DIR,
     schedule: {
       outputMode: "webhook",
       items: [{ id: "ok-row", title: "OK row", cadence: "monthly", next_due: "2026-12-01" }],
@@ -371,6 +381,7 @@ test("file-recurring-issues rejects invalid row, schedule, and input outputMode 
   assert.match(badSchedule[0]?.reason, /schedule outputMode must be "digest" or "issue"/u);
 
   const badInput = await fileDue({
+    standardsDir: process.env.STANDARDS_DIR,
     schedule: {
       items: [{ id: "ok-row", title: "OK row", cadence: "monthly", next_due: "2026-12-01" }],
     },

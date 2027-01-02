@@ -10,12 +10,26 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import policy
 import publish
 import runtime
 
 needs_yq = unittest.skipUnless(
     shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
 )
+
+
+TEXT_RULES_DIR = Path(__file__).resolve().parents[3] / "fixtures" / "text-rules"
+
+
+class TextRulesTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        patcher = mock.patch.object(
+            policy, "standards_checkout", return_value=TEXT_RULES_DIR
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
 
 def require_non_none[T](value: T | None) -> T:

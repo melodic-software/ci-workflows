@@ -93,7 +93,8 @@ function listOpenPoints(input: AdHocRunSummaryInput): readonly string[] {
   if (OPEN_PULL_REQUEST[outcome] !== undefined) {
     return [
       ...(result?.gaps.unfinished ?? []),
-      ...(result?.gaps.unproven ?? []),
+      ...(result?.gaps.failed ?? []),
+      ...(result?.gaps.unverified ?? []),
       ...(result?.applyHoldLabel
         ? ["The pull request waits for a person, because it has the label `needs-human`."]
         : []),
