@@ -5,10 +5,14 @@ import { readOutputSchema } from "#shared/runtime/index.ts";
 
 import { describeMissingCheckTools } from "./missing-check-tools.ts";
 
+export const PREFLIGHT_CHECK_INSTRUCTION =
+  "Before you hand in, run `gh-preflight check --changed --profile full` and repair every finding. After a repair, run it again. Give it no `--base`: it compares with the base branch of this run, so it also checks what you committed. Report a check that could not run (no base, tool or package) as not run, never as passed; go on.";
+
 interface RunFiles {
   readonly invocation: AgentInvocation;
   readonly promptText?: string | undefined;
   readonly jsonSchema?: Readonly<Record<string, unknown>> | undefined;
+  readonly exportPatchOnSuccess?: boolean | undefined;
 }
 
 export function loadJsonSchema(input: RunFiles): Readonly<Record<string, unknown>> | undefined {
@@ -32,6 +36,15 @@ function readPromptText(input: RunFiles): string {
   return "";
 }
 
+export function describePreflightCheck(exportPatchOnSuccess?: boolean): string {
+  if (!exportPatchOnSuccess) return "";
+  return `\n\n${PREFLIGHT_CHECK_INSTRUCTION}\n`;
+}
+
 export function loadPromptText(input: RunFiles): string {
-  return readPromptText(input) + describeMissingCheckTools();
+  return (
+    readPromptText(input) +
+    describePreflightCheck(input.exportPatchOnSuccess) +
+    describeMissingCheckTools()
+  );
 }

@@ -161,6 +161,11 @@ export {
   selectPartitionFallback,
 } from "./provider-catalog.ts";
 export {
+  describePreflightCheck,
+  loadPromptText,
+  PREFLIGHT_CHECK_INSTRUCTION,
+} from "./run-files.ts";
+export {
   assertBwrapRoBindAvailable,
   collectLockTargets,
   DANGEROUS_AMBIENT_ENV_KEYS,
