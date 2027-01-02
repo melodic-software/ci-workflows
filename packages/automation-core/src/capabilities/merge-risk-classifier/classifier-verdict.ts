@@ -20,7 +20,12 @@ const VALID_AXES = new Set<SemanticRiskAxis>([
   "none",
 ]);
 
-export interface ValidateSemanticClassifierOutputParams {
+interface ReviewedPullRequest {
+  readonly repository: string;
+  readonly prNumber: number;
+}
+
+export interface ValidateSemanticClassifierOutputParams extends ReviewedPullRequest {
   readonly raw: unknown;
   readonly expectedHeadSha: string;
 }
@@ -29,7 +34,7 @@ export type SemanticClassifierValidationResult =
   | { readonly ok: true; readonly verdict: SemanticClassifierVerdictRecord }
   | { readonly ok: false; readonly reason: string };
 
-export interface EvaluateSemanticClassifierGateParams {
+export interface EvaluateSemanticClassifierGateParams extends ReviewedPullRequest {
   readonly mode: SemanticClassifierMode;
   readonly expectedHeadSha: string;
   readonly rawOutput?: unknown;
@@ -52,15 +57,36 @@ function parseTextList(value: unknown): readonly string[] {
   );
 }
 
-function parseVisibleChange(raw: unknown): VisibleChange | string {
+function findApprovalError(
+  approvedIn: string,
+  { repository, prNumber }: ReviewedPullRequest,
+): string | null {
+  if (!WHOLE_ADDRESS_RE.test(approvedIn)) {
+    return "visibleChange.approvedIn must be the GitHub address where the owner approved this look";
+  }
+  const [ownOwner, ownName] = repository.trim().toLowerCase().split("/");
+  if (!ownOwner || !ownName || !(prNumber > 0)) {
+    return "visibleChange.approvedIn cannot be checked without the repository and the number of this pull request";
+  }
+  const [owner, name, , number] = new URL(approvedIn).pathname.toLowerCase().slice(1).split("/");
+  if (owner !== ownOwner) {
+    return "visibleChange.approvedIn is in a repository of another owner than this pull request";
+  }
+  return name === ownName && Number(number) === prNumber
+    ? "visibleChange.approvedIn is the address of this pull request, which cannot approve its own look"
+    : null;
+}
+
+function parseVisibleChange(
+  raw: unknown,
+  pullRequest: ReviewedPullRequest,
+): VisibleChange | string {
   if (!isPlainObject(raw)) return "visibleChange must be an object";
   const { status } = raw;
   if (status === "none") return Object.freeze({ status });
   if (status === "approved") {
     const approvedIn = typeof raw.approvedIn === "string" ? raw.approvedIn.trim() : "";
-    return WHOLE_ADDRESS_RE.test(approvedIn)
-      ? Object.freeze({ status, approvedIn })
-      : "visibleChange.approvedIn must be the GitHub address where the owner approved this look";
+    return findApprovalError(approvedIn, pullRequest) ?? Object.freeze({ status, approvedIn });
   }
   if (status === "new" || status === "unsure") {
     return Array.isArray(raw.missingPictures)
@@ -119,7 +145,7 @@ export function validateSemanticClassifierOutput(
   if (fieldError) {
     return failValidation(fieldError);
   }
-  const visibleChange = parseVisibleChange(params.raw.visibleChange);
+  const visibleChange = parseVisibleChange(params.raw.visibleChange, params);
   if (typeof visibleChange === "string") {
     return failValidation(visibleChange);
   }
@@ -264,6 +290,8 @@ export function evaluateSemanticClassifierGate(
   }
 
   const validation = validateSemanticClassifierOutput({
+    repository: params.repository,
+    prNumber: params.prNumber,
     raw: params.rawOutput,
     expectedHeadSha: params.expectedHeadSha,
   });

@@ -9,6 +9,7 @@ import {
 } from "#automation-core/capabilities/pull-request-review";
 
 import { SPEC_LANE } from "./lanes.mjs";
+import { OWNER } from "./production-env.mjs";
 import { gradeSpec } from "./spec.mjs";
 
 const LINE_TOLERANCE = 10;
@@ -84,7 +85,11 @@ function gradeReview({ lane, caseDef, partitions, judgeMatches }) {
 }
 
 function gradeClassifier({ caseDef, partitions, policySelfEdit }) {
-  const params = { expectedHeadSha: caseDef.headSha };
+  const params = {
+    repository: `${OWNER}/${caseDef.repo}`,
+    prNumber: caseDef.pr,
+    expectedHeadSha: caseDef.headSha,
+  };
   const [{ structuredOutput: rawOutput }] = partitions;
   const validation = validateSemanticClassifierOutput({ ...params, raw: rawOutput });
   if (!validation.ok) {

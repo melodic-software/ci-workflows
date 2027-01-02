@@ -15,6 +15,7 @@ const HEAD_SHA = "a".repeat(40);
 const PRIOR_SHA = "b".repeat(40);
 const BASE_SHA = "c".repeat(40);
 
+const PULL_REQUEST = { repository: "acme/app", prNumber: 7 } as const;
 const NOT_VISIBLE = { status: "none", approvedIn: "", missingPictures: [] } as const;
 
 const SAMPLE_ASSESSMENT: MergeRiskAssessment = {
@@ -114,6 +115,7 @@ test("buildSemanticClassifierContext caps listed files and preserves determinist
 
 test("validateSemanticClassifierOutput and evaluateSemanticClassifierGate enforce SHA binding, advisory vs enforcing, and policySelfEdit", () => {
   const mismatch = validateSemanticClassifierOutput({
+    ...PULL_REQUEST,
     expectedHeadSha: HEAD_SHA,
     raw: {
       head_sha: PRIOR_SHA,
@@ -140,6 +142,7 @@ test("validateSemanticClassifierOutput and evaluateSemanticClassifierGate enforc
   };
 
   const advisoryOutcome = evaluateSemanticClassifierGate({
+    ...PULL_REQUEST,
     mode: "advisory",
     expectedHeadSha: HEAD_SHA,
     rawOutput: validHighRisk,
@@ -148,6 +151,7 @@ test("validateSemanticClassifierOutput and evaluateSemanticClassifierGate enforc
   assert.equal(advisoryOutcome.humanReviewRequired, true);
 
   const enforcingOutcome = evaluateSemanticClassifierGate({
+    ...PULL_REQUEST,
     mode: "enforcing",
     expectedHeadSha: HEAD_SHA,
     rawOutput: validHighRisk,
@@ -163,6 +167,7 @@ test("a change of a review rule is held by its meaning, not by its path", () => 
     confidenceThreshold?: number,
   ) =>
     evaluateSemanticClassifierGate({
+      ...PULL_REQUEST,
       mode,
       expectedHeadSha: HEAD_SHA,
       policySelfEdit,
@@ -219,8 +224,13 @@ test("a change of a review rule is held by its meaning, not by its path", () => 
   }
 });
 
-const judgeVisible = (visibleChange: unknown, verdict: Record<string, unknown> = {}) =>
+const judgeVisible = (
+  visibleChange: unknown,
+  verdict: Record<string, unknown> = {},
+  pullRequest: { readonly repository: string; readonly prNumber: number } = PULL_REQUEST,
+) =>
   evaluateSemanticClassifierGate({
+    ...pullRequest,
     mode: "enforcing",
     expectedHeadSha: HEAD_SHA,
     rawOutput: {
@@ -281,6 +291,51 @@ test("a look that the owner approved before is not held again, and the approval 
     const unproven = judgeVisible({ ...approved, approvedIn });
     assert.equal(unproven.status, "hold", approvedIn);
     assert.match(unproven.reason, /approvedIn must be the GitHub address where the owner/u);
+  }
+});
+
+test("an address that cannot be an approval by the owner holds the pull request and says why", () => {
+  const judge = (place: string, pullRequest?: Parameters<typeof judgeVisible>[2]) =>
+    judgeVisible(
+      { status: "approved", approvedIn: `https://github.com/${place}`, missingPictures: [] },
+      {},
+      pullRequest,
+    );
+  for (const [reason, places] of [
+    [
+      /repository of another owner/u,
+      ["other/app/issues/12", "acme-two/app/pull/56#issuecomment-1"],
+    ],
+    [
+      /address of this pull request/u,
+      [
+        "acme/app/pull/7",
+        "acme/app/pull/7#issuecomment-1",
+        "acme/app/issues/7",
+        "Acme/App/pull/07",
+      ],
+    ],
+  ] as const) {
+    for (const place of places) {
+      const held = judge(place);
+      assert.equal(held.status, "hold", place);
+      assert.equal(held.approvedLook, undefined, place);
+      assert.match(held.reason, /fail-closed: visibleChange\.approvedIn/u, place);
+      assert.match(held.reason, reason, place);
+    }
+  }
+  for (const place of ["acme/app/pull/70", "acme/prototype/pull/7", "ACME/app/issues/12"]) {
+    assert.equal(judge(place).status, "pass", place);
+  }
+  for (const unknown of [
+    { repository: "", prNumber: 7 },
+    { repository: "acme", prNumber: 7 },
+    { repository: "acme/app", prNumber: 0 },
+    { repository: "acme/app", prNumber: Number.NaN },
+  ]) {
+    const held = judge("acme/app/issues/12", unknown);
+    assert.equal(held.status, "hold", JSON.stringify(unknown));
+    assert.match(held.reason, /cannot be checked/u);
   }
 });
 
