@@ -139,6 +139,7 @@ test("a clean primary review publishes the trusted Codex advisory without waitin
 
 const HARNESS_ORDER = ["codex", "gemini", "claude-code"];
 const HARNESS_SETTINGS = { "claude-code": { workflowSizeGuideline: "small" } };
+const WITHHELD = { "review-pull-request.yml": { "harness-settings": undefined } };
 
 function resolveConfigOutput(job, key, value) {
   const review = job.uses === "$/.github/workflows/_resolve-pr-context.yml";
@@ -158,7 +159,7 @@ function resolveConfigOutput(job, key, value) {
   };
 }
 
-test("every partitioned stage forwards the harness order and settings through its options", async () => {
+test("every partitioned stage forwards the harness order and, except reviews, the harness settings", async () => {
   const { resolveWorkflowOptions } = await import("#actions/resolve-workflow-options/resolve.ts");
   const expected = { "allowed-harnesses": HARNESS_ORDER, "harness-settings": HARNESS_SETTINGS };
   const callers = [];
@@ -177,12 +178,14 @@ test("every partitioned stage forwards the harness order and settings through it
       );
       const optionsJson = evaluate(job.with["options-json"].replaceAll("\\", "\\\\"), { needs });
       const resolved = resolveWorkflowOptions({ optionsJson });
-      for (const [key, value] of Object.entries(expected)) {
+      for (const [key, value] of Object.entries({ ...expected, ...WITHHELD[file] })) {
         assert.equal(resolved[key], JSON.stringify(value), `${file}#${id} ${key}`);
       }
     }
   }
-  assert.ok(callers.includes("ad-hoc-agent.yml"));
+  for (const file of ["ad-hoc-agent.yml", "review-pull-request.yml"]) {
+    assert.ok(callers.includes(file), file);
+  }
   for (const action of ["run-automation-core", "resolve-workflow-options"]) {
     const { outputs } = readYaml(path.join(WORKFLOWS_DIR, "../actions", action, "action.yml"));
     for (const key of Object.keys(expected)) {

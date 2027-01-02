@@ -62,8 +62,6 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.use-metered-api-keys }}
       allowed-harnesses:
         value: ${{ jobs.resolve-pr-context.outputs.allowed-harnesses }}
-      harness-settings:
-        value: ${{ jobs.resolve-pr-context.outputs.harness-settings }}
       code-has-primary-key:
         value: ${{ jobs.resolve-pr-context.outputs.code-has-primary-key }}
       sec-has-primary-key:
@@ -213,7 +211,6 @@ jobs:
       merge-enabled: ${{ steps.plan.outputs.merge-enabled || 'false' }}
       use-metered-api-keys: ${{ steps.cred.outputs.use-metered-api-keys || 'false' }}
       allowed-harnesses: ${{ steps.stage-configs.outputs.allowed-harnesses }}
-      harness-settings: ${{ steps.stage-configs.outputs.harness-settings }}
       code-has-primary-key: ${{ steps.cred.outputs.code-has-primary-key || 'false' }}
       sec-has-primary-key: ${{ steps.cred.outputs.sec-has-primary-key || 'false' }}
       code-claude-disabled: ${{ steps.cred.outputs.code-claude-disabled || 'false' }}
