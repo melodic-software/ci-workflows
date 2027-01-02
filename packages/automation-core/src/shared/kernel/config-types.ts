@@ -143,16 +143,6 @@ export interface SemanticClassifierConfig {
   readonly allowScopeDeltaCarryForward: boolean;
 }
 
-export interface PolicyCascadeConfig {
-  readonly enabled: boolean;
-  readonly orgDefaultsPath: string;
-  readonly repoPolicyPath: string;
-  readonly fallbackThreatModelPath: string;
-  readonly nestedFilename: string;
-  readonly failClosedOnSelfEdit: boolean;
-  readonly breakGlassLabels: readonly string[];
-}
-
 export type CommentPolicyPosture = "explanatory" | "necessary" | "none";
 export type CommentPolicyLintMode = "off" | "report" | "block";
 export type CommentPolicyDocScope = "all" | "public" | "none";
@@ -339,7 +329,6 @@ export interface ResolvedAutomationConfig {
   readonly dependabot: DependabotConfig;
   readonly reviewers: ReviewersConfig;
   readonly reviewPolicy: ReviewPolicy;
-  readonly policyCascade?: PolicyCascadeConfig | undefined;
   readonly conventions?: ConventionsConfig | undefined;
   readonly extensions: Readonly<Record<string, unknown>>;
 }

@@ -193,7 +193,12 @@ for (const [label, before, after, held] of [
   ["a removed file", review(true), undefined, true],
   ["a new file with review settings", undefined, review(true), true],
   ["an unreadable file", review(true), "{", true],
-  ["a changed classifier", review(true), review(true, { policyCascade: { enabled: false } }), true],
+  [
+    "a changed classifier",
+    review(true),
+    review(true, { reviewPolicy: { riskConfidence: 1 } }),
+    true,
+  ],
   [
     "a changed merge contract",
     review(true),

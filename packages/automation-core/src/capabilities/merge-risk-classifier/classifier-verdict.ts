@@ -32,7 +32,6 @@ export interface EvaluateSemanticClassifierGateParams {
   readonly rawOutput?: unknown;
   readonly confidenceThreshold?: number | undefined;
   readonly policySelfEdit?: boolean | undefined;
-  readonly breakGlassEligible?: boolean | undefined;
   readonly refusal?: LimitRefusal | undefined;
 }
 
@@ -106,8 +105,6 @@ export function validateSemanticClassifierOutput(
       axis: params.raw.axis as SemanticRiskAxis,
       confidence: params.raw.confidence as number,
       scopeDeltaChanged: params.raw.scopeDeltaChanged as boolean,
-      breakGlassApproved:
-        typeof params.raw.breakGlassApproved === "boolean" ? params.raw.breakGlassApproved : false,
       rationale,
       evidencePaths: parseEvidencePaths(params.raw.evidencePaths),
     }),
@@ -140,16 +137,14 @@ function evaluateValidatedVerdict(params: {
   readonly verdict: SemanticClassifierVerdictRecord;
   readonly threshold: number;
   readonly policySelfEdit: boolean;
-  readonly breakGlassEligible: boolean;
 }): SemanticClassifierOutcome {
-  const { mode, verdict, threshold, policySelfEdit, breakGlassEligible } = params;
-  const breakGlassApplied = !policySelfEdit && breakGlassEligible && verdict.breakGlassApproved;
+  const { mode, verdict, threshold, policySelfEdit } = params;
   const isSure = verdict.confidence >= threshold;
   const isInDoubt =
     policySelfEdit && !verdict.humanReviewRequired && (!isSure || verdict.axis !== "none");
   const asksPerson = isInDoubt || (verdict.humanReviewRequired && (policySelfEdit || isSure));
 
-  if (asksPerson && !breakGlassApplied) {
+  if (asksPerson) {
     return Object.freeze({
       mode,
       status: holdStatusForMode(mode),
@@ -158,14 +153,9 @@ function evaluateValidatedVerdict(params: {
       confidence: verdict.confidence,
       scopeDeltaChanged: verdict.scopeDeltaChanged,
       policySelfEdit,
-      breakGlassApplied: false,
       reason: `semantic classifier ${isInDoubt ? "is not sure about a changed review rule:" : "flagged"} ${verdict.axis} (confidence=${verdict.confidence.toFixed(2)}): ${verdict.rationale}`,
     });
   }
-
-  const reason = breakGlassApplied
-    ? `trusted break-glass approved relaxation: ${verdict.rationale}`
-    : `semantic classifier passed (axis=${verdict.axis}, confidence=${verdict.confidence.toFixed(2)})`;
 
   return Object.freeze({
     mode,
@@ -175,8 +165,7 @@ function evaluateValidatedVerdict(params: {
     confidence: verdict.confidence,
     scopeDeltaChanged: verdict.scopeDeltaChanged,
     policySelfEdit,
-    breakGlassApplied,
-    reason,
+    reason: `semantic classifier passed (axis=${verdict.axis}, confidence=${verdict.confidence.toFixed(2)})`,
   });
 }
 
@@ -185,7 +174,6 @@ export function evaluateSemanticClassifierGate(
 ): SemanticClassifierOutcome {
   const policySelfEdit = Boolean(params.policySelfEdit);
   const threshold = resolveThreshold(params.confidenceThreshold, policySelfEdit);
-  const breakGlassEligible = Boolean(params.breakGlassEligible);
   const mode = resolveModeForChange(params.mode, policySelfEdit);
 
   if (mode === "off") {
@@ -197,7 +185,6 @@ export function evaluateSemanticClassifierGate(
       confidence: 0,
       scopeDeltaChanged: false,
       policySelfEdit,
-      breakGlassApplied: false,
       reason: "semantic classifier mode is off",
     });
   }
@@ -212,7 +199,6 @@ export function evaluateSemanticClassifierGate(
       confidence: 0,
       scopeDeltaChanged: false,
       policySelfEdit,
-      breakGlassApplied: false,
       reason: "semantic classifier waits: its AI provider is down",
     });
   }
@@ -231,16 +217,9 @@ export function evaluateSemanticClassifierGate(
       confidence: 0,
       scopeDeltaChanged: true,
       policySelfEdit,
-      breakGlassApplied: false,
       reason: `semantic classifier fail-closed: ${validation.reason}`,
     });
   }
 
-  return evaluateValidatedVerdict({
-    mode,
-    verdict: validation.verdict,
-    threshold,
-    policySelfEdit,
-    breakGlassEligible,
-  });
+  return evaluateValidatedVerdict({ mode, verdict: validation.verdict, threshold, policySelfEdit });
 }

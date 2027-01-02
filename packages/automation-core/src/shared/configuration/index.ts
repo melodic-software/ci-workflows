@@ -32,14 +32,6 @@ export {
   parseReviewersConfig,
   parseTelemetryConfig,
 } from "./pipeline-parsers.ts";
-export {
-  DEFAULT_POLICY_CASCADE_CONFIG,
-  DEFAULT_SEMANTIC_CLASSIFIER_CONFIG,
-  parsePolicyCascadeConfig,
-  parseSemanticClassifierConfig,
-  resolveSemanticClassifierConfig,
-  resolveSemanticClassifierMode,
-} from "./policy-cascade-parsers.ts";
 export { parsePrContractChecksConfig } from "./pr-contract-parsers.ts";
 export {
   promptOverridePath,
@@ -60,6 +52,12 @@ export {
   parseSecretsSeam,
   parseWorkTrackingSeam,
 } from "./seam-parsers.ts";
+export {
+  DEFAULT_SEMANTIC_CLASSIFIER_CONFIG,
+  parseSemanticClassifierConfig,
+  resolveSemanticClassifierConfig,
+  resolveSemanticClassifierMode,
+} from "./semantic-classifier-parsers.ts";
 export {
   buildPreSandboxSetupEnv,
   type ParsedPreSandboxCommand,
@@ -106,7 +104,6 @@ export type {
   McpServerConfig,
   ModelLevel,
   PipelineExecutionMode,
-  PolicyCascadeConfig,
   PrContractChecksConfig,
   PrContractDraftPolicy,
   PrContractLinkageMode,

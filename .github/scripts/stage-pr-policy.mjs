@@ -10,7 +10,6 @@ import {
 } from "#automation-core/capabilities/merge-risk-classifier";
 import {
   buildPolicyDiscoveryPlan,
-  evaluateBreakGlassEligibility,
   mergePolicyCascade,
 } from "#automation-core/capabilities/policy-cascade";
 import { scoreMergeRisk } from "#automation-core/capabilities/pull-request-review";
@@ -44,7 +43,6 @@ import {
 export const INCREMENTAL_PLAN_FILE = "incremental-plan.json";
 export const OWNER_THREAT_MODEL_FILE_NAME = "owner-threat-model.md";
 export const POLICY_CONTEXT_FILE_NAME = "policy-context.md";
-const OWNER_THREAT_MODEL_PATH = "docs/review/owner-threat-model.md";
 const OWNER_THREAT_MODEL_FALLBACK = "No owner threat model is defined on the base branch.\n";
 const STANDARDS_CHECKOUT_SCRIPT = fileURLToPath(
   new URL("../actions/download-standards/checkout.sh", import.meta.url),
@@ -113,7 +111,7 @@ function readDefaultBranchPolicyBundle(env, changedFiles) {
     return null;
   }
   const plan = buildPolicyDiscoveryPlan({ changedFiles });
-  const threatBlob = readBaseBranchBlob(git, tip, OWNER_THREAT_MODEL_PATH);
+  const threatBlob = readBaseBranchBlob(git, tip, plan.fallbackThreatModelPath);
   const repoPolicyBlob = readBaseBranchBlob(git, tip, plan.repoPolicyPath);
   const nestedPolicies = plan.nestedCandidatePaths
     .map((candidate) => blobToPolicyDoc(readBaseBranchBlob(git, tip, candidate), candidate))
@@ -122,7 +120,7 @@ function readDefaultBranchPolicyBundle(env, changedFiles) {
     plan,
     threatModelBuffer: threatBlob ? threatBlob.buffer : null,
     repoPolicy: blobToPolicyDoc(repoPolicyBlob, plan.repoPolicyPath),
-    fallbackThreatModel: blobToPolicyDoc(threatBlob, OWNER_THREAT_MODEL_PATH),
+    fallbackThreatModel: blobToPolicyDoc(threatBlob, plan.fallbackThreatModelPath),
     nestedPolicies,
   };
 }
@@ -158,7 +156,7 @@ function readOrganizationDefaults(env, defaultsPath) {
   return { path: defaultsPath, content };
 }
 
-function stageClassifierContextFile(env, plan, breakGlass) {
+function stageClassifierContextFile(env, plan) {
   const meta = readJsonIfPresent(env.META_FILE, {});
   const riskInput = readJsonIfPresent(env.RISK_FILE, {});
   const rawFiles = Array.isArray(riskInput.files) ? riskInput.files : [];
@@ -172,8 +170,6 @@ function stageClassifierContextFile(env, plan, breakGlass) {
     files: rawFiles.map((f) => ({ ...f, status: f.status || "modified" })),
     policySelfEdit: plan.selfEdit.policySelfEdit,
     policySelfEditPaths: plan.selfEdit.matchedPaths,
-    breakGlassEligible: breakGlass.eligible,
-    breakGlassReason: breakGlass.reason,
   });
   fs.writeFileSync(
     path.join(env.CONTEXT_DIR, "classifier-context.json"),
@@ -191,10 +187,6 @@ export function handleOwnerThreatModel(env) {
   const bundle = readDefaultBranchPolicyBundle(env, changedFiles);
   const content = bundle?.threatModelBuffer ?? OWNER_THREAT_MODEL_FALLBACK;
   const plan = bundle?.plan ?? buildPolicyDiscoveryPlan({ changedFiles });
-  const breakGlass = evaluateBreakGlassEligibility({
-    labels: [],
-    policySelfEdit: plan.selfEdit.policySelfEdit,
-  });
   const mergedPolicy = mergePolicyCascade({
     orgDefaults: readOrganizationDefaults(env, plan.orgDefaultsPath),
     repoPolicy: bundle?.repoPolicy ?? null,
@@ -202,14 +194,13 @@ export function handleOwnerThreatModel(env) {
     nestedPolicies: bundle?.nestedPolicies ?? [],
     touchedDirectories: plan.touchedDirectories,
     selfEdit: plan.selfEdit,
-    breakGlass,
   });
   const dirs = collectPolicyTargetDirs(env.CONTEXT_DIR, env.PARTITIONS_OUT_DIR);
   for (const dir of dirs) {
     fs.writeFileSync(path.join(dir, OWNER_THREAT_MODEL_FILE_NAME), content);
     fs.writeFileSync(path.join(dir, POLICY_CONTEXT_FILE_NAME), mergedPolicy.markdown, "utf8");
   }
-  stageClassifierContextFile(env, plan, breakGlass);
+  stageClassifierContextFile(env, plan);
   stagePolicyInputFile(env);
   return `policy-self-edit=${String(mergedPolicy.policySelfEdit)}\n`;
 }
@@ -259,7 +250,6 @@ function buildSemanticClassifierPlan(env, policySelfEdit, workflowModifiedSkip, 
       run,
       mode,
       policySelfEdit,
-      breakGlassEligible: false,
       ...(typeof cfg.confidenceThreshold === "number"
         ? { confidenceThreshold: cfg.confidenceThreshold }
         : {}),
