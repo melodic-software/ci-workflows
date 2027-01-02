@@ -15,7 +15,7 @@ async function sameRepoOutput({ apiHead = SAME_REPO, payload, env = {} }) {
   );
   const tmpDir = makeTemporaryDirectory("same-repo-");
   const outputs = {};
-  await prOps.fetchPrMetadataAndThreads({
+  await prOps.fetchPrMetadata({
     github: {
       rest: {
         pulls: {
@@ -30,14 +30,9 @@ async function sameRepoOutput({ apiHead = SAME_REPO, payload, env = {} }) {
           }),
         },
       },
-      graphql: async (query) =>
-        query.includes("closingIssuesReferences")
-          ? {
-              repository: {
-                pullRequest: { closingIssuesReferences: { totalCount: 0, nodes: [] } },
-              },
-            }
-          : { repository: { pullRequest: { reviewThreads: { nodes: [] } } } },
+      graphql: async () => ({
+        repository: { pullRequest: { closingIssuesReferences: { totalCount: 0, nodes: [] } } },
+      }),
     },
     context: { repo: { owner: "acme", repo: "demo" }, payload },
     core: {
@@ -54,7 +49,6 @@ async function sameRepoOutput({ apiHead = SAME_REPO, payload, env = {} }) {
       GITHUB_REPOSITORY_ID: "10",
       STANDARDS_DIR,
       META_FILE: path.join(tmpDir, "meta.json"),
-      THREADS_FILE: path.join(tmpDir, "threads.json"),
       ...env,
     },
   });

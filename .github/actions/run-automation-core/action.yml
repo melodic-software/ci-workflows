@@ -1,7 +1,7 @@
 name: Run Automation Core
 description: >-
   Execute `#automation-core` config resolution, prompt lookup, merge-risk
-  scoring, diff partitioning, overlap detection, work admission, bot-thread triage,
+  scoring, diff partitioning, overlap detection, work admission,
   OTel telemetry emission, and structured `$GITHUB_STEP_SUMMARY` rendering.
 
 inputs:
@@ -379,18 +379,6 @@ outputs:
   slot-id:
     description: Allocated dynamic WIP slot identifier, or empty.
     value: ${{ steps.run.outputs.slot-id }}
-  auto-resolve-ids:
-    description: JSON array of bot thread IDs cleared for auto-resolution.
-    value: ${{ steps.run.outputs.auto-resolve-ids }}
-  fix-required-ids:
-    description: JSON array of thread IDs requiring a code fix.
-    value: ${{ steps.run.outputs.fix-required-ids }}
-  escalate-human-ids:
-    description: JSON array of thread IDs escalated to a human reviewer.
-    value: ${{ steps.run.outputs.escalate-human-ids }}
-  invariant-protected-count:
-    description: Count of threads protected from auto-resolve by invariants.
-    value: ${{ steps.run.outputs.invariant-protected-count }}
   already-triaged:
     description: "`true` when a matching trusted triage comment exists."
     value: ${{ steps.run.outputs.already-triaged }}

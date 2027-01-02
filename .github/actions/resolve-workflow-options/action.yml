@@ -553,12 +553,6 @@ outputs:
   traceparent:
     description: Resolved `traceparent` option.
     value: ${{ steps.resolve.outputs.traceparent }}
-  triage-auto-resolve-ids:
-    description: Resolved `triage-auto-resolve-ids` option.
-    value: ${{ steps.resolve.outputs.triage-auto-resolve-ids }}
-  triage-invariant-protected-count:
-    description: Resolved `triage-invariant-protected-count` option.
-    value: ${{ steps.resolve.outputs.triage-invariant-protected-count }}
   triage-output-artifact:
     description: Resolved `triage-output-artifact` option.
     value: ${{ steps.resolve.outputs.triage-output-artifact }}

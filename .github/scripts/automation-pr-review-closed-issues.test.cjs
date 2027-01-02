@@ -31,7 +31,7 @@ function issueNode(number, overrides = {}) {
   };
 }
 
-test("fetchPrMetadataAndThreads ignores CLOSED closing issues without warning and keeps OPEN ones", async () => {
+test("fetchPrMetadata ignores CLOSED closing issues without warning and keeps OPEN ones", async () => {
   const prOps = await loadPrOps();
   const tmpDir = makeTemporaryDirectory("pr-closed-issues-");
 
@@ -39,9 +39,8 @@ test("fetchPrMetadataAndThreads ignores CLOSED closing issues without warning an
     const warnings = [];
     const infos = [];
     const metaFile = path.join(tmpDir, `meta-${Math.random()}.json`);
-    const threadsFile = path.join(tmpDir, `threads-${Math.random()}.json`);
     let seenQuery = "";
-    await prOps.fetchPrMetadataAndThreads({
+    await prOps.fetchPrMetadata({
       github: {
         rest: {
           pulls: {
@@ -56,15 +55,12 @@ test("fetchPrMetadataAndThreads ignores CLOSED closing issues without warning an
           },
         },
         graphql: async (query) => {
-          if (query.includes("closingIssuesReferences")) {
-            seenQuery = query;
-            return {
-              repository: {
-                pullRequest: { closingIssuesReferences: { totalCount: nodes.length, nodes } },
-              },
-            };
-          }
-          return { repository: { pullRequest: { reviewThreads: { nodes: [] } } } };
+          seenQuery = query;
+          return {
+            repository: {
+              pullRequest: { closingIssuesReferences: { totalCount: nodes.length, nodes } },
+            },
+          };
         },
       },
       context: { repo: { owner: "acme", repo: "demo" }, payload: {} },
@@ -73,13 +69,7 @@ test("fetchPrMetadataAndThreads ignores CLOSED closing issues without warning an
         info: (msg) => infos.push(msg),
         warning: (msg) => warnings.push(msg),
       },
-      env: {
-        PR_NUMBER: "7",
-        HEAD_SHA: "a".repeat(40),
-        STANDARDS_DIR,
-        META_FILE: metaFile,
-        THREADS_FILE: threadsFile,
-      },
+      env: { PR_NUMBER: "7", HEAD_SHA: "a".repeat(40), STANDARDS_DIR, META_FILE: metaFile },
     });
     return { seenQuery, meta: JSON.parse(fs.readFileSync(metaFile, "utf8")), warnings, infos };
   };
