@@ -39,6 +39,7 @@ export {
   failedShellCalls,
   isCreditStop,
   isoSeconds,
+  linesToMessages,
   matchErrorType,
   present,
   readMessages,
@@ -61,7 +62,6 @@ export {
   type JudgeLegInput,
   type JudgeLegResult,
   judgeLeg,
-  linesToMessages,
   refusalResetsAt,
   resolveAdapterHandoff,
 } from "./handoff-contract.ts";

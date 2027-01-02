@@ -56,20 +56,6 @@ export function handoffReason(
   return failureClass === "rate-limit" && limitStop ? "limit-stop" : "";
 }
 
-export function linesToMessages(text: string): Record<string, unknown>[] {
-  const messages: Record<string, unknown>[] = [];
-  for (const line of text.split(/\r?\n/u)) {
-    if (line.trim() === "") continue;
-    try {
-      const parsed: unknown = JSON.parse(line);
-      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-        messages.push(parsed as Record<string, unknown>);
-      }
-    } catch {}
-  }
-  return messages;
-}
-
 function isoFromEpoch(value: unknown): string | null {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
     return null;

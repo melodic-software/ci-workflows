@@ -36,6 +36,7 @@ import { readOptionalPayload } from "./shared.ts";
 import {
   normalizeExtraKpiSample,
   normalizeTelemetryMetrics,
+  readStartCounts,
   resolveScopedTrace,
   resolveTelemetryProviderAndHarness,
   resolveTelemetryUrls,
@@ -235,6 +236,8 @@ function buildDispatchMetadata(payload: Payload, run: TelemetryRun) {
     }),
     ...describeUsage(metrics),
     ...omitUndefined({
+      subagents: readStartCounts(payload.subagents),
+      workflows: readStartCounts(payload.workflows),
       effort: EFFORT_LEVELS.find((level) => level === payload.effort),
       models: metrics.effectiveModels.length > 0 ? metrics.effectiveModels : undefined,
       credential: metrics.sanitizedCredential || undefined,
