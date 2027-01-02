@@ -48,13 +48,11 @@ inputs:
     description: >-
       Token that lists the PR's commits in sync and Dependabot modes, the PR's
       files in hand-edit mode, the head commit's files when a managed one
-      changed (`contents: read`), reads each queued pull request in a
-      merge_group run, and reads the repository of each official action a sync
-      PR moves in its lock. The job needs
-      `pull-requests: read`. When it is the job token, each of those calls
-      except the one for the head commit's files leaves a `github-token`
-      reading in $RUNNER_TEMP/api-budget for the job's own report-api-budget
-      step at its end.
+      changed (`contents: read`), and reads each queued pull request in a
+      merge_group run. The job needs `pull-requests: read`. When it is the job
+      token, each of those calls except the one for the head commit's files
+      leaves a `github-token` reading in $RUNNER_TEMP/api-budget for the job's
+      own report-api-budget step at its end.
     default: ${{ github.token }}
 
 runs:
@@ -227,7 +225,6 @@ runs:
         BASE_REF: ${{ inputs.base-ref }}
         HEAD_REF: ${{ inputs.head-ref }}
         STANDARDS_ROOT: ${{ github.workspace }}/.managed-files-guard-standards
-        LOCK_CHANGES_TOKEN: ${{ inputs.github-token }}
       run: bash "$GITHUB_ACTION_PATH/verify-sync.sh"
 
     - name: Reject hand-edits in the merge group's pull requests
@@ -250,7 +247,6 @@ runs:
         BASE_REF: ${{ github.event.merge_group.base_sha }}
         HEAD_REF: ${{ github.event.merge_group.head_sha }}
         STANDARDS_ROOT: ${{ github.workspace }}/.managed-files-guard-standards
-        LOCK_CHANGES_TOKEN: ${{ inputs.github-token }}
       run: bash "$GITHUB_ACTION_PATH/verify-sync.sh"
 
     - name: Remove the guard's own checkouts

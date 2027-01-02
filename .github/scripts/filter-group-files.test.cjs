@@ -205,27 +205,19 @@ test("a Lua file in any folder starts the contract tests", () => {
 });
 
 const contractsWorkflow = ".github/workflows/_pr-test-contracts.yml";
-for (const { script, group, usedFile, inQueue } of [
-  {
-    script: ".github/actions/repin-actions-lock/advance-live.test.sh",
-    group: "repin-actions-lock",
-    usedFile: ".github/actions/repin-actions-lock/relock.sh",
-    inQueue: false,
-  },
+for (const { script, group, usedFile } of [
   {
     script: ".github/actions/zizmor/fleet-check.sh",
     group: "zizmor-fleet",
     usedFile: ".github/actions/zizmor/run.sh",
-    inQueue: true,
   },
   {
     script: ".github/scripts/check-caller-settings.ts",
     group: "caller-settings",
     usedFile: "schemas/v1/automation.schema.json",
-    inQueue: true,
   },
 ]) {
-  test(`${path.basename(script)} runs for a changed file it uses and every day, ${inQueue ? "also" : "not"} in the merge queue`, () => {
+  test(`${path.basename(script)} runs for a changed file it uses, also in the merge queue, and every day`, () => {
     const parsedContractsJobs = Object.values(parseWorkflow(read(contractsWorkflow)).jobs);
     const match = parsedContractsJobs
       .map((job) => ({
@@ -244,7 +236,7 @@ for (const { script, group, usedFile, inQueue } of [
       ["pull_request", contractsWorkflow, true],
       ["pull_request", ".github/actions/typos/run.sh", false],
       ["schedule", "", true],
-      ["merge_group", usedFile, inQueue],
+      ["merge_group", usedFile, true],
     ]) {
       const outputs = detectChanges(changedFile, jobFilters, eventName);
       const contexts = {
@@ -258,7 +250,7 @@ for (const { script, group, usedFile, inQueue } of [
       assert.equal(
         isStarted,
         runs,
-        `${contractsWorkflow} ${runs ? "skips" : "runs"} ${script} on ${eventName} with the changed file "${changedFile}". It must run when a file it uses changes and in the scheduled run. In the merge queue only a check that protects the callers may run, not one that reads moving tags. Fix: correct the \`if\` of the step that runs it, the \`if\` of the test-contracts job in that file or in ${gate}, or the ${group} group in ${gate}. Not a fix: changing this table or removing the step.`,
+        `${contractsWorkflow} ${runs ? "skips" : "runs"} ${script} on ${eventName} with the changed file "${changedFile}". It must run when a file it uses changes, also in the merge queue, and in the scheduled run. Fix: correct the \`if\` of the step that runs it, the \`if\` of the test-contracts job in that file or in ${gate}, or the ${group} group in ${gate}. Not a fix: changing this table or removing the step.`,
       );
     }
   });

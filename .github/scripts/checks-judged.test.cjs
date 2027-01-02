@@ -16,7 +16,6 @@ const readYaml = (file) => parseWorkflow(fs.readFileSync(path.join(githubDirecto
 const NON_SINGLE_COMPOSITE_STEP_IDS = new Set([
   "zizmor_config",
   "configuration_schemas",
-  "actions_lock",
   "runner_roles",
 ]);
 const singleChecks = [
@@ -66,23 +65,6 @@ test("a single check that judged no code reaches the evaluation under its step i
   });
   const outcomes = Object.values(JSON.parse(fs.readFileSync(payload, "utf8")).outcomes);
   assert.deepEqual(outcomes, Array(singleChecks.length).fill("not-judged"));
-});
-
-test("the lockfile check runs in every repository with a lockfile, and only there", () => {
-  const settings = { opts: { outputs: { zizmor: "true" } }, detect: { outputs: { skipped: "" } } };
-  for (const file of ["workflows/run-checks.yml", "workflows/_run-checks-single.yml"]) {
-    const { if: condition } = Object.values(readYaml(file).jobs)
-      .flatMap(({ steps = [] }) => steps)
-      .flatMap((step) => step.parallel ?? [step])
-      .find(({ id }) => id === "actions_lock");
-    for (const [hash, expected] of [
-      ["'abc'", true],
-      ["''", false],
-    ]) {
-      const known = condition.replace("hashFiles('.github/workflows/actions.lock')", () => hash);
-      assert.equal(evaluate(known, { steps: settings }), expected, file);
-    }
-  }
 });
 
 test("shared files that were not downloaded count as a failed check, and no analysis runs without them", async () => {

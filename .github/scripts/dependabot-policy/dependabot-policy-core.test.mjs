@@ -379,7 +379,7 @@ describe("dependabot-policy-core", () => {
     assert.equal(MANIFEST_PATTERNS.nuget.test("global.json"), true);
     assert.equal(MANIFEST_PATTERNS.docker.test("docker/app.Dockerfile"), true);
     assert.equal(MANIFEST_PATTERNS.docker.test("Dockerfile.prod"), true);
-    assert.equal(MANIFEST_PATTERNS["github-actions"].test(".github/workflows/actions.lock"), true);
+    assert.equal(MANIFEST_PATTERNS["github-actions"].test(".github/workflows/ci.yml"), true);
     assert.equal(MANIFEST_PATTERNS.npm.test("src/index.js"), false);
   });
 
