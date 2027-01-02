@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { parseSqruffJsonFindings } from "#automation-core/checks";
+import { parseSqruffJsonFindings, SYNTAX_ERROR_CODE } from "#automation-core/checks";
 import { shellQuote } from "#scripts/merge-action-options";
 
 import { everyFinding } from "./file-findings.mjs";
@@ -24,13 +24,21 @@ const isSqruffConfig = (file) => SQRUFF_CONFIG_FILES.includes(path.posix.basenam
 const describeFix = (file) =>
   `Fix: run \`sqruff --config "$STANDARDS_DIR/${SHARED_CONFIG}" fix -- ${shellQuote(file)}\` with STANDARDS_DIR set to a checkout of melodic-software/standards, and correct by hand what it leaves. If the file is not in the ANSI dialect, first set it in a .sqruff file at the repository root: [sqruff], then dialect = <name>. Not a fix: a noqa comment, or switching a rule off.`;
 
+const UNLEXABLE_CODE = "LXR";
+const isUnreadable = ({ code }) => code === UNLEXABLE_CODE || code === SYNTAX_ERROR_CODE;
+
+const UNREADABLE_FIX =
+  "sqruff could not read this file completely, so it can miss other mistakes in it. Fix: correct the SQL at this place. If the file starts with a byte order mark, remove the mark. If the file is not in the configured dialect (ANSI by default), set it in a .sqruff file at the repository root: [sqruff], then dialect = <name>. If sqruff cannot read the file even so, exclude it with the reason in automation.json: checks.staticAnalysis.tools.sqruff.exclude. Either setting counts once it is on the base branch, so merge it first. Not a fix: a noqa comment.";
+
 function withFixOncePerFile(findings) {
   const described = new Set();
   return findings.map((finding) => {
     const { file, message } = finding;
-    if (described.has(file)) return finding;
-    described.add(file);
-    return { ...finding, message: `${message} ${describeFix(file)}` };
+    const fix = isUnreadable(finding) ? UNREADABLE_FIX : describeFix(file);
+    const key = JSON.stringify([file, fix]);
+    if (described.has(key)) return finding;
+    described.add(key);
+    return { ...finding, message: `${message} ${fix}` };
   });
 }
 
@@ -66,6 +74,7 @@ export function checkSqruff(ctx) {
     tool: "sqruff",
     isConfig: isSqruffConfig,
     heldToBase: everyFinding,
+    isUnreadable,
     emptyMessage: "No SQL files found",
     scanDir: (cwd, targets) => runSqruff(cwd, targets, ctx.standardsDir, ctx.env),
   });

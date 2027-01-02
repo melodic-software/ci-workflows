@@ -17,8 +17,17 @@ const {
   readStandardsPolicy,
   resolvePolicyInputs,
 } = require("./gate.cjs");
+const { reportCounts, warnOfUncheckedPulls } = require("./fleet-report.cjs");
 const { findListedPath, readPathRules } = require("./merge-paths.cjs");
-const { holdReason, isDependabot, labelReason, readPullFacts } = require("./pull-facts.cjs");
+const {
+  UNREADABLE_CHECKS,
+  checksReason,
+  findSettledThreads,
+  holdReason,
+  isDependabot,
+  labelReason,
+  readPullFacts,
+} = require("./pull-facts.cjs");
 const { UNREADABLE_REVIEWS, createReviewProver } = require("./review-prover.cjs");
 const {
   CI_STATUS,
@@ -29,7 +38,7 @@ const {
   skipReason,
 } = require("./queue.cjs");
 
-/** @import { ActionCore, Failure, FleetEnvironment, GitHubClient, JobClients, JudgeContext, ListedPath, Log, MergeOutcome, MergePlan, MergePolicy, PlannedPull, PullComment, PullFacts, PullRequest, RepositoryRef, RepositoryTarget, StepOptions, Verdict } from "./types.ts" */
+/** @import { Failure, FleetEnvironment, GitHubClient, JobClients, JudgeContext, ListedPath, Log, MergeOutcome, MergePlan, MergePolicy, PlannedPull, PullComment, PullFacts, PullRequest, RepositoryRef, RepositoryTarget, StepOptions, Verdict } from "./types.ts" */
 /** @typedef {{ planned: PlannedPull, writer: GitHubClient }} PlannedWrite */
 
 const REPOSITORY = /^([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/u;
@@ -236,17 +245,25 @@ async function judgePaths({ github, repo, branch, rules, pr, facts }) {
 
 /** @param {JudgeContext & { pr: PullRequest }} target @returns {Promise<Verdict>} */
 async function judgePull({ pr, ...target }) {
-  const { github, repo, branch, policy, appSlug, sleep } = target;
+  const { github, repo, branch, policy, appSlug, sleep, uncheckedPulls, prove } = target;
   if ("failure" in policy) return { reason: failureReason(policy.failure), refused: true };
   const facts = await readPullFacts({ github, repo, pr, sleep });
-  const hold = holdReason(facts, { branch, pr }) || armedByOther(pr, appSlug);
-  if (hold && !armedByBot(pr, appSlug)) return { reason: hold };
+  const armed = armedByOther(pr, appSlug);
+  const hold = holdReason(facts, { branch, pr }) || armed;
+  const settledThreads = armed ? 0 : findSettledThreads(facts, { branch, pr }).length;
+  if (hold && settledThreads === 0 && !armedByBot(pr, appSlug)) return { reason: hold };
   const held = labelReason(facts);
   if (held) return { reason: held, refused: true };
   const refusal = await gateReason({ pr, ...target, policy });
   if (refusal) return { reason: refusal, refused: true };
   const verdict = await judgePaths({ ...target, pr, facts });
-  return hold && !verdict.refused ? { reason: hold } : verdict;
+  if (!hold || verdict.refused) return verdict;
+  if (!verdict.merge || settledThreads === 0) return { reason: hold };
+  const unproven = isDependabot(pr) ? await prove(pr, policy.actorsFile)() : "";
+  if (unproven) return { reason: `${hold} and ${unproven}` };
+  const unchecked = await checksReason({ github, repo, headSha: pr.head.sha });
+  if (unchecked === UNREADABLE_CHECKS) uncheckedPulls.add(pr.number);
+  return unchecked ? { reason: `${hold} and ${unchecked}` } : { reason: hold, settledThreads };
 }
 
 /** @param {Pick<RepositoryTarget, "github" | "repo" | "appSlug"> & { pr: PullRequest }} target */
@@ -275,6 +292,12 @@ async function planPull({ plan, pr, dryRun, log, ...target }) {
   if (verdict.listed && !(await hasListedPathComment({ pr, ...target }))) {
     plan.comments.push({ number, ...verdict.listed });
   }
+  if (verdict.settledThreads) {
+    log.notice(
+      `${dryRun ? "Dry run: would close" : "Decided to close"} ${verdict.settledThreads} outdated bot thread(s) of #${number}.`,
+    );
+    plan.closes.push({ number, headSha });
+  }
   const reason = failureReason(verdict.reason);
   log.notice(`#${number} left alone: ${reason}.`);
   plan.unreadable ||= reason.endsWith(UNREADABLE_REVIEWS);
@@ -284,23 +307,6 @@ async function planPull({ plan, pr, dryRun, log, ...target }) {
       log.notice(`Dry run: would turn off the auto-merge of #${number}.`);
     }
     plan.disarms.push({ number, headSha });
-  }
-}
-
-/** @param {{ core: ActionCore, repository: string, counts: MergePlan["counts"], dryRun: boolean }} report */
-async function reportCounts({ core, repository, counts, dryRun }) {
-  const { queued, skipped, failed } = counts;
-  core.info(
-    `${repository}: ${queued} ${dryRun ? "would merge" : "merged or queued"}, ${skipped} left alone, ${failed} failed.`,
-  );
-  await core.summary
-    .addRaw(
-      `| Repository${dryRun ? " (dry run)" : ""} | ${dryRun ? "Would merge" : "Merged or queued"} | Left alone | Failed |\n| --- | --- | --- | --- |\n`,
-    )
-    .addRaw(`| ${repository} | ${queued} | ${skipped} | ${failed} |\n`)
-    .write();
-  if (failed > 0) {
-    core.setFailed(`${repository}: ${failed} pull request(s) could not be handled.`);
   }
 }
 
@@ -320,6 +326,7 @@ async function readTarget({ github, core, env }) {
     isPublic,
     log: isPublic ? core : SILENT,
     appSlug: env.APP_SLUG,
+    uncheckedPulls: new Set(),
   };
 }
 
@@ -367,6 +374,7 @@ async function planRepository({ github, core, env, readStandards, createProver, 
     merges: [],
     comments: [],
     disarms: [],
+    closes: [],
     workflows: false,
     unreadable: !canProve && pulls.length > 0,
     counts: { queued: 0, skipped: 0, failed: 0 },
@@ -384,7 +392,8 @@ async function planRepository({ github, core, env, readStandards, createProver, 
       `${repository}: no pull request that needs a review can merge: ${UNREADABLE_REVIEWS}.`,
     );
   }
-  const writes = plan.merges.length + plan.disarms.length;
+  warnOfUncheckedPulls(core, target);
+  const writes = plan.merges.length + plan.disarms.length + plan.closes.length;
   const hasWork = writes + plan.comments.length > 0;
   if (dryRun || !hasWork) {
     const counts = { ...plan.counts, queued: plan.merges.length };
@@ -398,12 +407,16 @@ async function planRepository({ github, core, env, readStandards, createProver, 
   return plan;
 }
 
+/** @param {Pick<PlannedWrite, "planned"> & Pick<RepositoryTarget, "github" | "repo">} options @returns {Promise<PullRequest>} */
+async function readPlanned({ planned, github, repo }) {
+  const { data } = await github.rest.pulls.get({ ...repo, pull_number: planned.number });
+  return { ...data, head: { ...data.head, sha: planned.headSha } };
+}
+
 /** @param {JudgeContext & PlannedWrite & { log: Log }} options @returns {Promise<MergeOutcome>} */
 async function mergePlanned({ planned, writer, ...target }) {
   const { github, repo, branch, policy, appSlug, log, sleep } = target;
-  const { number, headSha } = planned;
-  const { data } = await github.rest.pulls.get({ ...repo, pull_number: number });
-  const pr = { ...data, head: { ...data.head, sha: headSha } };
+  const pr = await readPlanned({ planned, github, repo });
   const verdict = await judgePull({ pr, ...target });
   const reason = verdict.merge
     ? holdReason(await readPullFacts({ github, repo, pr, sleep }), { branch, pr })
@@ -419,6 +432,25 @@ async function mergePlanned({ planned, writer, ...target }) {
     strategy: policy.strategy,
     appSlug,
   });
+}
+
+/** @param {JudgeContext & PlannedWrite & { log: Log }} options */
+async function closePlanned({ planned, writer, ...target }) {
+  const { github, repo, branch, log, sleep } = target;
+  const pr = await readPlanned({ planned, github, repo });
+  const verdict = await judgePull({ pr, ...target });
+  if (!verdict.settledThreads) {
+    const reason = verdict.merge ? "its threads no longer hold it" : failureReason(verdict.reason);
+    log.notice(`#${pr.number} left alone after all: ${reason}.`);
+    return;
+  }
+  const facts = await readPullFacts({ github, repo, pr, sleep });
+  const threads = findSettledThreads(facts, { branch, pr });
+  for (const id of threads) {
+    await createMergeOps(writer).closeThread(id);
+    log.info(`Closed review thread ${id} of #${pr.number}.`);
+  }
+  log.notice(`Closed ${threads.length} outdated bot thread(s) of #${pr.number}.`);
 }
 
 /** @param {RepositoryTarget & PlannedWrite} options */
@@ -454,13 +486,18 @@ async function applyPlan({ github, writer, core, env, readStandards, createProve
   for (const planned of plan.disarms) {
     await attempt(planned.number, () => disarmPlanned({ ...target, planned, writer }));
   }
-  if (plan.merges.length > 0) {
+  if (plan.merges.length + plan.closes.length > 0) {
     const rules = await readRules({ target, env, readStandards, createProver });
     for (const planned of plan.merges) {
       await attempt(planned.number, async () => {
         const outcome = await mergePlanned({ ...target, ...rules, planned, writer, sleep });
         counts[outcome] += 1;
       });
+    }
+    for (const planned of plan.closes) {
+      await attempt(planned.number, () =>
+        closePlanned({ ...target, ...rules, planned, writer, sleep }),
+      );
     }
   }
   for (const comment of plan.comments) {
@@ -472,6 +509,7 @@ async function applyPlan({ github, writer, core, env, readStandards, createProve
       }),
     );
   }
+  warnOfUncheckedPulls(core, target);
   await reportCounts({ core, repository: env.REPOSITORY, counts, dryRun: false });
   return counts;
 }

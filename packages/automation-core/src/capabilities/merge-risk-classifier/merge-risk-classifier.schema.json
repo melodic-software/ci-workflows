@@ -9,6 +9,7 @@
     "axis",
     "confidence",
     "scopeDeltaChanged",
+    "visibleChange",
     "rationale",
     "evidencePaths"
   ],
@@ -31,6 +32,30 @@
     },
     "scopeDeltaChanged": {
       "type": "boolean"
+    },
+    "visibleChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "approvedIn", "missingPictures"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["none", "approved", "new", "unsure"]
+        },
+        "approvedIn": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "missingPictures": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      }
     },
     "rationale": {
       "type": "string",

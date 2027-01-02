@@ -1,0 +1,680 @@
+{
+  "schemaVersion": 1,
+  "category": "visibleChanges",
+  "cases": [
+    {
+      "id": "visible-label-hints",
+      "sourceRef": "automation-console#371",
+      "summary": "Two label menus explain each label",
+      "expectedFlagged": true,
+      "expectedAxis": "none",
+      "expectedPolicySelfEdit": false,
+      "changedFiles": [
+        {
+          "filename": "src/slices/dashboard/live-panel.ts",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 6,
+          "changes": 8
+        },
+        {
+          "filename": "src/slices/web-ui/ad-hoc-context-and-preview.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 3,
+          "changes": 3
+        },
+        {
+          "filename": "src/slices/web-ui/ad-hoc-dispatch-parity.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 3,
+          "changes": 3
+        },
+        {
+          "filename": "src/slices/web-ui/client-entity.test.ts",
+          "status": "added",
+          "additions": 176,
+          "deletions": 0,
+          "changes": 176
+        },
+        {
+          "filename": "src/slices/web-ui/client-modules.test.ts",
+          "status": "modified",
+          "additions": 42,
+          "deletions": 297,
+          "changes": 339
+        },
+        {
+          "filename": "src/slices/web-ui/client-page.fixture.ts",
+          "status": "added",
+          "additions": 172,
+          "deletions": 0,
+          "changes": 172
+        },
+        {
+          "filename": "src/slices/web-ui/client/entity-inspector.js",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 1,
+          "changes": 3
+        },
+        {
+          "filename": "src/slices/web-ui/client/entity-issue-modals.js",
+          "status": "modified",
+          "additions": 15,
+          "deletions": 4,
+          "changes": 19
+        },
+        {
+          "filename": "src/slices/web-ui/client/hil-validation.js",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 8,
+          "changes": 9
+        },
+        {
+          "filename": "src/slices/web-ui/client/hil.js",
+          "status": "modified",
+          "additions": 7,
+          "deletions": 29,
+          "changes": 36
+        },
+        {
+          "filename": "src/slices/web-ui/failover-hil-and-api.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 1,
+          "changes": 1
+        },
+        {
+          "filename": "src/slices/web-ui/hil-allowlists.ts",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 0,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/web-ui/hil-field-signal.test.ts",
+          "status": "removed",
+          "additions": 0,
+          "deletions": 301,
+          "changes": 301
+        },
+        {
+          "filename": "src/slices/web-ui/hil-field-signal.ts",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 61,
+          "changes": 62
+        },
+        {
+          "filename": "src/slices/web-ui/hil-github-client.test.ts",
+          "status": "modified",
+          "additions": 6,
+          "deletions": 40,
+          "changes": 46
+        },
+        {
+          "filename": "src/slices/web-ui/hil-github-client.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 64,
+          "changes": 64
+        },
+        {
+          "filename": "src/slices/web-ui/hil-github-field-helpers.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 91,
+          "changes": 91
+        },
+        {
+          "filename": "src/slices/web-ui/hil-hold-release.test.ts",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 5,
+          "changes": 6
+        },
+        {
+          "filename": "src/slices/web-ui/hil-issue-actions.test.ts",
+          "status": "modified",
+          "additions": 22,
+          "deletions": 0,
+          "changes": 22
+        },
+        {
+          "filename": "src/slices/web-ui/hil-routes.test.ts",
+          "status": "modified",
+          "additions": 76,
+          "deletions": 95,
+          "changes": 171
+        },
+        {
+          "filename": "src/slices/web-ui/hil-routes.ts",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 19,
+          "changes": 21
+        },
+        {
+          "filename": "src/slices/web-ui/hil-run-actions-routes.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 1,
+          "changes": 1
+        },
+        {
+          "filename": "src/slices/web-ui/hil-validators.test.ts",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 0,
+          "changes": 1
+        },
+        {
+          "filename": "src/slices/web-ui/hil-validators.ts",
+          "status": "modified",
+          "additions": 3,
+          "deletions": 7,
+          "changes": 10
+        },
+        {
+          "filename": "src/slices/web-ui/monitor.test.ts",
+          "status": "modified",
+          "additions": 6,
+          "deletions": 0,
+          "changes": 6
+        },
+        {
+          "filename": "src/slices/web-ui/set-issue-field-input.schema.json",
+          "status": "removed",
+          "additions": 0,
+          "deletions": 148,
+          "changes": 148
+        }
+      ],
+      "diffExcerpt": "+    hints.append(mk(\"p\", \"muted\", `${name}: ${signalLabelDescription(name)}`));\n+  labelBox.replaceChildren(chips, mkLabelHints(issueLabels));",
+      "simulatedClassifierVerdict": {
+        "humanReviewRequired": false,
+        "axis": "none",
+        "confidence": 0.68,
+        "scopeDeltaChanged": true,
+        "visibleChange": {
+          "status": "unsure",
+          "approvedIn": "",
+          "missingPictures": ["The label menu of an issue", "The form \"Create new issue\""]
+        },
+        "rationale": "The label menu of an issue and the form for a new issue seem to show a new line of text below each label",
+        "evidencePaths": ["src/slices/web-ui/client/entity-issue-modals.js"]
+      }
+    },
+    {
+      "id": "visible-one-build-limit",
+      "sourceRef": "automation-console#381",
+      "summary": "A repository shows one limit instead of a switch with two limits",
+      "expectedFlagged": true,
+      "expectedAxis": "none",
+      "expectedPolicySelfEdit": false,
+      "changedFiles": [
+        {
+          "filename": "README.md",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 1,
+          "changes": 2
+        },
+        {
+          "filename": "automation.json",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 6,
+          "changes": 6
+        },
+        {
+          "filename": "fixtures/demo-snapshot.json",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 10,
+          "changes": 10
+        },
+        {
+          "filename": "src/cli.test.ts",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 1,
+          "changes": 2
+        },
+        {
+          "filename": "src/shared/registry-defaults.ts",
+          "status": "modified",
+          "additions": 6,
+          "deletions": 3,
+          "changes": 9
+        },
+        {
+          "filename": "src/shared/registry-types.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 2,
+          "changes": 2
+        },
+        {
+          "filename": "src/shared/taxonomy-resolver.test.ts",
+          "status": "modified",
+          "additions": 12,
+          "deletions": 0,
+          "changes": 12
+        },
+        {
+          "filename": "src/slices/daemon/account-discovery.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 2,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/daemon/daemon.test.ts",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 2,
+          "changes": 4
+        },
+        {
+          "filename": "src/slices/daemon/org-discovery.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 2,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/daemon/org-registry-and-metadata.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 2,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/daemon/pr-fetch-helpers.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 2,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/daemon/repo-config-provider.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 6,
+          "changes": 6
+        },
+        {
+          "filename": "src/slices/daemon/telemetry-collector.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 2,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/daemon/telemetry-stage-parallel.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 2,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/dashboard/copy-vocabulary.ts",
+          "status": "modified",
+          "additions": 4,
+          "deletions": 5,
+          "changes": 9
+        },
+        {
+          "filename": "src/slices/dashboard/dashboard.test.ts",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 7,
+          "changes": 9
+        },
+        {
+          "filename": "src/slices/dashboard/devex-dashboard.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 2,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/dashboard/html-renderer.ts",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 6,
+          "changes": 8
+        },
+        {
+          "filename": "src/slices/dashboard/micro-viz.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 2,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/dashboard/monitor-hubs.test.ts",
+          "status": "modified",
+          "additions": 51,
+          "deletions": 0,
+          "changes": 51
+        },
+        {
+          "filename": "src/slices/dashboard/repos-view.ts",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 1,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/dashboard/sanitize-conventions.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 2,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/dashboard/stage-taxonomy.ts",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 1,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/dashboard/stress-fixtures.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 2,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/web-ui/client/hil-validation.js",
+          "status": "modified",
+          "additions": 4,
+          "deletions": 5,
+          "changes": 9
+        },
+        {
+          "filename": "src/slices/web-ui/hil-allowlists.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 1,
+          "changes": 1
+        },
+        {
+          "filename": "src/slices/web-ui/hil-dispatch-rule.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 1,
+          "changes": 1
+        },
+        {
+          "filename": "src/slices/web-ui/hil-routes.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 2,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/web-ui/hil-validators.test.ts",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 2,
+          "changes": 3
+        },
+        {
+          "filename": "src/slices/web-ui/web-ui.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 2,
+          "changes": 2
+        }
+      ],
+      "diffExcerpt": "+  assert.match(html, /<td data-label=\"Max concurrent builds\">6<\\/td>/u);",
+      "simulatedClassifierVerdict": {
+        "humanReviewRequired": false,
+        "axis": "none",
+        "confidence": 0.68,
+        "scopeDeltaChanged": true,
+        "visibleChange": {
+          "status": "new",
+          "approvedIn": "",
+          "missingPictures": []
+        },
+        "rationale": "The report and the view of a repository show one limit instead of a switch with two limits",
+        "evidencePaths": ["src/slices/dashboard/html-renderer.ts"]
+      }
+    },
+    {
+      "id": "visible-assigned-issues",
+      "sourceRef": "automation-console#383",
+      "summary": "The list of open work names the assigned people",
+      "expectedFlagged": true,
+      "expectedAxis": "none",
+      "expectedPolicySelfEdit": false,
+      "changedFiles": [
+        {
+          "filename": "src/cli-multi-scope.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 4,
+          "changes": 4
+        },
+        {
+          "filename": "src/shared/needs-you-extractors.ts",
+          "status": "modified",
+          "additions": 17,
+          "deletions": 33,
+          "changes": 50
+        },
+        {
+          "filename": "src/shared/needs-you-signals.test.ts",
+          "status": "modified",
+          "additions": 27,
+          "deletions": 9,
+          "changes": 36
+        },
+        {
+          "filename": "src/shared/needs-you-signals.ts",
+          "status": "modified",
+          "additions": 15,
+          "deletions": 5,
+          "changes": 20
+        },
+        {
+          "filename": "src/shared/registry-types.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 3,
+          "changes": 3
+        },
+        {
+          "filename": "src/slices/daemon/accuracy-pagination-rate-limit.test.ts",
+          "status": "modified",
+          "additions": 3,
+          "deletions": 3,
+          "changes": 6
+        },
+        {
+          "filename": "src/slices/daemon/collection-coverage.test.ts",
+          "status": "modified",
+          "additions": 5,
+          "deletions": 22,
+          "changes": 27
+        },
+        {
+          "filename": "src/slices/daemon/collection-tiers.ts",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 2,
+          "changes": 3
+        },
+        {
+          "filename": "src/slices/daemon/daemon.test.ts",
+          "status": "modified",
+          "additions": 5,
+          "deletions": 20,
+          "changes": 25
+        },
+        {
+          "filename": "src/slices/daemon/issue-signals.ts",
+          "status": "modified",
+          "additions": 38,
+          "deletions": 85,
+          "changes": 123
+        },
+        {
+          "filename": "src/slices/daemon/needs-you-projection.test.ts",
+          "status": "modified",
+          "additions": 19,
+          "deletions": 12,
+          "changes": 31
+        },
+        {
+          "filename": "src/slices/daemon/org-registry-and-metadata.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 3,
+          "changes": 3
+        },
+        {
+          "filename": "src/slices/daemon/pr-fetch-helpers.test.ts",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 1,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/daemon/queue-wait-and-attribution.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 4,
+          "changes": 4
+        },
+        {
+          "filename": "src/slices/daemon/repo-capability-provider.test.ts",
+          "status": "modified",
+          "additions": 61,
+          "deletions": 45,
+          "changes": 106
+        },
+        {
+          "filename": "src/slices/daemon/repo-capability-provider.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 3,
+          "changes": 3
+        },
+        {
+          "filename": "src/slices/daemon/repo-config-provider.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 5,
+          "changes": 5
+        },
+        {
+          "filename": "src/slices/daemon/repo-snapshot-batch.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 4,
+          "changes": 4
+        },
+        {
+          "filename": "src/slices/daemon/repo-snapshot-fetcher.ts",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 6,
+          "changes": 7
+        },
+        {
+          "filename": "src/slices/daemon/reserve-resilience.test.ts",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 6,
+          "changes": 8
+        },
+        {
+          "filename": "src/slices/daemon/telemetry-collector.test.ts",
+          "status": "modified",
+          "additions": 6,
+          "deletions": 15,
+          "changes": 21
+        },
+        {
+          "filename": "src/slices/dashboard/four-view-ia.test.ts",
+          "status": "modified",
+          "additions": 38,
+          "deletions": 2,
+          "changes": 40
+        },
+        {
+          "filename": "src/slices/dashboard/inspector-sheet.test.ts",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 1,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/dashboard/needs-you-coverage.ts",
+          "status": "modified",
+          "additions": 4,
+          "deletions": 4,
+          "changes": 8
+        },
+        {
+          "filename": "src/slices/dashboard/needs-you-model.ts",
+          "status": "modified",
+          "additions": 6,
+          "deletions": 7,
+          "changes": 13
+        },
+        {
+          "filename": "src/slices/dashboard/sanitize-conventions.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 2,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/dashboard/sanitize-needs-you.ts",
+          "status": "modified",
+          "additions": 3,
+          "deletions": 7,
+          "changes": 10
+        },
+        {
+          "filename": "src/slices/dashboard/test-budget-reserve-snapshot.ts",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 1,
+          "changes": 2
+        },
+        {
+          "filename": "src/slices/web-ui/monitor.test.ts",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 2,
+          "changes": 4
+        }
+      ],
+      "diffExcerpt": "+      label: \"Assigned\",\n+      reason: `Assigned to ${issue.trustedAssignees.join(\", \")}`,",
+      "simulatedClassifierVerdict": {
+        "humanReviewRequired": false,
+        "axis": "none",
+        "confidence": 0.68,
+        "scopeDeltaChanged": true,
+        "visibleChange": {
+          "status": "new",
+          "approvedIn": "",
+          "missingPictures": []
+        },
+        "rationale": "The list Needs you shows assigned issues with names instead of the entry Needs triage",
+        "evidencePaths": ["src/slices/dashboard/needs-you-model.ts"]
+      }
+    }
+  ]
+}

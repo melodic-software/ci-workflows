@@ -93,6 +93,27 @@ export function present<T>(
   return kept.length > 0 ? Object.fromEntries(kept) : null;
 }
 
+export function count(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+const MODEL_USAGE_FIELDS = [
+  ["input", "inputTokens"],
+  ["output", "outputTokens"],
+  ["cacheRead", "cacheReadInputTokens"],
+  ["cacheCreation", "cacheCreationInputTokens"],
+] as const;
+
+export function modelUsageTotal(modelUsage: unknown): Record<string, number> | null {
+  const models = Object.values(isRecord(modelUsage) ? modelUsage : {}).filter(isRecord);
+  return present(
+    MODEL_USAGE_FIELDS.map(([field, key]) => {
+      const counts = models.map((model) => count(model[key])).filter((each) => each !== null);
+      return [field, counts.length > 0 ? counts.reduce((sum, each) => sum + each) : null];
+    }),
+  );
+}
+
 export function readMessages(
   executionFilePath: string | null | undefined,
 ): Record<string, unknown>[] | null {
@@ -103,6 +124,18 @@ export function readMessages(
   } catch {
     return null;
   }
+}
+
+function parseLine(line: string): unknown {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return null;
+  }
+}
+
+export function linesToMessages(text: string): Record<string, unknown>[] {
+  return text.split(/\r?\n/u).map(parseLine).filter(isRecord);
 }
 
 interface CliOnlyRun {
@@ -221,6 +254,41 @@ export function failedShellCalls(messages: unknown, minCalls = FAILED_SHELL_MIN_
     results.every((block) => isBooleanTrue(block.is_error))
     ? results.length
     : 0;
+}
+
+export interface StartCounts {
+  readonly started: number;
+  readonly completed: number;
+  readonly failed: number;
+  readonly stopped: number;
+}
+
+export function startCountsOf(messages: readonly Record<string, unknown>[]): {
+  readonly subagents: StartCounts | null;
+  readonly workflows: StartCounts | null;
+} {
+  const events = messages.filter((message) => isRecord(message) && message.type === "system");
+  if (!events.some(({ subtype }) => subtype === "init"))
+    return { subagents: null, workflows: null };
+  const statuses = new Map<unknown, unknown>();
+  for (const { subtype, tool_use_id: id, status } of events) {
+    if (subtype === "task_started" || (subtype === "task_notification" && statuses.has(id))) {
+      statuses.set(id, status);
+    }
+  }
+  const calls = contentBlocksOf(messages).filter(({ type }) => type === "tool_use");
+  const countStarts = (...tools: readonly unknown[]): StartCounts => {
+    const ids = new Set(calls.filter(({ name }) => tools.includes(name)).map(({ id }) => id));
+    const started = [...ids].filter((id) => statuses.has(id)).map((id) => statuses.get(id));
+    const ended = (status: string) => started.filter((each) => each === status).length;
+    return {
+      started: started.length,
+      completed: ended("completed"),
+      failed: ended("failed"),
+      stopped: ended("stopped"),
+    };
+  };
+  return { subagents: countStarts("Agent", "Task"), workflows: countStarts("Workflow") };
 }
 
 function resolveLastMessageClass(

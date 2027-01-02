@@ -92,12 +92,14 @@ const pullFacts = (overrides = {}) => ({
   isDraft: false,
   isInMergeQueue: false,
   mergeStateStatus: "CLEAN",
+  reviewDecision: null,
   headRefOid: HEAD,
   baseRefName: "main",
   labels: { totalCount: 0, nodes: [] },
   baseChanges: { nodes: [] },
   labelEvents: { pageInfo: { hasNextPage: false }, nodes: [] },
   queueEvents: { nodes: [{ __typename: "PullRequestCommit" }] },
+  reviewThreads: { nodes: [] },
   ...overrides,
 });
 
@@ -157,6 +159,14 @@ function createReader(options, requestLog) {
           assert.equal(basehead, `main...${HEAD}`);
           return { merge_base_commit: { sha: MERGE_BASE }, files: options.files };
         }),
+        getCombinedStatusForRef: endpoint("commitStatus", options.commitStatus),
+      },
+      checks: { listForRef: endpoint("checkRuns", options.checkRuns) },
+      actions: {
+        listWorkflowRunsForRepo: endpoint("workflowRuns", ({ head_sha: head }) => {
+          assert.equal(head, HEAD);
+          return options.workflowRuns;
+        }),
       },
       pulls: {
         list: endpoint("pulls", options.pulls),
@@ -178,6 +188,9 @@ function createReader(options, requestLog) {
       assert.match(query, /^query/u, "the reading client may not write");
       fail("state");
       const state = stateReads.length > 1 ? stateReads.shift() : stateReads[0];
+      for (const [, name] of JSON.stringify(state.reviewThreads ?? {}).matchAll(/"(\w+)":/gu)) {
+        assert.match(query, new RegExp(`\\b${name}\\b`, "u"), "a fact the job never asks for");
+      }
       const facts = { changedFiles: options.files.length, ...state };
       return {
         repository: {
@@ -223,6 +236,9 @@ const DEFAULTS = {
   comments: [],
   states: [{}],
   sameBranch: [],
+  checkRuns: [{ id: 1, name: "CI Status", conclusion: "success", check_suite: { id: 1 } }],
+  workflowRuns: [],
+  commitStatus: { total_count: 0, state: "pending" },
   contents: {},
   errors: {},
   dryRun: false,

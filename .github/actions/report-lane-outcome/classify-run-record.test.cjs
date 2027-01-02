@@ -5,7 +5,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const { apiErrorFacts, rateLimitWindows, readLegLog, readRunRecord } = require("./classify.cjs");
+const {
+  apiErrorFacts,
+  executionUsageFromMessages,
+  rateLimitWindows,
+  readLegLog,
+  readRunRecord,
+} = require("./classify.cjs");
 const {
   CANARY,
   DIAGNOSTIC,
@@ -48,6 +54,16 @@ test("the run record reads turns and modelUsage keys from the result message", (
   assert.equal(resetsAt, null);
 });
 
+test("the turns of a run are the sum over its result messages", () => {
+  const turnsOf = (...turns) => record(turns.map((num_turns) => ({ type: "result", num_turns })));
+  assert.equal(turnsOf(5, 0, 1).turns, 6);
+  assert.equal(turnsOf(5).turns, 5);
+  assert.equal(turnsOf(0).turns, 0);
+  assert.equal(turnsOf(5, undefined, "1", -1, 1.5).turns, 5);
+  assert.equal(turnsOf(undefined).turns, null);
+  assert.equal(record([{ type: "system", subtype: "init" }]).turns, null);
+});
+
 test("the run record's costUsd is the result's total_cost_usd, a finite non-negative number", () => {
   assert.equal(record([{ type: "result", num_turns: 1, total_cost_usd: 0.25 }]).costUsd, 0.25);
   assert.equal(record([{ type: "result", num_turns: 1, total_cost_usd: 0 }]).costUsd, 0);
@@ -55,6 +71,54 @@ test("the run record's costUsd is the result's total_cost_usd, a finite non-nega
     assert.equal(record([{ type: "result", total_cost_usd: bad }]).costUsd, null, String(bad));
   }
   assert.equal(record([{ type: "result", num_turns: 1 }]).costUsd, null);
+});
+
+test("the tokens of a run are the sum of modelUsage, and of usage only without it", () => {
+  const usage = { input_tokens: 38, output_tokens: 7, cache_read_input_tokens: 5 };
+  const model = (input) => ({
+    inputTokens: input,
+    outputTokens: 20,
+    cacheReadInputTokens: 300,
+    cacheCreationInputTokens: 4000,
+  });
+  const usageOf = (result) => executionUsageFromMessages([{ type: "result", usage, ...result }]);
+  assert.deepEqual(usageOf({ modelUsage: { a: model(1000), b: model(2) } }), {
+    input: 1002,
+    output: 40,
+    cacheRead: 600,
+    cacheCreation: 8000,
+  });
+  for (const modelUsage of [undefined, null, {}, { a: {} }, { a: null }, "a", { a: model(-1.5) }]) {
+    const expected = modelUsage?.a?.outputTokens
+      ? { output: 20, cacheRead: 300, cacheCreation: 4000 }
+      : { input: 38, output: 7, cacheRead: 5 };
+    assert.deepEqual(usageOf({ modelUsage }), expected, JSON.stringify(modelUsage));
+  }
+});
+
+test("only calls that Claude Code executed count as started, under the older tool name too", () => {
+  const call = (id, name) => ({
+    type: "assistant",
+    message: { content: [{ type: "tool_use", id, name, input: { prompt: CANARY } }] },
+  });
+  const task = (subtype, tool_use_id, status) => ({ type: "system", subtype, tool_use_id, status });
+  const { subagents, workflows } = record([
+    { type: "system", subtype: "init" },
+    call("a", "Task"),
+    task("task_started", "a"),
+    call("b", "Agent"),
+    task("task_started", "b"),
+    task("task_notification", "b", "failed"),
+    call("refused", "Agent"),
+    call("shell", "Bash"),
+    task("task_started", "shell"),
+    task("task_notification", "shell", "completed"),
+    call("w", "Workflow"),
+    task("task_started", "w"),
+    task("task_notification", "w", "stopped"),
+  ]);
+  assert.deepEqual(subagents, { started: 2, completed: 0, failed: 1, stopped: 0 });
+  assert.deepEqual(workflows, { started: 1, completed: 0, failed: 0, stopped: 1 });
 });
 
 test("a modelUsage key outside the model-id character set is dropped", () => {
@@ -104,6 +168,8 @@ test("no rate_limit_event, a missing file or an unparsable one leaves the record
     durationMs: null,
     costUsd: null,
     models: [],
+    subagents: null,
+    workflows: null,
     resetsAt: null,
     resetsWindow: null,
     errorType: null,

@@ -45,8 +45,7 @@ export const OPERATIONS = Object.freeze({
     (await prReviewOwnerRelease()).collectOwnerReleaseEvidence(runtime),
   "pr-review:end-assignment": async (runtime) =>
     (await prReviewAssignment()).endAnsweredAssignment(runtime),
-  "pr-review:fetch-metadata": async (runtime) =>
-    (await prReview()).fetchPrMetadataAndThreads(runtime),
+  "pr-review:fetch-metadata": async (runtime) => (await prReview()).fetchPrMetadata(runtime),
   "pr-review:find-approval-environment": async (runtime) =>
     (await prReviewApproval()).findApprovalEnvironment(runtime),
   "pr-review:publish-verdict": async (runtime) => (await prReview()).publishPrVerdict(runtime),

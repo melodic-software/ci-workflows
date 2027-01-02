@@ -12,7 +12,7 @@ async function loadEsm(relPath) {
   return await import(pathToFileURL(path.join(__dirname, relPath)).href);
 }
 
-test("fetchPrMetadataAndThreads executes closing-issues, review-threads, and open-PR GraphQL queries concurrently", async () => {
+test("fetchPrMetadata executes closing-issues and open-PR GraphQL queries concurrently", async () => {
   const autoPrOps = await loadEsm("automation-pr-review-ops.mjs");
   const tmpDir = makeTemporaryDirectory("pr-parallel-gql-");
   let inFlight = 0;
@@ -21,12 +21,12 @@ test("fetchPrMetadataAndThreads executes closing-issues, review-threads, and ope
   const waitBarrier = () =>
     new Promise((resolve) => {
       resolvers.push(resolve);
-      if (resolvers.length === 3) {
+      if (resolvers.length === 2) {
         for (const fn of resolvers) fn();
       }
     });
 
-  await autoPrOps.fetchPrMetadataAndThreads({
+  await autoPrOps.fetchPrMetadata({
     github: {
       graphql: async (query) => {
         inFlight += 1;
@@ -36,15 +36,6 @@ test("fetchPrMetadataAndThreads executes closing-issues, review-threads, and ope
         if (query.includes("closingIssuesReferences")) {
           return {
             repository: { pullRequest: { closingIssuesReferences: { totalCount: 0, nodes: [] } } },
-          };
-        }
-        if (query.includes("reviewThreads")) {
-          return {
-            repository: {
-              pullRequest: {
-                reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
-              },
-            },
           };
         }
         return {
@@ -80,12 +71,11 @@ test("fetchPrMetadataAndThreads executes closing-issues, review-threads, and ope
       RUN_ATTEMPT: "1",
       GITHUB_REPOSITORY_ID: "10",
       META_FILE: path.join(tmpDir, "meta.json"),
-      THREADS_FILE: path.join(tmpDir, "threads.json"),
       OVERLAP_OPEN_PRS_FILE: path.join(tmpDir, "open.json"),
     },
   });
 
-  assert.equal(maxInFlight, 3);
+  assert.equal(maxInFlight, 2);
 });
 
 test("pr-reduce-payload hydrates parallel artifact downloads and reduce-pr-verdicts renders comment inline", async () => {

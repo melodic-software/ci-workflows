@@ -4,6 +4,7 @@ import {
   DEGRADED_DETERMINISTIC_PROVENANCE,
   describeCauses,
   describeOutage,
+  GITHUB_THREAD_ADDRESS,
   LOCAL_REVIEW,
   MERGE_ON_REQUEST,
   NOT_REVIEWED,
@@ -71,14 +72,24 @@ export interface NormalizedCommentContext {
   readonly riskScore: string;
 }
 
-export function inlineText(value: unknown): string {
-  return redactSensitiveTokens(stripBiDiControlChars(String(value ?? "")).replaceAll(/\s+/gu, " "))
+const ADDRESS_IN_TEXT = new RegExp(`(${GITHUB_THREAD_ADDRESS})`, "u");
+
+function escapeMarkdown(text: string): string {
+  return text
     .replaceAll("`", "'")
     .replaceAll("<", "&lt;")
     .replaceAll("#", "&#35;")
     .replaceAll("[", "&#91;")
     .replaceAll("]", "&#93;")
     .replaceAll(/[\\*_]/gu, "\\$&");
+}
+
+export function inlineText(value: unknown): string {
+  const text = String(value ?? "");
+  return redactSensitiveTokens(stripBiDiControlChars(text).replaceAll(/\s+/gu, " "))
+    .split(ADDRESS_IN_TEXT)
+    .map((part, index) => (index % 2 === 1 ? part : escapeMarkdown(part)))
+    .join("");
 }
 
 function hasPassWarnings(rec: VerdictHeadingInput): boolean {

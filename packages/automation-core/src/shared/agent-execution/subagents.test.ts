@@ -317,6 +317,20 @@ test("the transcript of a run holds the agents of a workflow", async () => {
   assert.equal(JSON.stringify(transcript).includes("super-secret-oauth-9876"), false);
 });
 
+test("the tokens of a run come from usage only when modelUsage holds no count", () => {
+  const usage = { input_tokens: 38, output_tokens: 7, cache_read_input_tokens: 5 };
+  for (const [modelUsage, input] of [
+    [{ a: { inputTokens: 10 }, b: { inputTokens: 1 } }, 11],
+    [{ a: { inputTokens: 10 }, b: { inputTokens: -1.5 } }, 10],
+    [{ a: {} }, 38],
+    [{ a: { inputTokens: "10" } }, 38],
+    [{}, 38],
+  ] as const) {
+    const parsed = parseAgentStream(JSON.stringify({ ...RESULT, usage, modelUsage }));
+    assert.equal(parsed.usage.inputTokens, input, JSON.stringify(modelUsage));
+  }
+});
+
 test("usage covers every subagent, turns only the main agent, and a subagent's text is no answer", () => {
   const say = (id: string, text: string, parent: string | null = null) => ({
     type: "assistant",

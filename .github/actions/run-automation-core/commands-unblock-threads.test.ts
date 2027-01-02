@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
+import { normalizeReviewThreads } from "./commands/unblock-validate.ts";
 
 const THREADS = [
   { id: "bot-1", authorLogin: "chatgpt-codex-connector", authorIsBot: true, autoResolvable: true },
@@ -130,4 +131,21 @@ test("validate-resolved-threads accepts a thread once when the agent lists it tw
     resolved_threads: [...listed, { id: "bot-1", reply: "Fixed again" }],
   });
   assert.deepEqual(result.accepted, listed);
+});
+
+test("normalizeReviewThreads reads GitHub's isResolved and isOutdated names and skips malformed entries", () => {
+  const threads = normalizeReviewThreads([
+    null,
+    "t0",
+    [],
+    { id: "t1", isOutdated: true, authorLogin: "github-actions[bot]" },
+    { id: "t2", isResolved: true, authorLogin: "maintainer" },
+    { id: "t3", path: "a.ts", authorLogin: "maintainer" },
+  ]);
+  const open = { resolved: false, outdated: false, autoResolvable: false };
+  assert.deepEqual(threads, [
+    { ...open, id: "t1", outdated: true, authorLogin: "github-actions[bot]" },
+    { ...open, id: "t2", resolved: true, authorLogin: "maintainer" },
+    { ...open, id: "t3", path: "a.ts", authorLogin: "maintainer" },
+  ]);
 });
