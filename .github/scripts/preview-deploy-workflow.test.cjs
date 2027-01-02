@@ -6,7 +6,6 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
-const { evaluate } = require("./actions-expression.cjs");
 const { buildMockWorkersFetch } = require("./preview-deploy-test-helpers.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -46,34 +45,6 @@ test("release-deploy-preview.yml enforces de-vendored contract, least-privilege 
     String(s.uses ?? "").startsWith("actions/download-artifact@"),
   );
   assert.match(downloadStep.with.path, /runner\.temp/u);
-});
-
-test("two projects in one run upload separate result archives and return their exact names", () => {
-  const read = (file) => parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, file), "utf8"));
-  const job = read(".github/workflows/release-deploy-preview.yml").jobs["deploy-preview"];
-  const action = read(".github/actions/run-preview-deploy/action.yml");
-  const upload = job.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
-  const namesFor = (project) => {
-    const github = { run_id: "555", run_attempt: "1" };
-    const outputs = {
-      provider: "cloudflare-workers-assets",
-      outcome: "deployed",
-      "document-name": `preview-${project}.demo-n42`,
-    };
-    const resultName = evaluate(action.outputs["result-artifact-name"].value, {
-      github,
-      steps: { run: { outputs } },
-    });
-    const contexts = {
-      github,
-      steps: { deploy: { outputs: { ...outputs, "result-artifact-name": resultName } } },
-    };
-    const name = evaluate(upload.with.name, contexts);
-    assert.ok(name);
-    assert.equal(evaluate(job.outputs["artifact-name"], contexts), name);
-    return name;
-  };
-  assert.notEqual(namesFor("docs"), namesFor("site"));
 });
 
 test("run-preview-deploy skips cleanly as skipped-unconfigured when preview secrets are absent", async () => {
@@ -146,7 +117,6 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
   const cfFetch = buildMockWorkersFetch({
     calls,
     projectName: "melodic-previews-public",
-    expectedAlias,
     expectedSha: sha,
     bucketsMode: "upload",
     expectRedirects: true,
@@ -164,6 +134,8 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
       WORKSPACE_DIR: workspaceDir,
       PREVIEW_ARTIFACT_DIR: artifactDir,
       GITHUB_STEP_SUMMARY: summaryFile,
+      GITHUB_RUN_ID: "555",
+      GITHUB_RUN_ATTEMPT: "1",
       PREVIEW_DEPLOY_TOKEN: "preview-test-token",
       PREVIEW_DEPLOY_ACCOUNT_ID: "acct-123",
     },
@@ -179,6 +151,10 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
     `preview-melodic-previews-public.${expectedAlias}`,
   );
   assert.equal(
+    deployed.outputs["result-artifact-name"],
+    `automation-preview-melodic-previews-public.${expectedAlias}-cloudflare-workers-assets-555-1`,
+  );
+  assert.equal(
     deployed.outputs.marker,
     `<!-- automation-preview:v1 provider=cloudflare-workers-assets url=${expectedUrl} sha=${sha} lifecycle=ephemeral -->`,
   );
@@ -189,7 +165,7 @@ test("run-preview-deploy deploys static assets via Workers Static Assets Direct 
   assert.equal(resultJson.lifecycle, "ephemeral");
   assert.equal(resultJson.deployment_id, "ver-uuid-777");
   assert.equal(resultJson.target_number, 42);
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 5);
 
   const summary = fs.readFileSync(summaryFile, "utf8");
   assert.ok(summary.includes(deployed.outputs.marker));
@@ -418,7 +394,6 @@ test("run-preview-deploy blocks _worker.js, archives, NUL-padded secrets, and ma
     fetchImpl: buildMockWorkersFetch({
       calls: oddBomCalls,
       projectName: "melodic-previews-private",
-      expectedAlias: oddPrep.outputs["preview-alias"],
       expectedSha: sha,
       bucketsMode: "empty",
     }),
@@ -468,13 +443,12 @@ test("run-preview-deploy skips bucket upload on empty buckets, supports PREVIEW_
     fetchImpl: buildMockWorkersFetch({
       calls,
       projectName: "melodic-previews-private",
-      expectedAlias: privAlias,
       expectedSha: sha,
       bucketsMode: "empty",
     }),
   });
   assert.equal(cachedRes.outputs.outcome, "deployed");
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
 
   await assert.rejects(
     () =>
@@ -563,14 +537,13 @@ test("run-preview-deploy attaches /v1/* intake relay on shared pool, supports pr
     fetchImpl: buildMockWorkersFetch({
       calls: sharedCalls,
       projectName: "melodic-previews-shared",
-      expectedAlias: sharedPrep.outputs["preview-alias"],
       expectedSha: sha,
       bucketsMode: "empty",
       expectedIntakeRelay: expectedRelay,
     }),
   });
   assert.equal(sharedRes.outputs.outcome, "deployed");
-  assert.equal(sharedCalls.length, 3);
+  assert.equal(sharedCalls.length, 4);
 
   const privateCalls = [];
   const privatePrep = await runPreviewDeployOperation({
@@ -604,7 +577,6 @@ test("run-preview-deploy attaches /v1/* intake relay on shared pool, supports pr
     fetchImpl: buildMockWorkersFetch({
       calls: privateCalls,
       projectName: "melodic-previews-private",
-      expectedAlias: privatePrep.outputs["preview-alias"],
       expectedSha: sha,
       bucketsMode: "empty",
       expectedIntakeRelay: expectedRelay,

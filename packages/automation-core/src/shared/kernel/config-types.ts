@@ -275,6 +275,11 @@ export interface EvidenceConfig {
   readonly retentionDays: number;
 }
 
+export interface PreviewsConfig {
+  /** Days that a hosted preview is kept after its issue or pull request closes. */
+  readonly retentionDaysAfterClose: number;
+}
+
 export interface ImplementationConfig {
   readonly inlineRefine: { readonly enabled: boolean };
 }
@@ -330,6 +335,7 @@ export interface ResolvedAutomationConfig {
   readonly gardening?: GardeningConfig | undefined;
   readonly implementation: ImplementationConfig;
   readonly evidence: EvidenceConfig;
+  readonly previews: PreviewsConfig;
   readonly simplification: SimplificationConfig;
   readonly telemetry: TelemetryConfig;
   readonly dependabot: DependabotConfig;

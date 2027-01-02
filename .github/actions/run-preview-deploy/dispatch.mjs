@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -12,7 +13,9 @@ import {
   evaluateProviderReadiness,
   formatPreviewArtifactName,
   formatPreviewMarker,
+  isPreviewDue,
   PREVIEW_RESULT_SCHEMA_VERSION,
+  renderEndedPreviewDocument,
   renderPreviewDocument,
   renderUnconfiguredSummary,
   resolvePreviewIntakeRelayConfig,
@@ -20,15 +23,24 @@ import {
   validatePreviewInput,
   validatePreviewUrl,
 } from "#automation-core/capabilities/preview-deploy";
+import { DEFAULT_CONFIG_PATH, loadConfig } from "#automation-core/config";
+import { escapeMarkdownTableCell } from "#automation-core/presentation";
 import { writeGithubOutputs, writeStepSummary } from "#automation-core/runtime";
 import workflowCommands from "#scripts/workflow-commands";
 
+import {
+  checkDeletedAddress,
+  deletePreview,
+  listPreviews,
+} from "./adapters/cloudflare-previews.mjs";
 import { deployCloudflareWorkersAssets } from "./adapters/cloudflare-workers-assets.mjs";
-import { resolveTargetKind } from "./resolve-target-kind.mjs";
+import { resolveDocumentName } from "./document-name.mjs";
+import { readTarget, resolveTargetKind } from "./resolve-target-kind.mjs";
 
 const { escapeData } = workflowCommands;
 
 const ARTIFACT_NAME_RE = /^[A-Za-z0-9._-]{1,128}$/u;
+const MAX_DELETIONS_PER_RUN = 100;
 const PREVIEW_DOCUMENT_FILE_NAME = "preview-document.md";
 const ACTION_DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -38,37 +50,44 @@ function resolveRelayWorkerTemplatePath() {
 }
 
 const ADAPTER_REGISTRY = Object.freeze({
-  "cloudflare-workers-assets": ({ plan, descriptor, intakeRelay, env, fetchImpl }) => {
-    const extractDir = envStr(env, "PREVIEW_ARTIFACT_EXTRACT_DIR");
-    const workspaceDir = extractDir
-      ? envStr(env, "RUNNER_TEMP") || path.dirname(extractDir)
-      : env.WORKSPACE_DIR || process.cwd();
-    const buildDir = extractDir
-      ? path.resolve(extractDir)
-      : path.resolve(workspaceDir, plan.buildDir);
-    const relayModuleSource = intakeRelay
-      ? readFileSync(resolveRelayWorkerTemplatePath(), "utf8")
-      : "";
-    return deployCloudflareWorkersAssets({
-      projectName: plan.projectName,
-      previewAlias: plan.previewAlias,
-      lifecycle: plan.lifecycle,
-      eventName: envStr(env, "GITHUB_EVENT_NAME"),
-      buildDir,
-      workspaceDir,
-      commitSha: plan.commitSha,
-      repositoryVisibility: plan.repositoryVisibility,
-      apiToken: envStr(env, "PREVIEW_DEPLOY_TOKEN"),
-      accountId: envStr(env, "PREVIEW_DEPLOY_ACCOUNT_ID"),
-      allowedHostSuffixes: descriptor.allowedHostSuffixes,
-      minHostnameLabels: descriptor.minHostnameLabels,
-      apiBaseUrl: envStr(env, "PREVIEW_DEPLOY_API_BASE_URL") || undefined,
-      intakeRelay,
-      relayModuleSource,
-      fetchImpl,
-    });
-  },
+  "cloudflare-workers-assets": Object.freeze({
+    deploy: deployCloudflareWorkersAssets,
+    list: listPreviews,
+    delete: deletePreview,
+    checkDeletedAddress,
+  }),
 });
+
+function connect({ plan, descriptor, env, fetchImpl }) {
+  const adapter = ADAPTER_REGISTRY[descriptor.id];
+  if (!adapter) {
+    throw new Error(`No adapter registered for provider "${descriptor.id}"`);
+  }
+  const connection = {
+    projectName: plan.projectName,
+    apiToken: envStr(env, "PREVIEW_DEPLOY_TOKEN"),
+    accountId: envStr(env, "PREVIEW_DEPLOY_ACCOUNT_ID"),
+    apiBaseUrl: envStr(env, "PREVIEW_DEPLOY_API_BASE_URL") || undefined,
+    fetchImpl,
+  };
+  return { adapter, connection };
+}
+
+function resolveBuildPaths(plan, env) {
+  const extractDir = envStr(env, "PREVIEW_ARTIFACT_EXTRACT_DIR");
+  if (extractDir) {
+    return {
+      workspaceDir: envStr(env, "RUNNER_TEMP") || path.dirname(extractDir),
+      buildDir: path.resolve(extractDir),
+    };
+  }
+  const workspaceDir = env.WORKSPACE_DIR || process.cwd();
+  return { workspaceDir, buildDir: path.resolve(workspaceDir, plan.buildDir) };
+}
+
+function readRepository(env) {
+  return envStr(env, "GITHUB_REPOSITORY").toLowerCase();
+}
 
 function envStr(env, key, fallback = "") {
   return String(env[key] ?? fallback).trim();
@@ -163,7 +182,6 @@ function describePlan(plan) {
     "commit-sha": plan.commitSha,
     "target-number": plan.targetNumber === null ? "" : String(plan.targetNumber),
     "target-kind": plan.targetKind ?? "",
-    "document-name": formatPreviewArtifactName(plan),
   };
 }
 
@@ -172,6 +190,21 @@ function resolveRunUrl(env) {
   const runId = envStr(env, "GITHUB_RUN_ID");
   if (!repository || !runId) return "";
   return `${envStr(env, "GITHUB_SERVER_URL", "https://github.com")}/${repository}/actions/runs/${runId}`;
+}
+
+function readCallerWorkflowFile(env) {
+  return /\/([^/@]+\.ya?ml)@/u.exec(envStr(env, "GITHUB_WORKFLOW_REF"))?.[1] ?? "";
+}
+
+function resolveWorkflowUrl(env, workflow) {
+  if (!workflow) return "";
+  return `${envStr(env, "GITHUB_SERVER_URL", "https://github.com")}/${envStr(env, "GITHUB_REPOSITORY")}/actions/workflows/${encodeURIComponent(workflow)}`;
+}
+
+function writeDocument(env, content) {
+  const documentFile = path.join(env.RUNNER_TEMP ?? tmpdir(), PREVIEW_DOCUMENT_FILE_NAME);
+  writeFileSync(documentFile, content);
+  return documentFile;
 }
 
 function renderPlanDocument({ plan, previewUrl, deploymentId, env }) {
@@ -187,11 +220,9 @@ function renderPlanDocument({ plan, previewUrl, deploymentId, env }) {
   });
 }
 
-async function runPrepare(env) {
-  const { plan, descriptor, downloadArtifactName } = resolveValidatedPlan(env);
+async function checkReadiness(descriptor, env) {
   const present = collectPresentCredentials(descriptor, env);
   const readiness = evaluateProviderReadiness(descriptor, present);
-
   if (!readiness.ready) {
     const summary = renderUnconfiguredSummary({
       provider: descriptor.id,
@@ -199,6 +230,12 @@ async function runPrepare(env) {
     });
     await writeSummaryIfConfigured(summary, env);
   }
+  return readiness;
+}
+
+async function runPrepare(env) {
+  const { plan, descriptor, downloadArtifactName } = resolveValidatedPlan(env);
+  const readiness = await checkReadiness(descriptor, env);
 
   const outputs = {
     "should-deploy": String(readiness.ready),
@@ -217,11 +254,19 @@ async function runPrepare(env) {
 
 async function runDeploy(env, fetchImpl) {
   const { plan, descriptor, intakeRelay } = resolveValidatedPlan(env);
-  const adapter = ADAPTER_REGISTRY[descriptor.id];
-  if (!adapter) {
-    throw new Error(`No deploy adapter registered for provider "${descriptor.id}"`);
-  }
-  const deployed = await adapter({ plan, descriptor, intakeRelay, env, fetchImpl });
+  const { adapter, connection } = connect({ plan, descriptor, env, fetchImpl });
+  const deployed = await adapter.deploy({
+    connection,
+    plan,
+    descriptor,
+    eventName: envStr(env, "GITHUB_EVENT_NAME"),
+    repository: readRepository(env),
+    workflow: readCallerWorkflowFile(env),
+    ...resolveBuildPaths(plan, env),
+    intakeRelay,
+    relayModuleSource: intakeRelay ? readFileSync(resolveRelayWorkerTemplatePath(), "utf8") : "",
+    resolveDocumentName,
+  });
   const marker = formatPreviewMarker({
     provider: plan.provider,
     url: deployed.previewUrl,
@@ -263,6 +308,8 @@ async function runDeploy(env, fetchImpl) {
     ...describePlan(plan),
     "preview-url": deployed.previewUrl,
     "deployment-id": deployed.deploymentId,
+    "document-name": deployed.documentName,
+    "result-artifact-name": `automation-${formatPreviewArtifactName(plan)}-${plan.provider}-${envStr(env, "GITHUB_RUN_ID")}-${envStr(env, "GITHUB_RUN_ATTEMPT")}`,
     marker,
     "artifact-dir": artifactDir,
     reason: "",
@@ -292,9 +339,8 @@ async function runRender(env, fetchImpl) {
     env,
     fetchImpl,
   });
-  const documentFile = path.join(env.RUNNER_TEMP ?? tmpdir(), PREVIEW_DOCUMENT_FILE_NAME);
-  writeFileSync(
-    documentFile,
+  const documentFile = writeDocument(
+    env,
     renderPlanDocument({
       plan,
       previewUrl: urlCheck.url,
@@ -306,17 +352,148 @@ async function runRender(env, fetchImpl) {
   const outputs = {
     ...describePlan(plan),
     "target-kind": targetKind,
+    "document-name": envStr(env, "PREVIEW_DOCUMENT_NAME") || formatPreviewArtifactName(plan),
     "document-file": documentFile,
   };
   writeGithubOutputs(outputs, envStr(env, "GITHUB_OUTPUT"));
   return { outputs };
 }
 
-export async function runPreviewDeployOperation({ env = process.env, fetchImpl = fetch } = {}) {
+function readRetentionDays(env) {
+  const file = path.join(env.WORKSPACE_DIR || process.cwd(), DEFAULT_CONFIG_PATH);
+  const raw = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { schemaVersion: 1 };
+  return loadConfig({ raw }).previews.retentionDaysAfterClose;
+}
+
+function renderDueSummary({ rows, retentionDays, isDryRun }) {
+  return [
+    `### ${isDryRun ? "Previews: dry run, nothing is deleted" : "Previews"}`,
+    "",
+    `A preview is due ${retentionDays} day(s) after its issue or pull request closes.`,
+    "",
+    "| Preview | Target | Result |",
+    "| --- | --- | --- |",
+    ...rows.map(
+      ({ preview, result }) =>
+        `| ${escapeMarkdownTableCell(preview.documentName || preview.alias)} | #${preview.targetNumber} | ${result} |`,
+    ),
+    "",
+  ].join("\n");
+}
+
+async function runSelectDue(env, fetchImpl, now) {
+  const { plan, descriptor } = resolveValidatedPlan(env);
+  const readiness = await checkReadiness(descriptor, env);
+  if (!readiness.ready) {
+    const outputs = { outcome: readiness.outcome, previews: "[]" };
+    writeGithubOutputs(outputs, envStr(env, "GITHUB_OUTPUT"));
+    return { outputs };
+  }
+  const retentionDays = readRetentionDays(env);
+  const isDryRun = envStr(env, "PREVIEW_DRY_RUN") === "true";
+  const { adapter, connection } = connect({ plan, descriptor, env, fetchImpl });
+  const repository = readRepository(env);
+  const own = (await adapter.list(connection)).filter(
+    (preview) => preview.repository === repository && preview.targetNumber !== null,
+  );
+
+  const due = [];
+  const rows = [];
+  for (const preview of own) {
+    const target = await readTarget({
+      targetNumber: preview.targetNumber,
+      repository,
+      env,
+      fetchImpl,
+    });
+    const isDue =
+      target !== null &&
+      isPreviewDue({ closedAt: target.closedAt, retentionDaysAfterClose: retentionDays, now });
+    if (isDue) due.push({ ...preview, targetKind: target.kind });
+    const kept = target === null ? "kept: target not found" : "kept";
+    rows.push({ preview, result: isDue ? "due" : kept });
+  }
+  await writeSummaryIfConfigured(renderDueSummary({ rows, retentionDays, isDryRun }), env);
+
+  const previews = isDryRun ? [] : due.slice(0, MAX_DELETIONS_PER_RUN);
+  const outputs = { outcome: "ready", previews: JSON.stringify(previews) };
+  writeGithubOutputs(outputs, envStr(env, "GITHUB_OUTPUT"));
+  return { outputs };
+}
+
+async function findPreview({ adapter, connection, plan, env }) {
+  const isWanted = (preview) =>
+    preview.alias === plan.previewAlias && preview.repository === readRepository(env);
+  const hosted = (await adapter.list(connection)).find(isWanted);
+  if (hosted !== undefined) return { preview: hosted, isHosted: true };
+  const recorded = JSON.parse(envStr(env, "PREVIEW_RECORD") || "null");
+  return { preview: recorded, isHosted: false };
+}
+
+async function runDelete(env, fetchImpl, wait) {
+  const { plan, descriptor } = resolveValidatedPlan(env);
+  if (plan.targetNumber === null || plan.lifecycle === "persistent") {
+    throw new Error("delete needs a target number and removes only ephemeral previews");
+  }
+  const { adapter, connection } = connect({ plan, descriptor, env, fetchImpl });
+  const { preview, isHosted } = await findPreview({ adapter, connection, plan, env });
+  if (preview === null) {
+    const outputs = { ...describePlan(plan), outcome: "not-found" };
+    writeGithubOutputs(outputs, envStr(env, "GITHUB_OUTPUT"));
+    return { outputs };
+  }
+  if (preview.targetNumber !== plan.targetNumber) {
+    throw new Error(
+      `Preview "${preview.alias}" belongs to #${preview.targetNumber}, not #${plan.targetNumber}`,
+    );
+  }
+  if (isHosted) await adapter.delete(connection, preview);
+
+  const addressState = await adapter.checkDeletedAddress({ url: preview.url, fetchImpl, wait });
+  if (addressState === "reachable") {
+    process.stdout.write(
+      `::warning title=Deleted preview still reachable::${escapeData(preview.url)}\n`,
+    );
+  }
+  const targetKind = await resolveTargetKind({
+    requestedKind: plan.targetKind,
+    targetNumber: plan.targetNumber,
+    eventPullRequestNumber: envStr(env, "PREVIEW_EVENT_PULL_REQUEST_NUMBER"),
+    repository: envStr(env, "GITHUB_REPOSITORY"),
+    env,
+    fetchImpl,
+  });
+  const document = renderEndedPreviewDocument({
+    url: preview.url,
+    addressState,
+    targetKind,
+    workflowUrl: resolveWorkflowUrl(env, preview.workflow),
+  });
+  await writeSummaryIfConfigured(document, env);
+  const outputs = {
+    ...describePlan(plan),
+    outcome: "deleted",
+    "address-state": addressState,
+    "target-kind": targetKind,
+    "document-name": preview.documentName || formatPreviewArtifactName(plan),
+    "document-file": writeDocument(env, document),
+  };
+  writeGithubOutputs(outputs, envStr(env, "GITHUB_OUTPUT"));
+  return { outputs };
+}
+
+export async function runPreviewDeployOperation({
+  env = process.env,
+  fetchImpl = fetch,
+  wait = sleep,
+  now = Date.now(),
+} = {}) {
   const operation = envStr(env, "PREVIEW_OPERATION");
   if (operation === "prepare") return await runPrepare(env);
   if (operation === "deploy") return await runDeploy(env, fetchImpl);
   if (operation === "render") return await runRender(env, fetchImpl);
+  if (operation === "select-due") return await runSelectDue(env, fetchImpl, now);
+  if (operation === "delete") return await runDelete(env, fetchImpl, wait);
   throw new Error(`Unsupported PREVIEW_OPERATION: "${operation}"`);
 }
 

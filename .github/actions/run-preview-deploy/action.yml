@@ -2,16 +2,16 @@ name: Run Preview Deploy
 description: >-
   Validate preview deployment inputs, check provider credential readiness
   (failing soft as skipped-unconfigured when secrets are absent), scan static
-  assets for credentials and public machine paths, deploy via registered
-  provider adapters, and render the Markdown document that describes a deployed
-  preview for its issue or pull request.
+  assets for credentials and public machine paths, deploy, list and delete via
+  registered provider adapters, and render the Markdown document that describes
+  a preview for its issue or pull request.
 
 inputs:
   operation:
-    description: Operation to execute (`prepare`, `deploy`, or `render`).
+    description: Operation to execute (`prepare`, `deploy`, `render`, `select-due`, or `delete`).
     required: true
   github-token:
-    description: GitHub token that lets `render` look up whether the target is an issue or a pull request.
+    description: GitHub token that lets `render`, `select-due` and `delete` read the issue or pull request.
     required: false
     default: ""
 
@@ -20,7 +20,7 @@ outputs:
     description: "`true` when inputs are valid and provider credentials are present."
     value: ${{ steps.run.outputs.should-deploy }}
   outcome:
-    description: Preview deployment outcome (`deployed`, `skipped-unconfigured`, or `failed`).
+    description: Outcome (`deployed`, `deleted`, `not-found`, `ready`, `skipped-unconfigured`, or `failed`).
     value: ${{ steps.run.outputs.outcome }}
   provider:
     description: Validated preview provider slug.
@@ -44,7 +44,7 @@ outputs:
     description: Validated positive integer Issue or PR number, or empty.
     value: ${{ steps.run.outputs.target-number }}
   target-kind:
-    description: Target kind (`pr` or `issue`), always set by `render`; empty from `prepare` and `deploy` unless `options-json` names it.
+    description: Target kind (`pr` or `issue`), always set by `render` and `delete`; empty from `prepare` and `deploy` unless `options-json` names it.
     value: ${{ steps.run.outputs.target-kind }}
   preview-url:
     description: Verified HTTPS preview URL returned by the provider adapter, or empty.
@@ -60,16 +60,22 @@ outputs:
     value: ${{ steps.run.outputs.artifact-dir }}
   result-artifact-name:
     description: Run-specific Actions artifact for the deployed preview result.
-    value: ${{ steps.run.outputs.outcome == 'deployed' && format('automation-{0}-{1}-{2}-{3}', steps.run.outputs.document-name, steps.run.outputs.provider, github.run_id, github.run_attempt) || '' }}
+    value: ${{ steps.run.outputs.result-artifact-name }}
   download-artifact-name:
     description: Optional prebuilt static-site artifact name parsed from `options-json`.
     value: ${{ steps.run.outputs.download-artifact-name }}
   document-name:
-    description: Stable preview name scoped to the project and, for ephemeral previews, the alias.
+    description: Name of the document, which is the page title at the first publication, or project and alias without a title.
     value: ${{ steps.run.outputs.document-name }}
   document-file:
-    description: Path to the rendered Markdown preview document, set by `render`.
+    description: Path to the rendered Markdown preview document, set by `render` and `delete`.
     value: ${{ steps.run.outputs.document-file }}
+  previews:
+    description: JSON list of the previews to delete now, set by `select-due`; empty on a dry run.
+    value: ${{ steps.run.outputs.previews }}
+  address-state:
+    description: What the address answers after `delete` (`gone`, `reachable`, or `unknown`, as behind a login).
+    value: ${{ steps.run.outputs.address-state }}
   reason:
     description: Human-readable status or skip reason, or empty.
     value: ${{ steps.run.outputs.reason }}

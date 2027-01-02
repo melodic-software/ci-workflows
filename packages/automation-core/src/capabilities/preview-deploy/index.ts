@@ -14,9 +14,11 @@ export {
 } from "./preview-contract.ts";
 export {
   formatPreviewArtifactName,
+  formatPreviewDocumentName,
   formatPreviewMarker,
   PREVIEW_LIFECYCLE_RETENTION_NOTES,
   parsePreviewMarker,
+  renderEndedPreviewDocument,
   renderPreviewDocument,
   renderUnconfiguredSummary,
 } from "./preview-presentation.ts";
@@ -53,5 +55,6 @@ export {
   resolvePreviewProvider,
   SHARED_EPHEMERAL_PREVIEW_PROJECTS,
 } from "./preview-providers.ts";
+export { isPreviewDue, type PreviewAddressState } from "./preview-retention.ts";
 export { PREVIEW_TARGET_KINDS, type PreviewTargetKind } from "./preview-target.ts";
 export { validatePreviewUrl } from "./preview-url.ts";

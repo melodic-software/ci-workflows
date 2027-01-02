@@ -37,6 +37,7 @@ import {
   parseGardeningConfig,
   parseImplementationConfig,
   parseInvestigationConfig,
+  parsePreviewsConfig,
 } from "./work-parsers.ts";
 
 const KNOWN_TOP_LEVEL_KEYS = new Set([
@@ -56,6 +57,7 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
   "discovery",
   "gardening",
   "evidence",
+  "previews",
   "implementation",
   "simplification",
   "telemetry",
@@ -206,6 +208,7 @@ export function parseAutomationConfig(
   const discovery = parseDiscoveryConfig(root.discovery, rejections);
   const gardening = parseGardeningConfig(root.gardening, rejections);
   const evidence = parseEvidenceConfig(root.evidence, rejections);
+  const previews = parsePreviewsConfig(root.previews, rejections);
   const implementation = parseImplementationConfig(root.implementation, rejections);
   const simplification = parseSimplifyConfig(root.simplification, rejections);
   const pipeline = parsePipelineConfig(root.pipeline, rejections);
@@ -245,6 +248,7 @@ export function parseAutomationConfig(
       ...(gardening === undefined ? {} : { gardening }),
       implementation,
       evidence,
+      previews,
       simplification,
       telemetry,
       dependabot,
