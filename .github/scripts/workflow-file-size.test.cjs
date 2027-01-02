@@ -26,7 +26,6 @@ const TEST_OR_HARNESS_RE =
 const LEGACY_SCRIPT_LINE_LIMITS = Object.freeze({
   ".github/actions/automerge-dependabot/fleet.cjs": 565,
   ".github/actions/automerge-dependabot/gate.cjs": 530,
-  ".github/actions/check-trusted-trigger/check-trusted-trigger.mjs": 467,
   ".github/actions/collect-unblock-context/collect.cjs": 756,
   ".github/actions/publish-sync-pr/publish-pr.cjs": 674,
   ".github/actions/reconcile-ci-budget-failover/policy.ts": 600,
