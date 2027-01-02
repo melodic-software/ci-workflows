@@ -235,27 +235,27 @@ echo 'case: merge_group missing file-listing path fails open to relevant everywh
 run_case 0 merge_group false "$temporary_directory/does-not-exist.txt" "$two_groups" '' true
 expect_results '{"markdown":"true","powershell":"true"}'
 
-assigned=$'markdown:\n  **/*.md\npowershell:\n  **/*.ps1\nrun-nothing:\n  LICENSE'
-echo 'case: with run-nothing, a file of a group starts only that group'
+assigned=$'markdown:\n  **/*.md\npowershell:\n  **/*.ps1\nignored:\n  LICENSE'
+echo 'case: with an ignored group, a file of a group starts only that group'
 run_case 0 pull_request false "$files_markdown" "$assigned"
-expect_results '{"markdown":"true","powershell":"false","run-nothing":"false"}'
+expect_results '{"markdown":"true","powershell":"false","ignored":"false"}'
 
-echo 'case: a file of run-nothing starts no other group'
+echo 'case: a file of the ignored group starts no other group'
 printf '%s\n' 'LICENSE' >"$temporary_directory/files-unread.txt"
 run_case 0 pull_request false "$temporary_directory/files-unread.txt" "$assigned"
-expect_results '{"markdown":"false","powershell":"false","run-nothing":"true"}'
+expect_results '{"markdown":"false","powershell":"false","ignored":"true"}'
 
-echo 'case: with run-nothing, a file of no group makes every group relevant and is named'
+echo 'case: with an ignored group, a file of no group makes every group relevant and is named'
 printf '%s\n' 'docs/guide.md' 'src/app.cs' 'LICENSE' >"$temporary_directory/files-unassigned.txt"
 run_case 0 pull_request false "$temporary_directory/files-unassigned.txt" "$assigned"
-expect_results '{"markdown":"true","powershell":"true","run-nothing":"true"}'
-expect_log "add each to the groups of the jobs that read it, or to 'run-nothing' if no job reads it:"
+expect_results '{"markdown":"true","powershell":"true","ignored":"true"}'
+expect_log "add each to the groups of the jobs that read it, or to 'ignored' if no job reads it:"
 expect_log 'src/app.cs'
 
-echo 'case: with run-nothing, a file name cannot start a workflow command'
+echo 'case: with an ignored group, a file name cannot start a workflow command'
 printf '%s\n' '::add-mask::true' 'docs/##[add-mask]true' >"$temporary_directory/files-command.txt"
 run_case 0 pull_request false "$temporary_directory/files-command.txt" "$assigned"
-expect_results '{"markdown":"true","powershell":"true","run-nothing":"true"}'
+expect_results '{"markdown":"true","powershell":"true","ignored":"true"}'
 expect_log '- ::add-mask::true'
 if grep -qE -- '^::add-mask::|##\[add-mask\]' "$log_file"; then
   echo 'FAIL: a file name was printed as a workflow command:'
@@ -263,18 +263,18 @@ if grep -qE -- '^::add-mask::|##\[add-mask\]' "$log_file"; then
   failures=$((failures + 1))
 fi
 
-echo 'case: run-nothing beside the defaults is a configuration error'
+echo 'case: an ignored group beside the defaults is a configuration error'
 run_case 1 pull_request false "$files_markdown" "$assigned" run-checks
-expect_log "'run-nothing' cannot be combined with defaults"
+expect_log "'ignored' cannot be combined with defaults"
 
-echo 'case: with run-nothing, a file name that Git quotes makes every group relevant'
+echo 'case: with an ignored group, a file name that Git quotes makes every group relevant'
 printf '%s\n' 'docs/übersicht.md' >"$temporary_directory/files-quoted.txt"
 run_case 0 pull_request false "$temporary_directory/files-quoted.txt" "$assigned"
-expect_results '{"markdown":"true","powershell":"true","run-nothing":"true"}'
+expect_results '{"markdown":"true","powershell":"true","ignored":"true"}'
 
-echo 'case: with run-nothing, an empty file listing still matches nothing'
+echo 'case: with an ignored group, an empty file listing still matches nothing'
 run_case 0 pull_request false "$files_empty" "$assigned"
-expect_results '{"markdown":"false","powershell":"false","run-nothing":"false"}'
+expect_results '{"markdown":"false","powershell":"false","ignored":"false"}'
 
 echo 'case: an empty caller list uses the run-checks defaults'
 run_case 0 pull_request false "$files_markdown" '' run-checks
