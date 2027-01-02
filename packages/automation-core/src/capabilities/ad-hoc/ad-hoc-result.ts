@@ -60,7 +60,6 @@ export interface AdHocEvaluation {
   readonly outcome: AdHocOutcome;
   readonly shouldPublishPr: boolean;
   readonly isDraftPr: boolean;
-  readonly applyHoldLabel: boolean;
   readonly publishBlockedReason: string;
   readonly publishNextStep: string;
   readonly gaps: AdHocGaps;
@@ -276,7 +275,6 @@ export function buildRefusedAdHocResult({
     outcome: "refused",
     shouldPublishPr: false,
     isDraftPr: mode === "draft-pr",
-    applyHoldLabel: false,
     publishBlockedReason: reason,
     publishNextStep: "Remove this cause, then start the run again.",
     gaps: NO_GAPS,
@@ -293,8 +291,7 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
   const benchmarkGate = evaluatePerfBenchmarkGate(input.capability, input.mode, output);
   const { outcome, shouldPublishPr, publishBlockedReason, publishNextStep, gaps } =
     resolveOutcomeAndPublish(input, output, benchmarkGate);
-  const isDraftPr = input.mode === "draft-pr";
-  const applyHoldLabel = input.mode === "pr" && hold;
+  const isDraftPr = input.mode === "draft-pr" || (input.mode === "pr" && hold);
 
   const resultJson: AdHocResultJson = {
     schemaVersion: AD_HOC_RESULT_SCHEMA_VERSION,
@@ -304,7 +301,6 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
     outcome,
     shouldPublishPr,
     isDraftPr,
-    applyHoldLabel,
     publishBlockedReason,
     publishNextStep,
     gaps,
@@ -330,7 +326,6 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
     outcome,
     shouldPublishPr,
     isDraftPr,
-    applyHoldLabel,
     publishBlockedReason,
     publishNextStep,
     gaps,

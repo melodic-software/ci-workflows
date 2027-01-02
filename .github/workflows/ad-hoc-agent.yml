@@ -25,7 +25,7 @@ on:
         type: string
         default: main
       options-json:
-        description: "Optional JSON object of kebab-case workflow option overrides (`hold` boolean to apply `needs-human` hold label on `mode: pr` so CI + AI review run while auto-merge stays blocked, `role`, `model`, `effort`, `max-turns`, `max-open-prs`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `context-repos`, `context-repo-ids`, `prefetch-urls`, `closes-issue`: number, `123` or `#123`, of the issue in this repository that the run completes; the merge of the PR closes it, so `mode` must be `draft-pr` or `pr` and `base-branch` the default branch). An unknown key is refused."
+        description: "Optional JSON object of kebab-case workflow option overrides (`hold` boolean to open the PR of `mode: pr` as a draft, which a person marks ready, `role`, `model`, `effort`, `max-turns`, `max-open-prs`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `context-repos`, `context-repo-ids`, `prefetch-urls`, `closes-issue`: number, `123` or `#123`, of the issue in this repository that the run completes; the merge of the PR closes it, so `mode` must be `draft-pr` or `pr` and `base-branch` the default branch). An unknown key is refused."
         type: string
         default: "{}"
     secrets:
@@ -371,7 +371,7 @@ jobs:
           branch: ${{ needs.resolve-ad-hoc.outputs.target-branch }}
           commit-headline: "${{ steps.evaluate.outputs.pr-title || format('chore(ad-hoc): {0}', needs.resolve-ad-hoc.outputs.capability) }}"
           token: ${{ steps.mint.outputs.token }}
-          options-json: ${{ format('{{"base-sha":{0},"create-branch":true,"reset-to-base":true,"patch-file":{1}}}', toJSON(needs.resolve-ad-hoc.outputs.head-sha), toJSON(format('{0}/ad-hoc-patch/{1}', runner.temp, needs.run-ad-hoc-agent.outputs.patch-artifact))) }}
+          options-json: ${{ format('{{"base-sha":{0},"create-branch":true,"reset-to-base":true,"draft-only":{1},"patch-file":{2}}}', toJSON(needs.resolve-ad-hoc.outputs.head-sha), toJSON(needs.resolve-ad-hoc.outputs.mode == 'pr' && needs.resolve-ad-hoc.outputs.hold == 'true'), toJSON(format('{0}/ad-hoc-patch/{1}', runner.temp, needs.run-ad-hoc-agent.outputs.patch-artifact))) }}
 
       - name: Stop when the patch was rejected
         if: ${{ steps.push.outputs.rejected-reason != '' }}

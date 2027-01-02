@@ -212,7 +212,6 @@ jobs:
       id-token: write
       issues: write
       pull-requests: write
-      statuses: read
     outputs:
       code-review-verdict: ${{ steps.publish.outputs.code-review-verdict }}
       security-review-verdict: ${{ steps.publish.outputs.security-review-verdict }}

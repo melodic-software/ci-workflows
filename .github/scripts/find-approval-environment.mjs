@@ -33,17 +33,6 @@ async function readEnvironment({ github, context, core, env }) {
   return "";
 }
 
-async function hasPassed({ github, context, env }) {
-  const { data } = await github.rest.repos.getCombinedStatusForRef({
-    ...context.repo,
-    ref: env.HEAD_SHA,
-    per_page: 100,
-  });
-  return data.statuses.some(
-    ({ context: name, state }) => name === REVIEW_STATUS && state === "success",
-  );
-}
-
 export async function findApprovalEnvironment(runtime) {
   const environment = await readEnvironment(runtime);
   if (environment === "") return;
@@ -53,13 +42,5 @@ export async function findApprovalEnvironment(runtime) {
     pull_number: Number(env.PR_NUMBER),
   });
   if (findLabel(pr, PR_LABELS.NEEDS_HUMAN)) return;
-  try {
-    if (await hasPassed(runtime)) return;
-  } catch (error) {
-    core.warning(
-      `Could not read the commit statuses: ${error?.message || String(error)}, ${holdsByLabel}.`,
-    );
-    return;
-  }
   core.setOutput("approval-environment", environment);
 }

@@ -120,7 +120,6 @@ const JOB_PERMISSIONS = {
     "id-token": "write",
     issues: "write",
     "pull-requests": "write",
-    statuses: "read",
   },
   "review-pull-request.yml:collect-harness-problems": { contents: "read" },
   "review-pull-request.yml:report-harness-problem": {

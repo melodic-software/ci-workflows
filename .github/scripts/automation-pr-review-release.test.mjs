@@ -281,6 +281,12 @@ for (const [reason, options] of [
     assert.equal(held.pipelineOutcome, hold);
     assert.doesNotMatch(held.body, /to release commit|push/iu);
     assert.match(held.body, /cannot be released.*`needs-human`.*by hand/iu);
+    const unlabeled = await reduce({ approvalEnvironment: "merge-approval" });
+    assert.match(
+      unlabeled.body,
+      /run the workflow `On Pull Request Review` by hand.*push a new commit.*new pull request from a new branch/u,
+    );
+    assert.doesNotMatch(unlabeled.body, /needs-human|approves/u);
     assert.ok(!json(reviewStateOutFile).held);
     assert.equal(plan.releasable, false);
   });
@@ -622,6 +628,10 @@ for (const [code, security, skipped = false, semanticClassifierOutcome = undefin
       assert.ok(blocked.mergeRiskHold);
       assert.match(blocked.body, /remove .*needs-human/iu);
       assert.ok(!blocked.body.includes(offer));
+      const approvalEnvironment = "merge-approval";
+      const unlabeled = await reduce({ ...replay, ...overrides, approvalEnvironment });
+      assert.ok(unlabeled.holdReasons.join().includes(reason), reason);
+      assert.doesNotMatch(unlabeled.body, /needs-human/u);
       assert.doesNotMatch(blocked.body, / released=/u);
     }
     env.STANDARDS_DIR = "";

@@ -29,7 +29,7 @@ async function fallbackBody(env) {
     env: {
       PR_NUMBER: "55",
       SHOULD_POST: "true",
-      UNBLOCK_STATUS: "needs-human",
+      UNBLOCK_STATUS: "needs-session",
       ROUND: "1",
       MAX_ROUNDS: "3",
       COMMENT_OUT: "",
