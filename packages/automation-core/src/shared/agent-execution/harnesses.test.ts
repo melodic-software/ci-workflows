@@ -20,6 +20,7 @@ test("the claude-code driver creates a 0700 isolated $HOME and strips ambient cr
     ANTHROPIC_API_KEY: "ambient-anthropic-secret",
     GEMINI_API_KEY: "ambient-gemini-secret",
     GITHUB_ACTIONS: "true",
+    CI_REPOSITORY_VISIBILITY: "public",
     PLAYWRIGHT_BROWSERS_PATH: "/opt/browsers",
   };
   const prepared = getHarnessDriver("anthropic").prepareInvocation({
@@ -52,6 +53,7 @@ test("the claude-code driver creates a 0700 isolated $HOME and strips ambient cr
   try {
     assert.notEqual(prepared.env.HOME, ambient.HOME);
     assert.equal(prepared.env.GITHUB_ACTIONS, "true");
+    assert.equal(prepared.env.CI_REPOSITORY_VISIBILITY, "public");
     assert.equal(prepared.env.PLAYWRIGHT_BROWSERS_PATH, "/opt/browsers");
     assert.equal(prepared.env.CLAUDE_CODE_OAUTH_TOKEN, "oauth-secret-value-1234");
     for (const key of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"]) {

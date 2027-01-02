@@ -3,7 +3,7 @@ description: >-
   Give an agent the tools, versions and settings of the shared checks from the
   one list in melodic-software/standards, before its sandbox starts. A tool that
   cannot be installed stops nothing: the prompt and the result of the run name it.
-  A tool that has no build for the machine is only a notice in the log.
+  A tool that has no build for the machine is a notice in the log and no warning.
 
 inputs:
   part:

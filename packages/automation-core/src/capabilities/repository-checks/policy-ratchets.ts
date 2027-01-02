@@ -1,7 +1,7 @@
 import type { StageReport } from "#shared/kernel/index.ts";
 import { renderStageStepSummary } from "#shared/presentation/index.ts";
 
-import type { DiffMutationReport, RatchetViolationFinding } from "./policy-ratchet-types.ts";
+import type { RatchetViolationFinding } from "./policy-ratchet-types.ts";
 
 function buildPolicyRatchetsReport(params: {
   readonly configPath: string;
@@ -11,9 +11,8 @@ function buildPolicyRatchetsReport(params: {
     readonly blockingFindings: readonly RatchetViolationFinding[];
     readonly advisoryFindings: readonly RatchetViolationFinding[];
   };
-  readonly mutationReport: DiffMutationReport;
 }): StageReport {
-  const { buckets, configPath, filesCount, mode, mutationReport } = params;
+  const { buckets, configPath, filesCount, mode } = params;
   const ok = buckets.blockingFindings.length === 0;
   return Object.freeze({
     stageId: `policy-ratchets (${configPath})`,
@@ -26,8 +25,6 @@ function buildPolicyRatchetsReport(params: {
       blockingFindings: buckets.blockingFindings.length,
       advisoryFindings: buckets.advisoryFindings.length,
       mode,
-      mutationStatus: mutationReport.status,
-      survivingDiffMutants: mutationReport.survived,
     }),
     ...(buckets.blockingFindings.length > 0
       ? {

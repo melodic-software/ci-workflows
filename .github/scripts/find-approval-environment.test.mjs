@@ -23,6 +23,7 @@ async function find({ environment, labels = [], statuses = [] }) {
           },
           getCombinedStatusForRef: async ({ ref }) => {
             assert.equal(ref, HEAD);
+            if (statuses instanceof Error) throw statuses;
             return { data: { statuses } };
           },
         },
@@ -68,6 +69,11 @@ describe("the environment for a held pull request", () => {
         ],
       },
       { found: "Merge-Approval", warnings: 0 },
+    ],
+    [
+      "is not used, with a warning, when the commit statuses cannot be read",
+      { environment: reviewed, statuses: httpError(403) },
+      { found: "", warnings: 1 },
     ],
     [
       "is not used when it does not exist",
