@@ -186,7 +186,7 @@
             "claude-code": {
               "type": "object",
               "additionalProperties": false,
-              "description": "Lets agents start subagents and workflows. Holds the allowed part of Claude Code's own settings, merged over the defaults; an empty object uses the defaults. Without it, runs load no workflow tool.",
+              "description": "Lets agents start subagents and workflows. Holds the allowed part of Claude Code's own settings, merged over the defaults; an empty object uses the defaults. On by default: only an empty `harnessSettings` turns it off.",
               "properties": {
                 "env": {
                   "type": "object",
