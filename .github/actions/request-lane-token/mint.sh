@@ -260,7 +260,8 @@ while :; do
   if [[ "$rc" -ne 0 ]]; then
     [[ $attempt -lt ${#backoff[@]} && $rc =~ ^(6|7|16|18|28|35|52|55|56|92)$ ]] || break
     backoff_delay || break
-    lost="; an earlier call got no answer and may have used up this job's one token, so rerun the job"
+    [[ $rc =~ ^(6|7|35)$ ]] ||
+      lost="; if the earlier call that got no answer used up this job's one token, rerunning the job helps"
     retry "the broker gave no answer (curl exit $rc)"
     continue
   fi
@@ -309,6 +310,7 @@ if [[ "$status" != 200 ]]; then
   [[ "$raw_reason" != "mint-unavailable" ]] ||
     detail="${detail}; final: the broker had reserved this job's one mint, so no retry can mint it"
   detail="${detail}${rate_limit}${retried:+, after $retried}"
+  [[ ! $raw_reason =~ ^(bot-actor|kill-switch|pr-not-eligible|github-unavailable|github-rate-limited)$ ]] || lost=""
 
   skip_cleanly() {
     local message="$3 (HTTP 403, reason: ${raw_reason})"
