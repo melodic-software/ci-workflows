@@ -161,6 +161,8 @@ function document(ghScript, env = {}) {
       REPOSITORY: "o/r",
       BODY_FILE: body,
       SETTINGS: '{"retentionDaysAfterClose":7}',
+      CONTENTS_TOKEN: "job-token",
+      GH_TOKEN: "pull-request-token",
       ...env,
     },
   });
@@ -175,17 +177,38 @@ test("the document shows the link, the commit, and the expiry date from the API"
   assert.match(body, /Expires: 2027-01-30\n/u);
 });
 
-test("the document says when the evidence is deleted", () => {
+const DELETING_WORKFLOW = ".github/workflows/maintenance-delete-evidence.yml";
+const ghWithDeletingWorkflow = (answer) => `case "$*" in
+  *repos/o/r/contents/${DELETING_WORKFLOW})
+    [[ $GH_TOKEN == job-token ]] || exit 9
+    ${answer} ;;
+  *) echo 2027-01-30T10:00:00Z ;;
+esac`;
+
+test("the document says when the evidence is deleted if the repository has the workflow that deletes it", () => {
   for (const [days, text] of [
-    [0, "on the day the pull request closes"],
-    [1, "1 day after the pull request closes"],
-    [7, "7 days after the pull request closes"],
+    [0, "by the first daily run after the pull request closes"],
+    [1, "by the first daily run at least 1 day after the pull request closes"],
+    [7, "by the first daily run at least 7 days after the pull request closes"],
   ]) {
     const SETTINGS = JSON.stringify({ retentionDaysAfterClose: days });
-    const { body } = document("echo 2027-01-30T10:00:00Z", { SETTINGS });
-    assert.ok(body.includes(`- The evidence is deleted ${text}.\n`), body);
+    const { body, stderr } = document(ghWithDeletingWorkflow("exit 0"), { SETTINGS });
+    assert.ok(body.endsWith(`- Expires: 2027-01-30\n- Deleted: ${text}\n`), body);
+    assert.equal(stderr, "");
   }
-  assert.equal(step("document").env.SETTINGS, expr("inputs.settings"));
+  assert.ok(fs.existsSync(path.join(__dirname, "../../..", DELETING_WORKFLOW)));
+  const { env } = step("document");
+  assert.equal(env.SETTINGS, expr("inputs.settings"));
+  assert.equal(env.CONTENTS_TOKEN, expr("github.token"));
+});
+
+test("without that workflow, or when it cannot be looked up, the document names only the expiry date", () => {
+  const missing = document(ghWithDeletingWorkflow('echo "gh: Not Found (HTTP 404)" >&2; exit 1'));
+  assert.ok(missing.body.endsWith("- Expires: 2027-01-30\n"), missing.body);
+  assert.equal(missing.stderr, "");
+  const failed = document(ghWithDeletingWorkflow('echo "gh: Server Error (HTTP 500)" >&2; exit 1'));
+  assert.ok(failed.body.endsWith("- Expires: 2027-01-30\n"), failed.body);
+  assert.match(failed.stderr, /::warning::.*HTTP 500/u);
 });
 
 test("an expiry date that cannot be read gives a warning and is not guessed", () => {

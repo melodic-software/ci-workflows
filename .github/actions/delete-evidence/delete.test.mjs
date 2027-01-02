@@ -165,16 +165,24 @@ test("a repository's setting replaces the default", () => {
   }
 });
 
-test("only the deleting job can write, the schedule deletes and a manual start reports", () => {
+test("the job reads the settings of the default branch, the schedule deletes and a manual start reports", () => {
   const root = path.join(import.meta.dirname, "../../..");
   const parse = (file) => workflowYaml.parseWorkflow(readFileSync(path.join(root, file), "utf8"));
   const called = parse(".github/workflows/maintenance-delete-evidence.yml");
-  assert.deepEqual(called.jobs["delete-evidence"].permissions, {
+  const job = called.jobs["delete-evidence"];
+  assert.deepEqual(Object.keys(called.jobs), ["delete-evidence"]);
+  assert.deepEqual(job.permissions, {
     actions: "write",
+    contents: "read",
     "pull-requests": "read",
   });
-  assert.deepEqual(called.jobs["resolve-evidence-settings"].permissions, { contents: "read" });
-  assert.match(called.jobs["resolve-evidence-settings"].if, /WORKFLOWS_DISABLED/u);
+  assert.match(job.if, /WORKFLOWS_DISABLED/u);
+  const stepUsing = (name) => job.steps.find(({ uses }) => uses.includes(name));
+  assert.match(
+    stepUsing("actions/checkout@").with.ref,
+    /github\.event\.repository\.default_branch/u,
+  );
+  assert.match(stepUsing("/delete-evidence").with.settings, /steps\.config\.outputs\.evidence/u);
   assert.equal(called.on.workflow_call.inputs["dry-run"].default, true);
   const caller = parse(".github/workflows/maintenance-delete-evidence-caller.yml");
   assert.equal(caller.on.workflow_dispatch.inputs["dry-run"].default, true);

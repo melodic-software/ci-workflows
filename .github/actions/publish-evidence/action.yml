@@ -93,6 +93,7 @@ runs:
         REPOSITORY: ${{ github.repository }}
         BODY_FILE: ${{ runner.temp }}/evidence.md
         SETTINGS: ${{ inputs.settings }}
+        CONTENTS_TOKEN: ${{ github.token }}
       run: bash "$GITHUB_ACTION_PATH/evidence.sh" document
 
     - name: Publish the evidence document

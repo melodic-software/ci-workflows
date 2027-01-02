@@ -12,27 +12,24 @@ on:
 permissions: {}
 
 jobs:
-  resolve-evidence-settings:
-    name: Resolve Settings
+  delete-evidence:
+    name: Delete
     if: ${{ vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' && (vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch') }}
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
-    timeout-minutes: 10
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 15
     cache-mode: none
     permissions:
+      actions: write
       contents: read
-    outputs:
-      evidence: ${{ steps.config.outputs.evidence }}
+      pull-requests: read
+    env:
+      API_BUDGET_TOKEN: github-token
     steps:
-      - name: Check out
+      - name: Check out the default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-
-      - name: Set up Node
-        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
-        uses: $/.github/actions/setup-pinned-node
-        with:
-          allow-preinstalled: "true"
 
       - name: Resolve repository automation configuration
         id: config
@@ -40,28 +37,10 @@ jobs:
         with:
           command: resolve-config
 
-  delete-evidence:
-    name: Delete
-    needs: [resolve-evidence-settings]
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
-    timeout-minutes: 30
-    cache-mode: none
-    permissions:
-      actions: write
-      pull-requests: read
-    env:
-      API_BUDGET_TOKEN: github-token
-    steps:
-      - name: Set up Node
-        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
-        uses: $/.github/actions/setup-pinned-node
-        with:
-          allow-preinstalled: "true"
-
       - name: Delete the evidence of closed pull requests
         uses: $/.github/actions/delete-evidence
         with:
-          settings: ${{ needs.resolve-evidence-settings.outputs.evidence }}
+          settings: ${{ steps.config.outputs.evidence }}
           dry-run: ${{ inputs.dry-run && 'true' || 'false' }}
           token: ${{ github.token }}
 
