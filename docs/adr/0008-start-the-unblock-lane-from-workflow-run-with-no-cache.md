@@ -14,4 +14,4 @@ Because the unblock lane holds model credentials and can obtain a push token, PR
 
 - Cold runs with no Actions cache stop PR code from poisoning default-branch caches.
 - The lane trusts only GitHub-recorded metadata, re-reads the PR, and stops if head moved; merge conflicts need manual dispatch.
-- Untrusted text may steer the stop reason or outside-cause claim, but a false reason changes only the comment: the lane sets no hold, and what started it still blocks the merge. Required checks still block; for non-required or merge-queue-only failures, automerge still needs a passing review, though a person can merge. Posted text is sanitized and hidden markers use job values.
+- Untrusted text may steer the stop reason or outside-cause claim, but a false one can only add or omit the label `needs-session`, which stops further rounds and the merge; a stop for the owner only comments. Required checks still block; for non-required or merge-queue-only failures, automerge still needs a passing review, though a person can merge. Posted text is sanitized and hidden markers use job values.
