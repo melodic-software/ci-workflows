@@ -92,7 +92,18 @@ function pagedResponse(items, url) {
   return Response.json(items.slice((page - 1) * perPage, page * perPage));
 }
 
-function createFakeRequest({ pulls, fullPr, comments, exemptions, files, runs, jobs, routes }) {
+function createFakeRequest({
+  pulls,
+  fullPr,
+  comments,
+  events,
+  reviews,
+  exemptions,
+  files,
+  runs,
+  jobs,
+  routes,
+}) {
   const handlers = [
     [
       (p) => p.includes("/contents/"),
@@ -105,6 +116,8 @@ function createFakeRequest({ pulls, fullPr, comments, exemptions, files, runs, j
     ],
     [(p) => p.endsWith("/files"), (url) => pagedResponse(files, url)],
     [(p) => p.endsWith("/comments"), (url) => pagedResponse(comments, url)],
+    [(p) => p.endsWith("/events"), (url) => pagedResponse(events, url)],
+    [(p) => p.endsWith("/reviews"), (url) => pagedResponse(reviews, url)],
     [(p) => p.endsWith("/runs"), () => Response.json({ workflow_runs: runs })],
     [(p) => p.endsWith("/jobs"), () => Response.json({ jobs })],
     [(p) => p.endsWith("/pulls"), () => Response.json(pulls)],
@@ -123,6 +136,8 @@ async function resolve({
   pulls = [makePr()],
   fullPr,
   comments = [],
+  events = [],
+  reviews = [],
   exemptions,
   files = [],
   runs = [],
@@ -138,6 +153,8 @@ async function resolve({
     pulls,
     fullPr,
     comments,
+    events,
+    reviews,
     exemptions,
     files,
     runs,
@@ -151,6 +168,7 @@ async function resolve({
       repository,
       repositoryId,
       trustedIds,
+      trustedPeople: new Set([LISTED_PERSON.databaseId]),
       runId,
       payload: { repository: { default_branch: "main" }, workflow_run: makeWorkflowRun(run) },
     },
@@ -691,4 +709,127 @@ test("main() writes pr-author and head-ref for workflow_run proceed and empty st
     "pr-author": "",
     "head-ref": "",
   });
+});
+
+const REVIEW_CALLER = ".github/workflows/on-pull-request-review.yml";
+const OWNER = { id: LISTED_PERSON.databaseId, login: LISTED_PERSON.login };
+const LANES_APP = { id: LANES_BOT.databaseId, login: "melodic-automation-lanes[bot]", type: "Bot" };
+const needsHuman = (event, hour, actor, more = {}) => ({
+  event,
+  label: { name: "needs-human" },
+  actor,
+  created_at: `2026-12-25T${hour}:00:00Z`,
+  ...more,
+});
+const HELD = needsHuman("labeled", "10", LANES_APP);
+const RELEASED = needsHuman("unlabeled", "12", OWNER);
+const verdictOf = (outcome, release) => ({
+  user: LANES_APP,
+  updated_at: "2026-12-25T10:00:00Z",
+  body: `<!-- automation-review-pull-request -->
+<!-- automation-review-pull-request:v1 sha=${HEAD} outcome=${outcome} release=${release} review=7.1.${"c".repeat(64)} -->`,
+});
+const releaseAfterOwnRun = ({ run, ...overrides } = {}) =>
+  resolve({
+    run: { path: REVIEW_CALLER, actor: OWNER, ...run },
+    files: [{ filename: REVIEW_CALLER, status: "modified" }],
+    comments: [verdictOf("hold", "offered")],
+    events: [HELD, RELEASED],
+    runs: [{ head_sha: HEAD, conclusion: "success" }],
+    ...overrides,
+  });
+
+test("a released hold starts the review on the default branch when the pull request changes its caller workflow", async () => {
+  const started = {
+    proceed: true,
+    reason: "hold-released",
+    prNumber: "42",
+    headSha: HEAD,
+    prAuthor: "kyle-sexton",
+    headRef: "feat/event-driven",
+  };
+  const renamed = { filename: "review.yml", previous_filename: REVIEW_CALLER, status: "renamed" };
+  const manyEvents = Array.from({ length: 100 }, () => ({ event: "subscribed" }));
+  for (const overrides of [{}, { files: [renamed] }, { events: [...manyEvents, HELD, RELEASED] }]) {
+    assert.deepEqual((await releaseAfterOwnRun(overrides)).decision, started);
+  }
+});
+
+for (const [who, removal] of [
+  ["a member who is not on the list", { actor: MEMBER }],
+  ["an outsider", { actor: OUTSIDER }],
+  ["a listed app", { actor: LANES_APP }],
+  ["an app in the name of a listed person", { performed_via_github_app: { id: 1 } }],
+]) {
+  test(`needs-human removed by ${who} releases nothing after a run of the review workflow`, async () => {
+    const { decision } = await releaseAfterOwnRun({ events: [HELD, { ...RELEASED, ...removal }] });
+    assert.deepEqual(decision, { proceed: false, reason: "hold-not-released" });
+  });
+}
+
+test("a run of the review workflow starts no review without a released hold that waits for it", async () => {
+  for (const [name, overrides, reason] of [
+    ["caller unchanged", { files: [{ filename: "src/app.ts" }] }, "review-caller-unchanged"],
+    [
+      "label set again",
+      { events: [RELEASED, needsHuman("labeled", "13", OWNER)] },
+      "hold-not-released",
+    ],
+    [
+      "label removed before the hold",
+      { events: [needsHuman("unlabeled", "09", OWNER)] },
+      "hold-not-released",
+    ],
+    ["release already counted", { comments: [verdictOf("pass", "accepted")] }, "hold-not-released"],
+    ["never reviewed", { comments: [] }, "hold-not-released"],
+    [
+      "checks failed",
+      { runs: [{ head_sha: HEAD, conclusion: "failure" }] },
+      "checks-not-successful",
+    ],
+    [
+      "another hold label",
+      { pulls: [makePr({ labels: [{ name: "do-not-merge" }] })] },
+      "hold-label-present",
+    ],
+  ]) {
+    const { decision } = await releaseAfterOwnRun(overrides);
+    assert.deepEqual(decision, { proceed: false, reason }, name);
+  }
+});
+
+test("only the people on the trusted-actor list reach the release check", async (t) => {
+  const dir = makeTemporaryDirectory("released-hold-");
+  const eventFile = path.join(dir, "event.json");
+  const outputFile = path.join(dir, "output");
+  const run = makeWorkflowRun({ path: REVIEW_CALLER, actor: OWNER });
+  writeFileSync(
+    eventFile,
+    JSON.stringify({ repository: { default_branch: "main" }, workflow_run: run }),
+  );
+  const startedBy = async (actor) => {
+    const request = createFakeRequest({
+      pulls: [makePr()],
+      files: [{ filename: REVIEW_CALLER }],
+      comments: [verdictOf("hold", "offered")],
+      events: [HELD, { ...RELEASED, actor }],
+      reviews: [],
+      runs: [{ head_sha: HEAD, conclusion: "success" }],
+      routes: [],
+    });
+    t.mock.method(globalThis, "fetch", (url) => request(String(url)));
+    writeFileSync(outputFile, "");
+    await main({
+      EVENT_NAME: "workflow_run",
+      GITHUB_EVENT_PATH: eventFile,
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_REPOSITORY: REPO,
+      GITHUB_REPOSITORY_ID: REPO_ID,
+      GITHUB_RUN_ID: String(RUN_ID),
+      STANDARDS_DIR,
+    });
+    return readFileSync(outputFile, "utf8").split("\n").slice(0, 2);
+  };
+  assert.deepEqual(await startedBy(OWNER), ["proceed=true", "reason=hold-released"]);
+  assert.deepEqual(await startedBy(LANES_APP), ["proceed=false", "reason=hold-not-released"]);
 });
