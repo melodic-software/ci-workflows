@@ -120,7 +120,7 @@ export function renderArchitectureProposalIssue(
         "Source: architecture-improve",
         `Category: ${proposal.category}`,
         `Tier 2 proposal-only finding (${shortSha ? `scan ${shortSha}` : "scheduled/manual scan"})`,
-        "Preserve module line budgets (< 400 LOC) and vertical-slice boundaries.",
+        "Preserve vertical-slice boundaries.",
       ],
       asBullet,
     ),
