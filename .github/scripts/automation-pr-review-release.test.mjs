@@ -282,7 +282,10 @@ for (const [reason, options] of [
     assert.doesNotMatch(held.body, /to release commit|push/iu);
     assert.match(held.body, /cannot be released.*`needs-human`.*by hand/iu);
     const unlabeled = await reduce({ approvalEnvironment: "merge-approval" });
-    assert.match(unlabeled.body, /run the workflow `On Pull Request Review` by hand/u);
+    assert.match(
+      unlabeled.body,
+      /run the workflow `On Pull Request Review` by hand.*push a new commit.*new pull request from a new branch/u,
+    );
     assert.doesNotMatch(unlabeled.body, /needs-human|approves/u);
     assert.ok(!json(reviewStateOutFile).held);
     assert.equal(plan.releasable, false);

@@ -36,7 +36,7 @@ const HOLD_RELEASE_LINE =
 const NOT_RELEASABLE_LINE =
   "- This review cannot be released. Remove `needs-human` to start a new one. If that one cannot be released either, review the change by hand or open a new pull request from a new branch.";
 const START_BY_HAND_LINE =
-  "- This review cannot be released. To start a new one, run the workflow `On Pull Request Review` by hand for this pull request. A review started that way can pass, but it cannot be released either; for that, push a new commit.";
+  "- This review cannot be released. To start a new one, run the workflow `On Pull Request Review` by hand for this pull request. A review started that way can pass, but it cannot be released either; for that, push a new commit. If the review of that commit cannot be released, open a new pull request from a new branch.";
 
 export interface OverlapItem {
   readonly prNumber?: unknown;
