@@ -14,3 +14,9 @@ Agents reviewing or fixing pull requests read author-controlled checkouts and ma
 - Shell stages run head code; the absent write token is the binding boundary.
 - Accepted risks: `pull_request` base-branch settings may come from an unprotected branch; sandboxing enables unprivileged user namespaces; `pull_request` runs this repo's workflows from head; a steered agent could push a workflow running with org secrets before review (remedy: move secrets, not limit agents); stale-base sync via GitHub's merges endpoint bypasses `publish-verified-commit` for base-side changes.
 - Default-branch review overrides (`docs/review/<stage>.md`) are trusted and can contradict fixed rules (only as safe as default-branch protection); Codex ignores them, and renames/removals need caller coordination.
+
+## Confirmation
+
+- [`_execute-agent.yml`](../../.github/workflows/_execute-agent.yml)
+- [`isolated-home.test.ts`](../../packages/automation-core/src/shared/agent-execution/harnesses/isolated-home.test.ts)
+- [`repo-invariants.test.cjs`](../../.github/scripts/repo-invariants.test.cjs)

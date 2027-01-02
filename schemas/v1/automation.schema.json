@@ -480,7 +480,7 @@
     "capabilityTier": {
       "type": "string",
       "enum": ["frontier", "strong", "balanced", "fast"],
-      "description": "Model level (`levels.json` maps levels to models). A level below the stage's default has no effect; no stage defaults to `fast`."
+      "description": "Model level (`fast`: bulk check-backed work; `balanced`: scoped check-verified work; `strong`: multi-step or open-decision work; `frontier`: highest-stakes work such as security; `levels.json` maps levels to models). A level below the stage's default has no effect; no stage defaults to `fast`."
     },
     "effort": {
       "type": "string",
