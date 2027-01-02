@@ -316,7 +316,25 @@ capture run_mint "${LOST_ENV[@]}" FAKE_BROKER_EXIT=28 FAKE_BROKER_EXIT_CALLS=1 \
 assert_eq "::add-mask::oidc-jwt-123
 ::warning::lane-token-retry: the broker gave no answer (curl exit 28); retry 1 of 2 in 0s
 ::add-mask::oidc-jwt-123
-::error::lane-token-denied: Broker refused implement-work-item/open-pr token (HTTP 503, reason: mint-unavailable): already reserved; final: the broker had reserved this job's one mint, so no retry can mint it; an earlier call got no answer and may have used up this job's one token, so rerun the job" "$log" "explains a refusal after a lost answer"
+::error::lane-token-denied: Broker refused implement-work-item/open-pr token (HTTP 503, reason: mint-unavailable): already reserved; final: the broker had reserved this job's one mint, so no retry can mint it; if the earlier call that got no answer used up this job's one token, rerunning the job helps" "$log" "explains a refusal after a lost answer"
+
+capture run_mint "${LOST_ENV[@]}" FAKE_BROKER_EXIT=28 FAKE_BROKER_EXIT_CALLS=1 \
+  FAKE_BROKER_STATUS="403" FAKE_BROKER_BODY='{}'
+unknown_refusal="::error::lane-token-denied: Broker refused implement-work-item/open-pr token (HTTP 403, reason: unknown)"
+assert_eq "$unknown_refusal; if the earlier call that got no answer used up this job's one token, rerunning the job helps" "$(tail -n 1 <<<"$log")" "words the hint as a condition for an unknown refusal after a timeout"
+
+for code in 6 7 35; do
+  capture run_mint "${LOST_ENV[@]}" FAKE_BROKER_EXIT="$code" FAKE_BROKER_EXIT_CALLS=1 \
+    FAKE_BROKER_STATUS="403" FAKE_BROKER_BODY='{}'
+  assert_eq "$unknown_refusal" "$(tail -n 1 <<<"$log")" "gives no rerun hint after curl exit $code, which never reached the broker"
+done
+
+for refusal in "403 bot-actor" "403 kill-switch" "403 pr-not-eligible" "503 github-unavailable" "503 github-rate-limited"; do
+  read -r status reason <<<"$refusal"
+  capture run_mint "${LOST_ENV[@]}" RETRY_BUDGET_SECONDS=0 FAKE_BROKER_EXIT=28 FAKE_BROKER_EXIT_CALLS=1 \
+    FAKE_BROKER_STATUS="$status" FAKE_BROKER_BODY="{\"reason\":\"$reason\"}"
+  assert_eq "1 0" "$(grep -c "token (HTTP $status, reason: $reason)" <<<"$log" || true) $(grep -c 'earlier call' <<<"$log" || true)" "gives no rerun hint for a $reason refusal after a timeout"
+done
 
 capture run_mint "${GRANT_ENV[@]}" RETRY_BACKOFF_CSV="0,0" \
   FAKE_BROKER_EXIT=28 FAKE_BROKER_EXIT_CALLS=2 FAKE_BROKER_BODY="$bad_grant_resp" \
