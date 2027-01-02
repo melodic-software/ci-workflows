@@ -7,6 +7,7 @@ import type { TestContext } from "node:test";
 import { zipOf } from "#scripts/zip-fixtures.cjs";
 
 import { run } from "./cli.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 const owner = "company";
 const central = "company/ci-workflows";
@@ -59,6 +60,7 @@ function fixture(
   const output = join(dir, "output");
   const env = {
     RUNNER_TEMP: dir,
+    STANDARDS_DIR: process.env.STANDARDS_DIR,
     GITHUB_OUTPUT: output,
     GITHUB_STEP_SUMMARY: summary,
     GITHUB_REPOSITORY: central,

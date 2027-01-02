@@ -1,0 +1,50 @@
+name: Resolve PR Template
+description: >-
+  Find the pull request template that a change must follow: the template of the
+  checked-out repository, else the one of the organization, else the default
+  that the rules of standards give.
+
+inputs:
+  github-token:
+    description: GitHub token that reads the template of the organization.
+    required: true
+  standards-path:
+    description: Checkout of melodic-software/standards, for the rules of the default template.
+    required: true
+
+outputs:
+  pr-template-markdown:
+    description: Text of the template.
+    value: ${{ steps.fallback.outputs.pr-template-markdown || steps.local.outputs.pr-template-markdown }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve local repository PR template
+      id: local
+      uses: $/.github/actions/run-automation-core
+      env:
+        STANDARDS_DIR: ${{ inputs.standards-path }}
+      with:
+        command: resolve-pr-template
+        write-summary: "false"
+
+    - name: Fetch org PR template fallback
+      if: ${{ steps.local.outputs.pr-template-source != 'repo' }}
+      uses: $/.github/actions/run-github-operation
+      env:
+        TEMPLATE_PAYLOAD: ${{ runner.temp }}/pr-template-input.json
+      with:
+        github-token: ${{ inputs.github-token }}
+        operation: work:fetch-org-pr-template
+
+    - name: Resolve org PR template fallback
+      id: fallback
+      if: ${{ steps.local.outputs.pr-template-source != 'repo' }}
+      uses: $/.github/actions/run-automation-core
+      env:
+        STANDARDS_DIR: ${{ inputs.standards-path }}
+      with:
+        command: resolve-pr-template
+        payload-file: ${{ runner.temp }}/pr-template-input.json
+        write-summary: "false"

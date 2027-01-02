@@ -68,7 +68,7 @@ test("a refused run ends red and gives its reason in the summary and in a result
   const result = JSON.parse(fs.readFileSync(stored, "utf8"));
   assert.equal(result.outcome, "refused");
   assert.equal(result.publishBlockedReason, LIMIT);
-  assert.deepEqual(result.gaps, { unfinished: [], unproven: [] });
+  assert.deepEqual(result.gaps, { unfinished: [], failed: [], unverified: [] });
   assert.deepEqual([result.hold, result.output, result.harnessProblems], [false, null, []]);
   assert.equal(result.benchmarkGate.required, false);
 });

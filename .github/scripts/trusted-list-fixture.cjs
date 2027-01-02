@@ -9,6 +9,7 @@ const LISTED_PERSON = { __typename: "User", login: "listed-person", databaseId: 
 const LANES_BOT = { __typename: "Bot", login: "melodic-automation-lanes", databaseId: 337595936 };
 
 const STANDARDS_DIR = makeTemporaryDirectory("trusted-list-");
+fs.cpSync(path.join(__dirname, "../../fixtures/text-rules"), STANDARDS_DIR, { recursive: true });
 const listDirectory = path.join(STANDARDS_DIR, "components/trusted-actors");
 fs.mkdirSync(listDirectory, { recursive: true });
 fs.writeFileSync(

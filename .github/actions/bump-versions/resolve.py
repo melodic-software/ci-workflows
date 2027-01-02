@@ -250,6 +250,8 @@ def resolve_tool(
         tool, sel.chosen, work, run.policy, ctx=run_ctx
     )
     row["verification"] = verification
+    if "unverified" in tool.get("verify", {}):
+        row["unverified"] = tool["verify"]["unverified"]
     row["cryptoVerified"] = crypto_verified
     row["edits"] = [e.to_result() for e in edits]
     row["releaseUrl"] = release_url(tool["source"], sel.chosen)

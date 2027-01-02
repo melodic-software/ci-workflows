@@ -13,10 +13,11 @@ export interface AgentStop {
 
 export interface AdHocGaps {
   readonly unfinished: readonly string[];
-  readonly unproven: readonly string[];
+  readonly failed: readonly string[];
+  readonly unverified: readonly string[];
 }
 
-export const NO_GAPS: AdHocGaps = Object.freeze({ unfinished: [], unproven: [] });
+export const NO_GAPS: AdHocGaps = Object.freeze({ unfinished: [], failed: [], unverified: [] });
 
 const REPORT_FAILURES = new Set(["schema-invalid", "review-unposted"]);
 
@@ -54,25 +55,33 @@ function describeCheck({ command, result, detail }: AdHocCheck): string {
     : `Checks not run: ${check}, because ${reason || "the agent gave no reason"}`;
 }
 
-function listOpenChecks(checks: readonly AdHocCheck[]): string[] {
-  if (checks.length === 0) return ["Checks not run: the agent reported none."];
-  return [
-    ...checks.filter(({ result }) => result === "failed"),
-    ...checks.filter(({ result }) => result === "not-run"),
-  ].map(describeCheck);
+function describeChecks(
+  checks: readonly AdHocCheck[],
+  wanted: AdHocCheck["result"],
+): readonly string[] {
+  return checks.filter(({ result }) => result === wanted).map(describeCheck);
+}
+
+function listMissingChecks(checks: readonly AdHocCheck[]): readonly string[] {
+  return checks.length === 0
+    ? ["Checks not run: the agent reported none."]
+    : describeChecks(checks, "not-run");
 }
 
 export function describeOpenWork(output: AdHocStructuredOutput): readonly string[] {
-  return [...listRemainingWork(output), ...listOpenChecks(output.checks)];
+  return [
+    ...listRemainingWork(output),
+    ...describeChecks(output.checks, "failed"),
+    ...listMissingChecks(output.checks),
+  ];
 }
 
-function listUnproven(
+function listUnverified(
   output: AdHocStructuredOutput | null,
   benchmarkGate: BenchmarkGateEvaluation,
 ): string[] {
-  const checks = output?.checks ?? [];
   return [
-    ...listOpenChecks(checks),
+    ...listMissingChecks(output?.checks ?? []),
     ...(benchmarkGate.passed ? [] : [`Speedup not proven: ${safeProse(benchmarkGate.reason)}`]),
     ...(output && output.status !== "changes-proposed"
       ? [`The agent reported \`${output.status}\`, but it left this change.`]
@@ -91,6 +100,7 @@ export function findGaps(
       ...listUnfinished(stop, output),
       ...(omission ? [`Not published: ${safeProse(omission)}`] : []),
     ],
-    unproven: listUnproven(output, benchmarkGate),
+    failed: describeChecks(output?.checks ?? [], "failed"),
+    unverified: listUnverified(output, benchmarkGate),
   };
 }

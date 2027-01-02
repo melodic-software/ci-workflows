@@ -54,6 +54,7 @@ test("geminiDriver registers with google provider and runs end-to-end with chunk
     files_changed: [],
     checks: [{ command: "npm test", result: "passed", detail: "" }],
     remaining_work: [],
+    risk: null,
     harness_problems: [],
   });
   const splitAt = Math.floor(payloadJson.length / 2);

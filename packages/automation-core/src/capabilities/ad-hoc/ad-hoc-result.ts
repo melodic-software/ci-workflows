@@ -1,4 +1,4 @@
-import { stripBiDiControlChars } from "#shared/presentation/index.ts";
+import { parsePrRisk, stripBiDiControlChars } from "#shared/presentation/index.ts";
 import { harnessProblemTexts } from "#shared/telemetry/index.ts";
 
 import { type AdHocCapability, type AdHocMode, isAdHocPrMode } from "./ad-hoc-context.ts";
@@ -253,6 +253,7 @@ function parseStructuredOutput(
     files_changed: readLines(raw.files_changed),
     checks: Array.isArray(raw.checks) ? raw.checks.map(parseCheck) : [],
     remaining_work: readLines(raw.remaining_work),
+    risk: parsePrRisk(raw.risk),
     ...(benchmark ? { benchmark } : {}),
     harness_problems: extractHarnessProblems(raw),
   };
@@ -312,6 +313,7 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
     output,
   };
   const reportMarkdown = renderAdHocReportMarkdown({
+    textRules: input.textRules,
     capability: input.capability,
     mode: input.mode,
     hold,

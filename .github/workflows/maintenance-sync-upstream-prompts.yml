@@ -60,6 +60,11 @@ jobs:
         with:
           node-version-file: .node-version
 
+      - name: Download standards
+        id: standards
+        continue-on-error: true
+        uses: $/.github/actions/download-standards
+
       - name: Sync upstream prompt snapshots
         id: prepare
         env:
@@ -67,6 +72,7 @@ jobs:
           SOURCE_DIR: .work/agent-prompts
           CLEANUP_SOURCE_DIR: .work/agent-prompts
           PR_BODY_PATH: ${{ runner.temp }}/upstream-prompts-sync-pr-body.md
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         run: node packages/automation-core/scripts/run-upstream-prompt-sync-step.mjs
 
       - name: Compute the prepared sync tree

@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
+import process from "node:process";
 
 import { reduceSpecVerifyStage } from "#automation-core/capabilities/pull-request-review";
+import { extractAcceptanceCriteria } from "#automation-core/presentation";
+import { readTextRules } from "#automation-core/text-rules";
 
 import { readToolCalls } from "./invoke.mjs";
 import { OWNER } from "./production-env.mjs";
@@ -10,12 +13,8 @@ const MIN_FOUND_SHARE = 0.9;
 const MAX_STOPPED_SHARE = 0.1;
 const MIN_SIMILARITY = 0.5;
 
-export function parseCriteria(issueBody) {
-  const text = issueBody.replaceAll("\r\n", "\n");
-  const section = /^#+ .*acceptance criteria.*\n(?<list>[\s\S]*?)(?=\n#+ |$(?![\s\S]))/imu.exec(
-    text,
-  );
-  return (section?.groups.list ?? "")
+export function parseCriteria(issueBody, textRules) {
+  return extractAcceptanceCriteria(issueBody.replaceAll("\r\n", "\n"), textRules)
     .split(/\n(?=- \[)/u)
     .map((item) => item.trim())
     .filter((item) => item.startsWith("- ["))
@@ -24,15 +23,16 @@ export function parseCriteria(issueBody) {
 
 const onOneLine = (text) => text.replaceAll(/\s+/gu, " ").trim();
 
-export function hasCriterion(issueBodies, criterion) {
-  const criteria = issueBodies.flatMap(parseCriteria).map(onOneLine);
+export function hasCriterion(issueBodies, criterion, textRules) {
+  const criteria = issueBodies.flatMap((body) => parseCriteria(body, textRules)).map(onOneLine);
   return criteria.includes(onOneLine(criterion));
 }
 
 export function readCriteria(workingDir) {
   const file = path.join(workingDir, ".automation-context/pr-context.json");
   const { linked_issues: issues } = JSON.parse(fs.readFileSync(file, "utf8"));
-  return issues.flatMap(({ body }) => parseCriteria(body));
+  const textRules = readTextRules(process.env.STANDARDS_DIR);
+  return issues.flatMap(({ body }) => parseCriteria(body, textRules));
 }
 
 function wordsOf(criterion) {

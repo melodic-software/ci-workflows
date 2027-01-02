@@ -213,6 +213,8 @@ jobs:
         id: admission
         if: ${{ steps.config.outputs.stage-enabled == 'true' }}
         uses: $/.github/actions/run-automation-core
+        env:
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           command: evaluate-work-triage-admission
           payload-file: ${{ runner.temp }}/triage-admission-input.json

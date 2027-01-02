@@ -64,6 +64,9 @@ export function normalizeOpenWorkPrs(raw: unknown): readonly OpenWorkPullRequest
       authorType: nonEmptyString(rec.authorType),
       slotId: nonEmptyString(rec.slotId),
       workItemId: toWorkItemId(rec.workItemId ?? rec.issueNumber),
+      workItemIds: Array.isArray(rec.workItemIds)
+        ? normalizeClaimedWorkIds(rec.workItemIds)
+        : undefined,
     }),
     isDraft: Boolean(rec.isDraft),
   }));

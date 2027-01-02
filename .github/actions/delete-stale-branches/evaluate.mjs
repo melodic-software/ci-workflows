@@ -1,5 +1,5 @@
 import { pages } from "../_shared/github-rest.mjs";
-import { laneIssue, lastPull, linkedIssues } from "./rules.mjs";
+import { laneIssue, lastPull } from "./rules.mjs";
 
 export const refPath = (name) => name.split("/").map(encodeURIComponent).join("/");
 
@@ -12,6 +12,28 @@ async function findOpenIssue(call, { repo }, { issue, pr, label }) {
   return read.state === "closed" ? null : keep(`${label} is open`, { issue, pr });
 }
 
+const LINKED_ISSUES_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      closingIssuesReferences(first: 100) { totalCount nodes { number repository { nameWithOwner } } }
+    }
+  }
+}`;
+
+async function readLinkedIssues(call, { repo }, number) {
+  const [owner, name] = repo.split("/");
+  const answer = await call("POST", "/graphql", {
+    query: LINKED_ISSUES_QUERY,
+    variables: { owner, name, number },
+  });
+  const linked = answer.data.repository?.pullRequest?.closingIssuesReferences;
+  if (!linked || linked.totalCount !== linked.nodes.length)
+    throw new Error(`the linked issues of #${number} could not all be read`);
+  return linked.nodes
+    .filter(({ repository }) => repository.nameWithOwner.toLowerCase() === repo.toLowerCase())
+    .map((issue) => issue.number);
+}
+
 async function checkIssues(call, context, name, pull) {
   const pr = pull?.number ?? null;
   const issue = laneIssue(name);
@@ -20,7 +42,7 @@ async function checkIssues(call, context, name, pull) {
     return { blocker, issue };
   }
   if (!pull) return { blocker: report("never had a pull request") };
-  const linked = linkedIssues(pull.body, context.repo);
+  const linked = await readLinkedIssues(call, context, pr);
   for (const number of linked) {
     const label = `linked issue #${number}`;
     const blocker = await findOpenIssue(call, context, { issue: number, pr, label });

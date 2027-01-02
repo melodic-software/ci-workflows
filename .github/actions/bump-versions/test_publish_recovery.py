@@ -15,10 +15,10 @@ from unittest import mock
 import publish
 import runtime
 from test_bump import NOW
-from test_helpers import publish_context, sample_pin, sample_row
+from test_helpers import TextRulesTestCase, publish_context, sample_pin, sample_row
 
 
-class PublishRecoveryAndThrottleTest(unittest.TestCase):
+class PublishRecoveryAndThrottleTest(TextRulesTestCase):
     def test_publish_bump_recreates_branch_when_repo_restricts_branch_updates(
         self,
     ) -> None:

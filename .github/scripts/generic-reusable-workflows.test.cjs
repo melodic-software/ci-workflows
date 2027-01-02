@@ -10,6 +10,8 @@ const { pathToFileURL } = require("node:url");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
+require("./use-text-rules-fixture.cjs");
+
 const REPO_ROOT = path.join(__dirname, "../..");
 const loadEsm = (relPath) => import(pathToFileURL(path.join(REPO_ROOT, relPath)).href);
 
@@ -141,6 +143,7 @@ test("file-dead-links update-rollup.sh names the fix and what is not a fix, with
       {
         env: {
           PATH: `${dir}:${process.env.PATH}`,
+          STANDARDS_DIR: process.env.STANDARDS_DIR,
           CALLS: calls,
           GH_TOKEN: "unused",
           GITHUB_REPOSITORY: "melodic-software/target",
@@ -181,6 +184,7 @@ test("file-dead-links update-rollup.sh states a fix for each step that GitHub re
         encoding: "utf8",
         env: {
           PATH: `${dir}:${process.env.PATH}`,
+          STANDARDS_DIR: process.env.STANDARDS_DIR,
           GH_TOKEN: "unused",
           GITHUB_REPOSITORY: "melodic-software/target",
           LINKS: JSON.stringify([{ url: "https://example.com/gone", locations: [] }]),
@@ -217,6 +221,7 @@ esac
   execFileSync("bash", [path.join(REPO_ROOT, ".github/actions/file-dead-links/update-rollup.sh")], {
     env: {
       PATH: `${dir}:${process.env.PATH}`,
+      STANDARDS_DIR: process.env.STANDARDS_DIR,
       CALLS: calls,
       LISTING: listing,
       GH_TOKEN: "unused",
@@ -327,6 +332,7 @@ test("file-recurring-issues files due items and skips covered or future rows", a
     return null;
   };
   const results = await fileDue({
+    standardsDir: process.env.STANDARDS_DIR,
     schedule: {
       items: [
         { id: "audit-a", title: "Audit A", cadence: "monthly", next_due: "2026-12-01" },
@@ -370,6 +376,7 @@ for (const [user, outcome] of [
       call,
       repo: "org/repo",
       wait: async () => {},
+      standardsDir: process.env.STANDARDS_DIR,
     });
     assert.equal(result.outcome, outcome);
   });
@@ -384,6 +391,7 @@ test("file-recurring-issues supports per-row, schedule-level, and workflow-input
   };
 
   const perRow = await fileDue({
+    standardsDir: process.env.STANDARDS_DIR,
     schedule: {
       items: [
         {
@@ -406,6 +414,7 @@ test("file-recurring-issues supports per-row, schedule-level, and workflow-input
   assert.equal(perRow.find((r) => r.id === "future-row")?.outcome, "not-due");
 
   const scheduleLevel = await fileDue({
+    standardsDir: process.env.STANDARDS_DIR,
     schedule: {
       outputMode: "digest",
       items: [
@@ -420,6 +429,7 @@ test("file-recurring-issues supports per-row, schedule-level, and workflow-input
   assert.equal(scheduleLevel[0]?.outcome, "digested");
 
   const inputLevel = await fileDue({
+    standardsDir: process.env.STANDARDS_DIR,
     schedule: {
       items: [
         { id: "version-check", title: "Version check", cadence: "weekly", next_due: "2026-12-10" },
@@ -486,6 +496,7 @@ test("file-recurring-issues handles mixed digest and issue schedules with preced
     return null;
   };
   const results = await fileDue({
+    standardsDir: process.env.STANDARDS_DIR,
     schedule: {
       outputMode: "digest",
       items: [
@@ -526,6 +537,7 @@ test("file-recurring-issues rejects invalid row, schedule, and input outputMode 
   };
 
   const badRow = await fileDue({
+    standardsDir: process.env.STANDARDS_DIR,
     schedule: {
       items: [
         {
@@ -546,6 +558,7 @@ test("file-recurring-issues rejects invalid row, schedule, and input outputMode 
   assert.match(badRow[0]?.reason, /outputMode must be "digest" or "issue"/u);
 
   const badSchedule = await fileDue({
+    standardsDir: process.env.STANDARDS_DIR,
     schedule: {
       outputMode: "webhook",
       items: [{ id: "ok-row", title: "OK row", cadence: "monthly", next_due: "2026-12-01" }],
@@ -559,6 +572,7 @@ test("file-recurring-issues rejects invalid row, schedule, and input outputMode 
   assert.match(badSchedule[0]?.reason, /schedule outputMode must be "digest" or "issue"/u);
 
   const badInput = await fileDue({
+    standardsDir: process.env.STANDARDS_DIR,
     schedule: {
       items: [{ id: "ok-row", title: "OK row", cadence: "monthly", next_due: "2026-12-01" }],
     },
@@ -572,14 +586,11 @@ test("file-recurring-issues rejects invalid row, schedule, and input outputMode 
   assert.match(badInput[0]?.reason, /output-mode must be "digest" or "issue"/u);
 });
 
-test("delete-stale-branches rules exclude protected prefixes and parse linked issues", async () => {
-  const { excluded, linkedIssues } = await loadEsm(
-    ".github/actions/delete-stale-branches/rules.mjs",
-  );
+test("delete-stale-branches rules exclude protected prefixes", async () => {
+  const { excluded } = await loadEsm(".github/actions/delete-stale-branches/rules.mjs");
   assert.ok(excluded("main", "main"));
   assert.ok(excluded("release/v1.0", "main"));
   assert.equal(excluded("feat/stale", "main"), null);
-  assert.deepEqual(linkedIssues("Fixes #12 and closes org/repo#34", "org/repo"), [12, 34]);
 });
 
 test("detect-silent-revert write-summary.sh writes a concise domain outcome table", () => {

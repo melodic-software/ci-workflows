@@ -400,9 +400,6 @@ outputs:
   reason:
     description: Resolved `reason` option.
     value: ${{ steps.resolve.outputs.reason }}
-  required-sections:
-    description: Resolved `required-sections` option.
-    value: ${{ steps.resolve.outputs.required-sections }}
   research-artifact:
     description: Resolved `research-artifact` option.
     value: ${{ steps.resolve.outputs.research-artifact }}

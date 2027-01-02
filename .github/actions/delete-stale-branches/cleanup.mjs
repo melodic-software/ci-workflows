@@ -14,7 +14,8 @@ export function client(
 ) {
   const rest = budgetedClient(env, { budget, pace });
   const call = async (method, path, body) => {
-    if (dryRun && method !== "GET") throw new Error(`dry-run refuses ${method} ${path}`);
+    const isRead = method === "GET" || (path === "/graphql" && /^query\b/.test(body?.query));
+    if (dryRun && !isRead) throw new Error(`dry-run refuses ${method} ${path}`);
     const json = await rest(method, path, body);
     if (path === "/graphql" && (json?.errors?.length || !json?.data)) {
       throw new Error(
@@ -90,10 +91,10 @@ async function readDefaultBranch(call, repo) {
 
 function limitReads(call, limit) {
   let used = 0;
-  return async (method, path) => {
+  return async (method, path, body) => {
     if (used >= limit) throw new BudgetSpent(`the evaluation share of ${limit} calls is spent`);
     used += 1;
-    return call(method, path);
+    return call(method, path, body);
   };
 }
 

@@ -5,6 +5,8 @@ const test = require("node:test");
 
 const { run } = require("../actions/report-failure-issue/report.cjs");
 
+require("./use-text-rules-fixture.cjs");
+
 const context = { repo: { owner: "o", repo: "r" }, serverUrl: "https://github.com", runId: 42 };
 const RUN = "https://github.com/o/r/actions/runs/42";
 
@@ -40,7 +42,14 @@ function fake(listed) {
 }
 
 const KEY = "Version bump failed";
-const env = (over) => ({ ISSUE_KEY: KEY, FAILED: "true", BODY: "", LABELS: "", ...over });
+const env = (over) => ({
+  STANDARDS_DIR: process.env.STANDARDS_DIR,
+  ISSUE_KEY: KEY,
+  FAILED: "true",
+  BODY: "",
+  LABELS: "",
+  ...over,
+});
 
 const PARITY = {
   ISSUE_TITLE: "Reconcile Windows and WSL pins for uv",
@@ -68,6 +77,26 @@ test("a failure with no open issue opens one with the labels and run link", asyn
   );
   assert.equal(f.calls.find(([n]) => n === "list")[1].labels, "package-sync");
   assert.deepEqual(f.outputs, { issue: "7", action: "opened" });
+});
+
+test("a failure still opens an issue, or comments on it, when the rules could not be downloaded", async () => {
+  const opened = await report([], { BODY: "Bump failed.", STANDARDS_DIR: "" });
+  assert.deepEqual(opened.result, { action: "opened", issue: 7 });
+  assert.match(opened.calls.find(([name]) => name === "create")[1].body, /^## Goal\n\nThe check/u);
+  const commented = await report([{ number: 5, title: KEY }], { STANDARDS_DIR: "" });
+  assert.deepEqual(commented.result, { action: "commented", issue: 5 });
+});
+
+test("a failure still opens an issue when the rules lack an id", async (t) => {
+  const { makeTextRulesCheckout } = await import("#automation-core/text-rules/fixture");
+  const { standardsDir, remove } = makeTextRulesCheckout(({ policy }) => {
+    policy.body.sectionIds = {};
+  });
+  t.after(remove);
+  const logged = t.mock.method(console, "error", () => {}).mock;
+  const { result } = await report([], { BODY: "Bump failed.", STANDARDS_DIR: standardsDir });
+  assert.deepEqual(result, { action: "opened", issue: 7 });
+  assert.equal(logged.calls.length, 1);
 });
 
 test("a failure with the issue open comments and opens no second one", async () => {

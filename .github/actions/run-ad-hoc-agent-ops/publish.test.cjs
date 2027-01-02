@@ -7,6 +7,8 @@ const { test } = require("node:test");
 
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 
+require("../../scripts/use-text-rules-fixture.cjs");
+
 test("publish.mjs blocks excluded patches, persists report-dir before PR open failure, and reuses existing open PR", async () => {
   const { ensureDraftPullRequest, runPublish } = await import("./publish.mjs");
   const root = makeTemporaryDirectory("ad-hoc-publish-");
@@ -41,6 +43,7 @@ test("publish.mjs blocks excluded patches, persists report-dir before PR open fa
 
   const blocked = await runPublish({
     env: {
+      STANDARDS_DIR: process.env.STANDARDS_DIR,
       AD_HOC_OPERATION: "evaluate",
       CAPABILITY: "perf-hill-climb",
       MODE: "draft-pr",
@@ -67,6 +70,7 @@ test("publish.mjs blocks excluded patches, persists report-dir before PR open fa
   await assert.rejects(
     runPublish({
       env: {
+        STANDARDS_DIR: process.env.STANDARDS_DIR,
         AD_HOC_OPERATION: "publish",
         CAPABILITY: "perf-hill-climb",
         MODE: "draft-pr",
@@ -100,6 +104,7 @@ test("publish.mjs blocks excluded patches, persists report-dir before PR open fa
 
   const mintSkipped = await runPublish({
     env: {
+      STANDARDS_DIR: process.env.STANDARDS_DIR,
       AD_HOC_OPERATION: "evaluate",
       CAPABILITY: "perf-hill-climb",
       MODE: "draft-pr",
@@ -297,6 +302,7 @@ test("publish.mjs creates mode=pr hold PR directly with draft:false, closes fail
   };
 
   const baseEnv = {
+    STANDARDS_DIR: process.env.STANDARDS_DIR,
     AD_HOC_OPERATION: "publish",
     CAPABILITY: "simplify-code",
     MODE: "pr",
@@ -334,11 +340,12 @@ test("publish.mjs creates mode=pr hold PR directly with draft:false, closes fail
 
   const prReq = requests.find((r) => r.method === "POST" && r.url.endsWith("/pulls"));
   assert.equal(prReq.body.draft, false, "new mode=pr PR must be created directly with draft:false");
-  assert.match(prReq.body.body, /^## Summary$/mu);
-  assert.match(prReq.body.body, /^## Changes$/mu);
-  assert.match(prReq.body.body, /^## Verification$/mu);
-  assert.match(prReq.body.body, /^## Related$/mu);
-  assert.match(prReq.body.body, /Refs: #42/u);
+  assert.deepEqual(prReq.body.body.match(/^## .+$/gmu), [
+    "## Summary",
+    "## Verification",
+    "## Risk",
+  ]);
+  assert.match(prReq.body.body, /comes from #42, which stays open/u);
 
   const labelReq = requests.find(
     (r) => r.method === "POST" && r.url.endsWith("/issues/321/labels"),
@@ -454,6 +461,7 @@ test("publish.mjs renders bare #N for same-repo ISSUE_ARTIFACT_REF and qualified
   ]) {
     await runPublish({
       env: {
+        STANDARDS_DIR: process.env.STANDARDS_DIR,
         AD_HOC_OPERATION: "publish",
         CAPABILITY: "simplify-code",
         MODE: "draft-pr",
@@ -473,8 +481,8 @@ test("publish.mjs renders bare #N for same-repo ISSUE_ARTIFACT_REF and qualified
       },
     });
   }
-  assert.match(bodies[0], /^Refs: #42$/mu);
-  assert.match(bodies[1], /^Refs: other-org\/other-repo#42$/mu);
+  assert.match(bodies[0], / #42, which stays open/u);
+  assert.match(bodies[1], / other-org\/other-repo#42, which stays open/u);
 });
 
 test("publish.mjs closes only the issue named by CLOSES_ISSUE", async () => {
@@ -507,6 +515,7 @@ test("publish.mjs closes only the issue named by CLOSES_ISSUE", async () => {
   for (const issueEnv of [{ CLOSES_ISSUE: "#7" }, { ISSUE_ARTIFACT_REF: "#42:RESEARCH.md" }, {}]) {
     await runPublish({
       env: {
+        STANDARDS_DIR: process.env.STANDARDS_DIR,
         AD_HOC_OPERATION: "publish",
         CAPABILITY: "simplify-code",
         MODE: "draft-pr",
