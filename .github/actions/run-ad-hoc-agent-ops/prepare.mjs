@@ -332,6 +332,7 @@ export async function runPrepare({
   const { artifactName, context: stagedContext } = await stageContextFiles({
     decision: effectiveDecision,
     params,
+    closesIssue,
     fetchIssueArtifact,
     fetchUrl,
     loadCapabilityInstructions,

@@ -16,6 +16,7 @@ const orderedBy = (actor, hour) => ({
   label: { name: "run:implement" },
   actor,
 });
+const AD_HOC_RUN = { id: 900, run_attempt: 2, path: ".github/workflows/on-ad-hoc-agent.yml" };
 const LANES_REST_BOT = { type: "Bot", login: "melodic-automation-lanes[bot]" };
 const chatter = (count, author = OUTSIDER) =>
   Array.from({ length: count }, () => ({ author, body: "x" }));
@@ -40,7 +41,15 @@ const argumentOf = (query, field) =>
 
 function githubWith(
   issue,
-  { pulls = [], unreadable = false, others = [], posted = [], builds = [], refuseComment } = {},
+  {
+    pulls = [],
+    unreadable = false,
+    others = [],
+    posted = [],
+    builds = [],
+    adHocArtifact,
+    refuseComment,
+  } = {},
 ) {
   const listComments = () => {};
   const listEvents = () => {};
@@ -149,15 +158,27 @@ function githubWith(
         listWorkflowRuns: async () => ({ data: { workflow_runs: [] } }),
         listWorkflowRunsForRepo: async () => ({
           data: {
-            workflow_runs: builds.map((number) => ({
-              id: 100 + number,
-              run_attempt: 1,
-              path: ".github/workflows/on-work-implement.yml",
-            })),
+            workflow_runs: [
+              ...builds.map((number) => ({
+                id: 100 + number,
+                run_attempt: 1,
+                path: ".github/workflows/on-work-implement.yml",
+              })),
+              ...(adHocArtifact ? [AD_HOC_RUN] : []),
+            ],
           },
         }),
         listWorkflowRunArtifacts: async ({ run_id: runId }) => ({
-          data: { artifacts: [{ name: `automation-work-context-${runId - 100}-1` }] },
+          data: {
+            artifacts: [
+              {
+                name:
+                  runId === AD_HOC_RUN.id
+                    ? adHocArtifact
+                    : `automation-work-context-${runId - 100}-1`,
+              },
+            ],
+          },
         }),
       },
     },

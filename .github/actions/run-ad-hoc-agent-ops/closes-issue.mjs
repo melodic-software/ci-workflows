@@ -1,6 +1,8 @@
 import { parseClosesIssue } from "#automation-core/capabilities/ad-hoc";
 import { buildGithubApiHeaders } from "#automation-core/code-hosting";
 
+import { withBoundedRetry } from "../../scripts/automation-work-queue.mjs";
+
 const AD_HOC_USER_AGENT = "melodic-ci-workflows-ad-hoc-agent";
 const NO_SUCH_ISSUE_STATUSES = new Set([404, 410]);
 const REMEDY = "Fix: enter the number of an existing issue, or leave closes_issue empty.";
@@ -8,7 +10,7 @@ const ISSUE_NUMBER_IN_ADDRESS = /\/issues\/(\d+)$/u;
 const WRITER_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 const CLOSING_PULL_REQUESTS_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) { issue(number: $number) { closedByPullRequestsReferences(first: 100) {
-    nodes { number state isCrossRepository authorAssociation headRefName repository { nameWithOwner } }
+    totalCount nodes { number state isCrossRepository authorAssociation headRefName repository { nameWithOwner } }
   } } }
 }`;
 
@@ -99,19 +101,31 @@ export async function resolveClosesIssue({
   return String(issueNumber);
 }
 
-async function findClosingPullRequest({ apiUrl, token, repository, closesIssue, ownBranch }) {
+async function readClosingPullRequests({ apiUrl, token, repository, closesIssue }) {
   const [owner, repo] = repository.split("/");
   const variables = { owner, repo, number: Number(closesIssue) };
-  const response = await fetch(`${apiUrl.replace(/\/$/u, "")}/graphql`, {
-    method: "POST",
-    headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
-    body: JSON.stringify({ query: CLOSING_PULL_REQUESTS_QUERY, variables }),
-  });
-  const answer = response.ok ? await response.json() : undefined;
-  const pulls = answer?.data?.repository?.issue?.closedByPullRequestsReferences?.nodes;
-  if (!pulls) {
-    throw noAnswerError(closesIssue, `list of its pull requests (HTTP ${response.status})`);
+  let response;
+  let answer;
+  try {
+    response = await fetch(`${apiUrl.replace(/\/$/u, "")}/graphql`, {
+      method: "POST",
+      headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
+      body: JSON.stringify({ query: CLOSING_PULL_REQUESTS_QUERY, variables }),
+    });
+    answer = response.ok ? await response.json() : undefined;
+  } catch (error) {
+    throw connectionError(closesIssue, error);
   }
+  const list = answer?.data?.repository?.issue?.closedByPullRequestsReferences;
+  if (list) return list;
+  const { status, headers } = response;
+  throw Object.assign(noAnswerError(closesIssue, `list of its pull requests (HTTP ${status})`), {
+    status,
+    response: { headers: Object.fromEntries(headers) },
+  });
+}
+
+function findOtherPullRequest(pulls, { repository, ownBranch }) {
   const isOther = ({ isCrossRepository, authorAssociation, headRefName }) =>
     isCrossRepository ? WRITER_ASSOCIATIONS.has(authorAssociation) : headRefName !== ownBranch;
   return pulls.find(
@@ -125,8 +139,13 @@ export async function findIssueRefusal({ closesIssue, issueOfTurn, ...request })
   if (issueOfTurn !== closesIssue) {
     return `issue-without-turn: the run took no turn for #${closesIssue}, so another agent may work on it. Fix: enter the plain number ${closesIssue} in the input closes_issue of the workflow that starts the run.`;
   }
-  const holder = await findClosingPullRequest({ closesIssue, ...request });
-  return holder
-    ? `issue-has-pull-request: the open pull request #${holder} closes #${closesIssue} already. Fix: continue in #${holder}, or close it and start the run again.`
-    : "";
+  const list = await withBoundedRetry(() => readClosingPullRequests({ closesIssue, ...request }));
+  const holder = findOtherPullRequest(list.nodes, request);
+  if (holder) {
+    return `issue-has-pull-request: the open pull request #${holder} closes #${closesIssue} already. Fix: continue in #${holder}, or close it and start the run again.`;
+  }
+  const shown = list.nodes.filter(Boolean).length;
+  return shown === list.totalCount
+    ? ""
+    : `issue-pull-requests-hidden: GitHub showed ${shown} of ${list.totalCount} pull requests that close #${closesIssue}, so another one may be open. Fix: remove the links to #${closesIssue} from pull requests that this repository cannot read, or that it does not need, and start the run again.`;
 }
