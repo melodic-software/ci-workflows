@@ -614,6 +614,22 @@ test("buildTelemetryPayload forwards sanitized judgeProvenance from AUTOMATION_R
   assert.equal(Object.hasOwn(fallbackPayload, "judgeProvenance"), false);
 });
 
+test("buildTelemetryPayload gives no counts without messages of Claude Code", () => {
+  const dir = makeTemporaryDirectory("stage-payload-starts-");
+  const messagesFile = path.join(dir, "transcript.jsonl");
+  const countsIn = (file) => {
+    const payload = buildTelemetryPayload({ STAGE: "code-review", LANE_MESSAGES_FILE: file });
+    return [payload.subagents, payload.workflows];
+  };
+  const none = { started: 0, completed: 0, failed: 0, stopped: 0 };
+  fs.writeFileSync(messagesFile, '{"type":"system","subtype":"init"}\nnot json\n');
+  assert.deepEqual(countsIn(messagesFile), [none, none]);
+  fs.writeFileSync(messagesFile, '{"type":"thread.started"}\n');
+  for (const file of [messagesFile, path.join(dir, "missing.jsonl"), "", undefined]) {
+    assert.deepEqual(countsIn(file), [undefined, undefined], String(file));
+  }
+});
+
 test("buildTelemetryPayload applies the shared token rules to the resolved model id", () => {
   const dir = makeTemporaryDirectory("stage-payload-model-");
   const runResultFile = path.join(dir, "run-result.v1.json");

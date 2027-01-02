@@ -105,6 +105,18 @@ export function readMessages(
   }
 }
 
+function parseLine(line: string): unknown {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return null;
+  }
+}
+
+export function linesToMessages(text: string): Record<string, unknown>[] {
+  return text.split(/\r?\n/u).map(parseLine).filter(isRecord);
+}
+
 interface CliOnlyRun {
   readonly result: Record<string, unknown>;
   readonly assistants: readonly Record<string, unknown>[];
@@ -221,6 +233,41 @@ export function failedShellCalls(messages: unknown, minCalls = FAILED_SHELL_MIN_
     results.every((block) => isBooleanTrue(block.is_error))
     ? results.length
     : 0;
+}
+
+export interface StartCounts {
+  readonly started: number;
+  readonly completed: number;
+  readonly failed: number;
+  readonly stopped: number;
+}
+
+export function startCountsOf(messages: readonly Record<string, unknown>[]): {
+  readonly subagents: StartCounts | null;
+  readonly workflows: StartCounts | null;
+} {
+  const events = messages.filter((message) => isRecord(message) && message.type === "system");
+  if (!events.some(({ subtype }) => subtype === "init"))
+    return { subagents: null, workflows: null };
+  const statuses = new Map<unknown, unknown>();
+  for (const { subtype, tool_use_id: id, status } of events) {
+    if (subtype === "task_started" || (subtype === "task_notification" && statuses.has(id))) {
+      statuses.set(id, status);
+    }
+  }
+  const calls = contentBlocksOf(messages).filter(({ type }) => type === "tool_use");
+  const countStarts = (...tools: readonly unknown[]): StartCounts => {
+    const ids = new Set(calls.filter(({ name }) => tools.includes(name)).map(({ id }) => id));
+    const started = [...ids].filter((id) => statuses.has(id)).map((id) => statuses.get(id));
+    const ended = (status: string) => started.filter((each) => each === status).length;
+    return {
+      started: started.length,
+      completed: ended("completed"),
+      failed: ended("failed"),
+      stopped: ended("stopped"),
+    };
+  };
+  return { subagents: countStarts("Agent", "Task"), workflows: countStarts("Workflow") };
 }
 
 function resolveLastMessageClass(

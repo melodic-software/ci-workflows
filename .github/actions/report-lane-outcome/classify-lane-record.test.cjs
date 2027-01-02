@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 
 const { laneReport, recordText } = require("./classify.cjs");
+const { schema, schemaErrors } = require("./record-schema.cjs");
 
 function recordOf(run, inputs) {
   return laneReport(run, { laneId: "pr-review", outcome: "failure", ...inputs }).record;
@@ -220,6 +221,15 @@ test("lane record: usage and windows ride on the record", () => {
   assert.equal("usage" in bare || "windows" in bare, false);
 });
 
+test("lane record: the starts ride on the record and go last when it is too long", () => {
+  const starts = { started: 9, completed: 7, failed: 1, stopped: 1 };
+  const run = { turns: 19, models: LONG_MODELS, subagents: starts, workflows: starts };
+  const { record } = successReport(run);
+  assert.deepEqual([record.subagents, record.workflows], [starts, starts]);
+  assert.equal("models" in record, false);
+  assert.deepEqual(schemaErrors(schema, record), []);
+});
+
 test("lane record: past 1,024 characters models go first, then usage, and the record fits", () => {
   const usage = {
     input: Number.MAX_SAFE_INTEGER,
@@ -240,11 +250,15 @@ test("lane record: past 1,024 characters models go first, then usage, and the re
   assert.equal("models" in small, false);
   assert.deepEqual(small.usage, usage);
   assert.deepEqual(small.windows, windows);
+  const most = Number.MAX_SAFE_INTEGER;
+  const starts = { started: most, completed: most, failed: most, stopped: most };
   const large = recordOf(
     {
       turns: 999999,
       costUsd: 0.123456789012345,
       models: LONG_MODELS,
+      subagents: starts,
+      workflows: starts,
       usage,
       windows,
       resetsAt: "2026-01-01T00:00:00Z",
