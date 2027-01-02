@@ -5,7 +5,13 @@ description: >-
   scrubbed token-free environment and no shell interpolation. The workspace must
   be a clean checkout of the trusted default-branch commit, before any other
   commit or patch is applied. The command may only leave files that Git ignores,
-  and changes to Git hooks and settings are discarded.
+  and changes to Git hooks and settings are discarded. Its HOME is a folder of
+  the job that the agent can read but not change. Folders in it that the command
+  appends to GITHUB_PATH go on the PATH of the agent's shell. A folder outside it
+  stops the run. In Claude Code and Codex, only the shell gets the folders.
+  Gemini CLI, which has a shell only with `sandbox` set to external, gets them on
+  its own PATH too, at the end, so that they never replace Gemini CLI or its
+  Node.js.
 
 inputs:
   command:
@@ -25,6 +31,11 @@ inputs:
     required: false
     default: "true"
 
+outputs:
+  shell-path:
+    description: Folders that the command appended to GITHUB_PATH, joined with colons, for the PATH of the agent's shell, or empty.
+    value: ${{ steps.run.outputs.shell-path }}
+
 runs:
   using: composite
   steps:
@@ -33,6 +44,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
     - name: Run validated pre-sandbox setup command
+      id: run
       shell: bash
       env:
         PRE_SANDBOX_COMMAND: ${{ inputs.command }}

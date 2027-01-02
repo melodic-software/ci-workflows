@@ -19,6 +19,8 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const COMMAND = "bash scripts/setup.sh";
 const NOOP_SCRIPT = "exit 0\n";
 
+const makeSetupDir = () => makeTemporaryDirectory("pre-sandbox-setup-dir-");
+
 function makeCheckout(files) {
   const cwd = makeTemporaryDirectory("pre-sandbox-setup-");
   git(cwd, "init", "--quiet");
@@ -27,6 +29,7 @@ function makeCheckout(files) {
 
 function setupWith(script, files = {}) {
   const { cwd, trustedRef } = makeCheckout({ "scripts/setup.sh": script, ...files });
+  const setupDir = makeSetupDir();
   const setup = (overrides = {}) =>
     runPreSandboxSetup({
       cwd,
@@ -34,9 +37,10 @@ function setupWith(script, files = {}) {
       expectedSha256: hash("sha256", script),
       trustedRef,
       stage: "work-implementation",
+      setupDir,
       ...overrides,
     });
-  return { cwd, trustedRef, setup };
+  return { cwd, trustedRef, setup, setupDir };
 }
 
 test("setup runs the pinned script with its arguments and an environment without tokens", async () => {
@@ -46,7 +50,7 @@ test("setup runs the pinned script with its arguments and an environment without
     `node -e 'require("node:fs").writeFileSync(${JSON.stringify(envDump)}, JSON.stringify({ argv: process.argv.slice(1), env: process.env }));' -- "$@"`,
     "",
   ].join("\n");
-  const { setup } = setupWith(script);
+  const { setup, setupDir } = setupWith(script);
   const secrets = Object.fromEntries(
     [
       "GITHUB_TOKEN",
@@ -59,7 +63,6 @@ test("setup runs the pinned script with its arguments and an environment without
       "CODEX_AUTH_JSON",
       "GITHUB_ENV",
       "GITHUB_OUTPUT",
-      "GITHUB_PATH",
     ].map((name) => [name, "secret"]),
   );
 
@@ -70,6 +73,7 @@ test("setup runs the pinned script with its arguments and an environment without
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       PLAYWRIGHT_BROWSERS_PATH: "/opt/playwright-browsers",
+      GITHUB_PATH: "/the/path/file/of/the/job",
       ...secrets,
     },
   });
@@ -86,7 +90,55 @@ test("setup runs the pinned script with its arguments and an environment without
   for (const name of Object.keys(secrets)) {
     assert.equal(captured.env[name], undefined, `must scrub ${name}`);
   }
+  assert.ok(captured.env.GITHUB_PATH.startsWith(`${setupDir}/`), "the PATH of the job stays");
+  assert.equal(captured.env.RUNNER_TEMP, captured.env.HOME, "programs stay after the setup");
 });
+
+test("setup keeps its HOME and puts the folders in it on the PATH of the agent's shell", async () => {
+  const { setup, setupDir } = setupWith(
+    [
+      "set -e",
+      'mkdir -p "$HOME/first" "$HOME/second"',
+      'echo tool >"$HOME/second/tool"',
+      'printf "%s\\n" "$HOME/first" "$HOME/second" >>"$GITHUB_PATH"',
+      "",
+    ].join("\n"),
+  );
+  const { shellPath } = await setup();
+  const home = path.join(fs.realpathSync(setupDir), "home");
+  assert.equal(shellPath, `${home}/second:${home}/first`);
+  assert.equal(fs.readFileSync(path.join(home, "second/tool"), "utf8"), "tool\n");
+});
+
+test("setup that adds no folder leaves the PATH of the agent's shell alone", async () => {
+  const { setup } = setupWith(NOOP_SCRIPT);
+  assert.equal((await setup()).shellPath, "");
+});
+
+for (const [name, entry] of [
+  ["a folder that the agent can write to", "$PWD/tools"],
+  ["a link to a folder outside its HOME", "$HOME/link"],
+  ["a link to a folder whose name splits the PATH", "$HOME/colon"],
+  ["a link to a folder whose name runs a command", "$HOME/command"],
+  ["its HOME itself", "$HOME"],
+  ["a relative folder", "tools"],
+  ["a folder that does not exist", "$HOME/missing"],
+  ["two folders in one line", "$HOME/a:$HOME/b"],
+]) {
+  test(`setup refuses to put ${name} on the PATH of the agent's shell`, async () => {
+    const { setup } = setupWith(
+      `set -e
+mkdir -p tools "$HOME/a" "$HOME/b" "$HOME/c:d" "$HOME/"'$(id)'
+ln -s "$PWD/tools" "$HOME/link"
+ln -s "$HOME/c:d" "$HOME/colon"
+ln -s "$HOME/"'$(id)' "$HOME/command"
+echo "${entry}" >>"$GITHUB_PATH"
+`,
+      { ".gitignore": "tools/\n" },
+    );
+    await assert.rejects(setup(), /to GITHUB_PATH, but .* Fix: install the tools in \$HOME/u);
+  });
+}
 
 test("setup runs a node script and a directly executed script", async () => {
   const nodeScript =
@@ -107,6 +159,7 @@ test("setup runs a node script and a directly executed script", async () => {
       expectedSha256: hash("sha256", script),
       trustedRef,
       stage: "ad-hoc",
+      setupDir: makeSetupDir(),
     });
     assert.equal(fs.readFileSync(path.join(cwd, "ran.log"), "utf8"), expected);
     fs.unlinkSync(path.join(cwd, "ran.log"));
@@ -275,6 +328,7 @@ test("workflows enforce default-branch sourcing, commit pinning, and setup befor
   const execSteps = readWf("_execute-agent.yml").jobs["run-agent"].steps;
   const stepNames = execSteps.map(({ name }) => name);
   const ordered = [
+    "Install the system packages that the default branch declares",
     "Install subprocess isolation on Linux runners",
     "Check out the trusted default-branch commit for setup",
     "Run pre-sandbox setup command",
@@ -289,11 +343,18 @@ test("workflows enforce default-branch sourcing, commit pinning, and setup befor
     stepNames.filter((name) => ordered.includes(name)),
     ordered,
   );
-  const [, trustedCheckout, setup, targetCheckout, removal] = ordered.map((name) =>
-    execSteps.find((step) => step.name === name),
+  const [systemPackages, isolation, trustedCheckout, setup, targetCheckout, removal] = ordered.map(
+    (name) => execSteps.find((step) => step.name === name),
   );
-  const setupIsConfigured = expr("steps.opts.outputs.pre-sandbox-command != ''");
+  const hasCommand = "steps.opts.outputs.pre-sandbox-command != ''";
+  const setupIsConfigured = expr(hasCommand);
   assert.equal(trustedCheckout.if, setupIsConfigured);
+  assert.equal(systemPackages.if, expr(`${hasCommand} && runner.os == 'Linux'`));
+  assert.deepEqual(systemPackages.env, {
+    GH_TOKEN: expr("github.token"),
+    TRUSTED_REF: trustedCheckout.with.ref,
+  });
+  assert.deepEqual(isolation.with, { "remove-sudo": "true" });
   assert.equal(setup.if, setupIsConfigured);
   assert.deepEqual(trustedCheckout.with, {
     ref: expr("steps.opts.outputs.pre-sandbox-trusted-ref"),
@@ -312,6 +373,11 @@ test("workflows enforce default-branch sourcing, commit pinning, and setup befor
     "persist-credentials": false,
   });
   assert.equal(removal.if, expr("steps.pre-sandbox-setup.outcome == 'success'"));
+  const adapter = execSteps.find((step) => step.id === "adapter");
+  assert.equal(
+    adapter.env.AUTOMATION_INVOKE_SHELL_PATH,
+    expr(`steps.${setup.id}.outputs.shell-path`),
+  );
   const patchExport = execSteps.find((step) => step.id === "export-patch");
   assert.equal(patchExport.env.SETUP_OUTPUTS, expr(`steps.${removal.id}.outputs.setup-outputs`));
 

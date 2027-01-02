@@ -13,6 +13,8 @@ export const PRE_SANDBOX_COMMAND_MAX_LENGTH = 200;
 export const PRE_SANDBOX_COMMAND_PATTERN =
   /^(?!.*\.\.)(?:(?:bash|sh|node) (?:\.\/)?|\.\/)[A-Za-z0-9_][A-Za-z0-9._-]*(?:\/[A-Za-z0-9_][A-Za-z0-9._-]*)*(?: (?:--?[A-Za-z0-9][A-Za-z0-9._=-]*|[A-Za-z0-9_][A-Za-z0-9._:@=-]*))*$/u;
 
+export const AGENT_SETUP_DIR = "agent-setup";
+
 export const PRE_SANDBOX_ALLOWED_STAGES: ReadonlySet<string> = new Set([
   "ad-hoc",
   "ad-hoc-draft",

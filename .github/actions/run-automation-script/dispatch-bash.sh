@@ -9,6 +9,7 @@ case "$AUTOMATION_SCRIPT" in
     agent-stage-describe-shared-files.sh | \
     agent-stage-exclude-context.sh | \
     agent-stage-export-patch.sh | \
+    agent-stage-install-system-packages.sh | \
     agent-stage-normalize-outputs.sh | \
     agent-stage-remove-unignored-setup-outputs.sh | \
     automation-investigation-plan-phases.sh | \

@@ -234,7 +234,7 @@ test("geminiDriver maps readonly-inspect and workspace-edit toolProfiles into is
   }
 });
 
-test("geminiDriver names the standards checkout only for an agent with a shell", () => {
+test("geminiDriver names the standards checkout and the folders of the setup only for an agent with a shell", () => {
   const readVariables = (tool: string) => {
     const { env, cleanup } = geminiDriver.prepareInvocation({
       invocation: makeGeminiInvocation({
@@ -242,19 +242,21 @@ test("geminiDriver names the standards checkout only for an agent with a shell",
         toolProfile: undefined,
         allowedTools: ["read", tool],
         standardsDir: "/runner/standards",
+        shellPath: "/setup/b:/setup/a",
       }),
       allowedEffects: ["read-only", "branch-push"],
       baseEnv: HOSTED_ENV,
       promptText: "Implement change",
     });
     cleanup();
-    return [env.STANDARDS_DIR, env.GH_PREFLIGHT_PROVIDERS];
+    return [env.STANDARDS_DIR, env.GH_PREFLIGHT_PROVIDERS, env.PATH];
   };
   assert.deepEqual(readVariables("shell"), [
     "/runner/standards",
     "/runner/standards/components/preflight-providers/manifest.json",
+    `${HOSTED_ENV.PATH ?? ""}:/setup/b:/setup/a`,
   ]);
-  assert.deepEqual(readVariables("write_file"), [undefined, undefined]);
+  assert.deepEqual(readVariables("write_file"), [undefined, undefined, HOSTED_ENV.PATH]);
 });
 
 test("geminiDriver fails closed on readonly violations, bypassPermissions, incompatible models, self-hosted runners, and unsupported restrictions", () => {
