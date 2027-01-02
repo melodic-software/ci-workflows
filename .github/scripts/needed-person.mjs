@@ -8,11 +8,9 @@ export async function assignPerson({ github, context, core, issueNumber, login }
     if (data.assignees.some((assignee) => assignee.login.toLowerCase() === login.toLowerCase())) {
       return true;
     }
-    core?.warning?.(`GitHub did not assign ${login} to issue #${issueNumber}.`);
+    core?.warning?.(`GitHub did not assign ${login} to #${issueNumber}.`);
   } catch (error) {
-    core?.warning?.(
-      `Could not assign ${login} to issue #${issueNumber}: ${error?.message || error}`,
-    );
+    core?.warning?.(`Could not assign ${login} to #${issueNumber}: ${error?.message || error}`);
   }
   return false;
 }

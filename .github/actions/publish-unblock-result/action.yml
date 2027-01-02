@@ -147,6 +147,16 @@ runs:
         github-token: ${{ inputs.github-token }}
         operation: unblock:publish-update
 
+    - name: End the assignment of the person who rejected
+      if: ${{ !cancelled() && steps.opts.outputs.target-mode == 'resolve-rejection' }}
+      continue-on-error: true
+      uses: $/.github/actions/run-github-operation
+      env:
+        PR_NUMBER: ${{ inputs.pr-number }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        operation: pr-review:end-assignment
+
     - name: Publish additive PR unblock artifact
       if: ${{ !cancelled() && steps.stage-publish.outputs.should-post == 'true' && steps.render-comment.outcome == 'success' }}
       continue-on-error: true

@@ -86,6 +86,7 @@ function openPr(overrides = {}) {
     base: { ref: "main" },
     head: { sha: SHA2 },
     labels: [{ name: "needs-session" }],
+    assignees: [],
     ...overrides,
   };
 }
@@ -254,7 +255,7 @@ test("passing verdict on SHA2 reuses already-loaded comments and fetches pulls.g
     env: { COMMENT_OUT: commentOut },
   });
 
-  assert.equal(result.pullsGetCalls, 1);
+  assert.equal(result.pullsGetCalls, 2);
   assert.equal(result.listEventsCalls, 1);
   assert.equal(result.listCommentsCalls, 1);
   assert.equal(result.removedLabels.length, 1);
