@@ -20,6 +20,7 @@ const FILES_CHECKED = {
     "src/app.htm",
     "src/app.html",
     "src/App.HTML",
+    "src/icon.svg",
     "src/App.TS",
     "package.json",
     "tsconfig.jsonc",
@@ -72,6 +73,7 @@ const FILES_CHECKED = {
 const FILES_READ_BY_OTHER_CHECKS = {
   ty: ["requirements.txt", "tool/requirements.txt"],
   golangci: ["go.mod", "tools/go.sum"],
+  knip: ["src/app.css", "src/app.html", "src/icon.svg"],
   gltf: ["bin", "png", "jpg", "jpeg", "webp", "ktx2"].map(
     (extension) => `models/lamp.${extension}`,
   ),

@@ -68,10 +68,18 @@ function explainFullScan(params) {
     : undefined;
 }
 
-function scanChangedFilesOnBase({ rootDir, snapshot, filePattern, readsWholeFolder, scanDir }) {
+const hasSameContent = (oneDir, otherDir, file) =>
+  fs.readFileSync(path.join(oneDir, file)).equals(fs.readFileSync(path.join(otherDir, file)));
+
+function scanChangedFilesOnBase(params) {
+  const { rootDir, snapshot, filePattern, readsWholeFolder, isUnreadable } = params;
   const { diffBaseRef, renames } = snapshot;
   const files = collectChangedMatching(rootDir, snapshot, filePattern);
   if (!files || !diffBaseRef) return undefined;
+  const scanDir = (baseDir, ...scope) =>
+    params
+      .scanDir(baseDir, ...scope)
+      .filter((item) => !isUnreadable?.(item) || hasSameContent(baseDir, rootDir, item.file));
   return withBaseContent({ rootDir, diffBaseRef, files, renames, readsWholeFolder }, scanDir);
 }
 
@@ -93,6 +101,7 @@ function enforceOnScope(params) {
       mode,
       heldToBase,
       reportOnly: params.reportOnly,
+      isUnreadable: params.isUnreadable,
       ...(heldToBase && findings.some(heldToBase) ? compareChangedFiles(params) : {}),
     }),
     scanScope,
@@ -234,5 +243,6 @@ function evaluateFiles(params) {
     mode,
     heldToBase,
     reportOnly: params.reportOnly,
+    isUnreadable: params.isUnreadable,
   });
 }

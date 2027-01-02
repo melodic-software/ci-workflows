@@ -49,8 +49,8 @@ list_tracked() {
 findings=0
 blocking_findings=0
 has_judged_blocking_checks=true
-chezmoi_work=""
-trap '[[ -n "$chezmoi_work" && -d "$chezmoi_work" ]] && rm -rf -- "$chezmoi_work"' EXIT
+work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/estate-extras.XXXXXX")"
+trap 'rm -rf -- "$work"' EXIT
 
 # shellcheck source=../_shared/workflow-command.sh
 source "$SHARED_DIR/workflow-command.sh"
@@ -94,6 +94,26 @@ install_missing_gawk() {
   "${install[@]}" >&2 || { "${apt[@]}" update >&2 && "${install[@]}" >&2; } || true
 }
 
+undefined_call='warning: function .(.+). called but never defined$'
+
+print_awk_warnings_even_if_gawk_aborts() {
+  LC_ALL=C gawk --sandbox --lint=invalid --pretty-print=/dev/null -f "$1" 2>&1 || true
+}
+
+note_awk_functions() {
+  local program="$1" line name namespace=""
+  [[ -f "$program" ]] || return 0
+  while IFS= read -r line; do
+    if [[ "$line" =~ ^@namespace\ \"(.+)\" ]]; then
+      namespace="${BASH_REMATCH[1]}::"
+    elif [[ "$line" =~ ^function\ ([[:alnum:]_:]+)\( ]]; then
+      name="${BASH_REMATCH[1]}"
+      [[ "$name" == *::* ]] || name="$namespace$name"
+      defined["${name#awk::}"]=true
+    fi
+  done <"$program"
+}
+
 run_awk() {
   local -a files=()
   list_tracked files '*.awk'
@@ -103,44 +123,96 @@ run_awk() {
     record_setup_failure awk "gawk is missing and could not be installed, so ${#files[@]} tracked .awk file(s) were not checked"
     return 0
   fi
-  local file output
+  local file output line name calls program="$work/program.awk"
+  local -A defined=() calls_of=()
   for file in "${files[@]}"; do
     [[ -f "$file" ]] || continue
-    if ! output="$(LC_ALL=C gawk --sandbox --pretty-print=/dev/null -f "$file" 2>&1)"; then
+    if ! output="$(LC_ALL=C gawk --sandbox --pretty-print="$program" -f "$file" 2>&1)"; then
       record_finding awk "${output:-gawk cannot parse $file}
 Fix: correct the awk syntax at the line that gawk names. Not a fix: renaming the file, or leaving it out of this check." "$file"
+      continue
     fi
+    note_awk_functions "$program"
+    while IFS= read -r line; do
+      [[ "$line" =~ $undefined_call ]] || continue
+      calls_of["$file"]+=" ${BASH_REMATCH[1]#awk::}"
+    done <<<"$(print_awk_warnings_even_if_gawk_aborts "$file")"
+  done
+  for file in "${files[@]}"; do
+    calls=""
+    for name in ${calls_of["$file"]:-}; do
+      [[ -n "${defined["$name"]:-}" ]] || calls+="${calls:+, }$name()"
+    done
+    [[ -n "$calls" ]] || continue
+    record_finding awk "$file calls $calls, but no tracked .awk file that gawk can parse defines it, so gawk refuses to run the program.
+Fix: correct the name, or define the function in a tracked .awk file that the program loads. Not a fix: renaming the file, or leaving it out of this check." "$file"
   done
 }
 
-run_systemd() {
-  local -a files=()
-  list_tracked files '*.service' '*.socket' '*.timer'
-  ((${#files[@]} > 0)) || return 0
-  if ! command -v systemd-analyze >/dev/null 2>&1; then
-    record_setup_failure systemd "systemd-analyze is missing, so ${#files[@]} systemd unit file(s) were not checked"
-    return 0
-  fi
-  local file output status unit_name escaped_unit
-  local missing_here=': (Command .+ is not executable: No such file or directory|service .+ not loaded, socket cannot be started\.)$'
+analyze_unit() {
+  local status=0
   local any_unit='\.(service|socket|timer|target|mount|automount|swap|path|slice|scope|device)([^[:alnum:]]|$)'
-  for file in "${files[@]}"; do
+  unit_messages="$(LC_ALL=C systemd-analyze verify --man=no --recursive-errors=no "$1" 2>&1)" || status=$?
+  if ((status == 0)); then
+    unit_messages=""
+  elif ! grep -Eq "$any_unit" <<<"$unit_messages"; then
+    record_setup_failure systemd "systemd-analyze judged no unit (exit $status), so the systemd unit files were not checked: ${unit_messages:-no message}"
+    can_analyze=false
+  fi
+}
+
+check_units() {
+  local file output unit_name escaped_unit
+  local missing_here=': (Command .+ is not executable: No such file or directory|service .+ not loaded, socket cannot be started\.)$'
+  for file in "$@"; do
     [[ -f "$file" ]] || continue
-    status=0
-    output="$(LC_ALL=C systemd-analyze verify --man=no --recursive-errors=no "$file" 2>&1)" || status=$?
-    ((status != 0)) || continue
-    if ! grep -Eq "$any_unit" <<<"$output"; then
-      record_setup_failure systemd "systemd-analyze judged no unit (exit $status), so the systemd unit files were not checked: ${output:-no message}"
-      return 0
-    fi
+    analyze_unit "$file"
+    [[ "$can_analyze" == true ]] || return 0
     unit_name="${file##*/}"
     escaped_unit="$(printf '%s' "$unit_name" | sed 's/[][\.^$*+?(){}|]/\\&/g')"
     escaped_unit="${escaped_unit//@\\./@[^/[:space:]]*\\.}"
-    output="$(grep -E "(^|[/[:space:]'\"\`])${escaped_unit}([:[:space:]'\"\`]|$)" <<<"$output")" || continue
+    output="$(grep -E "(^|[/[:space:]'\"\`])${escaped_unit}([:[:space:]'\"\`]|$)" <<<"$unit_messages")" || continue
     output="$(grep -Ev "$missing_here" <<<"$output")" || continue
     record_finding systemd "$output
 Fix: correct the setting or section that systemd-analyze names in $file. Not a fix: removing the setting when the unit needs it, or renaming the file." "$file"
   done
+}
+
+check_drop_ins_without_their_units() {
+  local file output type unit copy
+  for file in "$@"; do
+    [[ -f "$file" ]] || continue
+    type="${file%.d/*}"
+    type="${type##*[./]}"
+    unit="$work/drop-in@.$type"
+    copy="$unit.d/${file##*/}"
+    rm -rf -- "$unit.d"
+    mkdir -- "$unit.d"
+    printf '[Unit]\nDescription=Unit for one drop-in\n' >"$unit"
+    cp -- "$file" "$copy"
+    analyze_unit "$unit"
+    [[ "$can_analyze" == true ]] || return 0
+    output="$(grep -F -- "$copy:" <<<"$unit_messages")" || continue
+    record_finding systemd "${output//"$copy"/"$file"}
+Fix: correct the setting or section that systemd-analyze names in $file. Not a fix: removing the setting when the unit needs it, or renaming the file." "$file"
+  done
+}
+
+run_systemd() {
+  local -a units=() drop_ins=()
+  list_tracked units '*.service' '*.socket' '*.timer'
+  list_tracked drop_ins ':(glob)**/*.service.d/*.conf' ':(glob)**/*.socket.d/*.conf' ':(glob)**/*.timer.d/*.conf' \
+    ':(glob)**/service.d/*.conf' ':(glob)**/socket.d/*.conf' ':(glob)**/timer.d/*.conf'
+  local count=$((${#units[@]} + ${#drop_ins[@]}))
+  ((count > 0)) || return 0
+  if ! command -v systemd-analyze >/dev/null 2>&1; then
+    record_setup_failure systemd "systemd-analyze is missing, so $count systemd unit file(s) were not checked"
+    return 0
+  fi
+  local unit_messages="" can_analyze=true
+  check_units "${units[@]}"
+  [[ "$can_analyze" == true ]] || return 0
+  check_drop_ins_without_their_units "${drop_ins[@]}"
 }
 
 run_chezmoi() {
@@ -152,10 +224,9 @@ run_chezmoi() {
     return 0
   fi
   local file rendered output
-  chezmoi_work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/estate-extras-chezmoi.XXXXXX")"
   for file in "${files[@]}"; do
     [[ -f "$file" ]] || continue
-    rendered="$chezmoi_work/rendered"
+    rendered="$work/rendered"
     if ! output="$(chezmoi execute-template --init --promptDefaults <"$file" 2>&1 >"$rendered")"; then
       record_finding chezmoi "${output:-chezmoi execute-template failed}" "$file"
       continue

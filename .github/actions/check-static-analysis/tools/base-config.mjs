@@ -200,7 +200,7 @@ function judgeUnchangedBase({ rootDir, snapshot, base, changed, baseCtx, judge }
   );
 }
 
-function withoutFindingsOfBase(ctx, tool, result, judgeBase) {
+function withoutFindingsOfBase(ctx, { tool, isUnreadable }, result, judgeBase) {
   const { baseRef, atCurrentPaths } = ctx.snapshot;
   const { result: onBase, error } = judgeBase();
   if (error) {
@@ -215,6 +215,7 @@ function withoutFindingsOfBase(ctx, tool, result, judgeBase) {
     mode: "auto",
     findings: result.blockingFindings,
     baseFindings: atCurrentPaths(onBase.blockingFindings),
+    isUnreadable,
   });
 }
 
@@ -262,6 +263,6 @@ function judgeChangedConfig(ctx, tool, judge, { base, changed }) {
   const introduced =
     withBase.ok || isComparedWithBase
       ? withBase
-      : withoutFindingsOfBase(ctx, tool.tool, withBase, judgeBase);
+      : withoutFindingsOfBase(ctx, tool, withBase, judgeBase);
   return requireBoth(own, introduced, files, snapshot.baseRef);
 }

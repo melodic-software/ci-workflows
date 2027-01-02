@@ -7,7 +7,7 @@ import {
 } from "./static-analysis-parsers.ts";
 
 export const FORMAT_CODE = "format";
-const SYNTAX_ERROR_CODE = "syntax-error";
+export const SYNTAX_ERROR_CODE = "syntax-error";
 const FORMAT_FAILURE_CODE = "format-failure";
 const UNDEFINED_NAME_CODE = "undefined-name";
 

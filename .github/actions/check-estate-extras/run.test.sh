@@ -37,8 +37,17 @@ if command -v gawk >/dev/null 2>&1; then
   git -C "$repo2" rm -f -q no-exec.awk
   printf 'function pad(n) { return defined_elsewhere(n) }\nBEGIN { n = 1; print pad(n) }\n' >"$repo2/library.awk"
   git -C "$repo2" add library.awk
+  undefined_status=0
+  undefined_out="$(cd "$repo2" && CHECKS=awk MODE=enforcing bash "$run_sh")" || undefined_status=$?
+  [[ "$undefined_status" == 1 ]]
+  [[ "$undefined_out" == "::error file=library.awk,title=estate-extras awk::library.awk calls defined_elsewhere(), but no tracked .awk file "*"%0AFix: "*"Not a fix: "* ]]
+  printf 'function defined_elsewhere(n) { return n + 1 }\n' >"$repo2/elsewhere.awk"
+  git -C "$repo2" add elsewhere.awk
   (cd "$repo2" && CHECKS=awk MODE=enforcing bash "$run_sh" >/dev/null)
-  git -C "$repo2" rm -f -q library.awk
+  printf '@namespace "text"\nfunction pad(n) { return n }\n' >"$repo2/elsewhere.awk"
+  printf 'BEGIN { print 1 + text::pad(2) }\n' >"$repo2/library.awk"
+  (cd "$repo2" && CHECKS=awk MODE=enforcing bash "$run_sh" >/dev/null)
+  git -C "$repo2" rm -f -q library.awk elsewhere.awk
   printf 'BEGIN { print length(; }\n' >"$repo2/planted.awk"
   git -C "$repo2" add planted.awk
   : >"$tmp/output"
@@ -145,6 +154,38 @@ make_stub "$bins" systemd-analyze 'case "$*" in *demo.socket) echo "demo.socket:
 (cd "$repo3" && PATH="$bins:$PATH" CHECKS=systemd MODE=enforcing bash "$run_sh" >/dev/null)
 git -C "$repo3" rm -f -q demo.socket
 make_stub "$bins" systemd-analyze 'exit 0'
+
+if command -v systemd-analyze >/dev/null 2>&1; then
+  repo4="$tmp/drop-ins"
+  git init -q "$repo4"
+  mkdir -p "$repo4/units/demo.service.d" "$repo4/units/demo.socket.d" "$repo4/units/demo.timer.d" "$repo4/host/absent@.service.d" "$repo4/host/service.d"
+  printf '[Service]\nExecStart=/bin/true\n' >"$repo4/units/demo.service"
+  printf '[Socket]\nListenStream=/run/demo.sock\n' >"$repo4/units/demo.socket"
+  printf '[Timer]\nOnCalendar=daily\n' >"$repo4/units/demo.timer"
+  drop_in_cases=(
+    'units/demo.service.d/a.conf|[Service]|MemoryHigh=1G|MemoryHighX=1G'
+    'units/demo.service.d/b.conf|[Service]|Restart=always|RestartX=always'
+    'units/demo.socket.d/a b.conf|[Socket]|Backlog=5|Backlog=many'
+    'units/demo.timer.d/a.conf|[Timer]|OnCalendar=weekly|OnCalendar=weeklyy'
+    'host/absent@.service.d/a.conf|[Service]|Environment=NAME=%i|EnvironmentX=NAME=%i'
+    'host/service.d/a.conf|[Service]|TimeoutStopSec=5|TimeoutStopSec=soon'
+  )
+  for drop_in_case in "${drop_in_cases[@]}"; do
+    IFS='|' read -r file section valid invalid <<<"$drop_in_case"
+    printf '%s\n%s\n' "$section" "$valid" >"$repo4/$file"
+  done
+  git -C "$repo4" add .
+  (cd "$repo4" && CHECKS=systemd MODE=enforcing bash "$run_sh" >/dev/null)
+  for drop_in_case in "${drop_in_cases[@]}"; do
+    IFS='|' read -r file section valid invalid <<<"$drop_in_case"
+    printf '%s\n%s\n' "$section" "$invalid" >"$repo4/$file"
+    drop_in_status=0
+    drop_in_out="$(cd "$repo4" && CHECKS=systemd MODE=enforcing bash "$run_sh")" || drop_in_status=$?
+    [[ "$drop_in_status" == 1 ]]
+    [[ "$drop_in_out" == "::error file=$file,title=estate-extras systemd::$file:2: "*"%0AFix: "*"check-estate-extras: 1 finding(s), 1 of them blocking." ]]
+    printf '%s\n%s\n' "$section" "$valid" >"$repo4/$file"
+  done
+fi
 
 core_bins="$tmp/core-bins"
 mkdir -p "$core_bins"
