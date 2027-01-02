@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -190,6 +191,7 @@ export function ${name}(limitCount, initialMs, seedArg) {
           verification_command: "npm test",
           verification_passed: true,
           summary: "Deduplicated branch logic.",
+          risk: null,
         },
       },
     });

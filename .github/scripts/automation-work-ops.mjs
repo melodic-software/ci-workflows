@@ -5,6 +5,7 @@ import process from "node:process";
 
 import { normalizeWorkSize } from "#automation-core/capabilities/work-implementation";
 import { normalizeBotBaseLogin, TRUSTED_ORG_BOT_BASE_LOGINS } from "#automation-core/code-hosting";
+import { readTextRules } from "#automation-core/text-rules";
 
 import { isTrustedText, readIssueHold, requireTrustedList } from "./automation-issue-hold.mjs";
 import { readIssueText, selectWorkContextComments } from "./automation-work-comments.mjs";
@@ -356,11 +357,7 @@ export async function stageWorkContext({
     explicitNode,
   });
   const selectedComments = selectWorkContextComments(rawComments, corePkg, trustedList);
-  let requiredSections = ["Summary", "Fix", "Verification", "Related"];
-  try {
-    const parsed = JSON.parse(env.REQUIRED_SECTIONS || "[]");
-    if (Array.isArray(parsed) && parsed.length > 0) requiredSections = parsed;
-  } catch {}
+  const { pullRequest, requiredPrSections } = readTextRules(env.STANDARDS_DIR);
   stageOwnerStops(env);
   const stagedArtifacts = downloadIssueArtifacts({
     issueNumber,
@@ -388,7 +385,8 @@ export async function stageWorkContext({
     comments_omitted: selectedComments.omittedCount,
     staged_artifacts: stagedArtifacts,
     pr_template: env.PR_TEMPLATE || "",
-    required_sections: requiredSections,
+    required_sections: requiredPrSections,
+    unverified_label: pullRequest.labels.unverified,
   };
   fs.writeFileSync(
     path.join(env.CONTEXT_DIR, "context.json"),

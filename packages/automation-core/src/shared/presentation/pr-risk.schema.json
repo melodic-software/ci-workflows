@@ -1,0 +1,32 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": ["object", "null"],
+  "description": "What can go wrong once this change is merged. `null` when you know of no risk, or when you changed nothing.",
+  "additionalProperties": false,
+  "required": ["door", "rollback", "blast_radius", "loosened_checks"],
+  "properties": {
+    "door": {
+      "type": "string",
+      "enum": ["two-way", "one-way"],
+      "description": "`two-way`: a rollback restores the state before. `one-way`: something stays changed."
+    },
+    "rollback": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400,
+      "description": "How to roll the change back, and what stays changed after a `one-way` door."
+    },
+    "blast_radius": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400,
+      "description": "Who or what is affected if the change is wrong."
+    },
+    "loosened_checks": {
+      "type": "array",
+      "maxItems": 10,
+      "description": "Each check, threshold or gate that this change weakens: its scope, why that is safe, and when to tighten it again. Empty when none is weakened.",
+      "items": { "type": "string", "minLength": 1, "maxLength": 400 }
+    }
+  }
+}

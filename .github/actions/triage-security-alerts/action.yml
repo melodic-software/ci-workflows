@@ -29,6 +29,12 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Download standards
+      id: standards
+      if: ${{ inputs.phase == 'plan' }}
+      continue-on-error: true
+      uses: $/.github/actions/download-standards
+
     - name: Reconcile security issues
       id: run
       shell: bash
@@ -39,4 +45,5 @@ runs:
         REPO: ${{ inputs.repo }}
         SOURCES: ${{ inputs.sources }}
         DRY_RUN: ${{ inputs.dry-run }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       run: node "$GITHUB_ACTION_PATH/cli.ts"

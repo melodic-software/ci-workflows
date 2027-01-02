@@ -1,4 +1,5 @@
 import { sanitizeInlineText } from "#shared/presentation/index.ts";
+import type { IssueTextRules } from "#shared/text-rules/index.ts";
 import { RUN_IMPLEMENT_LABEL } from "#shared/work-tracking/index.ts";
 
 import {
@@ -81,6 +82,7 @@ function isByBot(entry: unknown): boolean {
 }
 
 export interface GitHubIssueSinkConfig {
+  readonly readIssueRules: () => Promise<IssueTextRules>;
   readonly repository: string;
   readonly token?: string | undefined;
   readonly tokenProvider?: FeedbackTokenProvider | undefined;
@@ -97,8 +99,10 @@ export class GitHubIssueSink implements FeedbackSink {
   private readonly apiBaseUrl: string;
   private readonly defaultLabels: readonly string[];
   private readonly fetchImpl: FeedbackHttpFetch;
+  private readonly readIssueRules: GitHubIssueSinkConfig["readIssueRules"];
 
   constructor(config: GitHubIssueSinkConfig) {
+    this.readIssueRules = config.readIssueRules;
     if (config.tokenProvider) {
       this.resolveToken = config.tokenProvider;
     } else if (typeof config.token === "string" && isGitHubAppInstallationToken(config.token)) {
@@ -184,7 +188,7 @@ export class GitHubIssueSink implements FeedbackSink {
       record.targetNumber === null
         ? {
             title: buildFeedbackIssueTitle(record),
-            body: renderFeedbackIssueBody(record),
+            body: renderFeedbackIssueBody(record, await this.readIssueRules()),
             labels: [...this.defaultLabels],
           }
         : { body: renderUntrustedFeedbackMarkdown(record) };

@@ -427,6 +427,7 @@ jobs:
           config-path: ${{ steps.opts.outputs.config-path }}
           head-sha: ${{ steps.validate.outputs.head-sha }}
           merge-base: ${{ steps.git-diff.outputs.merge-base }}
+          standards-path: ${{ steps.standards.outputs.path }}
           stage-owner-threat-model: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
           owner-threat-model-prefetched: ${{ steps.git-diff.outputs.default-branch-prefetched || 'false' }}
           prompt-files: ${{ format('{{"code-review":{0},"security-review":{1},"merge-risk-classifier":{2}}}', toJSON(steps.stage-configs.outputs.code-prompt), toJSON(steps.stage-configs.outputs.sec-prompt), toJSON(fromJSON(steps.stage-configs.outputs.classifier-stage-config || '{}').prompt)) }}

@@ -10,6 +10,7 @@ import { compareCodeUnits } from "#automation-core/types";
 import gitFixtures from "../../scripts/git-fixtures.cjs";
 import { executeCommandAsync } from "./cli.ts";
 import { buildVerifiedBannerCopyMap } from "./commands/pr-diff-banner.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 Object.assign(process.env, gitFixtures.NO_GIT_CONFIG);
 

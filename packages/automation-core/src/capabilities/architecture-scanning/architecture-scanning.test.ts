@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import {
   buildSealedDisclosuresPayload,
   computeProposalFingerprint,
@@ -144,6 +145,7 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
   });
 
   const plan = planArchitectureProposals({
+    issueRules: TEXT_RULES.issue,
     candidates: filtered.publicProposals,
     existingIssues: [
       {
@@ -190,6 +192,7 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
   assert.match(summary.stepSummaryMarkdown, /sealed-architecture-disclosures/);
 
   const unrelatedFiltered = planArchitectureProposals({
+    issueRules: TEXT_RULES.issue,
     candidates: [
       {
         title: "Consolidate helper A",
@@ -240,6 +243,7 @@ test("only the marker of a trusted author makes an issue an earlier proposal", (
           authorTrusted,
         },
       ],
+      issueRules: TEXT_RULES.issue,
     });
   const own = planWith(true);
   assert.equal(own.openIssueCount, 1);

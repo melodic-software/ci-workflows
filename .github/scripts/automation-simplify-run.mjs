@@ -1,6 +1,5 @@
 import process from "node:process";
 
-import { renderPrBriefing } from "#automation-core/presentation";
 import { compareCodeUnits } from "#automation-core/types";
 
 import {
@@ -206,12 +205,7 @@ export const SIMPLIFY_LANE = {
   publication: "PR branch creation",
   branch: "",
   title: "chore(simplify): simplify recent changes",
-  emptyBody: renderPrBriefing({
-    noIssueReason: "periodic code simplification.",
-    summaryLines: ["Simplifies recent changes. The run wrote no description."],
-    fixLines: ["See the diff of this pull request."],
-    verificationLines: [],
-  }),
+  emptySummary: "Simplifies recent changes. The run wrote no description.",
   marker: SIMPLIFY_STICKY_MARKER,
 };
 

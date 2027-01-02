@@ -5,6 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { TEXT_RULES } from "#automation-core/text-rules/fixture";
+
 import {
   findLookups,
   gradeSpec,
@@ -30,7 +32,7 @@ const ISSUE = `## Problem
 
 - [ ] No criterion either.
 `;
-const criteria = parseCriteria(ISSUE);
+const criteria = parseCriteria(ISSUE, TEXT_RULES);
 const fault = { label: "positive", headSha: HEAD, fault: { criterion: criteria[0] } };
 const correct = { label: "negative", headSha: HEAD };
 
@@ -57,8 +59,8 @@ test("the criteria are the items below the heading, with their further lines", (
     "A table with more than four columns\n  is reported. Proof: a test.",
     "The command ends with code 0 when only hints are found. Proof: a test.",
   ]);
-  assert.equal(parseCriteria(ISSUE.replaceAll("\n", "\r\n")).length, 3);
-  assert.deepEqual(parseCriteria("No list."), []);
+  assert.equal(parseCriteria(ISSUE.replaceAll("\n", "\r\n"), TEXT_RULES).length, 3);
+  assert.deepEqual(parseCriteria("No list.", TEXT_RULES), []);
 });
 
 test("a fault is found only when the criterion that it breaks fails", () => {
@@ -74,9 +76,9 @@ test("a fault is found only when the criterion that it breaks fails", () => {
 
 test("a criterion belongs to the issue when only its line ends differ", () => {
   const wrapped = "A table with more than four columns is reported. Proof: a test.";
-  assert.equal(hasCriterion([ISSUE], wrapped), true);
-  assert.equal(hasCriterion([ISSUE], wrapped.replace("four", "five")), false);
-  assert.equal(hasCriterion([], wrapped), false);
+  assert.equal(hasCriterion([ISSUE], wrapped, TEXT_RULES), true);
+  assert.equal(hasCriterion([ISSUE], wrapped.replace("four", "five"), TEXT_RULES), false);
+  assert.equal(hasCriterion([], wrapped, TEXT_RULES), false);
   const found = answer("fail", { [criteria[1]]: "fail" });
   assert.equal(resultOf({ ...fault, fault: { criterion: wrapped } }, found), "fault-found");
 });

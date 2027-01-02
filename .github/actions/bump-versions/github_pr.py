@@ -15,6 +15,7 @@ import runtime
 import sources
 from runtime import BumpError, RunContext, parse_date
 
+RENDER_PR_TEXT = Path(__file__).parents[2] / "scripts" / "render-pr-text.mjs"
 TARGETS_MARKER = re.compile(r"<!-- version-bump-targets: (.*?) -->")
 MERGEABLE_TRIES = 5
 MERGEABLE_WAIT = 3.0
@@ -46,6 +47,19 @@ SUMMARY_COLUMNS = (
     "Exception",
     "Outcome",
 )
+
+
+def _text_rules_dir() -> str:
+    try:
+        return str(policy_mod.standards_checkout())
+    except BumpError as error:
+        reason = " ".join(str(error).split())
+        print(
+            f"::warning::The names of the text rules could not be downloaded,"
+            f" so this pull request text takes them from the ids: {reason}",
+            flush=True,
+        )
+        return ""
 
 
 def pr_title(bump: dict[str, Any], rows: list[dict[str, Any]]) -> str:
@@ -107,35 +121,37 @@ def pr_body(
         )
         or "- No pin changed."
     )
-    verification = (
-        "\n".join(f"- {r['tool']}: {r['verification']}" for r in rows)
-        or "- Nothing was checked."
-    )
+    checked = [f"- {r['tool']}: {r['verification']}" for r in rows if r["verification"]]
+    unverified = [
+        f"{r['tool']}: {r.get('unverified') or 'nothing was checked.'}"
+        for r in rows
+        if r.get("unverified") or not r["verification"]
+    ]
     files = "\n".join(f"- `{p}`" for p in bump["paths"])
-    note_lines = "".join(f"- {n}\n" for n in notes)
-    return f"""No related issue: scheduled pin bump under `{policy_path}`.
-
-## Summary
-
-{summary}
-
-## Fix
-
-{changes}
-
-Files:
-{files}
-
-## Verification
-
-{verification}
-{note_lines}
-## Related
-
-- Opened by {workflow_url}
-
-<!-- version-bump-targets: {bump["targets"]} -->
-"""
+    text = {
+        "summary": "\n\n".join(
+            [
+                summary,
+                changes,
+                f"Files:\n{files}",
+                *notes,
+                f"Opened by {workflow_url} as a scheduled pin bump under `{policy_path}`.",
+            ]
+        ),
+        "verification": "\n".join(checked),
+        "unverified": unverified,
+        "marker": f"<!-- version-bump-targets: {bump['targets']} -->",
+    }
+    rendered = runtime.run_raw(
+        ["node", str(RENDER_PR_TEXT)],
+        env={"STANDARDS_DIR": _text_rules_dir()},
+        input_text=json.dumps(text),
+    )
+    if rendered.returncode != 0:
+        raise BumpError(f"{RENDER_PR_TEXT.name} failed: {rendered.stderr.strip()}")
+    if rendered.stderr:
+        print(rendered.stderr.strip(), flush=True)
+    return rendered.stdout
 
 
 def bot_prs(branch: str, repo: str | None = None) -> list[dict[str, Any]]:

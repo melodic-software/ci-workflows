@@ -1,9 +1,9 @@
 name: Request Lane Token
 description: >-
   Mint a short-lived GitHub App installation token from the lanes token broker
-  via GitHub Actions OIDC with transient OIDC/503 retries, optional fail-closed
-  broker enforcement, grant verification with automatic token revocation on
-  mismatch, and API budget quota notices.
+  via GitHub Actions OIDC with retries of transient OIDC, connection and 503
+  failures, optional fail-closed broker enforcement, grant verification with
+  automatic token revocation on mismatch, and API budget quota notices.
 
 inputs:
   broker-url:

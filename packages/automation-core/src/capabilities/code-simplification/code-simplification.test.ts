@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 
+import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import { evaluateSimplifyCadence, evaluateSimplifyResult, selectSimplifyTargets } from "./index.ts";
 
 test("evaluateSimplifyCadence triggers when merge threshold is reached", () => {
@@ -64,14 +65,36 @@ test("evaluateSimplifyCadence triggers when merge threshold is reached", () => {
   assert.deepEqual(selected.skippedPaths, ["a.ts"]);
 });
 
+for (const risk of [undefined, { door: "trap", rollback: "Revert.", blast_radius: "CI" }]) {
+  test(`a change is published as unverified with the risk report ${JSON.stringify(risk)}`, () => {
+    const result = evaluateSimplifyResult({
+      textRules: TEXT_RULES,
+      rawOutput: {
+        status: "changes-proposed",
+        commits_reviewed: 1,
+        files_simplified: ["src/a.ts"],
+        verification_command: "npm test",
+        verification_passed: true,
+        risk,
+        summary: "Removes a helper.",
+      },
+      hasPatchArtifact: true,
+    });
+    assert.equal(result.shouldPublishPatch, true);
+    assert.match(result.prBody, /\*\*Unverified:\*\* The run reported nothing about the risk/u);
+  });
+}
+
 test("evaluateSimplifyResult gates verified patches and renders <=40-line briefings and sticky cards", () => {
   const verified = evaluateSimplifyResult({
+    textRules: TEXT_RULES,
     rawOutput: {
       status: "changes-proposed",
       commits_reviewed: 3,
       files_simplified: ["src/a.ts", "src/b.ts"],
       verification_command: "npm test",
       verification_passed: true,
+      risk: null,
       summary: "Collapsed duplicate guard branches into shared helper.",
     },
     hasPatchArtifact: true,
@@ -87,12 +110,14 @@ test("evaluateSimplifyResult gates verified patches and renders <=40-line briefi
   assert.match(verified.stickyComment, /<details>/);
 
   const unverified = evaluateSimplifyResult({
+    textRules: TEXT_RULES,
     rawOutput: {
       status: "changes-proposed",
       commits_reviewed: 1,
       files_simplified: ["src/a.ts"],
       verification_command: "npm test",
       verification_passed: false,
+      risk: null,
       summary: "Attempted refactor failed test.",
     },
     hasPatchArtifact: true,
@@ -103,6 +128,7 @@ test("evaluateSimplifyResult gates verified patches and renders <=40-line briefi
   assert.match(unverified.stickyComment, /<details open>/);
 
   const invalid = evaluateSimplifyResult({
+    textRules: TEXT_RULES,
     rawOutput: { status: "unknown" },
     hasPatchArtifact: false,
   });

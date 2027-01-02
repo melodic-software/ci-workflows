@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
+import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import {
   detectAdvisoryClones,
   evaluateTidyResult,
@@ -95,12 +96,14 @@ test("planTidyTargets generalizes area selection with failure circuit breaker an
   assert.deepEqual(periodic.selectedTargets, ["packages/gamma", "packages/beta"]);
 
   const input = {
+    textRules: TEXT_RULES,
     rawOutput: {
       status: "changes-proposed",
       targets_reviewed: 2,
       files_tidied: ["packages/gamma/src/util.ts"],
       verification_command: "npm test",
       verification_passed: true,
+      risk: null,
       summary: "Removed unused export and merged duplicated backoff helper.",
       advisory_clones_addressed: 1,
     },
@@ -108,6 +111,11 @@ test("planTidyTargets generalizes area selection with failure circuit breaker an
     headSha: "abcdef0123456789abcdef0123456789abcdef01",
     baseBranch: "main",
   };
+  for (const risk of [undefined, { door: "trap", rollback: "Revert.", blast_radius: "CI" }]) {
+    const silent = evaluateTidyResult({ ...input, rawOutput: { ...input.rawOutput, risk } });
+    assert.equal(silent.shouldPublishPatch, true);
+    assert.match(silent.prBody, /\*\*Unverified:\*\* The run reported nothing about the risk/u);
+  }
   const evaluated = evaluateTidyResult({ ...input, advisoryCloneCount: 1 });
   assert.equal(evaluated.shouldPublishPatch, true);
   assert.ok(evaluated.prBody.split("\n").length <= 40);

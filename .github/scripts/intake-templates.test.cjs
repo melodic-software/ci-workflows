@@ -6,6 +6,13 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const ISSUE_RULES_FILE = "components/issue-body-contract/contract.json";
+const ISSUE_RULES_URL = `https://raw.githubusercontent.com/melodic-software/standards/main/${ISSUE_RULES_FILE}`;
+const answerIssueRules = () =>
+  new Response(
+    fs.readFileSync(path.join(__dirname, "../../fixtures/text-rules", ISSUE_RULES_FILE), "utf8"),
+  );
+
 const REPO_ROOT = path.join(__dirname, "..", "..");
 const TEMPLATE_DIR = path.join(REPO_ROOT, "templates", "intake");
 
@@ -156,6 +163,7 @@ test("templates/intake/worker.mjs routes multi-repo allowlist, enforces repo-sco
       createId: () => "in-multi-1",
       onEvent: (event) => auditEvents.push(event),
       fetchImpl: async (url, init = {}) => {
+        if (String(url) === ISSUE_RULES_URL) return answerIssueRules();
         const body = JSON.parse(String(init.body ?? "{}"));
         if (String(url).endsWith("/access_tokens")) {
           mintedBodies.push(body);
@@ -356,7 +364,7 @@ test("templates/intake/worker.mjs routes multi-repo allowlist, enforces repo-sco
   );
 });
 
-test("templates/intake/worker.mjs default export reuses JWKS cache across requests", async () => {
+test("templates/intake/worker.mjs default export reuses the JWKS and the issue rules across requests", async () => {
   const workerMod = await import(pathToFileURL(path.join(TEMPLATE_DIR, "worker.mjs")).href);
   const keyPair = await globalThis.crypto.subtle.generateKey(
     {
@@ -388,9 +396,14 @@ test("templates/intake/worker.mjs default export reuses JWKS cache across reques
   const jwt = `${headerSeg}.${payloadSeg}.${b64u(new Uint8Array(sigBuf))}`;
 
   let jwksFetches = 0;
+  let rulesFetches = 0;
   const origFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
     const href = String(url);
+    if (href === ISSUE_RULES_URL) {
+      rulesFetches += 1;
+      return answerIssueRules();
+    }
     if (href.endsWith("/cdn-cgi/access/certs")) {
       jwksFetches += 1;
       return new Response(
@@ -425,9 +438,73 @@ test("templates/intake/worker.mjs default export reuses JWKS cache across reques
     assert.equal((await workerMod.default.fetch(makeReq(), env)).status, 201);
     assert.equal((await workerMod.default.fetch(makeReq(), env)).status, 201);
     assert.equal(jwksFetches, 1);
+    assert.equal(rulesFetches, 1);
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test("templates/intake/worker.mjs still opens the issue while the issue rules cannot be downloaded", async (t) => {
+  const { createWorkerHandler } = await import(
+    pathToFileURL(path.join(TEMPLATE_DIR, "worker.mjs")).href
+  );
+  const { signHmacInviteToken } = await import(
+    pathToFileURL(
+      path.join(REPO_ROOT, "packages/automation-core/src/capabilities/feedback-ingress/index.ts"),
+    ).href
+  );
+  const logged = t.mock.method(console, "error", () => {}).mock;
+  const secret = "worker-outage-secret-at-least-32-bytes";
+  const nowMs = 1_800_000_000_000;
+  const token = await signHmacInviteToken(
+    { sub: "reviewer", exp: nowMs / 1000 + 600, repo: "acme/demo", scope: "feedback" },
+    secret,
+  );
+  for (const answerRules of [
+    () => new Response("", { status: 503 }),
+    () => {
+      throw new TypeError("network down");
+    },
+  ]) {
+    const posted = [];
+    const handler = createWorkerHandler(
+      {
+        ALLOWED_REPOSITORIES: "acme/demo",
+        GITHUB_INTAKE_TOKEN: "ghs_test",
+        HMAC_INVITE_SECRET: secret,
+        ALLOWED_ORIGINS: "https://demo.example",
+      },
+      {
+        now: () => nowMs,
+        fetchImpl: async (url, init) => {
+          if (String(url) === ISSUE_RULES_URL) return answerRules();
+          posted.push(JSON.parse(init.body));
+          return new Response(
+            JSON.stringify({ id: 1, html_url: "https://github.com/acme/demo/issues/1" }),
+            { status: 201 },
+          );
+        },
+      },
+    );
+    for (const message of ["The page is blank", "The page is slow"]) {
+      const response = await handler(
+        new Request("https://intake.workers.dev/v1/intake", {
+          method: "POST",
+          headers: {
+            origin: "https://demo.example",
+            "x-feedback-token": token,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ category: "bug", message }),
+        }),
+      );
+      assert.equal(response.status, 201);
+      assert.match(posted.at(-1).body, /^## [A-Z][a-z]+/mu);
+      assert.ok(posted.at(-1).body.includes(message));
+    }
+  }
+  assert.equal(logged.calls.length, 2, "one failed download counts for both messages");
+  assert.match(logged.calls[0].arguments[0], /"kind":"issue_rules_error".*HTTP 503/u);
 });
 
 test("templates/intake/preview-relay-worker.mjs relays /v1/* intake routes via INTAKE binding, strips cookies, blocks unknown /v1/* paths, and falls through to ASSETS", async () => {

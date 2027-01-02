@@ -9,6 +9,7 @@ import { resolveTriageInvestigationHandoff } from "#automation-core";
 import { writeGithubOutputs } from "#automation-core/runtime";
 
 import { executeCommandAsync } from "./cli.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));

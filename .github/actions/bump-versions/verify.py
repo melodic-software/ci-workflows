@@ -376,6 +376,4 @@ class Verifier:
     def verification(self) -> str:
         if "note" in self.verify:
             self.notes.insert(0, self.verify["note"])
-        if "unverified" in self.verify:
-            self.notes.insert(0, f"unverified: {self.verify['unverified']}")
-        return "; ".join(dict.fromkeys(self.notes)) or "none"
+        return "; ".join(dict.fromkeys(self.notes))

@@ -325,6 +325,7 @@ export async function publishWork({
       github: issueClient,
       context,
       core,
+      env,
       issueNumber,
     });
     status = harnessStop.status;

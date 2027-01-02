@@ -1,6 +1,6 @@
 name: Check Workflow Policies
 description: >-
-  Check a repository's workflows against the runner, concurrency and naming
+  Check a repository's workflows against the contract, concurrency and naming
   policies of melodic-software/standards, and report each policy by name with
   its findings. The policies and their rules are read from standards' `main`.
 
@@ -13,14 +13,15 @@ inputs:
     default: enforcing
   policies:
     description: >-
-      Whitespace-separated policies to check, from `runner-policy`,
+      Whitespace-separated policies to check, from `workflow-contracts`,
       `concurrency-policy` and `check-workflow-naming`. Empty checks all three;
-      any other name fails the step.
+      any other name fails the step, except `runner-policy`, the former name of
+      `workflow-contracts`.
     default: ""
   enforced-policies:
     description: >-
       Whitespace-separated policies that fail the step as `enforcing` does,
-      whatever `mode` says. Any other name fails the step.
+      whatever `mode` says. Accepts the same names as `policies`.
     default: ""
 
 outputs:
@@ -48,7 +49,7 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
-    - name: Check runner and concurrency policies
+    - name: Check contract and concurrency policies
       id: check
       shell: bash
       env:

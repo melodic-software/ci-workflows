@@ -9,7 +9,8 @@
     "files_tidied",
     "verification_command",
     "verification_passed",
-    "summary"
+    "summary",
+    "risk"
   ],
   "properties": {
     "status": { "enum": ["changes-proposed", "clean", "skipped"] },
@@ -23,6 +24,7 @@
     "verification_passed": { "type": "boolean" },
     "summary": { "type": "string", "minLength": 1, "maxLength": 800 },
     "advisory_clones_addressed": { "type": "integer", "minimum": 0 },
+    "risk": { "$ref": "../../shared/presentation/pr-risk.schema.json" },
     "harness_problems": { "$ref": "../../shared/telemetry/harness-problems.schema.json" }
   }
 }

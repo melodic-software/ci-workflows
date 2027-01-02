@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { asWorkItemId } from "#shared/kernel/index.ts";
-import { normalizePrBody } from "#shared/presentation/index.ts";
+import { completePrText, parsePrRisk } from "#shared/presentation/index.ts";
 
+import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import schema from "./implement.schema.json" with { type: "json" };
 import { allocateWipSlots, claimNextSlotId, classifyOpenPullRequestsForWip } from "./index.ts";
 
@@ -63,7 +64,8 @@ test("allocateWipSlots admits ready and manual-dispatch candidates while derivin
       {
         number: 203,
         headRefName: "feat/human-draft",
-        body: "Refs: #600",
+        body: "Work on the first half.",
+        workItemIds: [asWorkItemId("600")],
         authorLogin: "alice",
         authorType: "User",
         isDraft: true,
@@ -134,7 +136,7 @@ test("a pull request names its work item between comment markers that people see
     {
       number: 5,
       headRefName: "fix/markers",
-      body: "Escape `<!--`.\nRefs #42\nand `-->`.\n<!-- Refs #43 -->\nWrite `Refs #44`.",
+      body: "Escape `<!--`.\nCloses #42\nand `-->`.\n<!-- Closes #43 -->\nWrite `Closes #44`.\nRefs: #45",
     },
   ]);
   assert.deepEqual([...activeWorkItemIds], ["42"]);
@@ -218,8 +220,16 @@ test("a build can end because of its environment without a person", () => {
   ]);
 });
 
-test("the schema accepts a pull request text exactly as long as the one that is published whole", () => {
+test("the longest pull request text that the schema accepts is published whole", () => {
   const longest = "x".repeat(schema.properties.pr_body.maxLength);
-  assert.equal(normalizePrBody(longest), longest);
-  assert.notEqual(normalizePrBody(`${longest}x`), `${longest}x`);
+  const text = "y".repeat(400);
+  const risk = parsePrRisk({
+    door: "one-way",
+    rollback: text,
+    blast_radius: text,
+    loosened_checks: Array.from({ length: 10 }, () => text),
+  });
+  const body = completePrText(longest, { summary: "", risk, issueRef: "#7" }, TEXT_RULES);
+  assert.ok(body.includes(longest));
+  assert.equal(body.split(text).length, 13);
 });

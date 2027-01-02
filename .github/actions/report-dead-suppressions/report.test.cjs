@@ -6,9 +6,15 @@ const test = require("node:test");
 const { RUN_URL, issueTracker } = require("../report-failure-issue/issue-tracker-fixture.cjs");
 const { run } = require("./report.cjs");
 
+require("../../scripts/use-text-rules-fixture.cjs");
+
 test("the issue is opened, updated and closed in words that fit a passing run", async () => {
   const { issues, comments, client } = issueTracker();
-  const report = (found, body) => run({ ...client, env: { FOUND: String(found), BODY: body } });
+  const report = (found, body) =>
+    run({
+      ...client,
+      env: { STANDARDS_DIR: process.env.STANDARDS_DIR, FOUND: String(found), BODY: body },
+    });
 
   await report(true, "One.");
   assert.equal(issues[0].title, "Remove lint suppressions that hide no finding");

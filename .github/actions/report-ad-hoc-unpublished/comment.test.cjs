@@ -9,6 +9,8 @@ const { evaluate } = require("../../scripts/actions-expression.cjs");
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 
+require("../../scripts/use-text-rules-fixture.cjs");
+
 const workflow = (name) =>
   parseWorkflow(fs.readFileSync(path.join(__dirname, "../../workflows", name), "utf8"));
 
@@ -41,6 +43,7 @@ async function storeResult({
     capability: "custom",
     mode,
     env: {
+      STANDARDS_DIR: process.env.STANDARDS_DIR,
       AGENT_OUTCOME: "success",
       STRUCTURED_OUTPUT_PATH: path.join(root, "structured.json"),
       PATCH_PATH: path.join(root, "changes.patch"),
