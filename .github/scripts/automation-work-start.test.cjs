@@ -23,7 +23,7 @@ const assigned = (assignee, assigner) => ({
   event: "assigned",
   actor: { login: assignee },
   assignee: { login: assignee },
-  assigner: { login: assigner },
+  assigner: { login: assigner, type: assigner.endsWith("[bot]") ? "Bot" : "User" },
 });
 
 function fakeGithub({ issue = {}, events = [], patch } = {}) {
@@ -83,7 +83,7 @@ test("a removal that GitHub ignores leaves a warning", async () => {
   const fake = fakeGithub({ issue, events: [assigned("ours", APP)] });
   fake.github.rest.issues.removeAssignees = async () => ({ data: issue });
   await dispatch("work:start-issue", fake);
-  assert.deepEqual(fake.warnings, ["GitHub did not unassign ours from issue #7."]);
+  assert.deepEqual(fake.warnings, ["GitHub did not unassign ours from #7."]);
 });
 
 test("the status is the only field of its request, so no other change is lost with it", async () => {

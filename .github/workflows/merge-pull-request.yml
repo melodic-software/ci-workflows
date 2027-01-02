@@ -135,6 +135,7 @@ jobs:
         uses: $/.github/actions/run-github-operation
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
+          ANSWERED_SHA: ${{ inputs.head-sha }}
         with:
           github-token: ${{ steps.mint.outputs.token }}
           operation: pr-review:end-assignment

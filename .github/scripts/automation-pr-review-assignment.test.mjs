@@ -21,18 +21,18 @@ const WAITING = { pipelineOutcome: "waiting", mergeRiskHold: false, waiting: {} 
 
 function createPullRequest() {
   const pr = { state: "open", user: LANES_BOT, head: { sha: HEAD }, labels: [], assignees: [] };
-  const timeline = [];
+  const events = [];
   const requests = [];
   const warnings = [];
   const failures = [];
   const outputs = {};
   const assign = (actor, assignee) => {
     pr.assignees.push(assignee);
-    timeline.push({ event: "assigned", actor, assignee });
+    events.push({ event: "assigned", assigner: actor, assignee });
   };
   const unassign = (actor, assignee) => {
     pr.assignees = pr.assignees.filter(({ id }) => id !== assignee.id);
-    timeline.push({ event: "unassigned", actor, assignee });
+    events.push({ event: "unassigned", assigner: actor, assignee });
   };
   const issues = {
     addLabels: async ({ labels }) => pr.labels.push(...labels.map((name) => ({ name }))),
@@ -52,9 +52,9 @@ function createPullRequest() {
           pr.assignees.find((person) => person.login === login),
         );
       }
+      return { data: structuredClone(pr) };
     },
-    listEventsForTimeline: async () => ({ data: structuredClone(timeline) }),
-    listEvents: async () => ({ data: [] }),
+    listEvents: async () => ({ data: structuredClone(events) }),
     listComments: async () => ({ data: [] }),
   };
   const github = {
@@ -99,7 +99,7 @@ function createPullRequest() {
           ...reduced,
         }),
       }),
-    endAssignment: () => run("pr-review:end-assignment", {}),
+    endAssignment: () => run("pr-review:end-assignment", { ANSWERED_SHA: HEAD }),
   };
 }
 
@@ -223,6 +223,15 @@ describe("an answer ends the assignment", () => {
     assert.deepEqual(assigned(pull), ["other-person"]);
   });
 
+  test("but not when a newer commit waits for a person", async () => {
+    const pull = createPullRequest();
+    await pull.review(HOLD);
+    pull.pr.head.sha = NEXT_HEAD;
+    await pull.review(HOLD, { headSha: NEXT_HEAD });
+    await pull.endAssignment();
+    assert.deepEqual(assigned(pull), ["listed-person"]);
+  });
+
   const readSteps = (file, readJob) =>
     readJob(parseWorkflow(fs.readFileSync(new URL(file, import.meta.url), "utf8"))).steps;
   const findEnd = (steps) =>
@@ -233,6 +242,7 @@ describe("an answer ends the assignment", () => {
       readSteps("../workflows/merge-pull-request.yml", ({ jobs }) => jobs["merge-pull-request"]),
     );
     assert.match(step.if, /inputs\.pipeline-outcome == 'pass'/u);
+    assert.equal(step.env.ANSWERED_SHA, `\${{ inputs.head-sha }}`);
     assert.equal(step["continue-on-error"], true);
     assert.equal(step.with["github-token"], `\${{ steps.mint.outputs.token }}`);
   });
@@ -242,6 +252,7 @@ describe("an answer ends the assignment", () => {
       readSteps("../actions/publish-unblock-result/action.yml", ({ runs }) => runs),
     );
     assert.match(step.if, /target-mode == 'resolve-rejection'/u);
+    assert.equal(step.env.ANSWERED_SHA, `\${{ steps.opts.outputs.old-head-sha }}`);
     assert.equal(step["continue-on-error"], true);
     assert.equal(step.with["github-token"], `\${{ inputs.github-token }}`);
   });
@@ -272,10 +283,18 @@ describe("an error from GitHub leaves the review result as it was", () => {
     assert.match(refused.warnings.join("\n"), /Could not assign listed-person to #9: HTTP 403/u);
   });
 
+  test("and a removal that GitHub ignores leaves a warning", async () => {
+    const pull = createPullRequest();
+    await pull.review(HOLD);
+    pull.issues.removeAssignees = async () => ({ data: structuredClone(pull.pr) });
+    await pull.review(PASS);
+    assert.deepEqual(pull.warnings, ["GitHub did not unassign listed-person from #9."]);
+  });
+
   test("while ending the assignment", async () => {
     const pull = createPullRequest();
     await pull.review(HOLD);
-    pull.issues.listEventsForTimeline = refuse;
+    pull.issues.listEvents = refuse;
     await pull.review(PASS);
     assert.equal(pull.outputs["pipeline-outcome"], "pass");
     assert.deepEqual(pull.failures, []);

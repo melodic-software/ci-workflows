@@ -1,12 +1,11 @@
 import process from "node:process";
 
-import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
 import { PR_LABELS } from "#automation-core/work-tracking";
 
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { isFreshOpenHead, PIPELINE_OUTCOME } from "./automation-pr-review-holds.mjs";
 import { findLabel } from "./automation-pr-review-label-state.mjs";
-import { assignPerson, chooseNeededPerson } from "./needed-person.mjs";
+import { assignPerson, chooseNeededPerson, endOwnAssignments } from "./needed-person.mjs";
 
 const ENDING_OUTCOMES = new Set([PIPELINE_OUTCOME.PASS, PIPELINE_OUTCOME.FAIL]);
 
@@ -31,29 +30,9 @@ async function assignNeededPerson({ env, pr, ...target }) {
   if (!isAssigned) await assignPerson({ ...target, login });
 }
 
-const wasAssignedByAutomation = (events, { id }) =>
-  isTrustedAutomationBotComment({
-    user: events.findLast(({ event, assignee }) => event === "assigned" && assignee?.id === id)
-      ?.actor,
-  });
-
-async function endAssignment({ github, context, core, issueNumber, pr }) {
-  if (pr.assignees.length === 0 || findLabel(pr, PR_LABELS.NEEDS_HUMAN)) return;
-  const events = await github.paginate(github.rest.issues.listEventsForTimeline, {
-    ...context.repo,
-    issue_number: issueNumber,
-    per_page: 100,
-  });
-  const logins = pr.assignees
-    .filter((assignee) => wasAssignedByAutomation(events, assignee))
-    .map(({ login }) => login);
-  if (logins.length === 0) return;
-  await github.rest.issues.removeAssignees({
-    ...context.repo,
-    issue_number: issueNumber,
-    assignees: logins,
-  });
-  core.info(`Ended the assignment of ${logins.join(", ")} to #${issueNumber}.`);
+async function endAssignment({ pr, ...target }) {
+  if (findLabel(pr, PR_LABELS.NEEDS_HUMAN)) return;
+  await endOwnAssignments({ ...target, assignees: pr.assignees });
 }
 
 async function warnOnFailure({ core, issueNumber }, update) {
@@ -83,7 +62,8 @@ export async function updateReviewAssignment({ env, livePr, outcome, hold, ...ta
 
 export async function endAnsweredAssignment({ github, context, core, env = process.env }) {
   const target = { github, context, core, issueNumber: Number(env.PR_NUMBER) };
-  await warnOnFailure(target, async () =>
-    endAssignment({ ...target, pr: await readPullRequest(target) }),
-  );
+  await warnOnFailure(target, async () => {
+    const pr = await readPullRequest(target);
+    if (pr.head.sha === env.ANSWERED_SHA) await endAssignment({ ...target, pr });
+  });
 }
