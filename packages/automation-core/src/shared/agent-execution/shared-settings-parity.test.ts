@@ -13,7 +13,7 @@ import { claudeCodeDriver } from "./index.ts";
 import { prependStandingInstructions } from "./standing-instructions.ts";
 
 const RECORDED_STANDARDS = path.join(findRepoRoot(), ".shared-files/standards");
-const INSTRUCTIONS_FILE = "components/global-agent-instructions/instructions.md";
+const INSTRUCTIONS_FILE = "components/global-agent-instructions/rendered/cloud.md";
 const RULE = "Bash(gh release create*)";
 
 delete process.env.GITHUB_ACTIONS;
