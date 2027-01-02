@@ -10,11 +10,11 @@ import { DOWN_FAILURE_CLASSES } from "#shared/kernel/index.ts";
 import { buildRunResult } from "#shared/telemetry/index.ts";
 
 import { formatCanonicalTranscriptJsonl } from "../canonical-transcript.ts";
+import { linesToMessages } from "../execution-classifier.mts";
 import {
   type ClassifiedExecutionFailure,
   classifyExecutionFailure,
 } from "../failure-classifier.ts";
-import { linesToMessages } from "../handoff-contract.ts";
 import { scrubValueCredentials, writeOutputArtifact } from "../security.ts";
 import { emptyAgentUsage } from "../stream-metadata.ts";
 import { asRecord } from "../stream-state.ts";

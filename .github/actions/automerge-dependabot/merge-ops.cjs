@@ -16,6 +16,9 @@ const MERGE_SQUASH = `mutation($id: ID!, $head: GitObjectID!) {
 const DISARM = `mutation($id: ID!) {
   disablePullRequestAutoMerge(input: {pullRequestId: $id}) { clientMutationId }
 }`;
+const CLOSE_THREAD = `mutation($id: ID!) {
+  resolveReviewThread(input: {threadId: $id}) { clientMutationId }
+}`;
 
 /** @param {GitHubClient} app */
 function createMergeOps(app) {
@@ -26,6 +29,8 @@ function createMergeOps(app) {
     mergeSquash: mutation(MERGE_SQUASH),
     /** @param {string} id */
     disarm: (id) => app.graphql(DISARM, { id }),
+    /** @param {string} id */
+    closeThread: (id) => app.graphql(CLOSE_THREAD, { id }),
   };
 }
 

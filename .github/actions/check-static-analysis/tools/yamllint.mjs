@@ -30,7 +30,7 @@ export function checkYamllint(ctx) {
     mode,
     maxFindings,
     snapshot,
-    emptyMessage: "No YAML files found",
+    emptyMessage: "No YAML or WinGet files found",
     scanDir: (cwd, targets) => runYamllint(cwd, targets, standardsDir, env),
   });
 }

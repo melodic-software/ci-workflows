@@ -176,29 +176,6 @@ export function parseStrictBoolean(raw: unknown, name: string): boolean | undefi
   );
 }
 
-export function parsePluginDirs(raw: unknown): readonly string[] {
-  if (Array.isArray(raw)) {
-    return raw
-      .filter((item): item is string => typeof item === "string")
-      .map((item) => item.trim())
-      .filter(Boolean);
-  }
-  if (typeof raw !== "string") return [];
-  const trimmed = raw.trim();
-  if (trimmed === "") return [];
-  if (trimmed.startsWith("[")) {
-    const parsed = JSON.parse(trimmed) as unknown;
-    if (
-      !Array.isArray(parsed) ||
-      parsed.some((item) => typeof item !== "string" || item.trim() === "")
-    ) {
-      throw new Error("plugin-dirs must be a JSON array of non-empty strings");
-    }
-    return (parsed as readonly string[]).map((item) => item.trim());
-  }
-  return splitNonEmptyLines(trimmed);
-}
-
 function envString(env: NodeJS.ProcessEnv, key: string, fallback = ""): string {
   return env[key] || fallback;
 }
@@ -285,7 +262,6 @@ export function readInvokePayload(ctx: CommandExecutionContext): Record<string, 
     tools: parseInvokeTools(e.AUTOMATION_INVOKE_TOOLS),
     allowedTools: splitNonEmptyLines(e.AUTOMATION_INVOKE_ALLOWED_TOOLS),
     disallowedTools: splitNonEmptyLines(e.AUTOMATION_INVOKE_DISALLOWED_TOOLS),
-    pluginDirs: parsePluginDirs(e.AUTOMATION_INVOKE_PLUGIN_DIRS),
     traceparent: envString(e, "AUTOMATION_INVOKE_TRACEPARENT"),
     ...readInvokeTimingAndSandbox(e),
   };

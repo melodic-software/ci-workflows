@@ -100,6 +100,10 @@ function loadOptionalClassifierOutput(payload: Record<string, unknown>): unknown
   }
 }
 
+function readPullRequest(payload: Record<string, unknown>) {
+  return { repository: String(payload.repository ?? ""), prNumber: Number(payload.prNumber ?? 0) };
+}
+
 function evaluateOptionalCarryForward(params: {
   readonly payload: Record<string, unknown>;
   readonly mode: "off" | "advisory" | "enforcing";
@@ -111,7 +115,11 @@ function evaluateOptionalCarryForward(params: {
   const { payload, mode, headSha, policySelfEdit, allowCarryForward, rawOutput } = params;
   const priorApprovalSha = nonBlankString(payload.priorApprovalSha);
   if (priorApprovalSha === undefined) return undefined;
-  const validation = validateSemanticClassifierOutput({ raw: rawOutput, expectedHeadSha: headSha });
+  const validation = validateSemanticClassifierOutput({
+    ...readPullRequest(payload),
+    raw: rawOutput,
+    expectedHeadSha: headSha,
+  });
   return evaluateScopeDeltaCarryForward({
     mode,
     allowScopeDeltaCarryForward: allowCarryForward,
@@ -133,6 +141,7 @@ function handleEvaluateSemanticClassifier(ctx: CommandExecutionContext): Command
   const headSha = String(payload.headSha ?? "").trim();
   const policySelfEdit = Boolean(payload.policySelfEdit);
   const outcome = evaluateSemanticClassifierGate({
+    ...readPullRequest(payload),
     mode,
     expectedHeadSha: headSha,
     rawOutput,

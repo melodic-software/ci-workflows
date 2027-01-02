@@ -66,7 +66,6 @@ function collectUnsupportedRestrictions(
     [Boolean(invocation.blockOutsideReads), "blockOutsideReads"],
     [invocation.harnessSettings !== undefined, "harnessSettings"],
     [Boolean(invocation.tools?.length), "tools"],
-    [Boolean(invocation.pluginDirs?.length), "pluginDirs"],
     [Boolean(invocation.skills?.length), "skills"],
     [invocation.sandbox.readOnlyPaths.length > 0, "sandbox.readOnlyPaths"],
     [Boolean(input.mcpServers?.length), "mcpServers"],
@@ -208,7 +207,6 @@ export const geminiDriver: HarnessDriver = Object.freeze({
         allowedTools: toolPolicy.coreTools,
         allowedEffects,
         hasOutputSchema: input.jsonSchema !== undefined,
-        pluginDirs: invocation.pluginDirs,
         skills: invocation.skills,
       });
       const manifestPath = layout.writeFile(

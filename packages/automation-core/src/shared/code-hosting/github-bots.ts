@@ -152,11 +152,12 @@ export function isTrustedAutomationBotComment(
   return isTrustedAutomationBotLogin(actor.login, options.extraBaseLogins);
 }
 
-export function isKnownBotAccount(login: string): boolean {
-  const normalized = login.trim().toLowerCase();
-  if (normalized.length === 0) {
+export function isKnownBotAccount(login: string, type?: string): boolean {
+  const base = normalizeBotBaseLogin(login);
+  if (base.length === 0) {
     return false;
   }
+  const normalized = type === "Bot" ? `${base}[bot]` : login.trim().toLowerCase();
   if (KNOWN_AUTOMATION_BOT_LOGINS.has(normalized)) {
     return true;
   }

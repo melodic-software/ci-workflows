@@ -34,9 +34,20 @@ stage() {
 }
 
 document() {
-  : "${ARTIFACT_ID:?}" "${ARTIFACT_URL:?}" "${COMMIT:?}" \
-    "${RETENTION_DAYS:?}" "${REPOSITORY:?}" "${BODY_FILE:?}"
-  local expires
+  : "${ARTIFACT_ID:?}" "${ARTIFACT_URL:?}" "${COMMIT:?}" "${CONTENTS_TOKEN:?}" \
+    "${RETENTION_DAYS:?}" "${REPOSITORY:?}" "${BODY_FILE:?}" "${SETTINGS:?}"
+  local days deletion="" error expires
+  if error="$(GH_TOKEN="$CONTENTS_TOKEN" gh api --silent \
+    "repos/$REPOSITORY/contents/.github/workflows/maintenance-delete-evidence.yml" 2>&1)"; then
+    days="$(jq -er '.retentionDaysAfterClose' <<<"$SETTINGS")"
+    case $days in
+      0) deletion="- Deleted: by the first daily run after the pull request closes" ;;
+      1) deletion="- Deleted: by the first daily run at least 1 day after the pull request closes" ;;
+      *) deletion="- Deleted: by the first daily run at least $days days after the pull request closes" ;;
+    esac
+  elif [[ $error != *"HTTP 404"* ]]; then
+    echo "::warning::Whether this repository deletes evidence could not be read, so the evidence document does not say it: ${error//$'\n'/ }" >&2
+  fi
   if expires="$(gh api "repos/$REPOSITORY/actions/artifacts/$ARTIFACT_ID" --jq .expires_at)" &&
     [[ $expires =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]]; then
     expires="${expires%%T*}"
@@ -52,6 +63,7 @@ document() {
 - Commit shown: $COMMIT
 - Expires: $expires
 BODY
+  [[ -z $deletion ]] || echo "$deletion" >>"$BODY_FILE"
 }
 
 case "${1:-}" in

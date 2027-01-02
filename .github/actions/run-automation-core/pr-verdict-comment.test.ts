@@ -122,6 +122,7 @@ test("the comment on a held visible change names the missing pictures, from the 
   const review = async (
     visibleChange: Readonly<Record<string, unknown>>,
     risk: Readonly<Record<string, unknown>> = {},
+    pullRequest: Readonly<Record<string, unknown>> = { repository: "acme/my_app", prNumber: 7 },
   ) => {
     writeFileSync(
       path.join(tmp, "automation-structured-output-merge-risk-classifier-p01-primary-1.json"),
@@ -131,6 +132,7 @@ test("the comment on a held visible change names the missing pictures, from the 
       command: "reduce-pr-verdicts",
       workspaceDir: tmp,
       payload: {
+        ...pullRequest,
         headSha,
         ctxResult: "success",
         stage: "all",
@@ -168,6 +170,19 @@ test("the comment on a held visible change names the missing pictures, from the 
       heldForRisk.comment.includes(`approved this look in ${approvedIn} (`),
       heldForRisk.comment,
     );
+    for (const [pullRequest, reason] of [
+      [{ repository: "other/my_app", prNumber: 7 }, /- Hold: .*repository of another owner/u],
+      [{ repository: "acme/my_app", prNumber: 12 }, /- Hold: .*address of this pull request/u],
+      [{}, /- Hold: .*cannot be checked/u],
+    ] as const) {
+      const refused = await review(
+        { status: "approved", approvedIn, missingPictures: [] },
+        {},
+        pullRequest,
+      );
+      assert.equal(refused.pipelineOutcome, "hold");
+      assert.match(refused.comment, reason);
+    }
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

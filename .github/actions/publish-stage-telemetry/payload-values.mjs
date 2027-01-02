@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { redactShortAndSensitiveTokens } from "#automation-core/runtime";
 import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
 
+import { linesToMessages, startCountsOf } from "../report-lane-outcome/classify.cjs";
+
 const HEX_SHA_RE = /^[0-9a-f]{7,64}$/iu;
 
 export const trimmed = (value) => (value || "").trim();
@@ -48,6 +50,16 @@ export function readJudgeProvenanceFromRunResult(env) {
     };
   } catch {
     return undefined;
+  }
+}
+
+export function readStartCounts(env) {
+  const filePath = trimmed(env.LANE_MESSAGES_FILE);
+  if (filePath === "") return {};
+  try {
+    return startCountsOf(linesToMessages(readFileSync(filePath, "utf8")));
+  } catch {
+    return {};
   }
 }
 

@@ -122,9 +122,6 @@ outputs:
   verify-hold:
     description: "`true` when spec verification placed a hold."
     value: ${{ steps.js.outputs.verify-hold }}
-  auto-resolved-threads:
-    description: Count of bot review threads auto-resolved during verdict publication.
-    value: ${{ steps.js.outputs.auto-resolved-threads }}
   approval-environment:
     description: Environment in which a held pull request waits for approval, or empty when no approval is asked.
     value: ${{ steps.js.outputs.approval-environment }}

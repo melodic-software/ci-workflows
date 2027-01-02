@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/lane-outcome.v1.schema.json",
   "title": "Lane-outcome record v1",
-  "description": "Public contract for one leg of a Claude lane, written after `lane-outcome ` in a check-run annotation before any free text (readers parse the one JSON value after the first marker and rely on no newline; at most 1,024 chars; drop order: models, usage, windows, githubCalls). Only closed enums, schema patterns, or counts are allowed; never secret values, emails, hostnames, paths, runner or user names. Within v1, fields and classes are additive; readers ignore unknown fields/classes and reject unknown v.",
+  "description": "Public contract for one leg of a Claude lane, written after `lane-outcome ` in a check-run annotation before any free text (readers parse the one JSON value after the first marker and rely on no newline; at most 1,024 chars; drop order: models, usage, windows, githubCalls, workflows, subagents). Only closed enums, schema patterns, or counts are allowed; never secret values, emails, hostnames, paths, runner or user names. Within v1, fields and classes are additive; readers ignore unknown fields/classes and reject unknown v.",
   "type": "object",
   "required": ["v", "lane", "outcome", "credential"],
   "additionalProperties": true,
@@ -116,6 +116,14 @@
       "maximum": 999999,
       "description": "Turn cap from the `max-turns` input."
     },
+    "subagents": {
+      "$ref": "#/$defs/starts",
+      "description": "Calls of Claude Code's `Agent` tool (older name `Task`) that started a subagent, those of other subagents included; agents of a workflow are not. Absent for a harness without the tool."
+    },
+    "workflows": {
+      "$ref": "#/$defs/starts",
+      "description": "Calls of Claude Code's `Workflow` tool that started a dynamic workflow. Absent for a harness without the tool."
+    },
     "durationMs": {
       "type": "integer",
       "minimum": 0,
@@ -200,6 +208,18 @@
   },
   "$defs": {
     "tokens": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+    "starts": {
+      "type": "object",
+      "required": ["started", "completed", "failed", "stopped"],
+      "additionalProperties": true,
+      "description": "`started` counts the calls that Claude Code executed (`task_started`); refused and invalid calls are not counted. The others count the last `task_notification` status of each; one that had no end in the stream is in `started` only.",
+      "properties": {
+        "started": { "$ref": "#/$defs/tokens" },
+        "completed": { "$ref": "#/$defs/tokens" },
+        "failed": { "$ref": "#/$defs/tokens" },
+        "stopped": { "$ref": "#/$defs/tokens" }
+      }
+    },
     "calls": {
       "type": "object",
       "required": ["requests", "graphql", "notModified"],

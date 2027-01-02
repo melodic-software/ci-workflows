@@ -4,7 +4,7 @@ export const JS_TS_PATTERN = /\.(?:[cm]?js|[cm]?ts|jsx|tsx)$/u;
 
 const BIOME_CONFIGURATION = String.raw`(?:^|\/)(?:\.?biome|biome-(?:complexity|strict))\.jsonc?$`;
 const BIOME_PATTERN = new RegExp(
-  String.raw`(?i:${JS_TS_PATTERN.source}|\.(?:css|html?|jsonc?|ya?ml)$)(?<!${BIOME_CONFIGURATION}|${LOCKFILE_PATTERN.source})`,
+  String.raw`(?i:${JS_TS_PATTERN.source}|\.(?:code-workspace|css|html?|jsonc?|svg|ya?ml)$)(?<!${BIOME_CONFIGURATION}|${LOCKFILE_PATTERN.source})`,
   "u",
 );
 
@@ -54,7 +54,7 @@ const RECORDS = {
     concurrencyDomains: ["dockerfile"],
   },
   yamllint: {
-    files: /\.ya?ml$/u,
+    files: /\.(?:winget|ya?ml)$/u,
     judges: "files",
     job: "repo-code",
     needsUv: "unless-pinned",
@@ -63,7 +63,7 @@ const RECORDS = {
   tombi: { files: /\.toml$/u, judges: "files", job: "repo-code", needsUv: "unless-pinned" },
   gdscript: { files: /\.gd$/u, judges: "files", job: "repo-code", needsUv: "unless-pinned" },
   sqruff: { files: /\.sql$/u, judges: "files", job: "repo-code" },
-  jq: { files: /\.jq$/u, judges: "files", job: "repo-code", concurrencyDomains: ["jq"] },
+  jq: { files: /\.jq$|\.jsonl$/u, judges: "files", job: "repo-code", concurrencyDomains: ["jq"] },
   gltf: {
     files: /\.(?:glb|gltf)$/u,
     judges: "files",

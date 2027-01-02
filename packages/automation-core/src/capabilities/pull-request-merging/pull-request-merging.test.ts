@@ -4,7 +4,14 @@ import test from "node:test";
 import { parseGitHubPrSnapshot } from "#shared/code-hosting/index.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 
-import { classifyDependabotPr, evaluateAutoMergeEligibility, triageBotThreads } from "./index.ts";
+import {
+  type BotReviewThread,
+  classifyDependabotPr,
+  evaluateAutoMergeEligibility,
+  RATINGS_BELOW_CRITICAL,
+  reasonToLeaveThreadOpen,
+  triageBotThreads,
+} from "./index.ts";
 
 test("a review-only pattern covers scoped packages in any letter case", () => {
   const tierWith = (pattern: string) =>
@@ -69,16 +76,73 @@ test("dependabot classifier separates safe bumps, review-only deps, major bumps,
   assert.equal(reviewOnly.tier, "review-required");
 });
 
-test("bot thread triage and auto-merge eligibility validate all PR gates cleanly", () => {
-  const triage = triageBotThreads([
-    { id: "t1", resolved: false, outdated: true, authorLogin: "chatgpt-codex-connector[bot]" },
-    { id: "t2", resolved: false, outdated: false, authorLogin: "chatgpt-codex-connector[bot]" },
-    { id: "t3", resolved: false, outdated: true, authorLogin: "alice" },
-  ]);
-  assert.deepEqual(triage.autoResolvableBotThreadIds, ["t1"]);
-  assert.deepEqual(triage.activeBotThreadIds, ["t2"]);
-  assert.deepEqual(triage.humanOpenThreadIds, ["t3"]);
+test("bot thread triage gives the reason for each thread it leaves open", () => {
+  const codex = { __typename: "Bot", login: "chatgpt-codex-connector" };
+  const person = { __typename: "User", login: "alice" };
+  const thread = (
+    id: string,
+    authors: readonly (typeof codex | null)[],
+    {
+      rating = "P2",
+      text = "Check the null case",
+      ...overrides
+    }: Partial<BotReviewThread> & { rating?: string; text?: string } = {},
+  ): BotReviewThread => ({
+    id,
+    isResolved: false,
+    isOutdated: true,
+    resolvedBy: null,
+    comments: {
+      totalCount: authors.length,
+      nodes: authors.map((author) => ({
+        author,
+        body: `![${rating} Badge](https://example.test/${rating}) ${text}`,
+        lastEditedAt: null,
+        editor: null,
+        userContentEdits: null,
+      })),
+    },
+    ...overrides,
+  });
+  const important = thread("t8", [codex], { rating: "P1" });
+  const threads = [
+    thread("t1", [codex, codex]),
+    thread("t2", [codex], { isOutdated: false }),
+    thread("t3", [codex, person]),
+    thread("t4", [codex, null]),
+    thread("t5", []),
+    thread("t6", [codex], { isResolved: true }),
+    thread("t7", [codex], { resolvedBy: { login: "alice" } }),
+    important,
+    thread("t9", [codex], { rating: "P0" }),
+    thread("t10", [codex], { rating: "P4" }),
+    thread("t11", [codex], { text: "Severity: P1" }),
+  ];
+  assert.deepEqual(triageBotThreads(threads), ["t1"]);
+  const reason = (each: BotReviewThread, ratings: readonly string[]) =>
+    reasonToLeaveThreadOpen(each, (login) => login === codex.login, ratings);
+  assert.deepEqual(
+    threads.map((each) => reason(each, ["p2"])),
+    [
+      "",
+      "GitHub does not mark it outdated",
+      "not every comment is by a configured reviewer bot",
+      "not every comment is by a configured reviewer bot",
+      "not all of its comments could be read",
+      "it is already closed",
+      "someone closed it before",
+      "its finding asks for a verified fix",
+      "it may be rated critical",
+      "it has no rating below critical",
+      "its finding asks for a verified fix",
+    ],
+  );
+  for (const each of [important, ...threads.slice(-1)]) {
+    assert.equal(reason(each, RATINGS_BELOW_CRITICAL), "");
+  }
+});
 
+test("auto-merge eligibility accepts a pull request that passed every gate", () => {
   const cleanSnapshot = parseGitHubPrSnapshot({
     number: 42,
     headSha: "abcdef123456",

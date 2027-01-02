@@ -25,7 +25,7 @@ on:
         type: string
         default: main
       options-json:
-        description: "Optional JSON object of kebab-case workflow option overrides (`hold` boolean to open the PR of `mode: pr` as a draft, which a person marks ready, `role`, `model`, `effort`, `max-turns`, `max-open-prs`, `plugin-dirs`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `context-repos`, `context-repo-ids`, `prefetch-urls`, `closes-issue`: number, `123` or `#123`, of the issue in this repository that the run completes; the merge of the PR closes it, so `mode` must be `draft-pr` or `pr` and `base-branch` the default branch). An unknown key is refused."
+        description: "Optional JSON object of kebab-case workflow option overrides (`hold` boolean to open the PR of `mode: pr` as a draft, which a person marks ready, `role`, `model`, `effort`, `max-turns`, `max-open-prs`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `context-repos`, `context-repo-ids`, `prefetch-urls`, `closes-issue`: number, `123` or `#123`, of the issue in this repository that the run completes; the merge of the PR closes it, so `mode` must be `draft-pr` or `pr` and `base-branch` the default branch). An unknown key is refused."
         type: string
         default: "{}"
     secrets:
@@ -131,7 +131,6 @@ jobs:
       timeout-minutes: ${{ steps.opts.outputs.timeout-minutes || steps.config.outputs.timeout-minutes }}
       model-level: ${{ steps.config.outputs.model-level }}
       role: ${{ steps.opts.outputs.role }}
-      plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       config-path: ${{ steps.opts.outputs.config-path }}
       broker-url: ${{ steps.opts.outputs.broker-url }}
       broker-audience: ${{ steps.opts.outputs.broker-audience }}
@@ -158,7 +157,7 @@ jobs:
           inputs-json: ${{ toJSON(inputs) }}
           options-json: ${{ inputs.options-json }}
           defaults-json: '{"base-branch":"main","role":"automations","block-outside-reads":true,"config-path":"automation.json"}'
-          strict-keys: '["role","model","effort","max-turns","timeout-minutes","max-open-prs","maxOpenPrs","plugin-dirs","config-path","broker-url","broker-audience","traceparent","context-repos","contextRepos","context_repos","context-repo-ids","contextRepoIds","context_repo_ids","prefetch-urls","prefetchUrls","prefetch_urls","hold","closes-issue"]'
+          strict-keys: '["role","model","effort","max-turns","timeout-minutes","max-open-prs","maxOpenPrs","config-path","broker-url","broker-audience","traceparent","context-repos","contextRepos","context_repos","context-repo-ids","contextRepoIds","context_repo_ids","prefetch-urls","prefetchUrls","prefetch_urls","hold","closes-issue"]'
           top-level-only-keys: '["capability","mode","task-instructions","issue-artifact-ref","exclude-paths","base-branch"]'
 
       - name: Resolve repository automation configuration

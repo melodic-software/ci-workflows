@@ -20,6 +20,7 @@ import {
   parseNonNegInt,
   parseNonNegNumber,
   readJudgeProvenanceFromRunResult,
+  readStartCounts,
   trimmed,
 } from "./payload-values.mjs";
 
@@ -215,6 +216,7 @@ export function buildTelemetryPayload(rawEnv) {
     models: models.length > 0 ? models : null,
     turns: parseInteger(env.TURNS),
     maxTurns: parseInteger(env.MAX_TURNS),
+    ...readStartCounts(env),
     effort: trimmed(env.EFFORT) || null,
     ...readMeasures(env),
     kpiEvents: readKpiEvents(env),

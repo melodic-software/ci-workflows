@@ -10,7 +10,6 @@ export interface HarnessManifestSubset {
   readonly allowedTools: readonly string[];
   readonly allowedEffects: readonly AllowedEffect[];
   readonly hasOutputSchema: boolean;
-  readonly pluginCount: number;
   readonly skillCount: number;
 }
 
@@ -23,7 +22,6 @@ export function buildHarnessManifestSubset(params: {
   readonly allowedTools: readonly string[];
   readonly allowedEffects: readonly AllowedEffect[];
   readonly hasOutputSchema: boolean;
-  readonly pluginDirs?: readonly string[] | undefined;
   readonly skills?: readonly string[] | undefined;
 }): HarnessManifestSubset {
   return Object.freeze({
@@ -36,7 +34,6 @@ export function buildHarnessManifestSubset(params: {
     allowedTools: Object.freeze([...params.allowedTools]),
     allowedEffects: Object.freeze([...params.allowedEffects]),
     hasOutputSchema: params.hasOutputSchema,
-    pluginCount: params.pluginDirs?.length ?? 0,
     skillCount: params.skills?.length ?? 0,
   });
 }

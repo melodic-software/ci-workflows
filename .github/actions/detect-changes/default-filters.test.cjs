@@ -20,9 +20,11 @@ const FILES_CHECKED = {
     "src/app.htm",
     "src/app.html",
     "src/App.HTML",
+    "src/icon.svg",
     "src/App.TS",
     "package.json",
     "tsconfig.jsonc",
+    "demo.code-workspace",
     "a.yml",
     "b/c.yaml",
   ],
@@ -43,11 +45,11 @@ const FILES_CHECKED = {
   complexipy: ["tool.py"],
   ty: ["tool.py", "tool.pyi"],
   golangci: ["cmd/main.go"],
-  yamllint: ["a.yml", "b/c.yaml"],
+  yamllint: ["a.yml", "b/c.yaml", "setup/machine.winget"],
   tombi: ["pyproject.toml"],
   gdscript: ["scripts/player.gd"],
   sqruff: ["db/query.sql"],
-  jq: ["scripts/lib/rows.jq"],
+  jq: ["scripts/lib/rows.jq", "data/records.jsonl"],
   gltf: ["models/lamp.glb", "models/lamp.gltf"],
   hadolint: ["Dockerfile", "app/Dockerfile.dev", "app/web.Dockerfile", "app/web.dockerfile"],
   "osv-scanner": [
@@ -72,6 +74,7 @@ const FILES_CHECKED = {
 const FILES_READ_BY_OTHER_CHECKS = {
   ty: ["requirements.txt", "tool/requirements.txt"],
   golangci: ["go.mod", "tools/go.sum"],
+  knip: ["src/app.css", "src/app.html", "src/icon.svg"],
   gltf: ["bin", "png", "jpg", "jpeg", "webp", "ktx2"].map(
     (extension) => `models/lamp.${extension}`,
   ),
