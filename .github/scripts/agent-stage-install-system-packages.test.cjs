@@ -18,6 +18,7 @@ fi
 printf '%s' "$API_ANSWER"`,
   sudo: `printf '%s\\n' "$*" >>"$CALLS"
 if [[ $* == *" update" ]]; then
+  [[ -z "$IS_MIRROR_DOWN" ]] || exit 100
   rm -f "$STALE_LISTS"
   exit 0
 fi
@@ -40,7 +41,7 @@ function toApiAnswer(files) {
 
 function install(
   files,
-  { hasStaleLists = false, hasInterruptedDpkg = false, apiFailures = 0 } = {},
+  { hasStaleLists = false, isMirrorDown = false, hasInterruptedDpkg = false, apiFailures = 0 } = {},
 ) {
   const root = makeTemporaryDirectory("system-packages-");
   const bin = path.join(root, "bin");
@@ -70,6 +71,7 @@ function install(
         GH_API_RETRY_BASE_SECONDS: "0",
         CALLS: calls,
         STALE_LISTS: staleLists,
+        IS_MIRROR_DOWN: isMirrorDown ? "true" : "",
         INTERRUPTED_DPKG: interruptedDpkg,
       },
     },
@@ -173,6 +175,14 @@ test("a package that only the refreshed lists have is installed", () => {
     commands.map((command) => command.split(" ").slice(-1)[0]),
     ["update", "new-package"],
   );
+});
+
+test("a name that is missing because the lists could not be refreshed is not called wrong", () => {
+  const files = { "mise.cloud.toml": packages('"apt:new-package" = "latest"') };
+  const { status, stdout } = install(files, { hasStaleLists: true, isMirrorDown: true });
+  assert.equal(status, 1);
+  assert.match(stdout, /^::error::.* Fix: start the run again, .*: new-package$/mu);
+  assert.doesNotMatch(stdout, /correct the name/u);
 });
 
 test("a name that apt-get would read as a pattern is never installed", () => {

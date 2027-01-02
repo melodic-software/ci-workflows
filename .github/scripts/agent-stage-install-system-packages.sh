@@ -55,12 +55,13 @@ limit=(sudo -n timeout --kill-after=5)
 apt=(apt-get -o DPkg::Lock::Timeout=60 -o Acquire::Retries=3 -qq)
 list_unknown() { LC_ALL=C comm -23 <(printf '%s\n' "${missing[@]%:*}" | LC_ALL=C sort -u) <(apt-cache pkgnames | LC_ALL=C sort -u); }
 unknown="$(list_unknown)"
+fix="correct the name in [bootstrap.packages]"
 if [[ -n "$unknown" ]]; then
-  "${limit[@]}" 60 "${apt[@]}" update || echo "::warning::apt-get could not refresh the package lists."
+  "${limit[@]}" 60 "${apt[@]}" -o APT::Update::Error-Mode=any update || fix="start the run again, because apt-get could not refresh every package list"
   unknown="$(list_unknown)"
 fi
 if [[ -n "$unknown" ]]; then
-  echo "::error::The default branch declares a package that apt does not list under exactly this name. Fix: correct the name in [bootstrap.packages]: ${unknown//$'\n'/ }"
+  echo "::error::The default branch declares a package that apt does not list under exactly this name. Fix: $fix: ${unknown//$'\n'/ }"
   exit 1
 fi
 install=("${apt[@]}" install -y --no-install-recommends "${missing[@]}")
