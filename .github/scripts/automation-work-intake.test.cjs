@@ -77,15 +77,15 @@ test("the work queue selects an issue itself only when none is named", async () 
     const run = await pick(readyIssue(), {}, { EXPLICIT_ISSUE: named });
     assert.equal(run.candidates.length, 1);
   }
-  for (const named of [" ", "\t\n", "0", "7 8", "x"]) {
+  for (const named of [" ", "\t\n", "0", "7 8", "x", " 7", "7 ", "7\n"]) {
     await assert.rejects(
       pick(readyIssue(), {}, { EXPLICIT_ISSUE: named }),
       /issue-number \/ work-item-id must be a positive integer/u,
     );
   }
-  const spaced = await pick(readyIssue(), {}, { EXPLICIT_ISSUE: " 7 " });
+  const plain = await pick(readyIssue(), {}, { EXPLICIT_ISSUE: "7" });
   assert.deepEqual(
-    spaced.candidates.map(({ number }) => number),
+    plain.candidates.map(({ number }) => number),
     [7],
   );
 });
@@ -435,6 +435,35 @@ test("a running On Work Implement run counts as an active implementation", async
   assert.deepEqual(await countFrom(100, 500), [400, 600]);
   assert.deepEqual(await countFrom(200, 500), [400]);
 });
+
+for (const [name, adHocArtifact, env, selected, active] of [
+  ["leaves an issue on which an ad hoc run works", "custom-draft-pr-issue-7-900-1", {}, "", [7]],
+  ["takes an issue beside an ad hoc run for another", "tidy-code-pr-issue-77-900-2", {}, "7", [77]],
+  ["takes an issue beside an ad hoc run without one", "custom-readonly-900-2", {}, "7", []],
+  [
+    "starts a named issue, whose turn proves that the agent of the ad hoc run ended",
+    "custom-draft-pr-issue-7-900-2",
+    { EXPLICIT_ISSUE: "7" },
+    "7",
+    [],
+  ],
+]) {
+  test(`the work queue ${name}`, async () => {
+    const { executeCommandAsync } = await import("../actions/run-automation-core/cli.ts");
+    const artifact = `automation-ad-hoc-context-${adHocArtifact}`;
+    const queue = await pick(readyIssue(), { adHocArtifact: artifact }, env);
+    assert.deepEqual(
+      queue.activeWork.map(({ issueNumber }) => issueNumber),
+      active,
+    );
+    const workspaceDir = makeTemporaryDirectory("work-beside-ad-hoc-");
+    const payloadFile = path.join(workspaceDir, "queue.json");
+    fs.writeFileSync(payloadFile, JSON.stringify(queue));
+    const command = "allocate-wip-slots";
+    const { outputs } = await executeCommandAsync({ command, workspaceDir, payloadFile });
+    assert.equal(outputs["selected-issue"], selected);
+  });
+}
 
 test("the work queue stops when it cannot read all linked issues of a pull request that it counts", async () => {
   const { addLinkedIssues } = await import("./automation-work-linked-issues.mjs");

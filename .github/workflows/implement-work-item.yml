@@ -285,6 +285,10 @@ jobs:
     name: Implement Issue
     needs: select-work-slot
     if: ${{ needs.select-work-slot.outputs.selected-issue != '' }}
+    concurrency:
+      group: ${{ inputs.issue-number == '' && format('on-work-implement-{0}', needs.select-work-slot.outputs.selected-issue) || format('implement-issue-{0}', github.run_id) }}
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml

@@ -25,7 +25,7 @@ on:
         type: string
         default: main
       options-json:
-        description: "Optional JSON object of kebab-case workflow option overrides (`hold` boolean to open the PR of `mode: pr` as a draft, which a person marks ready, `role`, `model`, `effort`, `max-turns`, `max-open-prs`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `context-repos`, `context-repo-ids`, `prefetch-urls`, `closes-issue`: number, `123` or `#123`, of the issue in this repository that the run completes; the merge of the PR closes it, so `mode` must be `draft-pr` or `pr` and `base-branch` the default branch). An unknown key is refused."
+        description: "Optional JSON object of kebab-case workflow option overrides (`hold` boolean to open the PR of `mode: pr` as a draft, which a person marks ready, `role`, `model`, `effort`, `max-turns`, `max-open-prs`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `context-repos`, `context-repo-ids`, `prefetch-urls`, `closes-issue`: plain number, `123`, of the issue in this repository that the run completes, as the `closes_issue` input of the dispatch gives it, because runs for one issue take turns under that input; no agent starts while an open PR closes the issue; the merge of the PR closes it, so `mode` must be `draft-pr` or `pr` and `base-branch` the default branch). An unknown key is refused."
         type: string
         default: "{}"
     secrets:
@@ -68,7 +68,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: ad-hoc-lane-${{ inputs.capability }}-${{ (inputs.mode == 'pr' || (inputs.mode == 'draft-pr' && inputs.capability == 'perf-hill-climb')) && inputs.base-branch || github.run_id }}
+  group: ${{ github.event.inputs.closes_issue && format('on-work-implement-{0}', github.event.inputs.closes_issue) || format('ad-hoc-lane-{0}-{1}', inputs.capability, (inputs.mode == 'pr' || (inputs.mode == 'draft-pr' && inputs.capability == 'perf-hill-climb')) && inputs.base-branch || github.run_id) }}
   cancel-in-progress: false
   queue: max
 
@@ -116,6 +116,7 @@ jobs:
       context-repo-ids: ${{ steps.prepare.outputs.context-repo-ids }}
       context-artifact: ${{ steps.prepare.outputs.artifact-name }}
       closes-issue: ${{ steps.prepare.outputs.closes-issue }}
+      run-attempt: ${{ github.run_attempt }}
       evidence: ${{ steps.config.outputs.evidence }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
@@ -201,6 +202,7 @@ jobs:
           ALLOWED_PREFETCH_HOSTS: ${{ steps.config.outputs.ad-hoc-allowed-prefetch-hosts }}
           ALLOW_VERIFY_SHELL: ${{ steps.config.outputs.ad-hoc-allow-verify-shell }}
           OPTIONS_JSON: ${{ inputs.options-json }}
+          ISSUE_OF_TURN: ${{ github.event.inputs.closes_issue }}
           CONTEXT_DIR: ${{ runner.temp }}/ad-hoc-context
         with:
           operation: prepare
@@ -223,7 +225,6 @@ jobs:
           path: ${{ steps.prepare.outputs.context-dir }}
           retention-days: 1
           if-no-files-found: error
-          overwrite: false
 
   stage-context-repos:
     name: Stage Cross-Repo Context
@@ -239,7 +240,6 @@ jobs:
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
     steps:
       - name: Download base ad-hoc context artifact
-        if: ${{ needs.resolve-ad-hoc.outputs.context-artifact != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.resolve-ad-hoc.outputs.context-artifact }}
@@ -291,6 +291,7 @@ jobs:
     if: >-
       ${{ always() && !cancelled()
       && needs.resolve-ad-hoc.outputs.should-run == 'true'
+      && (needs.resolve-ad-hoc.outputs.closes-issue == '' || needs.resolve-ad-hoc.outputs.run-attempt == github.run_attempt)
       && needs.stage-context-repos.result != 'failure'
       && needs.stage-context-repos.result != 'cancelled' }}
     permissions:

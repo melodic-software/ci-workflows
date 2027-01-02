@@ -115,6 +115,18 @@ test("a labeled issue with an open pull request is not built, and the log says w
   assert.match(log, /#7: active-open-pr/u);
 });
 
+test("run:implement names the open pull request that GitHub links to the issue, also by hand", async () => {
+  const pulls = [{ ...workPull(3), linked: [["acme/demo", 7]] }];
+  for (const byHand of ["false", "true"]) {
+    const env = { ...BY_LABEL_EVENT, IS_MANUAL_DISPATCH: byHand };
+    const run = await queue(labeled(), env, { pulls });
+    assert.equal((await allocate(run)).selected, "", byHand);
+    assert.ok(
+      run.messages.includes("No agent starts for #7: the open pull request #40 closes it already."),
+    );
+  }
+});
+
 test("a labeled issue waits at the limit and takes the next free slot", async () => {
   const unlabeled = labeled({ number: 8, labels: [{ name: "priority:critical" }] });
   const options = (pulls) => ({ pulls, others: [unlabeled] });

@@ -14,6 +14,7 @@ import { prepareCapabilityInstructions } from "./prepare-prompts.mjs";
 export async function stageContextFiles({
   decision,
   params,
+  closesIssue,
   fetchIssueArtifact,
   fetchUrl,
   loadCapabilityInstructions = prepareCapabilityInstructions,
@@ -87,8 +88,9 @@ export async function stageContextFiles({
       `${JSON.stringify(manifest, null, 2)}\n`,
     );
   }
+  const issue = closesIssue ? `-issue-${closesIssue}` : "";
   return {
-    artifactName: `automation-ad-hoc-context-${stagedContext.capability}-${stagedContext.mode}-${params.runId}-${params.runAttempt}`,
+    artifactName: `automation-ad-hoc-context-${stagedContext.capability}-${stagedContext.mode}${issue}-${params.runId}-${params.runAttempt}`,
     context: stagedContext,
   };
 }

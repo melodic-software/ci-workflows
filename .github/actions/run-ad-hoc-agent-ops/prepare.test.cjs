@@ -304,12 +304,25 @@ const CLOSES_ISSUE_ENV = {
   GH_TOKEN: "test-token",
 };
 
-async function prepareWithClosesIssue(t, { value, response, env = {} }) {
+const pullRequest = (overrides) => ({
+  number: 12,
+  state: "OPEN",
+  isCrossRepository: false,
+  authorAssociation: "MEMBER",
+  headRefName: "automation/ad-hoc-simplify-code-424",
+  repository: { nameWithOwner: "melodic-software/ci-workflows" },
+  ...overrides,
+});
+const closedBy = (nodes, totalCount = nodes.length) => ({
+  data: { repository: { issue: { closedByPullRequestsReferences: { totalCount, nodes } } } },
+});
+
+async function prepareWithClosesIssue(t, { value, response, links, env = {} }) {
   const { runPrepare } = await import("./prepare.mjs");
   const urls = [];
   t.mock.method(globalThis, "fetch", async (url) => {
     urls.push(String(url));
-    return response;
+    return String(url).endsWith("/graphql") ? (links?.() ?? Response.json(closedBy([]))) : response;
   });
   const contextDir = path.join(makeTemporaryDirectory("adhoc-closes-issue-"), "ctx");
   const run = runPrepare({
@@ -317,6 +330,7 @@ async function prepareWithClosesIssue(t, { value, response, env = {} }) {
       ...CLOSES_ISSUE_ENV,
       GITHUB_WORKSPACE: writableCheckout(),
       OPTIONS_JSON: JSON.stringify({ "closes-issue": value }),
+      ISSUE_OF_TURN: value,
       CONTEXT_DIR: contextDir,
       ...env,
     },
@@ -327,11 +341,182 @@ async function prepareWithClosesIssue(t, { value, response, env = {} }) {
 
 test("an existing issue in closes_issue reaches the publish step as a plain number", async (t) => {
   const response = { ok: true, status: 200, json: async () => ({ number: 7, state: "open" }) };
-  const { run, urls } = await prepareWithClosesIssue(t, { value: "#7", response });
+  const { run, urls } = await prepareWithClosesIssue(t, { value: "7", response });
   const { outputs } = await run;
   assert.equal(outputs["should-run"], "true");
   assert.equal(outputs["closes-issue"], "7");
-  assert.deepEqual(urls, ["https://api.github.com/repos/melodic-software/ci-workflows/issues/7"]);
+  assert.deepEqual(urls, [
+    "https://api.github.com/repos/melodic-software/ci-workflows/issues/7",
+    "https://api.github.com/graphql",
+  ]);
+});
+
+const OPEN_ISSUE = { ok: true, status: 200, json: async () => ({ number: 7, state: "open" }) };
+const OWN_BRANCH = "automation/ad-hoc-simplify-code-425";
+
+for (const [name, nodes, holder] of [
+  ["an open pull request", [pullRequest()], 12],
+  ["a closed pull request", [pullRequest({ state: "CLOSED" })], undefined],
+  ["its own pull request in a rerun", [pullRequest({ headRefName: OWN_BRANCH })], undefined],
+  [
+    "another pull request beside its own",
+    [pullRequest({ headRefName: OWN_BRANCH }), pullRequest({ number: 13 })],
+    13,
+  ],
+  [
+    "the fork of an outsider",
+    [pullRequest({ isCrossRepository: true, authorAssociation: "NONE" })],
+    undefined,
+  ],
+  ["the fork of a member", [pullRequest({ isCrossRepository: true })], 12],
+  ["a pull request beside a hidden one", [null, pullRequest()], 12],
+  [
+    "a pull request of another repository",
+    [pullRequest({ repository: { nameWithOwner: "someone/else" } })],
+    undefined,
+  ],
+]) {
+  const effect = holder ? `is refused and names #${holder}` : "starts";
+  test(`a run for an issue that is closed by ${name} ${effect}`, async (t) => {
+    const links = () => Response.json(closedBy(nodes));
+    const options = { value: "7", response: OPEN_ISSUE, links };
+    const { run, contextDir } = await prepareWithClosesIssue(t, options);
+    const { outputs } = await run;
+    assert.equal(outputs["should-run"], String(!holder));
+    assert.equal(fs.existsSync(contextDir), !holder);
+    if (!holder) return;
+    assert.match(
+      outputs["skip-reason"],
+      new RegExp(`^issue-has-pull-request: .* #${holder} closes #7 already\\. Fix: `, "u"),
+    );
+  });
+}
+
+for (const [name, value, turn] of [
+  ["whose input has a # before the number", "#7", "#7"],
+  ["whose input has a space before the number", " 7", " 7"],
+  ["whose caller names the issue only in its options", "7", ""],
+]) {
+  test(`a run ${name} is refused, because it took no turn for the issue`, async (t) => {
+    const options = { value, response: OPEN_ISSUE, env: { ISSUE_OF_TURN: turn } };
+    const { run } = await prepareWithClosesIssue(t, options);
+    const { outputs } = await run;
+    assert.equal(outputs["should-run"], "false");
+    assert.match(outputs["skip-reason"], /^issue-without-turn: .*Fix: enter the plain number 7 /u);
+  });
+}
+
+const RETRY_AT_ONCE = { "retry-after": "0.001" };
+const refusedConnection = () => {
+  throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+};
+const NO_LIST = "list of its pull requests";
+
+for (const [name, links, cause, reads] of [
+  [
+    "a lasting HTTP error",
+    () => new Response("{}", { status: 502, headers: RETRY_AT_ONCE }),
+    `${NO_LIST} \\(HTTP 502\\)`,
+    4,
+  ],
+  ["an error without data", () => Response.json({ errors: [{}] }), `${NO_LIST} \\(HTTP 200\\)`, 1],
+  ["a refused connection", refusedConnection, "answer \\(ECONNREFUSED\\)", 1],
+]) {
+  test(`${name} for the pull requests of the issue starts no agent`, async (t) => {
+    const options = { value: "7", response: OPEN_ISSUE, links };
+    const { run, urls, contextDir } = await prepareWithClosesIssue(t, options);
+    await assert.rejects(run, {
+      message: new RegExp(`GitHub gave no ${cause}\\. Fix: start the run again\\.$`, "u"),
+    });
+    assert.equal(urls.filter((url) => url.endsWith("/graphql")).length, reads);
+    assert.equal(fs.existsSync(contextDir), false);
+  });
+}
+
+test("a short HTTP error for the pull requests of the issue does not stop the run", async (t) => {
+  const answers = [
+    new Response("{}", { status: 502, headers: RETRY_AT_ONCE }),
+    Response.json(closedBy([])),
+  ];
+  const options = { value: "7", response: OPEN_ISSUE, links: () => answers.shift() };
+  const { run } = await prepareWithClosesIssue(t, options);
+  const { outputs } = await run;
+  assert.equal(outputs["should-run"], "true");
+  assert.equal(answers.length, 0);
+});
+
+const OTHER_REPOSITORY = { nameWithOwner: "someone/else" };
+for (const [name, nodes, totalCount, shown] of [
+  ["a hidden entry", [null], 1, "0 of 1"],
+  ["an entry that only the count shows", [], 1, "0 of 1"],
+  [
+    "more than 100 pull requests",
+    Array(100).fill(pullRequest({ repository: OTHER_REPOSITORY })),
+    101,
+    "100 of 101",
+  ],
+]) {
+  test(`a list of pull requests with ${name} starts no agent`, async (t) => {
+    const links = () => Response.json(closedBy(nodes, totalCount));
+    const options = { value: "7", response: OPEN_ISSUE, links };
+    const { run, contextDir } = await prepareWithClosesIssue(t, options);
+    const { outputs } = await run;
+    assert.equal(outputs["should-run"], "false");
+    assert.match(
+      outputs["skip-reason"],
+      new RegExp(`^issue-pull-requests-hidden: .*${shown} .*#7.* Fix: `, "u"),
+    );
+    assert.equal(fs.existsSync(contextDir), false);
+  });
+}
+
+test("the work queue reads the issue of a run from the name of its context artifact", async (t) => {
+  const { listActiveWork } = await import("../../scripts/automation-work-queue.mjs");
+  const readActiveIssues = async (value) => {
+    const { run } = await prepareWithClosesIssue(t, { value, response: OPEN_ISSUE });
+    const { outputs } = await run;
+    const workflow_runs = [{ id: 425, path: ".github/workflows/on-ad-hoc-agent.yml" }];
+    const artifacts = [{ name: outputs["artifact-name"] }];
+    const actions = {
+      listWorkflowRunsForRepo: async () => ({ data: { workflow_runs } }),
+      listWorkflowRunArtifacts: async () => ({ data: { artifacts } }),
+    };
+    const context = { repo: { owner: "acme", repo: "demo" }, runId: 1 };
+    const active = await listActiveWork({ github: { rest: { actions } }, context });
+    t.mock.restoreAll();
+    return [artifacts[0].name, active.map(({ issueNumber }) => issueNumber)];
+  };
+  const prefix = "automation-ad-hoc-context-simplify-code-draft-pr";
+  assert.deepEqual(await readActiveIssues("7"), [`${prefix}-issue-7-425-1`, [7]]);
+  assert.deepEqual(await readActiveIssues(""), [`${prefix}-425-1`, []]);
+});
+
+test("an explicit issue start still counts active ad hoc runs working on other issues", async () => {
+  const { listActiveWork } = await import("../../scripts/automation-work-queue.mjs");
+  const actions = {
+    listWorkflowRunsForRepo: async () => ({
+      data: { workflow_runs: [{ id: 425, path: ".github/workflows/on-ad-hoc-agent.yml" }] },
+    }),
+    listWorkflowRunArtifacts: async () => ({
+      data: { artifacts: [{ name: "automation-ad-hoc-context-custom-draft-pr-issue-77-425-1" }] },
+    }),
+  };
+  const context = { repo: { owner: "acme", repo: "demo" }, runId: 1 };
+  const forOtherIssue = await listActiveWork({
+    github: { rest: { actions } },
+    context,
+    explicitIssue: "7",
+  });
+  const forSameIssue = await listActiveWork({
+    github: { rest: { actions } },
+    context,
+    explicitIssue: "77",
+  });
+  assert.deepEqual(
+    forOtherIssue.map(({ issueNumber }) => issueNumber),
+    [77],
+  );
+  assert.deepEqual(forSameIssue, []);
 });
 
 test("a run without closes_issue looks up no issue and closes nothing", async (t) => {
