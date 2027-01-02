@@ -8,7 +8,7 @@ import {
   pickStageExtensionPolicyFields,
 } from "./extension-stage-parsers.ts";
 import { COMMAND_RULES, readOptionalStringArray } from "./list-readers.ts";
-import { parseSemanticClassifierConfig } from "./policy-cascade-parsers.ts";
+import { parseSemanticClassifierConfig } from "./semantic-classifier-parsers.ts";
 import {
   EFFORT_ESCALATE_ON_STAGES,
   ESCALATE_ON_STAGES,

@@ -79,7 +79,7 @@ function readyIssue(number, labels = []) {
     author: { __typename: "User", login: "member" },
     authorAssociation: "MEMBER",
     labels: { nodes: [{ name: "run:implement" }, ...labels] },
-    issueFieldValues: { nodes: [{ name: "agent-ready", field: { name: "Work status" } }] },
+    issueFieldValues: { nodes: [] },
     comments: { nodes: [] },
   };
 }
@@ -118,7 +118,7 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
             {
               number: 71,
               head: { ref: "feat/human-wip", repo: null },
-              body: "Fixes #102",
+              body: "Human work",
               user: { login: "maintainer", type: "User" },
               author_association: "MEMBER",
               draft: true,
@@ -145,14 +145,28 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
           pageInfo: { hasNextPage: false, endCursor: null },
           nodes: [readyIssue(101), readyIssue(102), readyIssue(103, [{ name: "priority: high" }])],
         },
+        pullRequests: {
+          pageInfo: { hasNextPage: false },
+          nodes: [
+            { number: 70, closingIssuesReferences: { totalCount: 0, nodes: [] } },
+            {
+              number: 71,
+              closingIssuesReferences: {
+                totalCount: 1,
+                nodes: [{ number: 102, repository: { nameWithOwner: "acme/demo" } }],
+              },
+            },
+          ],
+        },
       },
     }),
   };
 
+  const logged = [];
   await fetchCandidateQueue({
     github,
     context: { repo: { owner: "acme", repo: "demo" }, runId: 500 },
-    core: { info() {} },
+    core: { info: (line) => logged.push(line) },
     env: {
       EXPLICIT_ISSUE: "",
       IS_MANUAL_DISPATCH: "false",
@@ -161,6 +175,10 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
       PAYLOAD_FILE: payloadFile,
     },
   });
+  assert.ok(
+    logged.includes("Issues that GitHub links to open pull requests: #71 closes #102"),
+    logged.join("\n"),
+  );
   const allocRes = await executeCommandAsync({
     command: "allocate-wip-slots",
     workspaceDir: tmpDir,
@@ -351,7 +369,7 @@ test("triage-work-item.yml should-invoke-investigation triggers on all as well a
   assert.equal(run("true", ""), false);
 });
 
-test("implement-work-item.yml skips cleanly on kill-switch and forwards workAdmission and WORK_STATUS_FIELD config", () => {
+test("implement-work-item.yml skips cleanly on kill-switch and forwards the limit for builds", () => {
   const wf = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "../workflows/implement-work-item.yml"), "utf8"),
   );
@@ -408,28 +426,10 @@ test("implement-work-item.yml skips cleanly on kill-switch and forwards workAdmi
     }),
     "2",
   );
-  assert.match(fetchStep.env.CONWIP_ENABLED, /work-admission-enabled/u);
-  assert.match(fetchStep.env.LOW_WATER, /work-admission-low-water/u);
   assert.match(fetchStep.env.HIGH_WATER, /work-admission-high-water/u);
-  assert.match(fetchStep.env.BYPASS_LABELS, /work-admission-bypass-tags/u);
-  assert.equal(fetchStep.env.WORK_STATUS_FIELD, `\${{ steps.work-status-field.outputs.value }}`);
   assert.equal(fetchStep.env.AUTOMATION_CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);
   const stageWorkStep = steps.find((s) => s.id === "stage");
   assert.equal(stageWorkStep.env.AUTOMATION_CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);
-
-  const extractStep = steps.find((s) => s.id === "work-status-field");
-  assert.ok(extractStep?.run);
-  const runExtract = (configJson) => {
-    const outFile = path.join(makeTemporaryDirectory("work-status-field-"), "out.txt");
-    execFileSync("bash", ["-euo", "pipefail", "-c", extractStep.run], {
-      env: { PATH: process.env.PATH, GITHUB_OUTPUT: outFile, CONFIG_JSON: configJson },
-    });
-    return fs.readFileSync(outFile, "utf8").trim();
-  };
-  assert.equal(runExtract('{"workTracking":{"statusField":"Status"}}'), "value=");
-  assert.equal(runExtract('{"workTracking":{"statusField":"Work status"}}'), "value=Work status");
-  assert.equal(runExtract('{"workTracking":{"statusField":"Stage"}}'), "value=Stage");
-  assert.equal(runExtract("{}"), "value=");
 });
 
 test("explore.yml and research.yml honor kill-switch skip and research.yml stages trusted explore.md artifact", () => {

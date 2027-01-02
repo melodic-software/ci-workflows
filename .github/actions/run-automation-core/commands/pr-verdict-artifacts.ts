@@ -296,7 +296,6 @@ export function resolveSemanticClassifierOutcomeFromPayload(
     expectedHeadSha: headSha,
     rawOutput: classifierArtifactData,
     policySelfEdit: Boolean(raw.policySelfEdit),
-    breakGlassEligible: Boolean(raw.breakGlassEligible),
     refusal: limitRefusal(normalizeLegOutcomes(payload.classifierLegOutcomes)),
     ...(typeof raw.confidenceThreshold === "number"
       ? { confidenceThreshold: raw.confidenceThreshold }

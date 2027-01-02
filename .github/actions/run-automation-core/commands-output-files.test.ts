@@ -15,6 +15,7 @@ import test, { type TestContext } from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
 import { unseenProtectedFileReason } from "./commands/pr-verdict-unseen-file.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 function makeTempDir(t: TestContext): string {
   const dir = mkdtempSync(path.join(os.tmpdir(), "cli-output-files-"));
@@ -93,6 +94,7 @@ export function retry(limitCount, initialMs, seedArg) {
     verification_command: "npm test",
     verification_passed: true,
     summary: "Tidied.",
+    risk: null,
   });
   const evaluated = await run(tmp, "tidy-code", {
     structuredOutputFile: ` ${structuredOutputFile} `,

@@ -5,6 +5,7 @@ import { getHarnessDriver } from "#shared/agent-execution/index.ts";
 import { inferAgentEffectsForStage } from "#shared/kernel/index.ts";
 import { extractClosingIssueNumbers } from "#shared/presentation/index.ts";
 
+import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import {
   AD_HOC_CAPABILITIES,
   buildAdHocBranchName,
@@ -115,7 +116,7 @@ test("perf-hill-climb always enforces maxOpenPrs=1 even if caller requests a hig
   assert.equal(skipped.context?.target_branch, buildAdHocBranchName("perf-hill-climb", "999"));
 });
 
-test("a schedule stops at 3 open pull requests, a start on demand does not", () => {
+test("a schedule stops at 3 open pull requests, a workflow dispatch does not", () => {
   const prepare = (eventName: string, openPrCount: number, maxOpenPrs?: number) =>
     prepareAdHocContext({
       eventName,
@@ -332,6 +333,7 @@ test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block pa
   ].join("\n");
   assert.deepEqual(inspectPatchPaths(unparsablePatch), { paths: [], unparsedBlocks: 3 });
   const failClosed = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "simplify-code",
     mode: "draft-pr",
     agentOutcome: "success",
@@ -356,6 +358,7 @@ test("extractTouchedPathsFromPatch and evaluateAdHocResult mechanically block pa
   assert.match(failClosed.publishBlockedReason, /unparsable diff header/u);
 
   const blocked = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "simplify-code",
     mode: "draft-pr",
     agentOutcome: "success",
@@ -401,8 +404,14 @@ test("an excluded folder covers a file whose name holds a line break", () => {
 });
 
 test("only a named closes-issue number closes an issue in the PR body", () => {
-  const gaps = { unfinished: [], unproven: [] };
-  const context = { capability: "custom", mode: "draft-pr", gaps, output: null } as const;
+  const gaps = { unfinished: [], failed: [], unverified: [] };
+  const context = {
+    textRules: TEXT_RULES,
+    capability: "custom",
+    mode: "draft-pr",
+    gaps,
+    output: null,
+  } as const;
   const closing = (params: Parameters<typeof renderAdHocPrBody>[0]) =>
     extractClosingIssueNumbers(renderAdHocPrBody(params));
 
@@ -411,16 +420,16 @@ test("only a named closes-issue number closes an issue in the PR body", () => {
   assert.deepEqual(closing(context), []);
 
   const sameIssue = renderAdHocPrBody({ ...context, closesIssueNumber: 7, relatedIssueRef: "#7" });
-  assert.match(sameIssue, /^Closes #7$/mu);
-  assert.doesNotMatch(sameIssue, /Refs:|No related issue/u);
+  assert.ok(sameIssue.endsWith("\n\nCloses #7"));
+  assert.doesNotMatch(sameIssue, /stays open/u);
 
   const otherSource = renderAdHocPrBody({
     ...context,
     closesIssueNumber: 7,
     relatedIssueRef: "#42",
   });
-  assert.match(otherSource, /^Closes #7$/mu);
-  assert.match(otherSource, /^Refs: #42$/mu);
+  assert.ok(otherSource.endsWith("\n\nCloses #7"));
+  assert.ok(otherSource.includes("The task comes from #42, which stays open."));
 });
 
 test("closes_issue accepts an issue number and is refused when a merge could not close it", () => {
@@ -451,7 +460,7 @@ test("closes_issue accepts an issue number and is refused when a merge could not
 test("the text of the agent stays as written where it names no issue", () => {
   const command = "npm run lint:fix -- src/fix";
   const summary = "Closes the file in src/fix/close.ts";
-  const context = { capability: "custom", mode: "draft-pr" } as const;
+  const context = { textRules: TEXT_RULES, capability: "custom", mode: "draft-pr" } as const;
   const { gaps, output } = evaluateAdHocResult({
     ...context,
     agentOutcome: "success",
@@ -506,9 +515,10 @@ for (const text of [
         { command: text, result: "not-run", detail: text },
       ],
       remaining_work: [text],
+      risk: { door: "two-way", rollback: text, blastRadius: text, loosenedChecks: [text] },
       harness_problems: [text],
     } as const;
-    const context = { capability: "custom", mode: "draft-pr" } as const;
+    const context = { textRules: TEXT_RULES, capability: "custom", mode: "draft-pr" } as const;
     const { reportMarkdown, gaps } = evaluateAdHocResult({
       ...context,
       agentOutcome: "success",

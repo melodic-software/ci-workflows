@@ -51,7 +51,6 @@ function judgeCase(item, verdictProvider) {
     expectedHeadSha,
     rawOutput,
     policySelfEdit,
-    breakGlassEligible: false,
   });
   return { policySelfEdit, predictedFlagged: gate.status === "hold", reason: gate.reason };
 }

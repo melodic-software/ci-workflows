@@ -14,15 +14,12 @@ on:
       task-instructions:
         description: "Optional bounded owner instructions (required when `capability` is `custom`). Name an issue or a pull request of this repository (`#123`, `owner/repo#123` or its address) and do not copy its text: the agent gets its text, labels and comments as a file. Passed strictly via env."
         type: string
-        default: ""
       issue-artifact-ref:
         description: Optional GitHub Issue Artifact reference (`#issue` for the latest artifact, `#issue/num`, or `#issue:name`), staged strictly as untrusted data. The issue must have the artifact. A PR refers to the issue and does not close it.
         type: string
-        default: ""
       exclude-paths:
         description: Optional newline/comma-separated or JSON array of relative path globs to exclude.
         type: string
-        default: ""
       base-branch:
         description: Base branch for analysis or PR target (`main`).
         type: string
@@ -444,7 +441,6 @@ jobs:
           AGENT_OUTCOME: ${{ needs.run-ad-hoc-agent.outputs.outcome }}
           AGENT_FAILURE_CLASS: ${{ needs.run-ad-hoc-agent.outputs.failure-class }}
           AGENT_MAX_TURNS: ${{ needs.resolve-ad-hoc.outputs.max-turns }}
-          AGENT_HARNESS_SETTINGS: ${{ needs.resolve-ad-hoc.outputs.harness-settings }}
           EXCLUDE_PATHS_JSON: ${{ needs.resolve-ad-hoc.outputs.exclude-paths }}
           PUSHED: ${{ needs.push-ad-hoc-draft.outputs.pushed || 'false' }}
           VALIDATED_PR_TITLE: ${{ needs.push-ad-hoc-draft.outputs.pr-title }}
@@ -490,10 +486,13 @@ jobs:
       && vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true')) }}
     permissions:
       contents: read
+      issues: write
     uses: $/.github/workflows/_report-ad-hoc-outcome.yml
     with:
       capability: ${{ inputs.capability }}
       mode: ${{ inputs.mode }}
+      options-json: ${{ inputs.options-json }}
+      issue-artifact-ref: ${{ inputs.issue-artifact-ref }}
       outcome: ${{ needs.publish-ad-hoc-result.outputs.outcome || (needs.publish-ad-hoc-result.result == 'skipped' && contains('success skipped', needs.verify-trigger.result) && contains('success skipped', needs.resolve-ad-hoc.result) && 'refused') || 'failed' }}
       results-json: ${{ toJSON(needs) }}
       stored-report: ${{ needs.publish-ad-hoc-result.outputs.report-url != '' && needs.publish-ad-hoc-result.outputs.report-artifact || '' }}

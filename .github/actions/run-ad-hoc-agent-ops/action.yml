@@ -85,6 +85,9 @@ outputs:
   refusal-reason:
     description: Reason and corrective action of a refused run, or empty.
     value: ${{ steps.run.outputs.refusal-reason }}
+  is-planned-refusal:
+    description: "`true` when a limit or a switch refused a scheduled run, which is not a failure."
+    value: ${{ steps.run.outputs.is-planned-refusal }}
   task-result:
     description: Normalized telemetry task result (`success`, `skipped`, or `failure`).
     value: ${{ steps.run.outputs.task-result }}
@@ -123,6 +126,12 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
+    - name: Download standards
+      id: standards
+      if: ${{ inputs.operation == 'evaluate' || inputs.operation == 'publish' }}
+      continue-on-error: true
+      uses: $/.github/actions/download-standards
+
     - name: Run ad-hoc agent operation
       id: run
       shell: bash
@@ -130,6 +139,7 @@ runs:
         AD_HOC_OPERATION: ${{ inputs.operation }}
         GH_TOKEN: ${{ inputs.github-token }}
         HOLD_INPUT: ${{ inputs.hold }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       run: node "$GITHUB_ACTION_PATH/dispatch.mjs"
 
     - name: Keep the recording with the pull request

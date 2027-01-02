@@ -2,11 +2,10 @@ import {
   evaluateWorkEligibility,
   extractBlockedByBodyRefs,
   resolveOpenSubIssuesCount,
-} from "#automation-core/capabilities/work-admission";
+} from "#automation-core/capabilities/work-implementation";
 import { asWorkItemId } from "#automation-core/types";
 
 import {
-  readIssueField,
   readIssuePriority,
   readIssueSize,
   readLabelNames,
@@ -66,12 +65,11 @@ export function readParentIssue(item) {
 
 export const toWorkItemIds = (numbers) => new Set([...numbers].map((id) => asWorkItemId(id)));
 
-export function readQueuedItem(node, { statusField, openIssueNumbers }) {
+export function readQueuedItem(node, openIssueNumbers) {
   const labels = readLabelNames(node.labels?.nodes);
   return {
     number: node.number,
     state: "open",
-    workStatus: readIssueField(node, statusField.toLowerCase()),
     labels,
     size: readIssueSize(node, labels),
     priority: readIssuePriority(node, labels),
@@ -89,42 +87,30 @@ function toEligibilityFailure(latestFailure) {
   return latestFailure;
 }
 
-export function judgeWorkItem(item, { policyConfig, openIds, nowMs }) {
-  const { workStatus, size, deps } = item;
+export function judgeWorkItem(item, { openIds, nowMs }) {
+  const { size, deps } = item;
   return evaluateWorkEligibility(
     {
       workItemId: asWorkItemId(String(item.number)),
       state: item.state,
-      priority: item.priority,
       labels: item.labels,
-      ...(workStatus ? { workStatus } : {}),
       ...(size ? { size } : {}),
-      ...item.dispatch,
       blockedByIds: deps.blockedByIds.map((id) => asWorkItemId(id)),
       blockedByCount: deps.blockedByCount,
       openSubIssuesCount: item.openSubIssuesCount,
       latestFailure: toEligibilityFailure(item.latestFailure),
     },
-    {
-      policy: {
-        ...policyConfig.workAdmission,
-        enabled: true,
-        statusField: policyConfig.statusField,
-      },
-      openIds,
-      nowMs,
-    },
+    { openIds, nowMs },
   );
 }
 
 export function toCandidate(item) {
-  const { workStatus, size, parent, deps } = item;
+  const { size, parent, deps } = item;
   return {
     number: item.number,
     state: item.state,
     priority: item.priority,
     labels: item.labels,
-    ...(workStatus ? { workStatus } : {}),
     ...(size ? { size } : {}),
     ...item.dispatch,
     blockedByIds: deps.blockedByIds,

@@ -1,18 +1,11 @@
-export class BudgetSpent extends Error {}
-
 export function budgetedClient(
   env,
-  {
-    budget = Number.POSITIVE_INFINITY,
-    pace = async () => {},
-    fetchImpl = (url, init) => fetch(url, init),
-  } = {},
+  { budget = Number.POSITIVE_INFINITY, fetchImpl = (url, init) => fetch(url, init) } = {},
 ) {
   let used = 0;
   const call = async (method, apiPath, body) => {
-    if (used >= budget) throw new BudgetSpent(`call budget of ${budget} spent`);
+    if (used >= budget) throw new Error(`call budget of ${budget} spent`);
     used += 1;
-    await pace();
     const hasBody = body !== undefined;
     const response = await fetchImpl(
       `${env.GITHUB_API_URL ?? "https://api.github.com"}${apiPath}`,
@@ -38,20 +31,5 @@ export function budgetedClient(
     return apiPath.endsWith("/zip") ? Buffer.from(await response.arrayBuffer()) : response.json();
   };
   call.used = () => used;
-  call.remaining = () => budget - used;
   return call;
-}
-
-export async function pages(call, apiPath, { key, max = 20 } = {}) {
-  const items = [];
-  for (let page = 1; page <= max; page += 1) {
-    const answer = await call(
-      "GET",
-      `${apiPath}${apiPath.includes("?") ? "&" : "?"}per_page=100&page=${page}`,
-    );
-    const batch = (key ? answer?.[key] : answer) ?? [];
-    items.push(...batch);
-    if (batch.length < 100) return items;
-  }
-  throw new Error(`${apiPath.split("?")[0]}: more than ${max} pages`);
 }

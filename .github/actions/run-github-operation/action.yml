@@ -63,7 +63,7 @@ outputs:
     description: Matched investigation command label from triage, or empty.
     value: ${{ steps.js.outputs.investigation-command }}
   investigation-chain-allowed:
-    description: "`true` when work triage authorizes investigation handoff."
+    description: "`true` when work triage authorizes starting an investigation."
     value: ${{ steps.js.outputs.investigation-chain-allowed }}
   investigation-chain-reason:
     description: Machine-readable investigation chain decision reason.
@@ -167,9 +167,6 @@ outputs:
   existing-comment-id:
     description: Existing sticky unblock comment ID, or empty.
     value: ${{ steps.js.outputs.existing-comment-id }}
-  needs-human-label:
-    description: "`true` when unblock should apply the needs-human label."
-    value: ${{ steps.js.outputs.needs-human-label }}
   escalation-label:
     description: "Hold label unblock should apply (`needs-human`, `needs-session`, or empty)."
     value: ${{ steps.js.outputs.escalation-label }}

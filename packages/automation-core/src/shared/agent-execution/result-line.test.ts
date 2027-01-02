@@ -48,7 +48,7 @@ async function run(harness: "claude-code" | "codex", events: readonly object[]) 
     const invocation: AgentInvocation =
       harness === "codex"
         ? makeCodexInvocation({ workingDir: tempRoot })
-        : makeInvocation(tempRoot, { maxSubagents: 2 });
+        : makeInvocation(tempRoot, { harnessSettings: {} });
     const real = createProcessTransport();
     report = await createExecutionPipeline().run({
       ...EXPLORATION_REQUEST,

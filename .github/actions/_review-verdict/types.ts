@@ -14,25 +14,11 @@ import type {
   PullComment,
   PullCommit,
   PullRequest,
-  RepositoryRef,
   ReviewRun,
 } from "../automerge-dependabot/types.ts";
 import type { Job, WorkflowRun } from "../check-trusted-trigger/types.ts";
 
 export type Exec = Pick<ExecFileSyncOptionsWithBufferEncoding, "env" | "stdio">;
-export type QueueNode = { position: number; pullRequest: Pick<PullRequest, "number"> };
-export type GraphAnswer = {
-  errors?: { message?: string | undefined }[];
-  data?: {
-    repository?: {
-      mergeQueue?: { entries?: { totalCount?: number; nodes?: unknown[] } };
-      pullRequest?: Partial<Pick<PrSnapshotIR, "state" | "isInMergeQueue">>;
-    } | null;
-  };
-};
-export type PullQuery = Partial<Record<keyof RepositoryRef, string | undefined>> & {
-  prNumber: number;
-};
 export type MergeRef = { branch: string; ownPr: number };
 
 export type Stage = Partial<ReviewStateStageSnapshot>;
@@ -85,9 +71,6 @@ export type ReadFile = (repo: string, artifactId: number, memberName: string) =>
 export interface Gh {
   rest: Rest;
   fetchArtifactFile: ReadFile;
-}
-export interface MergeGroupReader {
-  queryPullRequestState: (query: PullQuery) => GraphAnswer;
 }
 export type Review = PullHead & {
   gh: Gh;

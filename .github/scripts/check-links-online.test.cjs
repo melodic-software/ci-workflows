@@ -22,21 +22,13 @@ const resolveConfigScript = path.join(
   "resolve-lychee-config",
   "resolve.ts",
 );
-const collectDeadLinksScript = path.join(
-  __dirname,
-  "..",
-  "actions",
-  "collect-dead-links",
-  "collect.ts",
-);
-
 const source = fs.readFileSync(
   path.join(__dirname, "..", "workflows", "check-links-online.yml"),
   "utf8",
 );
 const workflow = parseWorkflow(source);
 const job = workflow.jobs["check-links"];
-const [gate, checkout, config, standards, installLychee, lychee, report, dead, upload] = job.steps;
+const [gate, checkout, config, standards, installLychee, lychee, report] = job.steps;
 
 async function runGate({ eventName, properties, optInProperty = "link-check-online" }) {
   const outputs = {};
@@ -224,8 +216,6 @@ test("every step after the gate runs only when the gate says so", () => {
     assert.equal(step.if, "steps.gate.outputs.run == 'true'");
   }
   assert.equal(report.if, "steps.gate.outputs.run == 'true' && !cancelled()");
-  assert.equal(dead.if, "steps.gate.outputs.run == 'true' && !cancelled()");
-  assert.equal(upload.if, "steps.dead.outputs.artifact != '' && !cancelled()");
 });
 
 function runConfig(configInput, { withFile }) {
@@ -476,36 +466,7 @@ test("sections are sorted by input and URL and capped with a remainder line", ()
   );
 });
 
-function runDead(reportBody) {
-  const directory = makeTemporaryDirectory("check-links-dead-");
-  const reportPath = path.join(directory, "report.json");
-  const deadPath = path.join(directory, "out", "dead-links.json");
-  const outputPath = path.join(directory, "output.txt");
-  fs.writeFileSync(reportPath, reportBody);
-  fs.writeFileSync(outputPath, "");
-  assert.equal(dead.uses, "$/.github/actions/collect-dead-links");
-  const result = spawnSync(process.execPath, [collectDeadLinksScript], {
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      REPORT: reportPath,
-      DEAD_LINKS: deadPath,
-      ARTIFACT: dead.with.artifact,
-      GITHUB_OUTPUT: outputPath,
-    },
-  });
-  return {
-    status: result.status,
-    output: fs.readFileSync(outputPath, "utf8"),
-    links: fs.existsSync(deadPath) ? JSON.parse(fs.readFileSync(deadPath, "utf8")) : undefined,
-  };
-}
-
-test("the workflow names a short-lived dead-links artifact in its outputs, with no new input", () => {
-  assert.deepEqual(Object.keys(workflow.on.workflow_call.outputs), [
-    "dead-links-artifact",
-    "dead-links-count",
-  ]);
+test("the workflow takes only its known inputs", () => {
   assert.deepEqual(Object.keys(workflow.on.workflow_call.inputs), [
     "timeout-minutes",
     "opt-in-property",
@@ -513,62 +474,6 @@ test("the workflow names a short-lived dead-links artifact in its outputs, with 
     "extra-args",
     "globs",
   ]);
-  assert.match(upload.uses, /^actions\/upload-artifact@[0-9a-f]{40}$/u);
-  assert.equal(upload.with.name, `\${{ steps.dead.outputs.artifact }}`);
-  assert.equal(upload.with["retention-days"], 3);
-  assert.equal(dead.with.report, lychee.with.report);
-  assert.equal(path.basename(dead.with["dead-links"]), path.basename(upload.with.path));
-});
-
-test("broken links become one entry per URL with every location, sorted by URL", () => {
-  const twice = structuredClone(recorded);
-  twice.error_map["docs/other.md"] = [
-    {
-      url: "http://127.0.0.1:18766/404/y",
-      status: { text: "Rejected status code: 404 Not Found", code: 404 },
-      span: { line: 8, column: 1 },
-    },
-  ];
-  const { status, output, links } = runDead(JSON.stringify(twice));
-  assert.equal(status, 0);
-  assert.match(output, /^artifact=link-check-online-dead-links$/mu);
-  assert.match(output, /^count=3$/mu);
-  assert.deepEqual(
-    links.map((link) => link.url),
-    [
-      "http://127.0.0.1:18766/403/y",
-      "http://127.0.0.1:18766/404/y",
-      "http://127.0.0.1:18766/410/y",
-    ],
-  );
-  assert.deepEqual(links[1], {
-    url: "http://127.0.0.1:18766/404/y",
-    status: 404,
-    detail: "Rejected status code: 404 Not Found",
-    locations: [
-      { path: "docs/links.md", line: 5, column: 2 },
-      { path: "docs/other.md", line: 8, column: 1 },
-    ],
-  });
-  assert.doesNotMatch(JSON.stringify(links), /hang|429|503|200\/y/u);
-});
-
-test("a run with no broken links uploads an empty list", () => {
-  const { status, output, links } = runDead(
-    JSON.stringify({ ...recorded, errors: 0, error_map: {} }),
-  );
-  assert.equal(status, 0);
-  assert.match(output, /^count=0$/mu);
-  assert.deepEqual(links, []);
-});
-
-test("a missing or non-JSON report uploads no artifact", () => {
-  for (const body of ["", "not json"]) {
-    const { status, output, links } = runDead(body);
-    assert.equal(status, 0);
-    assert.equal(output, "");
-    assert.equal(links, undefined);
-  }
 });
 
 test("a dispatched run checks links without reading the property", async () => {

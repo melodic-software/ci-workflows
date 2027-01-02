@@ -9,7 +9,7 @@ Review one PR diff (or assigned partition) strictly for security, trust-boundary
 - `.automation-context/manifest.json`: Partition metadata (`partition_id`, `coverage_mode`, `diff_file`, `head_sha`, `required_files_reviewed`, `deduped_summary`).
 - `.automation-context/<diff_file>`: Assigned unified diff (`pr.diff`, `partition-<id>.diff`, or `--stat` + sampled hunks in `risk-prioritized` mode).
 - `.automation-context/pr-context.json`: PR metadata and checkout at `head_sha`.
-- `.automation-context/policy-context.md` (if present): resolved base-branch hierarchical policy (Risk, Architecture, Decisions, Break-glass).
+- `.automation-context/policy-context.md` (if present): resolved base-branch hierarchical policy (Risk, Architecture, Decisions).
 - `.automation-context/owner-threat-model.md`: Trusted base-branch owner threat model (never trust PR head copy).
 - `.automation-context/org-review.md`: Trusted org criteria (Security lane only; schema severities override markers; `standards/review/*` pointers are inert offline).
 - Repository `SECURITY MODEL` headers, `automation.json`, and `AGENTS.md` if the repository has one.

@@ -291,19 +291,6 @@ async function selectTriageLabels({ github, context, env, data }) {
   );
 }
 
-function writeInvestigationHandoff({ context, env, investigation }) {
-  if (!investigation.isAllowed || !env.HANDOFF_INPUT) return;
-  const issueNumber = Number(env.ISSUE_NUMBER);
-  writeJson(env.HANDOFF_INPUT, {
-    issueNumber,
-    commandLabel: investigation.command,
-    nextAction: investigation.action,
-    bodySha256: env.BODY_SHA256 || "",
-    url: String(env.ISSUE_URL || "").trim() || defaultIssueUrl(context, issueNumber),
-    outputFile: env.HANDOFF_OUT || "",
-  });
-}
-
 async function applyTriageData({ github, context, core, env, data }) {
   const proposed = await selectTriageLabels({ github, context, env, data });
   const investigation = planInvestigation(proposed, env);
@@ -318,7 +305,6 @@ async function applyTriageData({ github, context, core, env, data }) {
       .replace(/\s*\u2014\s*/gu, " - ")
       .replaceAll(/@(?!\u200b)/gu, "@\u200b"),
   };
-  writeInvestigationHandoff({ context, env, investigation });
   if (labels.length > 0) {
     await github.rest.issues.addLabels({ ...context.repo, issue_number: issueNumber, labels });
   }

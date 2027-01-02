@@ -16,6 +16,7 @@ import publish
 import runtime
 from test_bump import DISARMED, NOW, ReviewedLanesCase, bump, init_temp_git_repo
 from test_helpers import (
+    TextRulesTestCase,
     local_tree_reply,
     make_publish_fake_run,
     make_publish_fake_run_raw,
@@ -186,7 +187,7 @@ class PublishGuardTest(ReviewedLanesCase):
         self.assert_armed(row, rows)
 
 
-class PublishPathTest(unittest.TestCase):
+class PublishPathTest(TextRulesTestCase):
     def test_branch_tip_reads_bot_commit_handles_404_and_rejects_foreign_commits(
         self,
     ) -> None:

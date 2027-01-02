@@ -54,6 +54,7 @@ test("geminiDriver registers with google provider and runs end-to-end with chunk
     files_changed: [],
     checks: [{ command: "npm test", result: "passed", detail: "" }],
     remaining_work: [],
+    risk: null,
     harness_problems: [],
   });
   const splitAt = Math.floor(payloadJson.length / 2);
@@ -303,7 +304,7 @@ test("geminiDriver fails closed on readonly violations, bypassPermissions, incom
       "SELF_HOSTED_RUNNER_READ_DENY_UNSUPPORTED",
     ],
     ["blockOutsideReads", { blockOutsideReads: true }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
-    ["maxSubagents", { maxSubagents: 5 }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
+    ["harnessSettings", { harnessSettings: {} }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     [
       "tools set with empty allowedTools",
       { toolProfile: undefined, tools: ["read"], allowedTools: [] },

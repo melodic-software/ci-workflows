@@ -308,7 +308,16 @@ function resolveRunUrl(env, runId) {
   return `${server}/${env.GITHUB_REPOSITORY}/actions/runs/${runId}`;
 }
 
-async function maybeOpenDraftPr({ env, capability, mode, hold, evaluation, title, openDraftPr }) {
+async function maybeOpenDraftPr({
+  env,
+  capability,
+  mode,
+  hold,
+  evaluation,
+  textRules,
+  title,
+  openDraftPr,
+}) {
   const shouldOpen =
     (env.AD_HOC_OPERATION ?? "evaluate").trim() === "publish" &&
     isAdHocPrMode(mode) &&
@@ -318,6 +327,7 @@ async function maybeOpenDraftPr({ env, capability, mode, hold, evaluation, title
   const runId = env.GITHUB_RUN_ID ?? env.RUN_ID;
   const relatedIssueRef = resolveRelatedIssueRef(env);
   const prBody = renderAdHocPrBody({
+    textRules,
     capability,
     mode,
     hold,
@@ -345,7 +355,12 @@ export async function runPublish({ env = process.env, openDraftPr = ensureDraftP
   const capability = (env.CAPABILITY ?? "simplify-code").trim();
   const mode = (env.MODE ?? "readonly").trim();
   const hold = parseHoldEnv(env);
-  const { evaluation, baseOutputs, reportDir } = evaluateReport({ env, capability, mode, hold });
+  const { evaluation, baseOutputs, reportDir, textRules } = evaluateReport({
+    env,
+    capability,
+    mode,
+    hold,
+  });
 
   let pr;
   try {
@@ -355,6 +370,7 @@ export async function runPublish({ env = process.env, openDraftPr = ensureDraftP
       mode,
       hold,
       evaluation,
+      textRules,
       title: baseOutputs["pr-title"],
       openDraftPr,
     });

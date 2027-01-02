@@ -11,6 +11,14 @@ on:
         description: Requested execution mode of the run.
         type: string
         required: true
+      options-json:
+        description: The `options-json` of the caller; `closes-issue` in it names the issue of the run.
+        type: string
+        required: true
+      issue-artifact-ref:
+        description: Reference that names the issue of the run when `closes-issue` is empty.
+        type: string
+        required: true
       outcome:
         description: Outcome that names the job. The README explains the values.
         type: string
@@ -49,6 +57,7 @@ jobs:
     outputs:
       outcome: ${{ steps.report.outputs.outcome }}
       refusal-reason: ${{ steps.report.outputs.refusal-reason }}
+      is-planned-refusal: ${{ steps.report.outputs.is-planned-refusal }}
       report-artifact: ${{ steps.report.outputs.report-dir != '' && env.REPORT_ARTIFACT || '' }}
     steps:
       - name: Download the stored report
@@ -71,3 +80,26 @@ jobs:
         with:
           operation: report-outcome
           report-artifact: ${{ env.REPORT_ARTIFACT }}
+
+  report-unpublished:
+    name: Report Unpublished Run
+    needs: report-ad-hoc-outcome
+    if: >-
+      ${{ !cancelled() && (inputs.mode == 'draft-pr' || inputs.mode == 'pr')
+      && needs.report-ad-hoc-outcome.outputs.is-planned-refusal != 'true' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Comment on the issue and fail the run
+        uses: $/.github/actions/report-ad-hoc-unpublished
+        env:
+          OPTIONS_JSON: ${{ inputs.options-json }}
+          ISSUE_ARTIFACT_REF: ${{ inputs.issue-artifact-ref }}
+          RESULTS_JSON: ${{ inputs.results-json }}
+        with:
+          github-token: ${{ github.token }}
+          report-artifact: ${{ inputs.stored-report || needs.report-ad-hoc-outcome.outputs.report-artifact }}

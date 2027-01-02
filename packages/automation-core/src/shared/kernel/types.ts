@@ -1,3 +1,4 @@
+import type { HarnessSettings } from "./config-types.ts";
 import type {
   AuthMode,
   CheckSeverity,
@@ -98,7 +99,7 @@ export interface AgentInvocation {
   readonly model: string;
   readonly effort?: EffortLevel | undefined;
   readonly maxTurns: number;
-  readonly maxSubagents?: number | undefined;
+  readonly harnessSettings?: HarnessSettings[keyof HarnessSettings] | undefined;
   readonly tools?: readonly string[] | undefined;
   readonly allowedTools: readonly string[];
   readonly disallowedTools?: readonly string[] | undefined;

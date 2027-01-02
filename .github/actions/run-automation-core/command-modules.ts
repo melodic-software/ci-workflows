@@ -58,7 +58,6 @@ export const COMMAND_MODULE_SPECS = buildModuleIndex([
       "evaluate-work-triage-dedup",
       "render-triage-comment",
       "preclassify-work-triage",
-      "build-triage-investigation-handoff",
     ],
   ],
   [

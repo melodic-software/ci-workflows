@@ -101,7 +101,6 @@ test("buildSemanticClassifierContext caps listed files and preserves determinist
       },
     ],
     policySelfEdit: false,
-    breakGlassEligible: false,
     maxFilesListed: 1,
   });
 
@@ -111,7 +110,7 @@ test("buildSemanticClassifierContext caps listed files and preserves determinist
   assert.deepEqual(ctx.deterministicPreFilter.signalIds, ["billing"]);
 });
 
-test("validateSemanticClassifierOutput and evaluateSemanticClassifierGate enforce SHA binding, advisory vs enforcing, policySelfEdit, and break-glass", () => {
+test("validateSemanticClassifierOutput and evaluateSemanticClassifierGate enforce SHA binding, advisory vs enforcing, and policySelfEdit", () => {
   const mismatch = validateSemanticClassifierOutput({
     expectedHeadSha: HEAD_SHA,
     raw: {
@@ -120,7 +119,6 @@ test("validateSemanticClassifierOutput and evaluateSemanticClassifierGate enforc
       axis: "none",
       confidence: 0.95,
       scopeDeltaChanged: false,
-      breakGlassApproved: false,
       rationale: "Benign comment fix",
       evidencePaths: [],
     },
@@ -133,7 +131,6 @@ test("validateSemanticClassifierOutput and evaluateSemanticClassifierGate enforc
     axis: "security-critical" as const,
     confidence: 0.91,
     scopeDeltaChanged: true,
-    breakGlassApproved: false,
     rationale: "Widens OIDC token broker permissions",
     evidencePaths: ["src/broker/auth.ts"],
   };
@@ -152,26 +149,6 @@ test("validateSemanticClassifierOutput and evaluateSemanticClassifierGate enforc
     rawOutput: validHighRisk,
   });
   assert.equal(enforcingOutcome.status, "hold");
-
-  const breakGlassPass = evaluateSemanticClassifierGate({
-    mode: "enforcing",
-    expectedHeadSha: HEAD_SHA,
-    rawOutput: { ...validHighRisk, breakGlassApproved: true },
-    breakGlassEligible: true,
-    policySelfEdit: false,
-  });
-  assert.equal(breakGlassPass.status, "pass");
-  assert.equal(breakGlassPass.breakGlassApplied, true);
-
-  const selfEditBlocksBreakGlass = evaluateSemanticClassifierGate({
-    mode: "enforcing",
-    expectedHeadSha: HEAD_SHA,
-    rawOutput: { ...validHighRisk, breakGlassApproved: true },
-    policySelfEdit: true,
-    breakGlassEligible: true,
-  });
-  assert.equal(selfEditBlocksBreakGlass.status, "hold");
-  assert.equal(selfEditBlocksBreakGlass.breakGlassApplied, false);
 });
 
 test("a change of a review rule is held by its meaning, not by its path", () => {
@@ -189,7 +166,6 @@ test("a change of a review rule is held by its meaning, not by its path", () => 
       rawOutput: {
         head_sha: HEAD_SHA,
         scopeDeltaChanged: true,
-        breakGlassApproved: false,
         evidencePaths: ["docs/review/policy.md"],
         ...verdict,
       },
@@ -245,7 +221,6 @@ test("evaluateScopeDeltaCarryForward preserves approval only in enforcing mode w
     axis: "none" as const,
     confidence: 0.95,
     scopeDeltaChanged: false,
-    breakGlassApproved: false,
     rationale: "Formatting tweak addressing review comment",
     evidencePaths: ["src/a.ts"],
   };

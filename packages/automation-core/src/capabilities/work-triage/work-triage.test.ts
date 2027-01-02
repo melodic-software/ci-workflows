@@ -1,20 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { asWorkItemId } from "#shared/kernel/index.ts";
 import {
   computeWorkItemBodySha256,
   normalizeGitHubIssueSnapshot,
 } from "#shared/work-tracking/index.ts";
 
+import { readTextRules } from "../../shared/text-rules/index.ts";
+import { makeRenamedCheckout, TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import {
-  buildTriageInvestigationHandoffPayload,
-  evaluateTriageInvestigationChain,
   evaluateWorkTriageAdmission,
   evaluateWorkTriageDeduplication,
   preclassifyWorkTriage,
   renderTriageComment,
-  resolveTriageInvestigationHandoff,
 } from "./index.ts";
 
 test("work triage deduplicates unchanged body and linked open PRs with opaque WorkItemId", () => {
@@ -89,12 +87,13 @@ test("work triage holds an issue a local session owns", () => {
       author_association: "OWNER",
       labels: ["session-owned"],
     }),
+    TEXT_RULES,
   );
   assert.equal(admission.admitted, false);
   assert.equal(admission.outcome, "blocked-human-hold");
 });
 
-test("work triage admission, preclassification, and handoff preserve #1454/#1456 chain", () => {
+test("work triage admits a trusted security item, preclassifies it as frontier and renders its comment", () => {
   const issue = normalizeGitHubIssueSnapshot({
     number: 99,
     title: "Add security audit schema migration",
@@ -105,46 +104,15 @@ test("work triage admission, preclassification, and handoff preserve #1454/#1456
     labels: ["run:implement"],
   });
 
-  const admission = evaluateWorkTriageAdmission({ ...issue, authorTrusted: true });
+  const admission = evaluateWorkTriageAdmission({ ...issue, authorTrusted: true }, TEXT_RULES);
   assert.equal(admission.admitted, true);
   assert.equal(admission.outcome, "ready");
-  assert.equal(evaluateWorkTriageAdmission(issue).outcome, "untrusted-author");
+  assert.equal(evaluateWorkTriageAdmission(issue, TEXT_RULES).outcome, "untrusted-author");
 
   const pre = preclassifyWorkTriage(issue);
   assert.equal(pre.workType, "security");
   assert.equal(pre.recommendedLevel, "frontier");
   assert.notEqual(pre.recommendedLevel, "fast");
-
-  const step1 = evaluateTriageInvestigationChain({
-    workItemId: asWorkItemId("GH-99"),
-    admitted: true,
-    explorationCompleted: false,
-    researchCompleted: false,
-    existingFixVerified: false,
-    requiresResearch: true,
-  });
-  assert.equal(step1.nextAction, "explore");
-  assert.equal(step1.ownerCapability, "exploration");
-
-  const step2 = evaluateTriageInvestigationChain({
-    workItemId: asWorkItemId("GH-99"),
-    admitted: true,
-    explorationCompleted: true,
-    researchCompleted: false,
-    existingFixVerified: false,
-    requiresResearch: true,
-  });
-  assert.equal(step2.nextAction, "research");
-  assert.equal(step2.ownerCapability, "research");
-
-  const payload = buildTriageInvestigationHandoffPayload({
-    workItemRef: { provider: "github-issues", id: issue.id, url: issue.url },
-    nextAction: step1.nextAction,
-    bodySha256: "abc123",
-    summary: "Proceed with codebase exploration",
-  });
-  const resolved = resolveTriageInvestigationHandoff(payload);
-  assert.equal(resolved.ok, true);
 
   const comment = renderTriageComment({
     workItemId: issue.id,
@@ -187,7 +155,7 @@ test("work triage admission accepts sentence-case Acceptance criteria, level-3 f
     "### Summary\nAdd file\n\n### Acceptance criteria\n- `test -f a.md` exits 0",
     "## Outcome\nAdd file\n\n## Done when\n- `test -f a.md` exits 0",
   ]) {
-    const decision = evaluateWorkTriageAdmission(makeTrusted(body));
+    const decision = evaluateWorkTriageAdmission(makeTrusted(body), TEXT_RULES);
     assert.equal(decision.admitted, true, body);
     assert.equal(decision.outcome, "ready", body);
     assert.equal(decision.hasAcceptanceCriteria, true, body);
@@ -196,8 +164,10 @@ test("work triage admission accepts sentence-case Acceptance criteria, level-3 f
   for (const missingBody of [
     "## Summary\nNo criteria section",
     "## Acceptance criteria\n   \n## Out of scope\nNothing",
+    "## Acceptance criteria\nUndecided\n\n## Out of scope\nNothing",
+    "## Acceptance criteria\n- [ ] Unverified: exits 0",
   ]) {
-    const decision = evaluateWorkTriageAdmission(makeTrusted(missingBody));
+    const decision = evaluateWorkTriageAdmission(makeTrusted(missingBody), TEXT_RULES);
     assert.equal(decision.admitted, false, missingBody);
     assert.equal(decision.outcome, "needs-clarification", missingBody);
     assert.equal(decision.hasAcceptanceCriteria, false, missingBody);
@@ -229,7 +199,7 @@ test("work triage admission accepts Bug issues with Steps to reproduce + Expecte
     }),
     authorTrusted: true,
   };
-  const admitted = evaluateWorkTriageAdmission(nativeBug);
+  const admitted = evaluateWorkTriageAdmission(nativeBug, TEXT_RULES);
   assert.equal(admitted.admitted, true);
   assert.equal(admitted.outcome, "ready");
 
@@ -237,12 +207,26 @@ test("work triage admission accepts Bug issues with Steps to reproduce + Expecte
     ...nativeBug,
     body: "### Steps to reproduce\n1. Run\n\n### Expected behavior\n_No response_\n\n### Actual behavior\nCrashes",
   };
-  const rejectedBug = evaluateWorkTriageAdmission(incompleteBug);
+  const rejectedBug = evaluateWorkTriageAdmission(incompleteBug, TEXT_RULES);
   assert.equal(rejectedBug.admitted, false);
   assert.equal(rejectedBug.outcome, "needs-clarification");
 
+  const newForm = (steps: string) =>
+    bugBody.replace(/^.*\n.*/u, `## Reproduction\n**Steps:** ${steps}`);
+  for (const [steps, outcome] of [
+    ["Run `npm test`", "ready"],
+    ["Unknown", "needs-clarification"],
+    ["Unverified: run `npm test`", "needs-clarification"],
+  ]) {
+    const decision = evaluateWorkTriageAdmission(
+      { ...nativeBug, body: newForm(steps ?? "") },
+      TEXT_RULES,
+    );
+    assert.equal(decision.outcome, outcome, steps);
+  }
+
   const taskWithBugBody = { ...nativeBug, issueTypeName: "Task" };
-  const rejectedTask = evaluateWorkTriageAdmission(taskWithBugBody);
+  const rejectedTask = evaluateWorkTriageAdmission(taskWithBugBody, TEXT_RULES);
   assert.equal(rejectedTask.admitted, false);
   assert.equal(rejectedTask.outcome, "needs-clarification");
 
@@ -302,4 +286,31 @@ test("work triage deduplication scopes body closing references to the target rep
   assert.equal(sameRepo.skipTriage, true);
   assert.equal(sameRepo.reason, "active-open-pr");
   assert.deepEqual(sameRepo.matchingPrNumbers, [501]);
+});
+
+test("work triage admission reads a bug issue by the headings, labels and states of the rules", () => {
+  const { standardsDir, remove } = makeRenamedCheckout();
+  const renamed = readTextRules(standardsDir);
+  remove();
+  const bug = (section: string, label: string, steps: string) => ({
+    ...normalizeGitHubIssueSnapshot({
+      number: 602,
+      title: "Parser crashes on empty payload",
+      body: `## ${section}\n\n**${label}:** ${steps}\n\n## Expected behavior\n\nExits 0.\n\n## Actual behavior\n\nCrashes.`,
+      state: "open",
+      type: { name: "Bug" },
+      user: { login: "alice" },
+      author_association: "MEMBER",
+      labels: [],
+    }),
+    authorTrusted: true,
+  });
+  const before = bug("Reproduction", "Steps", "Run `npm test`.");
+  const after = bug("How to repeat it", "Actions", "Run `npm test`.");
+  assert.equal(evaluateWorkTriageAdmission(before, TEXT_RULES).admitted, true);
+  assert.equal(evaluateWorkTriageAdmission(after, TEXT_RULES).admitted, false);
+  assert.equal(evaluateWorkTriageAdmission(after, renamed).admitted, true);
+  assert.equal(evaluateWorkTriageAdmission(before, renamed).admitted, false);
+  const open = bug("How to repeat it", "Actions", "Not known");
+  assert.equal(evaluateWorkTriageAdmission(open, renamed).admitted, false);
 });

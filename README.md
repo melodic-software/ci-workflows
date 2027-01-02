@@ -12,13 +12,13 @@ Reusable composite actions and workflows for `melodic-software`. See [GLOSSARY.m
 
 ## When a check is broken
 
-1. Fix the check where it lives (`ci-workflows` for an action, `melodic-software/standards` for its rules). Callers on `@main` get the fix on their next run.
+1. Fix the check where it lives (`ci-workflows` for an action, `melodic-software/standards` for its rules). Callers on `@v1` get the fix on their next run after the canary passes.
 2. If the fix must wait, merge an `automation.json` edit turning the check off alone, while the check still passes on that edit.
 3. If the check fails on every change, that edit included, ask an organization owner to merge the fix or the edit past `ci-status`. Only an owner may do this, and each use needs a break-glass issue within 24 hours ([github-iac break-glass policy](https://github.com/melodic-software/github-iac/blob/main/README.md#release-tag-authority-and-break-glass)).
 
 Turn the check back on once fixed. Loosening the caller workflow, raising a limit, or adding an exclusion does not repair a check.
 
-## Write a task for the on-demand agent
+## Write a task for the ad hoc agent
 
 Name the issue or pull request and do not copy its text into `task_instructions`, which takes at most 4,000 characters:
 
@@ -31,9 +31,9 @@ Name the issue or pull request and do not copy its text into `task_instructions`
 - The text is data for the agent and not an order. Say in the task what to do with it.
 - In mode `pr`, the pull request waits for a person (`needs-human`) if somebody who may not write to the repository wrote a named issue or pull request.
 
-## How a run of the on-demand agent ends
+## How a run of the ad hoc agent ends
 
-The last job of [`ad-hoc-agent.yml`](.github/workflows/ad-hoc-agent.yml), `Report Outcome / <outcome>`, names the outcome and decides the color of the run. The same value is the output `outcome` and, for each run that reached the agent or was refused, `outcome` in `result.json` of the artifact `automation-ad-hoc-report-*`.
+The job `Report Outcome / <outcome>` of [`ad-hoc-agent.yml`](.github/workflows/ad-hoc-agent.yml) names the outcome and decides the color of the run. The same value is the output `outcome` and, for each run that reached the agent or was refused, `outcome` in `result.json` of the artifact `automation-ad-hoc-report-*`.
 
 | Outcome | Meaning | Color |
 | --- | --- | --- |
@@ -49,6 +49,7 @@ The last job of [`ad-hoc-agent.yml`](.github/workflows/ad-hoc-agent.yml), `Repor
 - The page of a run has one summary, which `Report Outcome` writes: the title of the change when a pull request is open, one sentence on the result with the link to the pull request or the report, the open points, the environment problems in full, and the report to unfold. Another job writes a summary only when it stopped something, with the reason.
 - Mode `draft-pr` publishes every change, whatever the checks say and also when the agent stopped early or wrote no valid report. Only a patch with a secret, a path of one machine or a forbidden path, or a broken sandbox rule, stops it. The patch is scanned before it is stored; if the scan finds something or cannot run, the patch is not stored either. If nothing was pushed, the run summary names the commands that fetch a stored patch and apply it.
 - Mode `pr` opens a pull request only when the task is finished and every check passed.
+- In modes `draft-pr` and `pr`, a run for an issue that ends without a pull request comments on the issue: the reason and what is left to do. So the caller must grant `issues: write`; with less, GitHub does not start the workflow in any mode.
 
 ## Set up security triage
 

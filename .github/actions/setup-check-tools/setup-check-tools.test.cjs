@@ -160,7 +160,7 @@ test("tools that cannot be installed stop nothing, and the result of the run nam
   const { root, tools, result, problems, missing } = runWithoutNetwork();
   assert.equal(result.status, 0, result.stderr);
   const named = missing().map(bareName);
-  for (const tool of ["biome", "shellcheck", "gh", "lychee", "gh-actions-lock", "gh-preflight"]) {
+  for (const tool of ["biome", "shellcheck", "gh", "lychee", "gh-preflight"]) {
     assert.equal(named.filter((name) => name === tool).length, 1, tool);
   }
   assert.ok(named.includes("the packages of standards"));

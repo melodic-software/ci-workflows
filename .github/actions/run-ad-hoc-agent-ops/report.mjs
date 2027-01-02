@@ -12,11 +12,11 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { maxSubagentsFor } from "#actions/run-automation-core/commands/harness-settings.ts";
 import { evaluateAdHocResult, isAdHocPrMode } from "#automation-core/capabilities/ad-hoc";
 import { escapeTags, sanitizePlainTitle, sanitizeProseLine } from "#automation-core/presentation";
 import { writeGithubOutputs } from "#automation-core/runtime";
 import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
+import { readTextNames } from "#automation-core/text-rules";
 
 const RESULT_FILE = "result.json";
 const REPORT_FILE = "report.md";
@@ -173,7 +173,9 @@ export function evaluateReport({ env, capability, mode, hold }) {
   const rawOutput = readStructuredOutput(
     env.STRUCTURED_OUTPUT_PATH ?? stagingDir("ad-hoc-structured"),
   );
+  const textRules = readTextNames(env.STANDARDS_DIR);
   const result = evaluateAdHocResult({
+    textRules,
     capability,
     mode,
     hold,
@@ -184,7 +186,6 @@ export function evaluateReport({ env, capability, mode, hold }) {
     agentOutcome: (env.AGENT_OUTCOME ?? "failure").trim(),
     failureClass: (env.AGENT_FAILURE_CLASS ?? "").trim(),
     maxTurns: (env.AGENT_MAX_TURNS ?? "").trim(),
-    maxSubagents: maxSubagentsFor("claude-code", env.AGENT_HARNESS_SETTINGS),
     pushStatus: resolvePushStatus(env, mode),
     ...(patchFile && env.PUSH_RESULT !== "failure"
       ? { omission: env.PUSH_REJECTED_REASON }
@@ -200,5 +201,5 @@ export function evaluateReport({ env, capability, mode, hold }) {
     writeGithubOutputs(baseOutputs, env.GITHUB_OUTPUT);
   }
 
-  return { evaluation, baseOutputs, reportDir };
+  return { evaluation, baseOutputs, reportDir, textRules };
 }

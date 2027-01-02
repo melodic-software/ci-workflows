@@ -45,8 +45,6 @@ export function routeSemanticClassifierOutcome(params: {
   }
   if (["waiting", "hold", "advisory-hold"].includes(outcome.status)) {
     advisoryReasons.push(`[advisory semantic-classifier] ${outcome.reason}`);
-  } else if (outcome.breakGlassApplied) {
-    advisoryReasons.push(`[break-glass semantic-classifier] ${outcome.reason}`);
   }
   return { holds: false };
 }

@@ -97,6 +97,7 @@ export function assertRunnerTempReadBlocked(): void {
 const GITHUB_HOSTS: readonly string[] = Object.freeze(["github.com", "api.github.com"]);
 
 export function buildClaudeSettingsDocument(params: {
+  readonly subagentSettings: Readonly<Record<string, unknown>>;
   readonly sandboxEnabled: boolean;
   readonly denyRead: readonly string[];
   readonly writeLimits: ReturnType<typeof writeLimits>;
@@ -112,7 +113,9 @@ export function buildClaudeSettingsDocument(params: {
     `Write(/${dir}/**)`,
   ]);
   return {
+    ...params.subagentSettings,
     disableAllHooks: true,
+    ultracode: false,
     cleanupPeriodDays: 1,
     ...(params.sandboxEnabled
       ? {

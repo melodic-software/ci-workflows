@@ -41,10 +41,7 @@ export function normalizeWipCandidates(raw: unknown): readonly WipCandidateWorkI
       workItemId,
       state: String(rec.state ?? "open").toLowerCase() === "closed" ? "closed" : "open",
       labels: toNonEmptyStrings(rec.labels),
-      ...omitUndefined({
-        workStatus: readTrimmedString(rec.workStatus) || undefined,
-        size: readTrimmedString(rec.size) || undefined,
-      }),
+      ...omitUndefined({ size: readTrimmedString(rec.size) || undefined }),
       ...pickFields(rec, "boolean", ["ready", "explicitManualDispatch"]),
       ...omitUndefined({
         priority: normalizePriority(rec.priority),
@@ -67,6 +64,9 @@ export function normalizeOpenWorkPrs(raw: unknown): readonly OpenWorkPullRequest
       authorType: nonEmptyString(rec.authorType),
       slotId: nonEmptyString(rec.slotId),
       workItemId: toWorkItemId(rec.workItemId ?? rec.issueNumber),
+      workItemIds: Array.isArray(rec.workItemIds)
+        ? normalizeClaimedWorkIds(rec.workItemIds)
+        : undefined,
     }),
     isDraft: Boolean(rec.isDraft),
   }));

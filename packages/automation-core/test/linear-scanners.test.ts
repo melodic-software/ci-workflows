@@ -11,10 +11,11 @@ import {
 } from "../src/capabilities/repository-checks/index.ts";
 import { parseJsonFromMarkdownText } from "../src/shared/agent-execution/stream-state.ts";
 import { parseIssueBodySections } from "../src/shared/presentation/issue-body.ts";
-import { parsePrTemplateSections } from "../src/shared/presentation/pr-template.ts";
+import { completePrText } from "../src/shared/presentation/pr-template.ts";
 import { visibleText } from "../src/shared/presentation/sanitizer.ts";
 import { parseNextLink } from "../src/shared/runtime/pagination.ts";
 import { parseScopeKnowledgeBase } from "../src/shared/runtime/scope-filter.ts";
+import { parseIssueTextRules, TEXT_NAMES_FROM_IDS } from "../src/shared/text-rules/text-rules.ts";
 
 const LINEAR_BUDGET_MS = 1000;
 
@@ -84,9 +85,25 @@ test("automation-core scanners stay linear on adversarial ReDoS witnesses", () =
     );
   });
 
-  assertLinear("issue-body-and-pr-template", () => {
+  assertLinear("issue-body", () => {
     const tabLine = `##\t${"\t\t".repeat(10_000)}`;
     assert.deepEqual(parseIssueBodySections(`${tabLine}\nbody\n`), {});
-    assert.equal(parsePrTemplateSections(`${tabLine}\nbody\n`).size, 0);
+  });
+
+  assertLinear("linkage lines", () => {
+    for (const line of [
+      "No related issue ".concat(".a".repeat(30_000)),
+      "no linked issue ".repeat(5_000),
+    ]) {
+      completePrText(line, { summary: "" }, TEXT_NAMES_FROM_IDS);
+    }
+  });
+
+  assertLinear("text-rules", () => {
+    const heading = `${"!".repeat(100_000)}\n`;
+    assert.throws(
+      () => parseIssueTextRules({ sections: { goal: { heading } } }),
+      /no one-line text/u,
+    );
   });
 });

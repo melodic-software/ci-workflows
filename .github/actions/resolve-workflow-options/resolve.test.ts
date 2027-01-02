@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -325,6 +326,56 @@ test("the decomposed monoliths and child workflows stay <= 500 lines and child w
     const inputs = inputNames(text);
     assert.ok(inputs.length <= 7, `${name} declares ${inputs.length} inputs (must be <= 7)`);
   }
+});
+
+test("triage runs with an options-json key that it does not know, without a message, and keeps the other options", () => {
+  const step = Object.values(
+    parseWorkflow(readWorkflow("triage-work-item.yml")).jobs as Record<
+      string,
+      { steps?: { id?: string; with?: Record<string, string> }[] }
+    >,
+  )
+    .flatMap(({ steps }) => steps ?? [])
+    .find(({ id }) => id === "opts");
+  assert.ok(step?.with);
+  const settings = step.with;
+  const resolve = (options: Record<string, unknown>) => {
+    const outFile = path.join(makeTemporaryDirectory("rwo-unknown-key-"), "output");
+    const optionsJson = JSON.stringify(options);
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      [path.join(import.meta.dirname, "resolve.ts")],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GITHUB_OUTPUT: outFile,
+          RWO_INPUTS_JSON: JSON.stringify({
+            "issue-number": "42",
+            "work-item-id": "",
+            role: "issue-lane",
+            "options-json": optionsJson,
+          }),
+          RWO_OPTIONS_JSON: optionsJson,
+          RWO_DEFAULTS_JSON: settings["defaults-json"],
+          RWO_STRICT_KEYS: settings["strict-keys"] ?? "",
+          RWO_TOP_LEVEL_ONLY_KEYS: settings["top-level-only-keys"] ?? "",
+        },
+      },
+    );
+    assert.deepEqual({ status, stdout, stderr }, { status: 0, stdout: "", stderr: "" });
+    const line = /^resolved-json=(.*)$/mu.exec(fs.readFileSync(outFile, "utf8"));
+    return JSON.parse(line?.[1] ?? "") as Record<string, string>;
+  };
+  const known = {
+    role: "issue-lane",
+    "config-path": "custom.json",
+    "broker-url": "https://broker.example",
+  };
+  const { "unknown-option": unknown, ...others } = resolve({ ...known, "unknown-option": true });
+  assert.equal(unknown, "true");
+  assert.deepEqual(others, resolve(known));
+  assert.equal(others["config-path"], "custom.json");
 });
 
 test("internal publish/context composite actions declare <= 7 inputs and accept options-json", () => {

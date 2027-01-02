@@ -29,6 +29,7 @@ const CHECKS_KEYS: ReadonlySet<string> = new Set([
   "prContract",
   "affectedTestCommand",
   "prePrCommand",
+  "gitHookBudgetMs",
   "ratchets",
   "customChecks",
   "statefulVerification",
@@ -53,6 +54,9 @@ const LANGUAGE_SPEC = {
 };
 const CUSTOM_CHECK_KEYS: ReadonlySet<string> = new Set(["id", "command", "mode", "paths"]);
 const STATEFUL_VERIFICATION_KEYS: ReadonlySet<string> = new Set(["command", "mode", "seedFlag"]);
+const GIT_HOOK_BUDGET_READERS: FieldReaders<
+  NonNullable<ResolvedAutomationConfig["checks"]["gitHookBudgetMs"]>
+> = { "pre-commit": readInteger({ min: 1 }), "pre-push": readInteger({ min: 1 }) };
 const REVIEWERS_KEYS: ReadonlySet<string> = new Set(["trustedBots"]);
 const TELEMETRY_KEYS: ReadonlySet<string> = new Set([
   "otel",
@@ -192,6 +196,13 @@ export function parseChecksConfig(
   const prContract = parsePrContractChecksConfig(raw.prContract, rejections);
   const affectedTestCommand = readOptionalString(raw, "affectedTestCommand", "checks", rejections);
   const prePrCommand = readOptionalString(raw, "prePrCommand", "checks", rejections);
+  const gitHookBudgetMs = parseSection(
+    raw.gitHookBudgetMs,
+    "checks.gitHookBudgetMs",
+    GIT_HOOK_BUDGET_READERS,
+    (key) => unknownKeyMessage("Git hook", key),
+    rejections,
+  );
   const customChecks = parseCustomChecks(raw.customChecks, rejections);
   const statefulVerification = parseStatefulVerification(raw.statefulVerification, rejections);
 
@@ -202,6 +213,7 @@ export function parseChecksConfig(
     ...(prContract === undefined ? {} : { prContract }),
     ...(affectedTestCommand === undefined ? {} : { affectedTestCommand }),
     ...(prePrCommand === undefined ? {} : { prePrCommand }),
+    ...(gitHookBudgetMs === undefined ? {} : { gitHookBudgetMs }),
     customChecks,
     ...(statefulVerification === undefined ? {} : { statefulVerification }),
   };
