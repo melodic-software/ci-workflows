@@ -491,6 +491,34 @@ test("the work queue reads the issue of a run from the name of its context artif
   assert.deepEqual(await readActiveIssues(""), [`${prefix}-425-1`, []]);
 });
 
+test("an explicit issue start still counts active ad hoc runs working on other issues", async () => {
+  const { listActiveWork } = await import("../../scripts/automation-work-queue.mjs");
+  const actions = {
+    listWorkflowRunsForRepo: async () => ({
+      data: { workflow_runs: [{ id: 425, path: ".github/workflows/on-ad-hoc-agent.yml" }] },
+    }),
+    listWorkflowRunArtifacts: async () => ({
+      data: { artifacts: [{ name: "automation-ad-hoc-context-custom-draft-pr-issue-77-425-1" }] },
+    }),
+  };
+  const context = { repo: { owner: "acme", repo: "demo" }, runId: 1 };
+  const forOtherIssue = await listActiveWork({
+    github: { rest: { actions } },
+    context,
+    explicitIssue: "7",
+  });
+  const forSameIssue = await listActiveWork({
+    github: { rest: { actions } },
+    context,
+    explicitIssue: "77",
+  });
+  assert.deepEqual(
+    forOtherIssue.map(({ issueNumber }) => issueNumber),
+    [77],
+  );
+  assert.deepEqual(forSameIssue, []);
+});
+
 test("a run without closes_issue looks up no issue and closes nothing", async (t) => {
   const { run, urls } = await prepareWithClosesIssue(t, { value: "" });
   const { outputs } = await run;

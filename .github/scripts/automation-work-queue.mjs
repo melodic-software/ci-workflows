@@ -291,11 +291,11 @@ async function fetchActiveWorkflowRuns(github, context, currentWorkflowId) {
 
 export async function listActiveWork({ github, context, core, explicitIssue = "" }) {
   const activeWork = [];
+  const requestedIssue = Number.parseInt(String(explicitIssue || "").trim(), 10);
   try {
     const currentWorkflowId = await readCurrentWorkflowId(github, context);
     const runsById = await fetchActiveWorkflowRuns(github, context, currentWorkflowId);
     for (const run of runsById.values()) {
-      if (explicitIssue !== "" && isAdHocRun(run)) continue;
       const issueNumber = await resolveActiveRunIssueNumber(
         github,
         context.repo,
@@ -303,7 +303,7 @@ export async function listActiveWork({ github, context, core, explicitIssue = ""
         core,
         run.run_attempt,
       );
-      if (issueNumber < 0 && isAdHocRun(run)) continue;
+      if (isAdHocRun(run) && (issueNumber < 0 || issueNumber === requestedIssue)) continue;
       activeWork.push({ issueNumber, slotId: `slot-${activeWork.length + 1}` });
     }
   } catch (error) {
