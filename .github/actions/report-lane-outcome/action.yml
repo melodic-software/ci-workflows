@@ -28,8 +28,8 @@ description: >-
   success notice included, carries the lane-outcome record after its
   first sentence: the marker `lane-outcome ` and one JSON object
   (schemas/lane-outcome.v1.schema.json) holding the class, credential, fallback reason,
-  turns, turn cap, models, resets and API error facts, each checked
-  against a closed pattern. Without a record it writes the sentence
+  turns, turn cap, models, started subagents and workflows, resets and API
+  error facts, each checked against a closed pattern. Without a record it writes the sentence
   alone, and adds a warning naming what is missing only when lane-id is
   set. Runs
   entirely on the github-script Node runtime — no jq or other runner-image

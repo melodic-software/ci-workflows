@@ -38,9 +38,11 @@ const {
   failedShellCalls,
   isCreditStop,
   isoSeconds,
+  linesToMessages,
   present,
   readMessages,
   resultOf,
+  startCountsOf,
 } = loadExecutionClassifier();
 
 const CREDENTIAL_PATTERN = /^[A-Z][A-Z0-9_]{0,99}$/u;
@@ -181,6 +183,7 @@ function runRecordFromMessages(messages) {
       usage && typeof usage === "object" && !Array.isArray(usage)
         ? Object.keys(usage).filter((key) => MODEL_PATTERN.test(key))
         : [],
+    ...startCountsOf(messages),
     ...limitStopFrom(messages),
     ...apiErrorFacts(messages),
   };
@@ -190,8 +193,27 @@ function readRunRecord(executionFilePath) {
   return runRecordFromMessages(readMessages(executionFilePath) ?? []);
 }
 
+const MODEL_USAGE_FIELDS = [
+  ["input", "inputTokens"],
+  ["output", "outputTokens"],
+  ["cacheRead", "cacheReadInputTokens"],
+  ["cacheCreation", "cacheCreationInputTokens"],
+];
+
+function modelUsageTotal(modelUsage) {
+  const models = Object.values(modelUsage ?? {});
+  return present(
+    MODEL_USAGE_FIELDS.map(([field, key]) => {
+      const counts = models.map((model) => count(model?.[key])).filter((each) => each !== null);
+      return [field, counts.length > 0 ? counts.reduce((sum, each) => sum + each) : null];
+    }),
+  );
+}
+
 function executionUsageFromMessages(messages) {
-  const usage = resultOf(messages)?.usage;
+  const { modelUsage, usage } = resultOf(messages) ?? {};
+  const total = modelUsageTotal(modelUsage);
+  if (total !== null) return total;
   if (!usage || typeof usage !== "object" || Array.isArray(usage)) return null;
   return tokenUsage(usage);
 }
@@ -219,6 +241,8 @@ function runFacts(
     durationMs = null,
     costUsd = null,
     models = [],
+    subagents = null,
+    workflows = null,
     resetsAt = null,
     resetsWindow = null,
     errorType = null,
@@ -245,6 +269,8 @@ function runFacts(
     costUsd,
     maxTurns: COUNT_PATTERN.test(maxTurns) ? Number(maxTurns) : null,
     models: models.slice(0, MAX_MODELS),
+    subagents,
+    workflows,
     usage,
     windows,
   };
@@ -427,6 +453,8 @@ function factRecord(
     ],
     ["turns", facts.turns !== null && facts.turns <= COUNT_MAX ? facts.turns : null],
     ["maxTurns", facts.maxTurns],
+    ["subagents", facts.subagents],
+    ["workflows", facts.workflows],
     ["durationMs", facts.durationMs],
     ["costUsd", facts.costUsd],
     ...CONTEXT_FIELDS.map((field) => [field, context[field] ?? null]),
@@ -434,7 +462,7 @@ function factRecord(
     ["windows", facts.windows],
     ["models", facts.models.length > 0 ? facts.models : null],
   ]);
-  for (const field of ["models", "usage", "windows", "githubCalls"]) {
+  for (const field of ["models", "usage", "windows", "githubCalls", "workflows", "subagents"]) {
     if (JSON.stringify(record).length <= RECORD_MAX_LENGTH) break;
     delete record[field];
   }
@@ -465,6 +493,7 @@ module.exports = {
   SECRET_NAME_PATTERN,
   LANE_ID_PATTERN,
   laneReport,
+  linesToMessages,
   MAX_MODELS,
   MODEL_PATTERN,
   rateLimitWindows,
@@ -473,6 +502,7 @@ module.exports = {
   readRunRecord,
   runRecordFromMessages,
   recordText,
+  startCountsOf,
   stopReasonFromMessages,
   WINDOW_PATTERN,
 };
