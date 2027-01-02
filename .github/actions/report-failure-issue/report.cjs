@@ -64,10 +64,12 @@ function sanitizeBodyMarkdown(text) {
   return String(text ?? "").replace(/^#(\d+)\b/gmu, "Issue #$1");
 }
 
-function buildIssueBody({ goal, title, rawBody, marker, standardsDir }, runUrl, wording) {
+function buildIssueBody(request, runUrl, wording) {
+  const { summary, motivation, title, rawBody, marker, standardsDir } = request;
   const body = renderIssueBody(
     {
-      goal: goal || `The check behind "${title}" has nothing to report any more.`,
+      summary: summary || `The check behind "${title}" has nothing to report any more.`,
+      motivation: motivation || "Until then, the problem that the check reports stays open.",
       text: sanitizeBodyMarkdown(rawBody),
       source: `${wording.run}: ${runUrl}\n\n${wording.closes}`,
     },
@@ -98,7 +100,8 @@ function readRequest(env) {
     failed: readFlag(env, "FAILED", "failed"),
     markerOnly: readFlag(env, "MARKER_ONLY", "MARKER_ONLY", "false"),
     labels: labelsOf(input(env, "LABELS")),
-    goal: input(env, "ISSUE_GOAL"),
+    summary: input(env, "ISSUE_SUMMARY"),
+    motivation: input(env, "ISSUE_MOTIVATION"),
     rawBody: input(env, "BODY"),
     standardsDir: env.STANDARDS_DIR,
   };

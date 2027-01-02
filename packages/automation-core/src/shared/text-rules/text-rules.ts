@@ -8,12 +8,16 @@ const PR_LINE_SECTIONS = {
   "blast-radius": "risk",
   "loosened-checks": "risk",
 } as const;
-const ISSUE_SECTION_IDS = [
-  "goal",
+const WRITTEN_ISSUE_SECTION_IDS = [
+  "summary",
+  "motivation",
   "acceptance-criteria",
   "constraints",
   "out-of-scope",
   "context",
+] as const;
+const READ_ISSUE_SECTION_IDS = [
+  "acceptance-criteria",
   "reproduction",
   "expected-behavior",
   "actual-behavior",
@@ -27,7 +31,8 @@ const STATE_IDS = ["unknown", "undecided", "unverified", "none-known"] as const;
 
 type PrSectionId = (typeof PR_SECTION_IDS)[number];
 type PrLineId = keyof typeof PR_LINE_SECTIONS;
-export type IssueSectionId = (typeof ISSUE_SECTION_IDS)[number];
+type WrittenIssueSectionId = (typeof WRITTEN_ISSUE_SECTION_IDS)[number];
+export type ReadIssueSectionId = (typeof READ_ISSUE_SECTION_IDS)[number];
 type IssueLineId = keyof typeof ISSUE_LINE_SECTIONS;
 type TextStateId = (typeof STATE_IDS)[number];
 
@@ -42,18 +47,26 @@ interface PrTextNames {
   readonly labels: Readonly<Record<PrLineId, string>>;
 }
 
-export interface IssueTextRules {
-  readonly headings: Readonly<Record<IssueSectionId, string>>;
+export interface IssueTextNames {
+  readonly headings: Readonly<Record<WrittenIssueSectionId, string>>;
+}
+
+interface IssueTextRules {
+  readonly headings: Readonly<Record<ReadIssueSectionId, string>>;
   readonly labels: Readonly<Record<IssueLineId, string>>;
 }
 
-export interface TextNames {
+export interface PrTextRules {
   readonly pullRequest: PrTextNames;
-  readonly issue: IssueTextRules;
   readonly states: Readonly<Record<TextStateId, string>>;
 }
 
-export interface TextRules extends TextNames {
+export interface TextNames extends PrTextRules {
+  readonly issue: IssueTextNames;
+}
+
+export interface TextRules extends PrTextRules {
+  readonly issue: IssueTextRules;
   readonly requiredPrSections: readonly string[];
   readonly openStates: readonly TextState[];
 }
@@ -98,10 +111,7 @@ export const TEXT_NAMES_FROM_IDS: TextNames = Object.freeze({
     headings: mapIds(PR_SECTION_IDS, nameFromId),
     labels: mapIds(idsOf(PR_LINE_SECTIONS), nameFromId),
   }),
-  issue: Object.freeze({
-    headings: mapIds(ISSUE_SECTION_IDS, nameFromId),
-    labels: mapIds(idsOf(ISSUE_LINE_SECTIONS), nameFromId),
-  }),
+  issue: Object.freeze({ headings: mapIds(WRITTEN_ISSUE_SECTION_IDS, nameFromId) }),
   states: mapIds(STATE_IDS, nameFromId),
 });
 
@@ -129,16 +139,28 @@ function parsePrTextNames(policy: unknown): PrTextNames {
   return Object.freeze({ headings, labels });
 }
 
-export function parseIssueTextRules(contract: unknown): IssueTextRules {
+function parseIssueHeadings<Id extends string>(
+  contract: unknown,
+  ids: readonly Id[],
+): Readonly<Record<Id, string>> {
+  const sections = asObject(asObject(contract).sections);
+  return mapIds(ids, (id) =>
+    requireName(
+      asObject(sections[id]).heading,
+      ISSUE_RULES_FILE,
+      `the heading of the id "${id}" in sections`,
+    ),
+  );
+}
+
+export function parseIssueTextNames(contract: unknown): IssueTextNames {
+  return Object.freeze({ headings: parseIssueHeadings(contract, WRITTEN_ISSUE_SECTION_IDS) });
+}
+
+function parseIssueTextRules(contract: unknown): IssueTextRules {
   const sections = asObject(asObject(contract).sections);
   return Object.freeze({
-    headings: mapIds(ISSUE_SECTION_IDS, (id) =>
-      requireName(
-        asObject(sections[id]).heading,
-        ISSUE_RULES_FILE,
-        `the heading of the id "${id}" in sections`,
-      ),
-    ),
+    headings: parseIssueHeadings(contract, READ_ISSUE_SECTION_IDS),
     labels: mapIds(idsOf(ISSUE_LINE_SECTIONS), (id) => {
       const section = ISSUE_LINE_SECTIONS[id];
       return requireName(
@@ -166,14 +188,14 @@ function parseStates(policy: unknown): readonly TextState[] {
   });
 }
 
-export function parseTextRules(files: {
+interface RulesFiles {
   readonly policy: unknown;
   readonly contract: unknown;
-}): TextRules {
-  const states = parseStates(files.policy);
-  return Object.freeze({
-    pullRequest: parsePrTextNames(files.policy),
-    issue: parseIssueTextRules(files.contract),
+}
+
+function parsePrTextRules(policy: unknown, states: readonly TextState[]): PrTextRules {
+  return {
+    pullRequest: parsePrTextNames(policy),
     states: mapIds(STATE_IDS, (id) =>
       requireName(
         states.find((state) => state.id === id)?.text,
@@ -181,7 +203,22 @@ export function parseTextRules(files: {
         `the state with the id "${id}" in states`,
       ),
     ),
-    requiredPrSections: parseRequiredPrSections(files.policy),
+  };
+}
+
+export function parseTextNames({ policy, contract }: RulesFiles): TextNames {
+  return Object.freeze({
+    ...parsePrTextRules(policy, parseStates(policy)),
+    issue: parseIssueTextNames(contract),
+  });
+}
+
+export function parseTextRules({ policy, contract }: RulesFiles): TextRules {
+  const states = parseStates(policy);
+  return Object.freeze({
+    ...parsePrTextRules(policy, states),
+    issue: parseIssueTextRules(contract),
+    requiredPrSections: parseRequiredPrSections(policy),
     openStates: Object.freeze(states.filter((state) => !state.isAnswer)),
   });
 }

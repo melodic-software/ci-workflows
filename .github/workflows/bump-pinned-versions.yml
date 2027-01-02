@@ -139,9 +139,10 @@ jobs:
           key: Fix the failing version bump run
           failed: ${{ needs.bump.result != 'success' }}
           labels: ${{ needs.bump.outputs.issue-labels || 'recurring' }}
-          goal: >-
-            The version bump finishes, so that every pin moves to its newest
-            allowed release.
+          summary: The version bump finishes.
+          motivation: >-
+            Until it does, some pins do not move to their newest allowed
+            release.
           body: >-
             The version bump did not finish, so some pins may not have moved.
             Fix: open the run below and fix the cause that its job summary

@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const COMMAND = "`gh-preflight check --changed`";
+const COMMAND = "`gh-preflight check --changed --profile full` once";
 const PROMPTS = [
   "ad-hoc/ad-hoc.md",
   "code-simplification/simplify.md",
@@ -15,7 +15,7 @@ const PROMPTS = [
 ];
 
 for (const prompt of PROMPTS) {
-  test(`${prompt} names the command once and what to do with its result`, () => {
+  test(`${prompt} names the command with the checks of a push once and what to do with its result`, () => {
     const file = path.join(__dirname, "../../packages/automation-core/src/capabilities", prompt);
     const text = fs.readFileSync(file, "utf8");
     assert.equal(text.split("gh-preflight check").length, 2);

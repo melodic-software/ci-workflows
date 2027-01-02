@@ -1,5 +1,5 @@
 import { sanitizeInlineText } from "#shared/presentation/index.ts";
-import type { IssueTextRules } from "#shared/text-rules/index.ts";
+import type { IssueTextNames } from "#shared/text-rules/index.ts";
 import { RUN_IMPLEMENT_LABEL } from "#shared/work-tracking/index.ts";
 
 import {
@@ -82,7 +82,7 @@ function isByBot(entry: unknown): boolean {
 }
 
 export interface GitHubIssueSinkConfig {
-  readonly readIssueRules: () => Promise<IssueTextRules>;
+  readonly readIssueRules: () => Promise<IssueTextNames>;
   readonly repository: string;
   readonly token?: string | undefined;
   readonly tokenProvider?: FeedbackTokenProvider | undefined;

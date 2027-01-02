@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 import * as fc from "fast-check";
 
-import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
+import { TEXT_NAMES } from "../../shared/text-rules/text-rules.fixture.ts";
 import { createMemoryKv, VALID_PNG_BASE64 } from "./feedback-ingress.fixture.ts";
 import {
   CloudflareKvAttachmentStore,
@@ -91,7 +91,7 @@ function createService(github: ReturnType<typeof createGitHub>) {
     allowedOrigins: ["https://demo.example"],
     allowedTargetNumbers: [7],
     sink: new GitHubIssueSink({
-      readIssueRules: async () => TEXT_RULES.issue,
+      readIssueRules: async () => TEXT_NAMES.issue,
       repository: "acme/demo",
       token: "ghs_test",
       fetchImpl: github.fetchImpl,

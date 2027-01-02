@@ -8,7 +8,7 @@ import {
   renderStageStepSummary,
   renderStickyCard,
 } from "#shared/presentation/index.ts";
-import type { TextNames } from "#shared/text-rules/index.ts";
+import type { PrTextRules } from "#shared/text-rules/index.ts";
 
 export type SimplifyOutcomeStatus = "changes-proposed" | "clean" | "skipped";
 
@@ -24,7 +24,7 @@ export interface SimplifyAgentOutput {
 }
 
 export interface EvaluateSimplifyResultInput {
-  readonly textRules: TextNames;
+  readonly textRules: PrTextRules;
   readonly rawOutput: unknown;
   readonly hasPatchArtifact: boolean;
   readonly headSha?: string | undefined;
@@ -86,7 +86,7 @@ function buildSimplifyPrBody(params: {
   readonly headSha?: string | undefined;
   readonly baseBranch?: string | undefined;
   readonly prNumber?: number | undefined;
-  readonly textRules: TextNames;
+  readonly textRules: PrTextRules;
 }): string {
   const { parsed } = params;
   const base = params.baseBranch || "main";

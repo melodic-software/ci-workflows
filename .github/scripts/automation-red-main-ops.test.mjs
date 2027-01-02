@@ -497,7 +497,7 @@ test("a run-ID-only dispatch attributes the verified older commit after main adv
   assert.equal(outputs["culprit-sha"], red);
   assert.deepEqual(calls[0], ["run", failed.id]);
   assert.ok(
-    issue.startsWith(`<!-- red-main-demotion sha=${red} -->\n\n## Goal\n\nThe default branch `),
+    issue.startsWith(`<!-- red-main-demotion sha=${red} -->\n\n## Summary\n\nThe default branch `),
   );
   assert.deepEqual(warnings, []);
 });

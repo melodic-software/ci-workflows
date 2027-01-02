@@ -160,7 +160,7 @@ test("file-recurring-issues files due items and skips covered or future rows", a
   const { body } = calls.find(({ method }) => method === "POST");
   assert.match(
     body.body,
-    /^## Goal\n\nThe recurring check "Audit A" .+2026-12-01.+\n\n## Context\n\n/u,
+    /^## Summary\n\nThe recurring check "Audit A" .+2026-12-01.+\n\n## Motivation\n\n.+\n\n## Context\n\n/u,
   );
   assert.match(body.body, /^<!-- recurring-schedule id=audit-a -->$/mu);
 });

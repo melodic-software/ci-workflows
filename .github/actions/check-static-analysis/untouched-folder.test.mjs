@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -15,6 +15,7 @@ import {
   writePinnedTool,
   writeStandards,
 } from "./git-fixture.mjs";
+import { killKnipRun, listOwned, runNextCheck, toolThatWaitsWhen } from "./killed-run.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { withFilesReplaced } from "./tools/base-config.mjs";
 import { createRepoSnapshot, listChanges } from "./tools/git-snapshots.mjs";
@@ -22,7 +23,6 @@ import { makeTemporaryFolder, removeAbandonedFolders } from "./tools/temporary-f
 import { withWorkingCopy } from "./tools/working-copy.mjs";
 
 const POSIX_ONLY = { skip: process.platform === "win32" };
-const ENGINE = path.join(import.meta.dirname, "run.mjs");
 const FOLDER_STATE = path.join(import.meta.dirname, "folder-state.mjs");
 
 const KNIP_FINDING = JSON.stringify({
@@ -161,47 +161,20 @@ test("ruff leaves no cache in the folder", withTool("ruff"), (t) => {
   assert.deepEqual(listDifferences(before, readFolderState(dir)), []);
 });
 
-const WAITS_IN_COPY = `#!${process.execPath}
-const fs = require("node:fs");
-if (process.cwd() !== fs.realpathSync(process.env.CHECKED_FOLDER)) {
-  fs.writeFileSync(process.env.TOOL_CALLS, String(process.pid));
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20_000);
-}
-console.log('{"issues":[]}');
-`;
-
-async function waitForText(file) {
-  for (let attempt = 0; attempt < 1000; attempt += 1) {
-    const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
-    if (text !== "") return text;
-    await delay(10);
-  }
-  throw new Error(`${file} did not appear`);
-}
-
-const listOwned = (dir) => fs.readdirSync(dir).filter((name) => name.startsWith("sa-run-"));
+const WAITS_IN_COPY = toolThatWaitsWhen(
+  "process.cwd() !== fs.realpathSync(process.env.CHECKED_FOLDER)",
+);
 
 test("a run that is killed in the base run leaves the folder as it was", POSIX_ONLY, async (t) => {
   const { dir, env, before, outside } = prepare(t, { ...KNIP_CHANGE, script: WAITS_IN_COPY });
   const temp = path.join(outside, "temp");
   fs.mkdirSync(temp);
   const engineEnv = { ...env, BASE_REF: "HEAD", ROOT_DIR: dir, TMPDIR: temp };
-  const engine = spawn(process.execPath, [ENGINE, "--tools=knip", "--mode=auto"], {
-    cwd: dir,
-    env: engineEnv,
-    stdio: "ignore",
-  });
-  const closed = new Promise((resolve) => {
-    engine.once("close", (_code, signal) => resolve(signal));
-  });
-  const tool = Number(await waitForText(env.TOOL_CALLS));
-  engine.kill("SIGKILL");
-  assert.equal(await closed, "SIGKILL");
-  process.kill(tool, "SIGKILL");
+  await killKnipRun({ dir, env: engineEnv, signal: "SIGKILL" });
 
   assert.deepEqual(listDifferences(before, readFolderState(dir)), []);
   assert.equal(listOwned(temp).length, 1);
-  execFileSync(process.execPath, [ENGINE, "--tools=hadolint"], { cwd: dir, env: engineEnv });
+  runNextCheck({ dir, env: engineEnv });
   assert.deepEqual(listOwned(temp), []);
 });
 

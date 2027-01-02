@@ -176,7 +176,11 @@ test("codexDriver names the runner, the standards checkout and the folders of th
   const readConfig = (overrides: Parameters<typeof makeCodexInvocation>[0] = {}) => {
     const prepared = codexDriver.prepareInvocation({
       invocation: makeCodexInvocation(overrides),
-      baseEnv: { ...HOSTED_ENV, PLAYWRIGHT_BROWSERS_PATH: "/opt/browsers" },
+      baseEnv: {
+        ...HOSTED_ENV,
+        CI_REPOSITORY_VISIBILITY: "public",
+        PLAYWRIGHT_BROWSERS_PATH: "/opt/browsers",
+      },
       promptText: "Implement change",
     });
     try {
@@ -189,7 +193,7 @@ test("codexDriver names the runner, the standards checkout and the folders of th
   const before = readConfig().trimEnd();
   assert.match(
     before,
-    /\[shell_environment_policy\.set\]\nCI = "true"\nnpm_config_yes = "false"\nGITHUB_ACTIONS = "true"\nPLAYWRIGHT_BROWSERS_PATH = "\/opt\/browsers"$/u,
+    /\[shell_environment_policy\.set\]\nCI = "true"\nnpm_config_yes = "false"\nGITHUB_ACTIONS = "true"\nCI_REPOSITORY_VISIBILITY = "public"\nPLAYWRIGHT_BROWSERS_PATH = "\/opt\/browsers"$/u,
   );
   assert.equal(
     readConfig({ standardsDir: "/runner/standards" }).trimEnd(),

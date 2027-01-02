@@ -272,7 +272,7 @@ test("recovery reverts a confirmed culprit when it has a broker", async () => {
 test("recovery records the issue and reverts a confirmed culprit when the rules could not be downloaded", async () => {
   const { outputs, issue } = await assessRevertibleCulprit(2, { ...BROKER, STANDARDS_DIR: "" });
   assert.equal(outputs["should-revert"], "true");
-  assert.match(issue, /^## Goal\n/mu);
+  assert.match(issue, /^## Summary\n[^#]+\n## Motivation\n/mu);
   assert.match(JSON.parse(outputs["revert-plan-json"]).prBody, /^## Summary\n/mu);
 });
 

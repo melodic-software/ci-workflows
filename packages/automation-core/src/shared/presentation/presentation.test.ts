@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { TEXT_RULES } from "../text-rules/text-rules.fixture.ts";
+import { TEXT_NAMES, TEXT_RULES } from "../text-rules/text-rules.fixture.ts";
 import {
   containsNegatedClosingKeyword,
   extractClosingIssueNumbers,
@@ -205,24 +205,27 @@ test("closing and negated keywords are read as GitHub and people read them", () 
   );
 });
 
-const GOAL = "The run passes again.";
+const OPENING = { summary: "The run passes again.", motivation: "Nothing merges until then." };
+const SUMMARY = `## Summary\n\n${OPENING.summary}`;
+const MOTIVATION = `## Motivation\n\n${OPENING.motivation}`;
 const SOURCE = "Failed run: https://example.org/42";
 
 test("an issue text gets the contract sections in their order, and its own words become the context", () => {
   assert.equal(
     renderIssueBody(
       {
-        goal: GOAL,
+        ...OPENING,
         acceptanceCriteria: "- [ ] It passes.",
         constraints: "- Keep the name.",
         outOfScope: "- Other runs.",
         text: "\nIt failed.\n",
         source: SOURCE,
       },
-      TEXT_RULES.issue,
+      TEXT_NAMES.issue,
     ),
     [
-      `## Goal\n\n${GOAL}`,
+      SUMMARY,
+      MOTIVATION,
       "## Acceptance criteria\n\n- [ ] It passes.",
       "## Constraints\n\n- Keep the name.",
       "## Out of scope\n\n- Other runs.",
@@ -230,43 +233,50 @@ test("an issue text gets the contract sections in their order, and its own words
     ].join("\n\n"),
   );
   assert.equal(
-    renderIssueBody({ goal: GOAL, text: "", source: SOURCE }, TEXT_RULES.issue),
-    `## Goal\n\n${GOAL}\n\n## Context\n\n${SOURCE}`,
+    renderIssueBody({ ...OPENING, text: "", source: SOURCE }, TEXT_NAMES.issue),
+    `${SUMMARY}\n\n${MOTIVATION}\n\n## Context\n\n${SOURCE}`,
   );
 });
 
 test("an issue text that already has the sections stays as it is", () => {
   for (const text of [
-    "## Goal\n\nIt works.\n\n## Context\n\nIt failed.",
-    "### goal\n\nIt works.\n\n### Context\n\nIt failed.",
-    "An introduction.\n\n## Goal\n\nIt works.\n\n## Context\n\nIt failed.",
-    "## Goal\n\n### Result\n\nIt works.\n\n## Context\n\n### Evidence\n\n- It failed.",
+    "## Summary\n\nIt works.\n\n## Motivation\n\nIt blocks.\n\n## Context\n\nIt failed.",
+    "### summary\n\nIt works.\n\n### motivation\n\nIt blocks.\n\n### Context\n\nIt failed.",
+    "An introduction.\n\n## Summary\n\nIt works.\n\n## Motivation\n\nIt blocks.\n\n## Context\n\nIt failed.",
+    "## Summary\n\n### Result\n\nIt works.\n\n## Motivation\n\nIt blocks.\n\n## Context\n\n### Evidence\n\n- It failed.",
   ]) {
-    assert.equal(renderIssueBody({ goal: GOAL, text }, TEXT_RULES.issue), text);
+    assert.equal(renderIssueBody({ ...OPENING, text }, TEXT_NAMES.issue), text);
     assert.equal(
-      renderIssueBody({ goal: GOAL, text, source: SOURCE }, TEXT_RULES.issue),
+      renderIssueBody({ ...OPENING, text, source: SOURCE }, TEXT_NAMES.issue),
       `${text}\n\n${SOURCE}`,
     );
   }
 });
 
 test("an issue text with other sections keeps them and gets only what it lacks", () => {
-  const text = "## Summary\n\nIt failed.";
-  assert.equal(
-    renderIssueBody({ goal: GOAL, text, source: SOURCE }, TEXT_RULES.issue),
-    `## Goal\n\n${GOAL}\n\n${text}\n\n## Context\n\n${SOURCE}`,
-  );
+  for (const [text, added] of [
+    ["## Evidence\n\nIt failed.", `${SUMMARY}\n\n${MOTIVATION}`],
+    ["## Summary\n\nIt failed.", MOTIVATION],
+    ["## Motivation\n\nIt failed.", SUMMARY],
+  ]) {
+    assert.equal(
+      renderIssueBody({ ...OPENING, text: text ?? "", source: SOURCE }, TEXT_NAMES.issue),
+      `${added}\n\n${text}\n\n## Context\n\n${SOURCE}`,
+    );
+  }
 });
 
-test("a goal that readers do not see as a section does not count", () => {
+test("a summary that readers do not see as a section does not count", () => {
   for (const text of [
-    "```text\n## Goal\n\nhijack\n```",
-    "## Goal\n\n<!-- the result -->\n\n## Context\n\nIt failed.",
-    "## Goal\n\n_No response_",
-    "## Goals\n\nSome.",
+    "```text\n## Summary\n\nhijack\n```",
+    "## Summary\n\n<!-- the result -->\n\n## Context\n\nIt failed.",
+    "## Summary\n\n_No response_",
+    "## Summaries\n\nSome.",
   ]) {
     assert.ok(
-      renderIssueBody({ goal: GOAL, text }, TEXT_RULES.issue).startsWith(`## Goal\n\n${GOAL}\n\n`),
+      renderIssueBody({ ...OPENING, text }, TEXT_NAMES.issue).startsWith(
+        `${SUMMARY}\n\n${MOTIVATION}\n\n`,
+      ),
       text,
     );
   }

@@ -1,5 +1,5 @@
 import { extractMarkdownHeading } from "../runtime/string-scan.ts";
-import type { TextNames } from "../text-rules/text-rules.ts";
+import type { PrTextRules } from "../text-rules/text-rules.ts";
 import { findMarkdownRanges, type MarkdownRange } from "./markdown-ranges.ts";
 import {
   joinPrSections,
@@ -149,7 +149,7 @@ function splitWrittenSections(body: string): readonly WrittenSection[] {
 export function completePrText(
   written: string,
   completion: PrTextCompletion,
-  rules: TextNames,
+  rules: PrTextRules,
 ): string {
   const { headings } = rules.pullRequest;
   const { summary, verificationNote = "", unverified = [], risk, issueRef } = completion;

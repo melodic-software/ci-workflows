@@ -9,7 +9,7 @@ import {
   renderStickyCard,
 } from "#shared/presentation/index.ts";
 import { trimTrailingChar } from "#shared/runtime/index.ts";
-import type { TextNames } from "#shared/text-rules/index.ts";
+import type { PrTextRules } from "#shared/text-rules/index.ts";
 
 export interface TidyAreaWatermark {
   readonly area: string;
@@ -51,7 +51,7 @@ export interface TidyAgentOutput {
 }
 
 export interface EvaluateTidyResultInput {
-  readonly textRules: TextNames;
+  readonly textRules: PrTextRules;
   readonly rawOutput: unknown;
   readonly hasPatchArtifact: boolean;
   readonly headSha?: string | undefined;

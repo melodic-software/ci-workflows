@@ -1,8 +1,12 @@
 # Fix the environment problem with `AGENTS.md`
 
-## Goal
+## Summary
 
-No agent run has the problem with `AGENTS.md` any more, so that it no longer stops or slows their work.
+No agent run has the problem with `AGENTS.md` any more.
+
+## Motivation
+
+The problem stops or slows the work of agents.
 
 ## Context
 
