@@ -60,12 +60,18 @@ test("the trigger workflow says when a status is due although no review starts",
       github: { event_name: event.workflow_run ? "workflow_run" : "pull_request", event },
       vars,
     });
-  const runOf = (event, login = "maintainer") => ({ workflow_run: { event, actor: { login } } });
+  const runOf = (event, login = "maintainer", path = "") => ({
+    workflow_run: { event, actor: { login }, path },
+  });
   assert.equal(isDue({ label: { name: "needs-human" } }), "true");
   assert.equal(isDue({ label: { name: "documentation" } }), "false");
   assert.equal(isDue(runOf("merge_group")), "true");
   assert.equal(isDue(runOf("pull_request_review")), "true");
   assert.equal(isDue(runOf("pull_request", "sync[bot]")), "true");
+  const ownRun = runOf("pull_request", "sync[bot]", ".github/workflows/on-pull-request-review.yml");
+  for (const vars of [{}, { WORKFLOWS_DISABLED: "true" }, { PR_REVIEW_DISABLED: "true" }]) {
+    assert.equal(isDue(ownRun, vars), "false", "the run of the review reported its own status");
+  }
   assert.equal(isDue(runOf("pull_request")), "false");
   assert.equal(isDue(runOf("pull_request"), { WORKFLOWS_DISABLED: "true" }), "true");
   assert.equal(isDue(runOf("pull_request"), { PR_REVIEW_DISABLED: "true" }), "true");

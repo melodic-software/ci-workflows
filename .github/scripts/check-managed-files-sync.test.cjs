@@ -180,29 +180,29 @@ test("a faithful sync's content passes and leaves no scratch worktree", () => {
 });
 
 const LIST = "shared-files.json";
-const STARTER = "shared-files.mjs";
+const WRAPPER = "shared-files.mjs";
 const FETCH_TOOL = "components/shared-files/fetch-shared-files.mjs";
-const ORIGINAL = 'throw new Error("the PR starter ran");\n';
-const UPDATED = 'throw new Error("the updated starter ran");\n';
+const ORIGINAL = 'throw new Error("the PR wrapper ran");\n';
+const UPDATED = 'throw new Error("the updated wrapper ran");\n';
 const UNMERGED = "f".repeat(40);
 const CHECKED = "checked.json";
 const COMMAND = "check-commits";
 const OFF_BRANCH = "not on the default branch";
-const WRONG_STARTER = `${STARTER} differs from the original`;
+const WRONG_WRAPPER = `${WRAPPER} differs from the original`;
 const CHECK_COMMITS = `import fs from "node:fs";
 import path from "node:path";
 export function run(root, commands, { earlierList }) {
   const read = name => fs.readFileSync(path.join(root, name), "utf8");
   const list = JSON.parse(read("${LIST}"));
-  const starter = fs.existsSync(path.join(root, "${STARTER}")) ? read("${STARTER}") : undefined;
-  fs.writeFileSync(new URL("${CHECKED}", import.meta.url), JSON.stringify({ commands, list, starter, earlierList }));
+  const wrapper = fs.existsSync(path.join(root, "${WRAPPER}")) ? read("${WRAPPER}") : undefined;
+  fs.writeFileSync(new URL("${CHECKED}", import.meta.url), JSON.stringify({ commands, list, wrapper, earlierList }));
   fs.mkdirSync(path.join(root, ".shared-files", ".tool"), { recursive: true });
   if ([list.tool, ...list.homes].some(entry => entry?.commit === "${UNMERGED}")) {
     process.stderr.write("${OFF_BRANCH}");
     return 1;
   }
-  if (list.tool && starter !== ${JSON.stringify(ORIGINAL)} && starter !== ${JSON.stringify(UPDATED)}) {
-    process.stderr.write("${WRONG_STARTER}");
+  if (list.tool && wrapper !== ${JSON.stringify(ORIGINAL)} && wrapper !== ${JSON.stringify(UPDATED)}) {
+    process.stderr.write("${WRONG_WRAPPER}");
     return 1;
   }
   return 0;
@@ -218,8 +218,8 @@ function listAt(tool = SOURCE_SHA, home = SOURCE_SHA) {
 
 const HOME_UPDATE = listAt(SOURCE_SHA, HEAD_SHA);
 const TOOL_UPDATE = listAt(HEAD_SHA);
-const BASE_FILES = { [LIST]: listAt(), [STARTER]: ORIGINAL };
-const TOOL_AND_STARTER = { [LIST]: TOOL_UPDATE, [STARTER]: UPDATED };
+const BASE_FILES = { [LIST]: listAt(), [WRAPPER]: ORIGINAL };
+const TOOL_AND_WRAPPER = { [LIST]: TOOL_UPDATE, [WRAPPER]: UPDATED };
 
 function sharedFixture(changes, base = BASE_FILES) {
   return fixture({
@@ -231,13 +231,13 @@ function sharedFixture(changes, base = BASE_FILES) {
 
 const checked = (fx) => path.join(fx.standards, path.dirname(FETCH_TOOL), CHECKED);
 
-for (const [name, list, starter] of [
+for (const [name, list, wrapper] of [
   ["a home", HOME_UPDATE, ORIGINAL],
   ["the tool alone", TOOL_UPDATE, ORIGINAL],
-  ["the tool and its starter", TOOL_UPDATE, UPDATED],
+  ["the tool and its wrapper", TOOL_UPDATE, UPDATED],
 ]) {
   test(`a shared files update to ${name} gives the trusted tool the two head files and the earlier list`, () => {
-    const fx = sharedFixture({ [LIST]: list, [STARTER]: starter });
+    const fx = sharedFixture({ [LIST]: list, [WRAPPER]: wrapper });
     git(fx.target, "switch", "--quiet", "--detach", fx.base);
     const base = commitFiles(fx.target, { [LIST]: "newer base" });
     const result = verify(fx, { BASE_REF: base });
@@ -245,7 +245,7 @@ for (const [name, list, starter] of [
     assert.deepEqual(JSON.parse(fs.readFileSync(checked(fx))), {
       commands: [COMMAND],
       list: JSON.parse(list),
-      starter,
+      wrapper,
       earlierList: BASE_FILES[LIST],
     });
   });
@@ -254,7 +254,7 @@ for (const [name, list, starter] of [
 const withoutTool = (text) => JSON.stringify({ ...JSON.parse(text), tool: undefined });
 const LIST_ONLY = { [LIST]: withoutTool(BASE_FILES[LIST]) };
 
-test("a shared files update passes in a repository that has the list without a starter", () => {
+test("a shared files update passes in a repository that has the list without a wrapper", () => {
   const list = withoutTool(HOME_UPDATE);
   const fx = sharedFixture({ [LIST]: list }, LIST_ONLY);
   const result = verify(fx);
@@ -266,21 +266,21 @@ test("a shared files update passes in a repository that has the list without a s
   });
 });
 
-test("the sync cannot add a starter to a list without one", () => {
-  const fx = sharedFixture({ [LIST]: withoutTool(HOME_UPDATE), [STARTER]: UPDATED }, LIST_ONLY);
-  assertRejected(verify(fx), fx.sha, STARTER, "sync can only modify existing root files");
+test("the sync cannot add a wrapper to a list without one", () => {
+  const fx = sharedFixture({ [LIST]: withoutTool(HOME_UPDATE), [WRAPPER]: UPDATED }, LIST_ONLY);
+  assertRejected(verify(fx), fx.sha, WRAPPER, "sync can only modify existing root files");
 });
 
-test("shared files refuse a list whose named tool has no starter", () => {
+test("shared files refuse a list whose named tool has no wrapper", () => {
   const fx = sharedFixture({ [LIST]: HOME_UPDATE }, { [LIST]: BASE_FILES[LIST] });
-  assertRejected(verify(fx), fx.sha, `  - ${LIST}:`, WRONG_STARTER);
+  assertRejected(verify(fx), fx.sha, `  - ${LIST}:`, WRONG_WRAPPER);
 });
 
 const outside = (text) => text.replace("/tools", "/outside");
-const starterProblem = `${STARTER} changed without a change to tool.commit`;
+const wrapperProblem = `${WRAPPER} changed without a change to tool.commit`;
 for (const [name, changes, reason, base] of [
-  ["a starter alone", { [STARTER]: UPDATED }, starterProblem],
-  ["a starter beside a home update", { [LIST]: HOME_UPDATE, [STARTER]: UPDATED }, starterProblem],
+  ["a wrapper alone", { [WRAPPER]: UPDATED }, wrapperProblem],
+  ["a wrapper beside a home update", { [LIST]: HOME_UPDATE, [WRAPPER]: UPDATED }, wrapperProblem],
   ["a tool path edit", { [LIST]: HOME_UPDATE.replace(FETCH_TOOL, "other") }, "only the commit"],
   ["a malformed list", { [LIST]: "{" }, "invalid"],
   ["a short commit", { [LIST]: listAt("abc") }, "40 hex"],
@@ -301,7 +301,7 @@ for (const [name, changes, reason, base] of [
 for (const [name, changes, reason] of [
   ["an unmerged home", { [LIST]: listAt(SOURCE_SHA, UNMERGED) }, OFF_BRANCH],
   ["an unmerged tool", { [LIST]: listAt(UNMERGED) }, OFF_BRANCH],
-  ["a changed starter that differs", { [LIST]: TOOL_UPDATE, [STARTER]: "wrong" }, WRONG_STARTER],
+  ["a changed wrapper that differs", { [LIST]: TOOL_UPDATE, [WRAPPER]: "wrong" }, WRONG_WRAPPER],
 ]) {
   test(`shared files report the trusted tool's refusal of ${name}`, () => {
     const fx = sharedFixture(changes);
@@ -325,7 +325,7 @@ test("shared files need an explicit success from check-commits", () => {
 
 test("a valid shared files update leaves unrelated path and apply checks in force", () => {
   const fx = sharedFixture({
-    ...TOOL_AND_STARTER,
+    ...TOOL_AND_WRAPPER,
     "README.md": "extra",
     "managed/config.txt": "edited",
   });
@@ -341,8 +341,8 @@ test("a valid shared files update leaves unrelated path and apply checks in forc
 
 for (const [name, base, head, prefix] of [
   ["additions", {}, BASE_FILES, ""],
-  ["deletions", BASE_FILES, { [LIST]: null, [STARTER]: null }, ""],
-  ["nested edits", BASE_FILES, TOOL_AND_STARTER, "sub/"],
+  ["deletions", BASE_FILES, { [LIST]: null, [WRAPPER]: null }, ""],
+  ["nested edits", BASE_FILES, TOOL_AND_WRAPPER, "sub/"],
 ]) {
   test(`shared files refuse ${name} at both paths`, () => {
     const files = (entries) =>
@@ -358,9 +358,9 @@ for (const [name, base, head, prefix] of [
 test("shared files keep their modes and must both be regular files", () => {
   const fx = sharedFixture({
     [LIST]: HOME_UPDATE,
-    [STARTER]: (file) => fs.symlinkSync("README.md", file),
+    [WRAPPER]: (file) => fs.symlinkSync("README.md", file),
   });
-  assertRejected(verify(fx), fx.sha, STARTER, "regular file");
+  assertRejected(verify(fx), fx.sha, WRAPPER, "regular file");
   const executable = sharedFixture({
     [LIST]: (file) => fs.writeFileSync(file, HOME_UPDATE, { mode: 0o755 }),
   });

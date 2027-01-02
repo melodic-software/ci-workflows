@@ -2,7 +2,7 @@ import process from "node:process";
 
 import { PR_LABELS } from "#automation-core/work-tracking";
 
-import { findAnswer } from "../actions/resolve-review-status/approving-review.mjs";
+import { findAnswer } from "../actions/resolve-review-status/find-answer.mjs";
 import { findLabel } from "./automation-pr-review-label-state.mjs";
 import { loadTrustedList, trustedListPath } from "./trusted-actors/trusted-actors-core.mjs";
 

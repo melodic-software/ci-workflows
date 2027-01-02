@@ -42,6 +42,7 @@ export interface Options extends Repository {
   isDependabotReviewEnabled: boolean;
   reviewStandardsSync?: boolean;
   trustedIds: ActorIds;
+  trustedPeople: ReadonlySet<number>;
   payload: TriggerEvent & { pull_request?: ReviewPull };
   policyText: string;
   runId: number;
@@ -54,12 +55,15 @@ export type DependabotRequest = ReviewRequest &
     validate: (pr: TriggerPull) => Decision;
     now?: number;
   };
-export type WorkflowRequest = ReviewRequest & Pick<Options, "repositoryId" | "trustedIds">;
+export type WorkflowRequest = ReviewRequest &
+  Pick<Options, "repositoryId" | "trustedIds" | "trustedPeople">;
 export type SyncRequest = Reader & {
   pullRequest: TriggerPull & { changed_files: number };
   files?: ChangedFile[];
 };
 export type HeadRequest = Reader & Pick<Proceed, "headSha">;
+export type HeldPull = Reader & { prNumber: number };
+export type ReleaseRequest = HeldPull & HeadRequest & Pick<Options, "trustedPeople">;
 export type Candidate = Pick<Proceed, "headSha"> &
   Pick<Options, "runId"> & { allowFailedVerdict: boolean };
 

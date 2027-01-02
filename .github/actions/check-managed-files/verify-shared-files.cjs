@@ -5,10 +5,10 @@ const path = require("node:path");
 
 const { sharedFilesProblem } = require("./shared-files-changes.cjs");
 
-const [base, root, manifest, modifiedStarter] = process.argv.slice(2);
+const [base, root, manifest, modifiedWrapper] = process.argv.slice(2);
 const read = (file) => fs.readFileSync(file, "utf8");
 const earlierList = read(base);
-const problem = sharedFilesProblem(earlierList, read(path.join(root, manifest)), modifiedStarter);
+const problem = sharedFilesProblem(earlierList, read(path.join(root, manifest)), modifiedWrapper);
 
 if (problem) {
   console.error(problem);

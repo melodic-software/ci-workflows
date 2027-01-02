@@ -62,6 +62,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   discovery: { crossRepoRead: false },
   implementation: { inlineRefine: { enabled: false } },
   evidence: { retentionDays: 90, retentionDaysAfterClose: 7 },
+  previews: { retentionDaysAfterClose: 1 },
   simplification: {
     cadence: { kind: "merge-count", threshold: 5 },
     trigger: "post-merge-count",

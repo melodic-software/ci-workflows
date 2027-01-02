@@ -486,6 +486,7 @@ async function commentsOnCleanPass(partitionSummary: object): Promise<readonly s
       github: {
         paginate: async () => [],
         rest: {
+          pulls: { get: async () => ({ data: { state: "open", assignees: [] } }) },
           issues: {
             listComments: {},
             createComment: async ({ body }: { body: string }) => posted.push(body),

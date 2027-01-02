@@ -4,10 +4,10 @@ import { pathToFileURL } from "node:url";
 
 import { createGitHubClientFactory } from "../../scripts/github-api-client/github-client-core.mjs";
 import { paginate } from "../../scripts/github-api-client/github-request-core.mjs";
+import { isRetentionOver } from "../../scripts/retention-after-close.mjs";
 import * as rateGuard from "../setup-api-budget/rate-guard.mjs";
 
 const EVIDENCE = /^pr-([1-9][0-9]*)-evidence(?:\.(?:webm|mp4|png|jpg))?$/;
-const DAY_MS = 86_400_000;
 
 export function retentionDaysAfterClose(settings) {
   const days = JSON.parse(settings).retentionDaysAfterClose;
@@ -30,7 +30,7 @@ async function evidenceByPull(github, repo) {
 }
 
 async function deletePull(run, number, artifacts) {
-  const { github, repo, cutoff, dryRun, done, left, log } = run;
+  const { github, repo, days, now, dryRun, done, left, log } = run;
   const label = (a) => `#${number} ${a.name} (artifact ${a.id})`;
   let pull;
   try {
@@ -39,7 +39,8 @@ async function deletePull(run, number, artifacts) {
     left.push(...artifacts.map((a) => `${label(a)}: pull request not read (${error.message})`));
     return;
   }
-  if (pull.state !== "closed" || Date.parse(pull.closed_at) > cutoff) return;
+  const closedAt = pull.state === "closed" ? pull.closed_at : null;
+  if (!isRetentionOver({ closedAt, retentionDaysAfterClose: days, now })) return;
   for (const artifact of artifacts) {
     try {
       if (!dryRun) await github("DELETE", `/repos/${repo}/actions/artifacts/${artifact.id}`);
@@ -56,7 +57,7 @@ async function deletePull(run, number, artifacts) {
 
 export async function deleteEvidence({ github, repo, days, dryRun, now, log }) {
   const pulls = await evidenceByPull(github, repo);
-  const run = { github, repo, cutoff: now - days * DAY_MS, dryRun, log, done: [], left: [] };
+  const run = { github, repo, days, now, dryRun, log, done: [], left: [] };
   for (const [number, artifacts] of pulls) await deletePull(run, number, artifacts);
   return { pulls: pulls.size, done: run.done, left: run.left };
 }

@@ -56,7 +56,10 @@ test("a clean primary review publishes the trusted Codex advisory without waitin
   const events = [];
   const github = {
     rest: {
-      pulls: { listReviews: async () => ({ data: [] }) },
+      pulls: {
+        listReviews: async () => ({ data: [] }),
+        get: async () => ({ data: { state: "open", assignees: [] } }),
+      },
       issues: {
         listComments: async () => ({ data: comments }),
         listEvents: async () => ({ data: events }),

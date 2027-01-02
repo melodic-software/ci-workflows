@@ -3,8 +3,9 @@ import { isPostContextReviewJob, REVIEW_JOB_PREFIX } from "#automation-core/code
 
 import constants from "../automerge-dependabot/constants.cjs";
 import { readAll } from "../resolve-pr-review-trigger/eligibility.mjs";
+import { findAnswer } from "./find-answer.mjs";
 
-/** @import { CommitStatus, NewestReviewRequest, OwnRun, PullRequestReview, ReviewAnswer, ReviewEvent, Verdict, VerdictFilter } from "./types.ts" */
+/** @import { CommitStatus, NewestReviewRequest, OwnRun, PullRequestReview, ReviewAnswer, ReviewEvent, Verdict } from "./types.ts" */
 /** @import { Reader } from "../resolve-pr-review-trigger/types.ts" */
 /** @import { Jobs } from "../check-trusted-trigger/types.ts" */
 
@@ -14,32 +15,8 @@ const APPROVED = "Approving review submitted";
 export const CHANGES_REQUESTED = "Changes requested in a review";
 export const CHANGES_REQUESTED_JOB_NAME = "Report Requested Changes";
 
-const VERDICT_STATES = new Set(["APPROVED", "CHANGES_REQUESTED", "DISMISSED"]);
 const PAGE_SIZE = 100;
 const MAX_RUN_PAGES = 10;
-
-/**
- * The answer of the trusted people to one commit. Only the newest verdict of each person counts,
- * and a request for changes comes before an approval by somebody else.
- * @param {PullRequestReview[]} reviews oldest first, as GitHub lists them
- * @param {VerdictFilter} filter
- * @returns {PullRequestReview | undefined}
- */
-export function findAnswer(reviews, { trustedPeople, headSha }) {
-  /** @type {Map<number, PullRequestReview>} */
-  const newest = new Map();
-  for (const review of reviews) {
-    const id = review.user?.id ?? 0;
-    if (!trustedPeople.has(id) || !VERDICT_STATES.has(review.state)) continue;
-    newest.delete(id);
-    newest.set(id, review);
-  }
-  const verdicts = [...newest.values()].filter(({ commit_id }) => commit_id === headSha);
-  return (
-    verdicts.findLast(({ state }) => state === "CHANGES_REQUESTED") ??
-    verdicts.findLast(({ state }) => state === "APPROVED")
-  );
-}
 
 /** @param {ReviewAnswer} params @returns {Promise<PullRequestReview | undefined>} */
 async function readAnswer({ request, repository, number, ...filter }) {

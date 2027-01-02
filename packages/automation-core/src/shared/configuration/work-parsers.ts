@@ -24,6 +24,10 @@ const EVIDENCE_KEYS: ReadonlySet<string> = new Set([
   "retentionDaysAfterClose",
 ] satisfies (keyof ResolvedAutomationConfig["evidence"])[]);
 
+const PREVIEWS_KEYS: ReadonlySet<string> = new Set([
+  "retentionDaysAfterClose",
+] satisfies (keyof ResolvedAutomationConfig["previews"])[]);
+
 const GARDENING_KEYS: ReadonlySet<string> = new Set([
   "enabled",
   "maxOpenPrs",
@@ -94,6 +98,25 @@ export function parseEvidenceConfig(
       defaults.retentionDays,
     retentionDaysAfterClose:
       readOptionalInteger(raw, "retentionDaysAfterClose", "evidence", rejections, {
+        min: 0,
+        max: 90,
+      }) ?? defaults.retentionDaysAfterClose,
+  };
+}
+
+export function parsePreviewsConfig(
+  raw: unknown,
+  rejections: Rejection[],
+): ResolvedAutomationConfig["previews"] {
+  const defaults = DEFAULT_AUTOMATION_CONFIG.previews;
+  if (raw === undefined) {
+    return defaults;
+  }
+  if (!acceptsObject(raw, "previews", "previews", rejections)) return defaults;
+  rejectUnknownKeys(raw, PREVIEWS_KEYS, "previews", rejections, "previews property");
+  return {
+    retentionDaysAfterClose:
+      readOptionalInteger(raw, "retentionDaysAfterClose", "previews", rejections, {
         min: 0,
         max: 90,
       }) ?? defaults.retentionDaysAfterClose,

@@ -8,7 +8,7 @@ on:
         type: string
         default: cloudflare-workers-assets
       lifecycle:
-        description: Preview lifecycle (`ephemeral` for 30-day/100-version aliased Version URLs on shared pools, or `persistent` for a 100% production deployment on a dedicated Worker).
+        description: Preview lifecycle (`ephemeral` for a preview on a shared pool that can be deleted, or `persistent` for a 100% production deployment on a dedicated Worker).
         type: string
         default: ephemeral
       project-name:
@@ -52,7 +52,7 @@ on:
         description: Verified HTTPS preview URL when deployed, or empty.
         value: ${{ jobs.deploy-preview.outputs.preview-url }}
       deployment-id:
-        description: Provider version or deployment identifier when deployed, or empty.
+        description: Provider deployment identifier when deployed, or empty.
         value: ${{ jobs.deploy-preview.outputs.deployment-id }}
       artifact-name:
         description: Uploaded `preview-result.json` Actions artifact name when deployed, or empty.
@@ -83,6 +83,7 @@ jobs:
       target-kind: ${{ steps.prepare.outputs.target-kind }}
       preview-url: ${{ steps.deploy.outputs.preview-url }}
       deployment-id: ${{ steps.deploy.outputs.deployment-id }}
+      document-name: ${{ steps.deploy.outputs.document-name }}
       artifact-name: ${{ steps.deploy.outputs.result-artifact-name }}
     steps:
       - name: Check out repository
@@ -172,6 +173,7 @@ jobs:
           PREVIEW_EVENT_PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
           PREVIEW_URL: ${{ needs.deploy-preview.outputs.preview-url }}
           PREVIEW_DEPLOYMENT_ID: ${{ needs.deploy-preview.outputs.deployment-id }}
+          PREVIEW_DOCUMENT_NAME: ${{ needs.deploy-preview.outputs.document-name }}
         with:
           operation: render
           github-token: ${{ github.token }}

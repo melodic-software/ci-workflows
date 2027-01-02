@@ -12,10 +12,8 @@ const {
 const { readReviewThreads } = require("./review-threads.cjs");
 const { REVIEW_CALLER_PATH } = require("#automation-core/code-hosting");
 const { readRejectionComment } = require("../resolve-review-status/approval.mjs");
-const {
-  CHANGES_REQUESTED_JOB_NAME,
-  findAnswer,
-} = require("../resolve-review-status/approving-review.mjs");
+const { CHANGES_REQUESTED_JOB_NAME } = require("../resolve-review-status/approving-review.mjs");
+const { findAnswer } = require("../resolve-review-status/find-answer.mjs");
 
 const MARKER_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
 const FAILING_CONCLUSIONS = new Set(["failure", "timed_out", "action_required"]);

@@ -34,7 +34,7 @@ const STEPS_JOB = `    runs-on: ubuntu-24.04
     steps:
       - run: 'true'
 `;
-const UNDECLARED_INPUT_JOB = `    uses: melodic-software/ci-workflows/.github/workflows/check-links-online.yml@main
+const UNDECLARED_INPUT_JOB = `    uses: melodic-software/ci-workflows/.github/workflows/check-links-online.yml@v1
     with:
       not-an-input: value
 `;
@@ -356,7 +356,7 @@ test("the real policies pass a good workflow and fail an undeclared input and a 
   for (const [workflow, expected] of [
     [
       workflowText(CANONICAL_GROUP, UNDECLARED_INPUT_JOB),
-      /title=workflow-contracts runner-target-contract::/u,
+      /title=workflow-contracts [a-z-]+::.*not-an-input/u,
     ],
     [workflowText("one-group", STEPS_JOB), /title=concurrency-policy concurrency-group-drift::/u],
   ] as const) {

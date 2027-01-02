@@ -154,7 +154,7 @@ export function withReviewHoldRecord({ body, previousBody, hold }) {
     : body;
 }
 
-function isFreshOpenHead(pr, normalizedHeadSha) {
+export function isFreshOpenHead(pr, normalizedHeadSha) {
   const liveHeadSha = String(pr?.head?.sha || "")
     .trim()
     .toLowerCase();
