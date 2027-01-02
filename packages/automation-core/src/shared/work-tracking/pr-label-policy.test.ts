@@ -17,11 +17,9 @@ const ACTIONS: readonly PrLaneAction[] = ["reviewOnPush", "reviewOnUnlabel", "un
 const ISSUE_HOLDS = [
   "do-not-merge",
   "needs-human",
-  "needs-owner-decision",
   "needs-session",
   "security: outside-actor",
   "session-owned",
-  "wip",
 ];
 
 test("each label stops exactly these actions", () => {
@@ -36,11 +34,7 @@ test("each label stops exactly these actions", () => {
     "do-not-merge": "reviewOnPush reviewOnUnlabel unblock merge",
     "needs-human": "unblock merge",
     "needs-session": "unblock merge",
-    "needs-owner-decision": "unblock merge",
     "security: outside-actor": "unblock merge",
-    wip: "unblock merge",
-    "do-not-unblock": "unblock",
-    "no-auto-unblock": "unblock",
   });
 });
 

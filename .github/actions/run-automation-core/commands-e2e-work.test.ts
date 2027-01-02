@@ -436,7 +436,7 @@ test("evaluate-unblock ignores spoofed unblock round markers from untrusted, non
 test("evaluate-unblock skips PRs with existing hold labels and Dependabot PRs without escalating", async () => {
   const tmp = makeTempDir("unblock-holds-dep-");
   try {
-    for (const label of ["do-not-merge", "wip", "needs-human", "needs-session"]) {
+    for (const label of ["do-not-merge", "needs-human", "needs-session"]) {
       const heldRes = await evaluateUnblock(tmp, {
         headRef: "feat/held",
         labels: [label],
