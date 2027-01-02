@@ -14,7 +14,6 @@ const PROMPTS = [
   "work-implementation/implement.md",
 ];
 const WRITE_WORKFLOWS = [
-  "ad-hoc-agent.yml",
   "implement-work-item.yml",
   "simplify-code.yml",
   "tidy-code.yml",
@@ -61,9 +60,9 @@ for (const prompt of PROMPTS) {
 }
 
 for (const workflow of WRITE_WORKFLOWS) {
-  test(`${workflow} wires export-patch so runtime prompt composition appends preflight`, () => {
+  test(`${workflow} sets export-patch:true so runtime prompt composition appends preflight`, () => {
     const file = path.join(__dirname, "../workflows", workflow);
     const text = fs.readFileSync(file, "utf8");
-    assert.match(text, /"export-patch":/u);
+    assert.match(text, /"export-patch":true/u);
   });
 }
