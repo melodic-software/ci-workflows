@@ -32,7 +32,8 @@
       "actionlint": {
         "enabled": false,
         "reason": "outside-limit: the test contracts job runs the actionlint action of this repository itself: https://github.com/melodic-software/ci-workflows/blob/main/.github/workflows/_pr-test-contracts.yml"
-      }
+      },
+      "commentLintMaxFindings": 0
     },
     "ratchets": {
       "hermeticTestCommits": "error",
