@@ -42,6 +42,7 @@ trap 'rm -f -- "$changed_list"' EXIT
 mapfile -t changed_files <"$changed_list"
 
 npm_dependent_tests=(
+  .github/scripts/check-graphql-operations.test.cjs
   .github/scripts/empirical-pr-pipeline.test.cjs
 )
 

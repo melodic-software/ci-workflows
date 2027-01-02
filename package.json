@@ -38,9 +38,10 @@
     "test:shell": "node .github/scripts/run-shell-tests.ts",
     "verify": "npm run typecheck && npm test && npm --prefix packages/automation-core run validate:prompts && npm --prefix packages/automation-core run verify:upstream-prompts && npm run test:scripts && npm run test:actions && npm run test:shell"
   },
-  "description": "Test dependencies for the node --test suites under .github/scripts.",
+  "description": "Test dependencies for the node --test suites under .github/scripts, and the check-graphql-operations action's runtime.",
   "devDependencies": {
     "@types/node": "24.19.5",
+    "graphql": "17.1.0",
     "typescript": "7.1.2"
   }
 }

@@ -335,7 +335,7 @@ A build that ends without a pull request now sets the issue status to Todo, comm
 | One file | search finds only \`issue-status.mjs\` |
 | No issue field | search of \`publish-work-result\` is empty |
 
-Not run: knip, actions-lock and \`zizmor-standards-config\` tests (network).
+Not run: knip, actions-lock, \`check-graphql-operations\` and \`zizmor-standards-config\` tests (network).
 
 ## Related
 
