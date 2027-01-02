@@ -4,6 +4,7 @@ import {
   DEGRADED_DETERMINISTIC_PROVENANCE,
   describeCauses,
   describeOutage,
+  GITHUB_THREAD_ADDRESS,
   LOCAL_REVIEW,
   MERGE_ON_REQUEST,
   NOT_REVIEWED,
@@ -71,8 +72,7 @@ export interface NormalizedCommentContext {
   readonly riskScore: string;
 }
 
-const GITHUB_ADDRESS =
-  /(https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull)\/\d+(?:#[\w-]+)?)/u;
+const ADDRESS_IN_TEXT = new RegExp(`(${GITHUB_THREAD_ADDRESS})`, "u");
 
 function escapeMarkdown(text: string): string {
   return text
@@ -87,7 +87,7 @@ function escapeMarkdown(text: string): string {
 export function inlineText(value: unknown): string {
   const text = String(value ?? "");
   return redactSensitiveTokens(stripBiDiControlChars(text).replaceAll(/\s+/gu, " "))
-    .split(GITHUB_ADDRESS)
+    .split(ADDRESS_IN_TEXT)
     .map((part, index) => (index % 2 === 1 ? part : escapeMarkdown(part)))
     .join("");
 }

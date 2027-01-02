@@ -1,5 +1,6 @@
 import { DEFAULT_REVIEW_POLICY } from "#shared/configuration/index.ts";
 import {
+  GITHUB_THREAD_ADDRESS,
   isPlainObject,
   type LimitRefusal,
   type SemanticClassifierMode,
@@ -10,8 +11,7 @@ import {
 } from "#shared/kernel/index.ts";
 
 const SHA40_RE = /^[0-9a-f]{40}$/u;
-const GITHUB_ADDRESS_RE =
-  /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull)\/\d+(?:#[\w-]+)?$/u;
+const WHOLE_ADDRESS_RE = new RegExp(`^${GITHUB_THREAD_ADDRESS}$`, "u");
 const VALID_AXES = new Set<SemanticRiskAxis>([
   "intent-change",
   "design-change",
@@ -58,7 +58,7 @@ function parseVisibleChange(raw: unknown): VisibleChange | string {
   if (status === "none") return Object.freeze({ status });
   if (status === "approved") {
     const approvedIn = typeof raw.approvedIn === "string" ? raw.approvedIn.trim() : "";
-    return GITHUB_ADDRESS_RE.test(approvedIn)
+    return WHOLE_ADDRESS_RE.test(approvedIn)
       ? Object.freeze({ status, approvedIn })
       : "visibleChange.approvedIn must be the GitHub address where the owner approved this look";
   }
@@ -198,6 +198,9 @@ function evaluateValidatedVerdict(params: {
       : "",
     describeVisibleHold(verdict),
   ].filter(Boolean);
+  const approvedLook = verdict.visibleChange.status === "approved" && {
+    approvedLook: verdict.visibleChange.approvedIn,
+  };
 
   if (holdReasons.length > 0) {
     return Object.freeze({
@@ -208,6 +211,7 @@ function evaluateValidatedVerdict(params: {
       confidence: verdict.confidence,
       scopeDeltaChanged: verdict.scopeDeltaChanged,
       policySelfEdit,
+      ...approvedLook,
       reason: holdReasons.join(" | "),
     });
   }
@@ -220,9 +224,7 @@ function evaluateValidatedVerdict(params: {
     confidence: verdict.confidence,
     scopeDeltaChanged: verdict.scopeDeltaChanged,
     policySelfEdit,
-    ...(verdict.visibleChange.status === "approved" && {
-      approvedLook: verdict.visibleChange.approvedIn,
-    }),
+    ...approvedLook,
     reason: `semantic classifier passed (axis=${verdict.axis}, confidence=${verdict.confidence.toFixed(2)})`,
   });
 }

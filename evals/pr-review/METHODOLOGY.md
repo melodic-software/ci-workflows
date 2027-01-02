@@ -14,7 +14,7 @@ Each run stages one pull request as production does, calls the production adapte
 
 ## Cases
 
-**Real changes, 33 to 81 per lane.** Anthropic advises to start with 20 to 50 tasks drawn from real failures ([Demystifying evals](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)). The first set had 20 to 23 per lane. A second batch on 2026-12-24 brought it to 116, and a [third batch](#third-batch) on the same day to 152. Four were [removed](#corrections) after that, and two were [added](#review-rules-judged-by-meaning) on 2026-12-30. The [visible changes](#visible-changes) brought it to 153 on 2027-01-02. Groups of this size still find only large regressions.
+**Real changes, 36 to 81 per lane.** Anthropic advises to start with 20 to 50 tasks drawn from real failures ([Demystifying evals](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)). The first set had 20 to 23 per lane. A second batch on 2026-12-24 brought it to 116, and a [third batch](#third-batch) on the same day to 152. Four were [removed](#corrections) after that, and two were [added](#review-rules-judged-by-meaning) on 2026-12-30. The [visible changes](#visible-changes) brought it to 153 on 2027-01-02. Groups of this size still find only large regressions.
 
 **Both directions.** One-sided evals create one-sided optimization ([same source](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)). So every lane has clean or routine changes too, and several of them look risky on purpose.
 

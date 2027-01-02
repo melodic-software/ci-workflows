@@ -119,10 +119,13 @@ test("the comment on a held visible change names the missing pictures, from the 
     rationale: "Two menus show a new line.",
     evidencePaths: [],
   };
-  const review = async (visibleChange: Readonly<Record<string, unknown>>) => {
+  const review = async (
+    visibleChange: Readonly<Record<string, unknown>>,
+    risk: Readonly<Record<string, unknown>> = {},
+  ) => {
     writeFileSync(
       path.join(tmp, "automation-structured-output-merge-risk-classifier-p01-primary-1.json"),
-      JSON.stringify({ ...answer, visibleChange }),
+      JSON.stringify({ ...answer, ...risk, visibleChange }),
     );
     const { outputs } = await executeCommandAsync({
       command: "reduce-pr-verdicts",
@@ -156,6 +159,15 @@ test("the comment on a held visible change names the missing pictures, from the 
     const before = await review({ status: "approved", approvedIn, missingPictures: [] });
     assert.equal(before.pipelineOutcome, "pass");
     assert.ok(before.comment.includes(`approved this look in ${approvedIn} (`), before.comment);
+    const heldForRisk = await review(
+      { status: "approved", approvedIn, missingPictures: [] },
+      { humanReviewRequired: true, axis: "intent-change", confidence: 0.9 },
+    );
+    assert.equal(heldForRisk.pipelineOutcome, "hold");
+    assert.ok(
+      heldForRisk.comment.includes(`approved this look in ${approvedIn} (`),
+      heldForRisk.comment,
+    );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

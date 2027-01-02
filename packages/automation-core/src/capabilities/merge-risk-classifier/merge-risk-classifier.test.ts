@@ -270,6 +270,12 @@ test("a look that the owner approved before is not held again, and the approval 
     const outcome = judgeVisible({ ...approved, approvedIn });
     assert.equal(outcome.status, "pass", place);
     assert.equal(outcome.approvedLook, approvedIn);
+    const heldForRisk = judgeVisible(
+      { ...approved, approvedIn },
+      { humanReviewRequired: true, axis: "intent-change", confidence: 0.9 },
+    );
+    assert.equal(heldForRisk.status, "hold");
+    assert.equal(heldForRisk.approvedLook, approvedIn);
   }
   for (const approvedIn of [" ", "the owner said yes", "https://example.com/acme/app/issues/1"]) {
     const unproven = judgeVisible({ ...approved, approvedIn });
