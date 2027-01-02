@@ -265,7 +265,9 @@ fi
 
 echo 'case: an ignored group beside the defaults is a configuration error'
 run_case 1 pull_request false "$files_markdown" "$assigned" run-checks
-expect_log "'ignored' cannot be combined with defaults"
+expect_log "'ignored', formerly 'run-nothing', cannot be combined with defaults"
+run_case 1 pull_request false "$files_markdown" "${assigned/ignored:/run-nothing:}" run-checks
+expect_log "cannot be combined with defaults"
 
 echo 'case: the former name run-nothing alone is a configuration error that names ignored'
 run_case 1 pull_request false "$files_markdown" "${assigned/ignored:/run-nothing:}"
