@@ -447,7 +447,10 @@ test("closes_issue accepts an issue number and is refused when a merge could not
   for (const closesIssue of ["0", "#7/1", "other/repo#7", "7, 8", "seven"]) {
     const decision = prepareAdHocContext({ ...input, closesIssue });
     assert.equal(decision.ok, false, closesIssue);
-    assert.match(decision.errors.join(), /closes_issue must be the number of an issue/u);
+    assert.match(
+      decision.errors.join(),
+      /closes_issue must be the number of an issue in this repository \(`123`\)$/u,
+    );
   }
 
   const offDefault = { ...input, closesIssue: "7", baseBranch: "release", defaultBranch: "main" };

@@ -116,6 +116,7 @@ jobs:
       context-repo-ids: ${{ steps.prepare.outputs.context-repo-ids }}
       context-artifact: ${{ steps.prepare.outputs.artifact-name }}
       closes-issue: ${{ steps.prepare.outputs.closes-issue }}
+      run-attempt: ${{ github.run_attempt }}
       evidence: ${{ steps.config.outputs.evidence }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
@@ -224,7 +225,6 @@ jobs:
           path: ${{ steps.prepare.outputs.context-dir }}
           retention-days: 1
           if-no-files-found: error
-          overwrite: false
 
   stage-context-repos:
     name: Stage Cross-Repo Context
@@ -240,7 +240,6 @@ jobs:
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
     steps:
       - name: Download base ad-hoc context artifact
-        if: ${{ needs.resolve-ad-hoc.outputs.context-artifact != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.resolve-ad-hoc.outputs.context-artifact }}
@@ -292,6 +291,7 @@ jobs:
     if: >-
       ${{ always() && !cancelled()
       && needs.resolve-ad-hoc.outputs.should-run == 'true'
+      && (needs.resolve-ad-hoc.outputs.closes-issue == '' || needs.resolve-ad-hoc.outputs.run-attempt == github.run_attempt)
       && needs.stage-context-repos.result != 'failure'
       && needs.stage-context-repos.result != 'cancelled' }}
     permissions:

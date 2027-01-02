@@ -49,6 +49,8 @@ export const WORK_ISSUE_COMMENTS_QUERY =
 const MAX_OPEN_PR_PAGES = 20;
 const OPEN_PR_PAGE_SIZE = 100;
 const CONTEXT_ARTIFACT_PATTERN = /^automation-work-context-([1-9][0-9]*)-([1-9][0-9]*)$/u;
+const AD_HOC_ARTIFACT_PATTERN = /^automation-ad-hoc-context-[a-z-]+-issue-([1-9][0-9]*)-/u;
+const AD_HOC_WORKFLOW_PATTERN = /(?:^|\/)(?:on-)?ad-hoc-agent\.ya?ml$/iu;
 const IMPLEMENTATION_WORKFLOW_PATTERN =
   /(?:^|\/)(?:on-)?(?:implement-work-item|work-implement)\.ya?ml$/iu;
 const SUB_ISSUE_SCHEMA_ERROR_PATTERN = /\b(?:subIssuesSummary|parent)\b/iu;
@@ -191,15 +193,11 @@ export async function resolveActiveRunIssueNumber(github, repo, runId, core, run
     );
     const artifacts = res?.data?.artifacts || [];
     for (const artifact of artifacts) {
-      const match = CONTEXT_ARTIFACT_PATTERN.exec(String(artifact?.name || ""));
-      if (!match) continue;
-      const issueNumber = Number.parseInt(match[1], 10);
-      const artifactAttempt = Number.parseInt(match[2], 10);
-      if (
-        artifactAttempt === expectedAttempt &&
-        Number.isSafeInteger(issueNumber) &&
-        issueNumber > 0
-      ) {
+      const name = String(artifact?.name || "");
+      const match = CONTEXT_ARTIFACT_PATTERN.exec(name) ?? AD_HOC_ARTIFACT_PATTERN.exec(name);
+      const issueNumber = Number(match?.[1]);
+      const artifactAttempt = Number(match?.[2] ?? expectedAttempt);
+      if (artifactAttempt === expectedAttempt && Number.isSafeInteger(issueNumber)) {
         return issueNumber;
       }
     }
@@ -210,6 +208,8 @@ export async function resolveActiveRunIssueNumber(github, repo, runId, core, run
   }
   return -runId;
 }
+
+const isAdHocRun = (run) => AD_HOC_WORKFLOW_PATTERN.test(String(run?.path || "").trim());
 
 function isImplementationWorkflowRun(run) {
   const workflowPath = String(run?.path || "").trim();
@@ -235,7 +235,7 @@ function shouldCountActiveRun(run, currentWorkflowId, currentRunId) {
   if (currentWorkflowId !== null && run.workflow_id === currentWorkflowId) {
     return run.id < currentRunId;
   }
-  return isImplementationWorkflowRun(run);
+  return isImplementationWorkflowRun(run) || isAdHocRun(run);
 }
 
 async function collectPaginatedRuns({ listPage, filterRun, runsById }) {
@@ -289,12 +289,13 @@ async function fetchActiveWorkflowRuns(github, context, currentWorkflowId) {
   return runsById;
 }
 
-export async function listActiveWork({ github, context, core }) {
+export async function listActiveWork({ github, context, core, explicitIssue = "" }) {
   const activeWork = [];
   try {
     const currentWorkflowId = await readCurrentWorkflowId(github, context);
     const runsById = await fetchActiveWorkflowRuns(github, context, currentWorkflowId);
     for (const run of runsById.values()) {
+      if (explicitIssue !== "" && isAdHocRun(run)) continue;
       const issueNumber = await resolveActiveRunIssueNumber(
         github,
         context.repo,
@@ -302,6 +303,7 @@ export async function listActiveWork({ github, context, core }) {
         core,
         run.run_attempt,
       );
+      if (issueNumber < 0 && isAdHocRun(run)) continue;
       activeWork.push({ issueNumber, slotId: `slot-${activeWork.length + 1}` });
     }
   } catch (error) {
@@ -614,11 +616,10 @@ function writePayload(env, payload) {
 }
 
 function readExplicitIssue({ EXPLICIT_ISSUE: raw = "" }) {
-  const named = raw.trim();
-  if (raw !== "" && !/^[1-9][0-9]*$/u.test(named)) {
-    throw new Error("issue-number / work-item-id must be a positive integer.");
+  if (raw !== "" && !/^[1-9][0-9]*$/u.test(raw)) {
+    throw new Error("issue-number / work-item-id must be a positive integer without spaces.");
   }
-  return named;
+  return raw;
 }
 
 function buildOpenNumberSet(issues, openPullRequests = []) {
@@ -660,7 +661,7 @@ export async function fetchCandidateQueue({
       `No agent starts for #${explicitIssue}: the open pull request #${holder.number} closes it already.`,
     );
   }
-  const activeWork = await listActiveWork({ github, context, core });
+  const activeWork = await listActiveWork({ github, context, core, explicitIssue });
   const repository = `${repo.owner}/${repo.repo}`;
   const claimedIds = resolveClaimedWorkItemIds(openPullRequests, activeWork, repository);
   const stoppedOrders = [];

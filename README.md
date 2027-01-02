@@ -26,6 +26,9 @@ Name the issue or pull request and do not copy its text into `task_instructions`
 
 - `#123`, `owner/repo#123` and the address of an issue or pull request all work. The run also reads the issue in `closes_issue` and `issue_artifact_ref`.
 - `closes_issue` takes the plain number, `123`. Starts for one issue take turns, also with `run:implement`. A run whose turn comes ends as `refused` and names the pull request if another open one closes the issue.
+- That check counts only pull requests that GitHub links to the issue. The queue of `run:implement` also counts branch names and closing words.
+- Rerunning only the failed jobs of a run with `closes_issue` starts no agent, because the check is old by then. Rerun all jobs.
+- One gap is left: when the queue picks an issue itself, its turn ends with the agent and not with the pull request, so an ad hoc run can start in between.
 - Before the agent starts, the run puts the title, text, labels and comments into a file for it, and for a pull request also the review comments. The agent itself has no GitHub login.
 - A run reads at most 5 issues and pull requests, all from its own repository. It tells the agent which others were not fetched, and why.
 - A long text and old comments are cut off, and the file says so. A review thread that is shown keeps its opening comment and its newest replies, so the replies between them are the ones cut off. Comments by people who may not write to the repository are left out, and so are those of review bots that are not ours.

@@ -56,7 +56,7 @@ export function parseClosesIssue(raw: string | undefined): {
   return digits === undefined
     ? {
         issueNumber: undefined,
-        error: "closes_issue must be the number of an issue in this repository (`123` or `#123`)",
+        error: "closes_issue must be the number of an issue in this repository (`123`)",
       }
     : { issueNumber: Number(digits), error: "" };
 }

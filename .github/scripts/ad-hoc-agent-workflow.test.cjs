@@ -828,6 +828,25 @@ test("every start for one issue waits in the group that the caller of run:implem
   }
 });
 
+test("a rerun of only the failed jobs starts no agent for an issue, because its check is old", () => {
+  const { jobs } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8"));
+  const attemptOutput = jobs["resolve-ad-hoc"].outputs["run-attempt"];
+  assert.ok(attemptOutput, "the job that checks must give out its attempt");
+  const startsAgent = (issue, checkedIn, current) => {
+    const outputs = {
+      "should-run": "true",
+      "closes-issue": issue,
+      "run-attempt": evaluate(attemptOutput, { github: { run_attempt: checkedIn } }),
+    };
+    const needs = { "resolve-ad-hoc": { outputs }, "stage-context-repos": { result: "skipped" } };
+    return evaluate(jobs["run-ad-hoc-agent"].if, { needs, github: { run_attempt: current } });
+  };
+  assert.equal(startsAgent("42", "1", "1"), true, "the first attempt");
+  assert.equal(startsAgent("42", "1", "2"), false, "only the failed jobs again");
+  assert.equal(startsAgent("42", "2", "2"), true, "all jobs again");
+  assert.equal(startsAgent("", "1", "2"), true, "a run without an issue");
+});
+
 test("ci-workflows hosts its own local on-ad-hoc-agent.yml caller with mode tag in run-name and verify option", () => {
   const callerPath = path.join(REPO_ROOT, ".github", "workflows", "on-ad-hoc-agent.yml");
   assert.equal(fs.existsSync(callerPath), true, "on-ad-hoc-agent.yml must exist");
