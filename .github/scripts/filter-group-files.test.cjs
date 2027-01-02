@@ -186,16 +186,19 @@ test("a change to a library the zizmor action loads starts the audit of the publ
   );
 });
 
-test("a change to a shared script the settings resolver imports starts the audit of the public callers", () => {
+test("a change to a file the settings resolver imports starts the audit of the public callers", () => {
   const resolver = ".github/actions/resolve-run-checks-options";
-  const imported = filesUnder(resolver)
-    .filter((file) => file.endsWith(".ts"))
-    .flatMap((file) => filesImportedIn(read(file), path.dirname(file)))
-    .filter((file) => file.startsWith(".github/scripts/"));
-  assert.ok(imported.length > 0);
+  const files = new Set(filesUnder(resolver).filter((file) => file.endsWith(".ts")));
+  for (const file of files) {
+    for (const imported of filesImportedIn(read(file), path.dirname(file))) {
+      files.add(imported);
+    }
+  }
+  const external = [...files].filter((file) => !file.startsWith(`${resolver}/`));
+  assert.ok(external.length > 0);
   const gated = { groups: ["zizmor-fleet"], filters: [jobFilters] };
   assert.deepEqual(
-    [...new Set(imported)].filter((file) => groupsSkippedBy(file, gated).length > 0),
+    external.filter((file) => groupsSkippedBy(file, gated).length > 0),
     [],
     `A change to these files skips the audit of the public callers. Fix: add each file to the zizmor-fleet group under \`filters\` in ${gate}. Not a fix: leaving a file out of this test.`,
   );
