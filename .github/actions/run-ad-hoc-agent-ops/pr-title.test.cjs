@@ -9,6 +9,8 @@ const { readAssignments } = require("../../scripts/actions-expression.cjs");
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { writableCheckout } = require("./admission-fixtures.cjs");
 
+require("../../scripts/use-text-rules-fixture.cjs");
+
 const TITLE = "fix(parser)!: reject duplicate keys";
 const OVERSIZED = TITLE.repeat(10);
 const FALLBACK = "chore(ad-hoc): custom (1234)";
@@ -36,6 +38,7 @@ async function publish(pr_title, config = CONFIG, overrides = {}) {
   fs.writeFileSync(path.join(standards, "ref-main"), sha);
   fs.writeFileSync(path.join(convention, "commit-convention.yml"), "subject_pattern: '^docs: .+'");
   const env = {
+    STANDARDS_DIR: process.env.STANDARDS_DIR,
     RUNNER_TEMP: root,
     GITHUB_WORKSPACE: overrides.GITHUB_WORKSPACE ?? writableCheckout(config),
     GITHUB_RUN_ID: "1234",

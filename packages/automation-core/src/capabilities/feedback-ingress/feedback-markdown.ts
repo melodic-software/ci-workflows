@@ -1,4 +1,5 @@
 import { renderIssueBody, sanitizeInlineText } from "#shared/presentation/index.ts";
+import type { IssueTextNames } from "#shared/text-rules/index.ts";
 
 import {
   FEEDBACK_MARKER_PREFIX,
@@ -42,11 +43,18 @@ function feedbackMarker(record: SanitizedFeedbackRecord): string {
   return `${feedbackMarkerStart(record.id)}category=${record.category} auth=${record.authMethod} -->`;
 }
 
-export function renderFeedbackIssueBody(record: SanitizedFeedbackRecord): string {
-  const body = renderIssueBody({
-    goal: "This reviewer feedback has a decision, so that no reported problem or idea is lost.",
-    text: renderFeedbackContent(record),
-  });
+export function renderFeedbackIssueBody(
+  record: SanitizedFeedbackRecord,
+  issueRules: IssueTextNames,
+): string {
+  const body = renderIssueBody(
+    {
+      summary: "This reviewer feedback has a decision.",
+      motivation: "Without a decision, a reported problem or idea can get lost.",
+      text: renderFeedbackContent(record),
+    },
+    issueRules,
+  );
   return `${feedbackMarker(record)}\n\n${body}\n`;
 }
 

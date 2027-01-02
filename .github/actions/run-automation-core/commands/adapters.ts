@@ -41,7 +41,7 @@ import {
 import { readLock, readSandboxPolicy } from "./adapter-sandbox.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { publishableHarnessProblems } from "./harness-problems.ts";
-import { maxSubagentsFor } from "./harness-settings.ts";
+import { harnessSettingsFor } from "./harness-settings.ts";
 import { nonEmptyString, readTrimmedString } from "./payload.ts";
 import {
   buildResolvedAdapterResult,
@@ -51,7 +51,7 @@ import {
   resolveToolConstraints,
 } from "./provider-fallback.ts";
 import { loadWorkspaceConfig, readOptionalPayload } from "./shared.ts";
-import { assertTrustedRunBinary, pluginDirsForRun } from "./trusted-inputs.ts";
+import { assertTrustedRunBinary } from "./trusted-inputs.ts";
 import * as legLog from "./zero-turn-log.ts";
 
 function resolveTransportOverride(
@@ -121,7 +121,6 @@ const readTimeoutMs = (raw: unknown): number | undefined =>
 const isTrueFlag = (value: unknown): boolean => typeof value === "boolean" && value;
 
 function readInvocation(
-  ctx: CommandExecutionContext,
   payload: InvokePayload,
   resolved: Pick<AgentInvocation, "credential" | "model" | "workingDir"> & {
     readonly stage: string;
@@ -134,9 +133,8 @@ function readInvocation(
     jsonSchemaPath: nonEmptyString(payload.jsonSchemaPath),
     effort: parseEffortLevel(payload.effort),
     maxTurns: readMaxTurns(payload.maxTurns),
-    maxSubagents: maxSubagentsFor(resolved.harness, payload.harnessSettings),
+    harnessSettings: harnessSettingsFor(resolved.harness, payload.harnessSettings),
     ...resolveToolConstraints(payload),
-    pluginDirs: nonEmptyList(pluginDirsForRun(ctx, payload, resolved.workingDir)),
     permissionMode: nonEmptyString(payload.permissionMode),
     blockOutsideReads:
       (parseStrictBoolean(payload.blockOutsideReads, "blockOutsideReads") ?? false) ||
@@ -147,6 +145,7 @@ function readInvocation(
       (parseStrictBoolean(payload.verifyIsolation, "verifyIsolation") ?? false),
     sandbox: readSandboxPolicy(payload, resolved.workingDir, resolved.harness),
     standardsDir: nonEmptyString(payload.standardsDir),
+    shellPath: nonEmptyString(payload.shellPath),
     traceparent: nonEmptyString(payload.traceparent) ?? `00-${"0".repeat(32)}-${"1".repeat(16)}-01`,
   };
 }
@@ -296,7 +295,7 @@ async function handleInvokeAgentAdapter(ctx: CommandExecutionContext): Promise<C
   const { provider, driver, credential, secretName, model } = resolvedAuth;
 
   const stage = readStageName(ctx, payload);
-  const invocation = readInvocation(ctx, payload, {
+  const invocation = readInvocation(payload, {
     workingDir,
     stage,
     harness: driver.id,

@@ -708,18 +708,17 @@ test("the settings a change sets apply once it is merged", () => {
   assert.equal(log.includes("::notice::"), false);
 });
 
-test("a change that deletes the runner policy file is still held to the runner policy", async () => {
-  const file = { ".github/runner-policy.json": "{}" };
-  const removed = { ".github/runner-policy.json": null };
-  const { outputs } = await resolveChange(file, removed);
-  assert.equal(outputs["enforced-policies"], "runner-policy");
+test("a change that deletes the workflow contracts file is still held to the policy", async () => {
+  const file = ".github/workflow-contracts.json";
+  const { outputs } = await resolveChange({ [file]: "{}" }, { [file]: null });
+  assert.equal(outputs["enforced-policies"], "workflow-contracts");
 });
 
-test("the action enforces the runner policy in a private repository", () => {
+test("the action enforces the workflow contracts in a private repository", () => {
   const origin = newRepository(runChecks({}));
   const workspace = checkOut(origin, "refs/heads/main");
   for (const [repository, expected] of [
-    [{ private: "true" }, "runner-policy"],
+    [{ private: "true" }, "workflow-contracts"],
     [{ private: "false" }, ""],
     [undefined, ""],
   ]) {

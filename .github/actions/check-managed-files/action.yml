@@ -8,13 +8,12 @@ description: >-
   `source-control.yaml`), the link that makes the shared policy apply. A
   standards-sync PR is instead verified to hold exactly what sync-manifest
   apply produces at the standards commit named in the message of its
-  App-authored, GitHub-signed commit. The PR may also advance the locked
-  ci-workflows commit and official action tags, update recorded shared file
-  commits and refresh the matching starter. The standards commit must be on
+  App-authored, GitHub-signed commit. The PR may also update recorded shared
+  file commits and refresh the matching wrapper. The standards commit must be on
   standards main and not older than the one the last merged sync PR was
   made from, so a sync PR stays valid when standards main moves on while it
   waits. A repository of the standards owner that the manifest does not list
-  fails. Callers reference this action at @main. Advisory-first: wire into
+  fails. Callers reference this action at @v1. Advisory-first: wire into
   ci-status only after a clean soak.
 
 inputs:
@@ -48,13 +47,11 @@ inputs:
     description: >-
       Token that lists the PR's commits in sync and Dependabot modes, the PR's
       files in hand-edit mode, the head commit's files when a managed one
-      changed (`contents: read`), reads each queued pull request in a
-      merge_group run, and reads the repository of each official action a sync
-      PR moves in its lock. The job needs
-      `pull-requests: read`. When it is the job token, each of those calls
-      except the one for the head commit's files leaves a `github-token`
-      reading in $RUNNER_TEMP/api-budget for the job's own report-api-budget
-      step at its end.
+      changed (`contents: read`), and reads each queued pull request in a
+      merge_group run. The job needs `pull-requests: read`. When it is the job
+      token, each of those calls except the one for the head commit's files
+      leaves a `github-token` reading in $RUNNER_TEMP/api-budget for the job's
+      own report-api-budget step at its end.
     default: ${{ github.token }}
 
 runs:
@@ -227,7 +224,6 @@ runs:
         BASE_REF: ${{ inputs.base-ref }}
         HEAD_REF: ${{ inputs.head-ref }}
         STANDARDS_ROOT: ${{ github.workspace }}/.managed-files-guard-standards
-        LOCK_CHANGES_TOKEN: ${{ inputs.github-token }}
       run: bash "$GITHUB_ACTION_PATH/verify-sync.sh"
 
     - name: Reject hand-edits in the merge group's pull requests
@@ -250,7 +246,6 @@ runs:
         BASE_REF: ${{ github.event.merge_group.base_sha }}
         HEAD_REF: ${{ github.event.merge_group.head_sha }}
         STANDARDS_ROOT: ${{ github.workspace }}/.managed-files-guard-standards
-        LOCK_CHANGES_TOKEN: ${{ inputs.github-token }}
       run: bash "$GITHUB_ACTION_PATH/verify-sync.sh"
 
     - name: Remove the guard's own checkouts

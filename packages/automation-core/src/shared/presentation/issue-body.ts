@@ -1,4 +1,5 @@
 import { redactSensitiveTokens } from "../runtime/token-redaction.ts";
+import type { IssueTextNames } from "../text-rules/text-rules.ts";
 import { hasHidingFormula } from "./formulas.ts";
 import {
   extractMarkdownSectionByHeadings,
@@ -16,7 +17,8 @@ const REMOVED_FORMATTING = "[formatting and any hidden text removed]";
 const REMOVED_END = "\n[text after this point removed]";
 
 export interface IssueBodyInput {
-  readonly goal: string;
+  readonly summary: string;
+  readonly motivation: string;
   readonly acceptanceCriteria?: string;
   readonly constraints?: string;
   readonly outOfScope?: string;
@@ -24,32 +26,34 @@ export interface IssueBodyInput {
   readonly source?: string;
 }
 
-export function renderIssueBody(input: IssueBodyInput): string {
-  const { goal, acceptanceCriteria, constraints, outOfScope, source } = input;
+export function renderIssueBody(input: IssueBodyInput, { headings }: IssueTextNames): string {
+  const { summary, motivation, acceptanceCriteria, constraints, outOfScope, source } = input;
   const text = input.text.trim();
   const has = (heading: string): boolean =>
     isNonEmptySectionText(extractMarkdownSectionByHeadings(text, [heading], 3));
-  const hasGoal = has("Goal");
-  const isSectioned = hasGoal || /^#{2,3}\s/u.test(text);
+  const hasSummary = has(headings.summary);
+  const hasMotivation = has(headings.motivation);
+  const isSectioned = hasSummary || hasMotivation || /^#{2,3}\s/u.test(text);
   const join = (...parts: readonly (string | undefined)[]): string =>
     parts.filter((part) => part !== undefined && part !== "").join("\n\n");
   const section = (heading: string, content = ""): string =>
     content === "" ? "" : `## ${heading}\n\n${content}`;
   return join(
-    hasGoal ? "" : section("Goal", goal),
-    section("Acceptance criteria", acceptanceCriteria),
-    section("Constraints", constraints),
-    section("Out of scope", outOfScope),
+    hasSummary ? "" : section(headings.summary, summary),
+    hasMotivation ? "" : section(headings.motivation, motivation),
+    section(headings["acceptance-criteria"], acceptanceCriteria),
+    section(headings.constraints, constraints),
+    section(headings["out-of-scope"], outOfScope),
     isSectioned ? text : "",
-    isSectioned && has("Context")
+    isSectioned && has(headings.context)
       ? source
-      : section("Context", isSectioned ? source : join(text, source)),
+      : section(headings.context, isSectioned ? source : join(text, source)),
   );
 }
 
 export function parseIssueBodySections(markdown: string): Readonly<Record<string, string>> {
   const result: Record<string, string> = {};
-  for (const [heading, text] of parseMarkdownSections(markdown, 3)) {
+  for (const [heading, text] of parseMarkdownSections(markdown)) {
     result[heading] = text;
   }
   return result;

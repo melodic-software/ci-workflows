@@ -221,3 +221,14 @@ test("validatePrompts rejects invalid allowedEffects and legacy lane manifests",
   const missingCap = validateFixture({ manifestOverrides: { capability: "" } });
   assertRejected(missingCap, "invalid capability identifier");
 });
+
+test("validatePrompts rejects capability README.md files", (t) => {
+  const tmp = createPromptFixture({});
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  writeFileSync(
+    path.join(tmp, "packages", "automation-core", "src", "capabilities", "demo", "README.md"),
+    "# demo\n",
+  );
+  const result = validatePrompts({ repoRoot: tmp });
+  assertRejected(result, "README.md", "capability README.md files are not allowed");
+});

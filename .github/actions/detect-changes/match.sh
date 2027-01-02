@@ -87,9 +87,14 @@ add_groups() {
 }
 
 add_groups "$filters_config"
-run_nothing_index="$(index_of_group run-nothing)"
-if [[ -n "$run_nothing_index" && -n "$defaults" ]]; then
-  echo "::error::The filter group 'run-nothing' cannot be combined with defaults: a file that only a default group matches would count as assigned, and no job of the caller would run for it. Fix: move the caller's groups to a detect-changes step without defaults, or remove 'run-nothing'."
+ignored_index="$(index_of_group ignored)"
+former_index="$(index_of_group run-nothing)"
+if [[ -n "$ignored_index$former_index" && -n "$defaults" ]]; then
+  echo "::error::The filter group 'ignored', formerly 'run-nothing', cannot be combined with defaults: a file that only a default group matches would count as assigned, and no job of the caller would run for it. Fix: move the caller's groups to a detect-changes step without defaults, or remove the group."
+  exit 1
+fi
+if [[ -z "$ignored_index" && -n "$former_index" ]]; then
+  echo "::error::The filter group 'run-nothing' is now called 'ignored'. Under the old name, a changed file that no group lists would start no job. Fix: rename the group to 'ignored'."
   exit 1
 fi
 add_groups "$default_filters"
@@ -204,10 +209,10 @@ for index in "${!names[@]}"; do
   values+=("$value")
 done
 
-if [[ -n "$run_nothing_index" ]]; then
+if [[ -n "$ignored_index" ]]; then
   unmatched="$(LC_ALL=C comm -23 <(LC_ALL=C sort -u "$files_list_path") <(LC_ALL=C sort -u "$scratch"/matches-*))"
   if [[ -n "$unmatched" ]]; then
-    echo "No filter group matches these changed files, so every filter group is relevant. Fix: add each to the groups of the jobs that read it, or to 'run-nothing' if no job reads it:"
+    echo "No filter group matches these changed files, so every filter group is relevant. Fix: add each to the groups of the jobs that read it, or to 'ignored' if no job reads it:"
     mapfile -t unmatched_names <<<"$unmatched"
     print_names "${unmatched_names[@]}"
     emit_all_relevant

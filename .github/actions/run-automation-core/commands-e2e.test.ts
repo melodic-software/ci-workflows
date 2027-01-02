@@ -10,6 +10,8 @@ import { compileSchemaFromFile, readJsonlRecords } from "#automation-core/runtim
 
 import { executeCommandAsync } from "./cli.ts";
 import { captureStderr, makeTemporaryDirectory, withEnv } from "./test-helpers.ts";
+import "#scripts/use-text-rules-fixture.cjs";
+import { makeRenamedCheckout } from "#automation-core/text-rules/fixture";
 
 function compileSchema(name: string) {
   return compileSchemaFromFile(path.join(process.cwd(), "schemas", "v1", name));
@@ -634,58 +636,7 @@ test("PR risk, D3 spec-verify short-circuit, D6 overlap, verdict comments, reduc
   }
 });
 
-test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --plugin-dir flags", async () => {
-  const tmp = makeTemporaryDirectory("invoke-plugin-dirs-");
-  const promptPath = path.join(tmp, "prompt.md");
-  writeFileSync(promptPath, "Evaluate plugin.", "utf8");
-  const pluginFlags = async (payload?: Record<string, unknown>) => {
-    let capturedArgs: readonly string[] = [];
-    const res = await executeCommandAsync({
-      command: "invoke-agent-adapter",
-      workspaceDir: tmp,
-      stage: "work-implementation",
-      runProcess: async (_cmd, args) => {
-        capturedArgs = args;
-        return finished({
-          num_turns: 1,
-          result: "Done",
-          usage: { input_tokens: 10, output_tokens: 5 },
-        });
-      },
-      payload,
-    });
-    assert.equal(res.outputs.outcome, "success");
-    return capturedArgs.flatMap((arg, index) =>
-      arg === "--plugin-dir" ? [capturedArgs[index + 1]] : [],
-    );
-  };
-  const env = {
-    CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-plugin-test-token-123",
-    AUTOMATION_INVOKE_PROVIDER_ID: "claude",
-    AUTOMATION_INVOKE_PROMPT_PATH: promptPath,
-    RUNNER_TEMP: tmp,
-    AUTOMATION_INVOKE_STAGE: "work-implementation",
-    AUTOMATION_INVOKE_PLUGIN_DIRS: '["plugins/review", "plugins/tidy"]',
-  };
-  await withEnv(env, async () => {
-    assert.deepEqual(await pluginFlags(), ["plugins/review", "plugins/tidy"]);
-
-    process.env.AUTOMATION_INVOKE_PLUGIN_DIRS = "plugins/env\nplugins/lines\n";
-    assert.deepEqual(await pluginFlags(), ["plugins/env", "plugins/lines"]);
-    assert.deepEqual(
-      await pluginFlags({
-        providerId: "claude",
-        promptPath,
-        outputDir: path.join(tmp, "out"),
-        workingDir: tmp,
-        pluginDirs: "plugins/alpha\nplugins/beta\n",
-      }),
-      ["plugins/alpha", "plugins/beta"],
-    );
-  });
-});
-
-test("invoke-agent-adapter hands AUTOMATION_INVOKE_STANDARDS_DIR to the shell of an ad-hoc run, which blocks outside reads", async () => {
+test("invoke-agent-adapter hands AUTOMATION_INVOKE_STANDARDS_DIR and AUTOMATION_INVOKE_SHELL_PATH to the shell of an ad-hoc run, which blocks outside reads", async () => {
   const tmp = makeTemporaryDirectory("invoke-standards-dir-");
   const standardsDir = path.join(realpathSync(tmp), "standards");
   const settingsDir = path.join(standardsDir, "components/global-agent-settings/rendered");
@@ -703,6 +654,7 @@ test("invoke-agent-adapter hands AUTOMATION_INVOKE_STANDARDS_DIR to the shell of
     AUTOMATION_INVOKE_STAGE: "ad-hoc-draft",
     AUTOMATION_INVOKE_TOOL_PROFILE: "workspace-edit",
     AUTOMATION_INVOKE_STANDARDS_DIR: standardsDir,
+    AUTOMATION_INVOKE_SHELL_PATH: "/setup/bin",
     GITHUB_ACTIONS: undefined,
     RUNNER_TEMP: undefined,
   };
@@ -716,6 +668,7 @@ test("invoke-agent-adapter hands AUTOMATION_INVOKE_STANDARDS_DIR to the shell of
           readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8"),
         );
         assert.equal(options.env.STANDARDS_DIR, standardsDir);
+        assert.match(readFileSync(options.env.CLAUDE_ENV_FILE ?? "", "utf8"), /"\/setup\/bin:/u);
         assert.ok(permissions.deny.includes("RemoteTrigger"));
         assert.equal(permissions.blockReadsOutsideWorkingDirectories, true);
         assert.deepEqual(sandbox.filesystem.allowRead, [standardsDir]);
@@ -838,4 +791,44 @@ test("invoke-agent-adapter logs outcome.harnessProblems to stderr on zero-turn f
   );
   const runResult = JSON.parse(readFileSync(res.outputs["run-result-file"] ?? "", "utf8"));
   assert.equal(runResult.judgeProvenance.resolvedModelId, "catalog-default");
+});
+
+test("partition-pr-diff reads a bug issue by renamed rules and gives their names to the agent", async () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "automation-renamed-rules-"));
+  const { standardsDir, remove } = makeRenamedCheckout();
+  const { STANDARDS_DIR } = process.env;
+  process.env.STANDARDS_DIR = standardsDir;
+  try {
+    const [rawFile, numstatFile] = ["raw.tsv", "numstat.tsv"].map((name) => path.join(tmp, name));
+    writeFileSync(
+      rawFile ?? "",
+      `:100644 100644 ${"a".repeat(40)} ${"b".repeat(40)} M\0docs/guide.md\0`,
+    );
+    writeFileSync(numstatFile ?? "", "5\t2\t\0docs/guide.md\0");
+    const hasCriteria = async (section: string, label: string) => {
+      const body = `## ${section}\n\n**${label}:** Run it.\n\n## Expected behavior\n\nExits 0.\n\n## Actual behavior\n\nCrashes.`;
+      await executeCommandAsync({
+        command: "partition-pr-diff",
+        workspaceDir: tmp,
+        payload: {
+          ...{ rawFile, numstatFile, patchFile: "", requireFullPatches: false },
+          ...{ prNumber: 12, title: "fix: crash", body: "", headSha: "b".repeat(40) },
+          linkedIssues: [{ number: 7, body }],
+          riskInputOutFile: path.join(tmp, "risk.json"),
+          contextOutDir: path.join(tmp, "context"),
+        },
+      });
+      return JSON.parse(readFileSync(path.join(tmp, "risk.json"), "utf8")).hasLinkedIssueCriteria;
+    };
+    assert.equal(await hasCriteria("How to repeat it", "Actions"), true);
+    assert.equal(await hasCriteria("Reproduction", "Steps"), false);
+    const context = JSON.parse(readFileSync(path.join(tmp, "context/pr-context.json"), "utf8"));
+    assert.equal(context.criteria_names.bug_report.reproduction_section, "How to repeat it");
+    assert.equal(context.criteria_names.bug_report.steps_line, "Actions");
+    assert.equal(context.criteria_names.open_states[0].text, "Not known");
+  } finally {
+    process.env.STANDARDS_DIR = STANDARDS_DIR;
+    remove();
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

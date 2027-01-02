@@ -12,7 +12,7 @@ on:
         type: string
         default: automations
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides (`base-sha`, `head-sha`, `scope`, `targets`, `model`, `plugin-dirs`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
+        description: Optional JSON object of kebab-case workflow option overrides (`base-sha`, `head-sha`, `scope`, `targets`, `model`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
         type: string
         default: "{}"
     secrets:
@@ -81,7 +81,6 @@ jobs:
       model-level: ${{ steps.config.outputs.model-level }}
       prompt-file: ${{ steps.config.outputs.prompt }}
       role: ${{ steps.opts.outputs.role }}
-      plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
       config-path: ${{ steps.opts.outputs.config-path }}
       broker-url: ${{ steps.opts.outputs.broker-url }}
@@ -243,10 +242,16 @@ jobs:
           name: ${{ needs.tidy-code.outputs.patch-artifact }}
           path: ${{ runner.temp }}/tidy-patch
 
+      - name: Download standards
+        id: standards
+        continue-on-error: true
+        uses: $/.github/actions/download-standards
+
       - name: Analyze tidying output and render briefing
         id: evaluate
         uses: $/.github/actions/analyze-cleanup-output
         with:
+          standards-path: ${{ steps.standards.outputs.path }}
           mode: tidy
           config-path: ${{ needs.select-tidy-targets.outputs.config-path }}
           output-artifact: ${{ needs.tidy-code.outputs.structured-output-artifact }}
@@ -313,10 +318,16 @@ jobs:
           ref: ${{ needs.select-tidy-targets.outputs.head-sha || github.sha }}
           persist-credentials: false
 
+      - name: Download standards
+        id: standards
+        continue-on-error: true
+        uses: $/.github/actions/download-standards
+
       - name: Analyze tidying output and render briefing
         id: evaluate
         uses: $/.github/actions/analyze-cleanup-output
         with:
+          standards-path: ${{ steps.standards.outputs.path }}
           mode: tidy
           config-path: ${{ needs.select-tidy-targets.outputs.config-path }}
           output-artifact: ${{ needs.tidy-code.outputs.structured-output-artifact }}
@@ -351,6 +362,7 @@ jobs:
           TIDY_OUTCOME: ${{ steps.evaluate.outputs.outcome }}
           TIDY_SHOULD_PUBLISH: ${{ steps.evaluate.outputs.tidy-should-publish }}
           WATERMARKS_FILE: ${{ runner.temp }}/tidy-watermarks.json
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           operation: tidy:publish-result

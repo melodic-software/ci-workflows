@@ -10,6 +10,8 @@ const { pathToFileURL } = require("node:url");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
+require("./use-text-rules-fixture.cjs");
+
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
 async function loadEsm(relFromRepoRoot) {
@@ -142,28 +144,6 @@ test("collect-unblock-context classifies baseBranchHealth and break-glass PRs, a
   assert.equal(depSynced.evalStatus, "unblocked");
 });
 
-test("detect-silent-revert run-scan.sh skips gracefully when default script is absent and fails closed on missing custom path", () => {
-  const emptyRepo = makeTemporaryDirectory("silent-revert-skip-");
-  const script = path.join(REPO_ROOT, ".github/actions/detect-silent-revert/run-scan.sh");
-  const runScan = (scriptPath) =>
-    spawnSync("bash", [script], {
-      cwd: emptyRepo,
-      encoding: "utf8",
-      env: {
-        PATH: process.env.PATH,
-        SCRIPT_PATH: scriptPath,
-        SCAN_MODE: "commit",
-        SCAN_TARGET: "HEAD",
-      },
-    });
-  const defaultSkip = runScan("scripts/check-silent-revert.sh");
-  assert.equal(defaultSkip.status, 0, defaultSkip.stderr);
-  assert.match(defaultSkip.stdout, /skipping gracefully/u);
-
-  const customMissing = runScan("scripts/custom-detector.sh");
-  assert.notEqual(customMissing.status, 0);
-});
-
 test("new Wave 1A workflows satisfy line limits and set timeouts, and recover-red-main keeps its inputs", () => {
   const recoverPath = path.join(REPO_ROOT, ".github/workflows/recover-red-main.yml");
   const evalPath = path.join(REPO_ROOT, ".github/workflows/maintenance-run-review-evals.yml");
@@ -208,7 +188,6 @@ test("run-automation-core exposes resolve-policy-cascade, plan-semantic-classifi
     },
   });
   assert.equal(policyRes.outputs["policy-self-edit"], "true");
-  assert.equal(policyRes.outputs["break-glass-eligible"], "false");
   assert.equal(fs.existsSync(path.join(contextDir, "policy-context.md")), true);
 
   const judge = async (verdict) => {
@@ -223,7 +202,7 @@ test("run-automation-core exposes resolve-policy-cascade, plan-semantic-classifi
           head_sha: headSha,
           confidence: 0.9,
           scopeDeltaChanged: false,
-          breakGlassApproved: true,
+          visibleChange: { status: "none", approvedIn: "", missingPictures: [] },
           evidencePaths: ["docs/review/policy.md"],
           ...verdict,
         },
@@ -437,6 +416,7 @@ async function assessRuns(repoDir, workflowRuns, failedJobName = () => "Unit Tes
       },
     },
     env: {
+      STANDARDS_DIR: process.env.STANDARDS_DIR,
       REPO_DIR: repoDir,
       BASE_BRANCH: "main",
       WORKFLOW_NAME: "PR Require Checks",

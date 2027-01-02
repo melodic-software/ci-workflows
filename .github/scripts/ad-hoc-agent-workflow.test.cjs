@@ -298,7 +298,6 @@ test("a change of an agent that stopped early reaches the push of a draft, and o
   for (const [mode, exportsUnfinished, failureClass] of [
     ["draft-pr", true, "max-turns"],
     ["draft-pr", true, "timeout"],
-    ["draft-pr", true, "subagent-limit"],
     ["pr", false, "max-turns"],
     ["verify", false, "max-turns"],
     ["readonly", false, "max-turns"],
@@ -307,12 +306,7 @@ test("a change of an agent that stopped early reaches the push of a draft, and o
       result: "failure",
       outputs: { outcome: "failure", "failure-class": failureClass, "patch-artifact": "a.patch" },
     };
-    const resolved = {
-      mode,
-      "can-publish": "true",
-      "max-turns": "45",
-      "harness-settings": '{"claude-code":{"maxSubagents":30}}',
-    };
+    const resolved = { mode, "can-publish": "true", "max-turns": "45" };
     const needs = { "resolve-ad-hoc": { outputs: resolved }, "run-ad-hoc-agent": stopped };
     const options = JSON.parse(evaluate(template, { needs, github: { sha: "a".repeat(40) } }));
     assert.equal(options["export-checkpoint"], exportsUnfinished, mode);
@@ -325,10 +319,6 @@ test("a change of an agent that stopped early reaches the push of a draft, and o
       assert.equal(evaluate(env.AGENT_FAILURE_CLASS, { needs }), failureClass);
     }
     assert.equal(evaluate(publish.env.AGENT_MAX_TURNS, { needs }), "45");
-    assert.equal(
-      evaluate(publish.env.AGENT_HARNESS_SETTINGS, { needs }),
-      resolved["harness-settings"],
-    );
   }
 });
 
@@ -356,7 +346,6 @@ test("a stopped agent of a draft keeps its fallback although its job ends green,
   for (const [mode, result, outcome, failureClass, hasFallback] of [
     ["draft-pr", "success", "failure", "shell-failed", true],
     ["draft-pr", "success", "failure", "max-turns", false],
-    ["draft-pr", "success", "failure", "subagent-limit", false],
     ["draft-pr", "success", "failure", "timeout", true],
     ["draft-pr", "success", "failure", "rate-limit", true],
     ["draft-pr", "success", "failure", "other", true],
@@ -600,6 +589,24 @@ test("push and report jobs check out the target before downloading agent artifac
       assert.equal(evaluate(checkout.if, context), true);
       assert.equal(evaluate(checkout.with.ref, context), head || "fallback");
     }
+  }
+});
+
+test("only a held pull request of mode pr limits the push to a draft", () => {
+  const { steps } = parseWorkflow(fs.readFileSync(WORKFLOW_PATH, "utf8")).jobs["push-ad-hoc-draft"];
+  const push = steps.find(({ id }) => id === "push");
+  for (const [mode, hold, draftOnly] of [
+    ["pr", "true", true],
+    ["pr", "false", false],
+    ["draft-pr", "true", false],
+  ]) {
+    const needs = {
+      "resolve-ad-hoc": { outputs: { mode, hold, "head-sha": "a".repeat(40) } },
+      "run-ad-hoc-agent": { outputs: { "patch-artifact": "p" } },
+    };
+    const options = evaluate(push.with["options-json"], { needs, runner: { temp: "/t" } });
+    assert.equal(JSON.parse(options)["draft-only"], draftOnly, `${mode} ${hold}`);
+    assert.equal(JSON.parse(options)["patch-file"], "/t/ad-hoc-patch/p");
   }
 });
 

@@ -1,12 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import type { AgentInvocation } from "#shared/kernel/index.ts";
+import type { AgentInvocation, ClaudeCodeSettings } from "#shared/kernel/index.ts";
 
 import { DEFAULT_COMMAND_TIMEOUT_MS } from "../../constants.ts";
 import { asRecord, parseJsonRecord } from "../../stream-state.ts";
 import { removeFolder } from "../remove-folder.ts";
-import type { SubagentActivity, SubagentSupport, SubagentTranscripts } from "../types.ts";
+import type { SubagentSupport, SubagentTranscripts } from "../types.ts";
+import defaultSettings from "./default-settings.json" with { type: "json" };
 import { resolveClaudeLoadedTools } from "./tools.ts";
 
 const SUBAGENT_TOOLS: readonly string[] = Object.freeze(["Agent", "Workflow"]);
@@ -14,65 +15,43 @@ const SUBAGENT_TOOLS: readonly string[] = Object.freeze(["Agent", "Workflow"]);
 // Subagents on another machine: https://code.claude.com/docs/en/agent-sdk/typescript#agent
 export const SUBAGENT_DENY_RULES: readonly string[] = Object.freeze(["Agent(isolation:remote)"]);
 
-export function dropUnusableLimit(invocation: AgentInvocation): AgentInvocation {
-  return invocation.maxSubagents === undefined || resolveClaudeLoadedTools(invocation).length > 0
+export function dropUnusableSettings(invocation: AgentInvocation): AgentInvocation {
+  return invocation.harnessSettings === undefined || resolveClaudeLoadedTools(invocation).length > 0
     ? invocation
-    : { ...invocation, maxSubagents: undefined };
+    : { ...invocation, harnessSettings: undefined };
 }
 
 export function addSubagentTools(
   tools: readonly string[],
-  maxSubagents: number | undefined,
+  settings: ClaudeCodeSettings | undefined,
 ): readonly string[] {
-  return maxSubagents === undefined ? tools : [...new Set([...tools, ...SUBAGENT_TOOLS])];
+  return settings === undefined ? tools : [...new Set([...tools, ...SUBAGENT_TOOLS])];
 }
 
-export function subagentEnv(
-  maxSubagents: number | undefined,
+export function mergeSubagentSettings(
+  settings: ClaudeCodeSettings | undefined,
   timeoutMs: number = DEFAULT_COMMAND_TIMEOUT_MS,
-): Readonly<Record<string, string>> {
-  if (maxSubagents === undefined) return {};
+): Readonly<Record<string, unknown>> {
+  if (settings === undefined) return {};
   return {
-    CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: String(maxSubagents),
-    CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS: String(maxSubagents),
-    // Time limit for background work: https://code.claude.com/docs/en/env-vars
-    CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: String(timeoutMs),
-    CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1",
+    ...defaultSettings,
+    ...settings,
+    env: {
+      ...defaultSettings.env,
+      ...settings.env,
+      // Time limit for background work: https://code.claude.com/docs/en/env-vars
+      CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: String(timeoutMs),
+      CLAUDE_CODE_FORWARD_SUBAGENT_TEXT: "1",
+    },
   };
 }
 
-function highestAgentIndex(progress: unknown): number {
-  if (!Array.isArray(progress)) return 0;
-  return progress.reduce<number>(
-    (highest, entry) =>
-      entry?.type === "workflow_agent" && entry.index > highest ? entry.index : highest,
-    0,
+function leavesSandbox(line: string): boolean {
+  const event = line.includes('"remote_') ? parseJsonRecord(line) : null;
+  return (
+    event?.task_type === "remote_agent" ||
+    asRecord(event?.tool_use_result)?.status === "remote_launched"
   );
-}
-
-function createWatch(): (line: string) => SubagentActivity {
-  const subagents = new Set<unknown>();
-  const workflowAgents = new Map<unknown, number>();
-  let leftSandbox = false;
-  return (line) => {
-    const event = /"task_|"remote_/u.test(line) ? parseJsonRecord(line) : null;
-    if (event?.type === "system" && event.subtype === "task_started") {
-      if (event.task_type === "local_agent" && !event.ambient) subagents.add(event.task_id);
-    } else if (event?.type === "system" && event.subtype === "task_progress") {
-      const known = workflowAgents.get(event.task_id) ?? 0;
-      workflowAgents.set(
-        event.task_id,
-        Math.max(known, highestAgentIndex(event.workflow_progress)),
-      );
-    }
-    leftSandbox ||=
-      event?.task_type === "remote_agent" ||
-      asRecord(event?.tool_use_result)?.status === "remote_launched";
-    return {
-      started: [...workflowAgents.values()].reduce((sum, count) => sum + count, subagents.size),
-      leftSandbox,
-    };
-  };
 }
 
 function toStreamLine(line: string, workflowRun: string): readonly string[] {
@@ -120,7 +99,11 @@ function readWorkflowTranscripts(homeDir: string, maxBytes: number): SubagentTra
 }
 
 export const claudeSubagentSupport: SubagentSupport = Object.freeze({
-  createWatch,
+  instructions: Object.freeze({
+    subagents: "Their tool is `Agent`.",
+    workflows: "This is a direct request to run a workflow in that case, with the tool `Workflow`.",
+  }),
+  leavesSandbox,
   readTranscripts: readWorkflowTranscripts,
 });
 

@@ -5,6 +5,7 @@ import test from "node:test";
 
 import tempDirs from "../../scripts/temporary-directories.cjs";
 import { runEcosystemRadar } from "./run.mjs";
+import "#scripts/use-text-rules-fixture.cjs";
 
 const { makeTemporaryDirectory } = tempDirs;
 
@@ -20,6 +21,7 @@ function makeStandardsWithRadar() {
   const entry = path.join(dir, "components", "ecosystem-radar", "check-ecosystem-radar.mjs");
   fs.mkdirSync(path.dirname(entry), { recursive: true });
   fs.writeFileSync(entry, "");
+  fs.cpSync(process.env.STANDARDS_DIR, dir, { recursive: true });
   return dir;
 }
 
@@ -90,7 +92,10 @@ test("creates a new tracking issue when findings fire and none is open", () => {
   assert.equal(result.issueNumber, "4200");
   assert.equal(ghCalls.length, 2);
   assert.ok(ghCalls[1].includes("Quarterly Ecosystem & Tooling Radar (2026-Q4)"));
-  assert.match(bodies[0], /^<!-- ecosystem-radar-rollup -->\n\n## Goal\n\nEach tool /u);
+  assert.match(
+    bodies[0],
+    /^<!-- ecosystem-radar-rollup -->\n\n## Summary\n\nEach tool .+\n\n## Motivation\n\nWithout /u,
+  );
   assert.match(bodies[0], /\n\n## Context\n\n- \*\*node\*\*: EOL approaching\n$/u);
 });
 

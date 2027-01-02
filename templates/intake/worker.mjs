@@ -11,10 +11,20 @@ import {
   isGitHubAppInstallationToken,
   parseAllowedRepositories,
 } from "../../packages/automation-core/src/capabilities/feedback-ingress/index.ts";
+import {
+  ISSUE_RULES_FILE,
+  parseIssueTextNames,
+  TEXT_NAMES_FROM_IDS,
+} from "../../packages/automation-core/src/shared/text-rules/text-rules.ts";
 
 const FALLBACK_MEMORY_LIMITERS = new Map();
 const KV_LIMITERS_BY_BINDING = new WeakMap();
 const APP_TOKEN_PROVIDERS = new Map();
+const ISSUE_RULES_BY_FETCH = new WeakMap();
+const ISSUE_RULES_URL = `https://raw.githubusercontent.com/melodic-software/standards/main/${ISSUE_RULES_FILE}`;
+const ISSUE_RULES_MAX_AGE_MS = 60 * 60 * 1_000;
+const ISSUE_RULES_RETRY_MS = 60 * 1_000;
+const ISSUE_RULES_TIMEOUT_MS = 3_000;
 const DEFAULT_FETCH = (url, init) => globalThis.fetch(url, init);
 
 function getIsolateMemoryLimiter(maxRequests) {
@@ -45,6 +55,37 @@ function getIsolateKvLimiter(kv, maxRequests) {
     byCap.set(maxRequests, limiter);
   }
   return limiter;
+}
+
+async function downloadIssueRules(fetchImpl) {
+  const response = await fetchImpl(ISSUE_RULES_URL, {
+    signal: AbortSignal.timeout(ISSUE_RULES_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    throw new Error(`${ISSUE_RULES_URL} cannot be read (HTTP ${response.status})`);
+  }
+  return parseIssueTextNames(await response.json());
+}
+
+async function readIssueRules({ fetchImpl, now = Date.now }) {
+  const latest = ISSUE_RULES_BY_FETCH.get(fetchImpl);
+  if (latest && now() < latest.readAgainAt) return latest.rules;
+  const keep = (rules, maxAgeMs) => {
+    ISSUE_RULES_BY_FETCH.set(fetchImpl, { rules, readAgainAt: now() + maxAgeMs });
+    return rules;
+  };
+  try {
+    return keep(await downloadIssueRules(fetchImpl), ISSUE_RULES_MAX_AGE_MS);
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        service: "melodic-intake",
+        kind: "issue_rules_error",
+        reason: error instanceof Error ? error.message : String(error),
+      }),
+    );
+    return keep(latest?.rules ?? TEXT_NAMES_FROM_IDS.issue, ISSUE_RULES_RETRY_MS);
+  }
 }
 
 function parseCsv(raw) {
@@ -233,7 +274,13 @@ function buildWorkerSinksAndStorage({
       if (!tokenProvider) return null;
       sinkMap.set(
         repoKey,
-        new GitHubIssueSink({ repository: canonicalRepo, tokenProvider, apiBaseUrl, fetchImpl }),
+        new GitHubIssueSink({
+          repository: canonicalRepo,
+          tokenProvider,
+          apiBaseUrl,
+          fetchImpl,
+          readIssueRules: () => readIssueRules({ fetchImpl, now: overrides.now }),
+        }),
       );
     }
   }

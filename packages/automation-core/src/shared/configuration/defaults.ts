@@ -1,6 +1,5 @@
 import { DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING } from "./defaults-routing.ts";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "./extension-stage-parsers.ts";
-import { DEFAULT_POLICY_CASCADE_CONFIG } from "./policy-cascade-parsers.ts";
 import { DEFAULT_REVIEW_POLICY } from "./review-policy.ts";
 import type { ResolvedAutomationConfig } from "./types.ts";
 
@@ -32,7 +31,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   execution: {
     defaultHarness: "claude-code",
     harnesses: ["claude-code"],
-    harnessSettings: {},
+    harnessSettings: { "claude-code": {} },
     mcpServers: [],
     stages: DEFAULT_STAGE_ROUTING,
   },
@@ -62,6 +61,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   investigation: { enabled: true, branchPrefix: "investigation/item-" },
   discovery: { crossRepoRead: false },
   implementation: { inlineRefine: { enabled: false } },
+  previews: { retentionDaysAfterClose: 1 },
   simplification: {
     cadence: { kind: "merge-count", threshold: 5 },
     trigger: "post-merge-count",
@@ -83,6 +83,5 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     trustedBots: ["github-actions[bot]", "dependabot[bot]", "chatgpt-codex-connector[bot]"],
   },
   reviewPolicy: DEFAULT_REVIEW_POLICY,
-  policyCascade: DEFAULT_POLICY_CASCADE_CONFIG,
   extensions: {},
 };

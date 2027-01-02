@@ -28,7 +28,7 @@ async function invoke(harnessSettings: string) {
   const promptPath = path.join(dir, "prompt.md");
   fs.writeFileSync(promptPath, "Inspect.");
   let tools = "";
-  let waitCeiling: string | undefined;
+  let settings: { env?: Record<string, string>; workflowSizeGuideline?: string } = {};
   await withEnv(
     {
       CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-harness-settings-token",
@@ -45,30 +45,43 @@ async function invoke(harnessSettings: string) {
         workspaceDir: makeTemporaryDirectory("harness-settings-checkout-"),
         stage: "work-implementation",
         allowWorkspaceOverride: false,
-        runProcess: async (_command, args, options) => {
+        runProcess: async (_command, args) => {
           tools = args[args.indexOf("--tools") + 1] ?? "";
-          waitCeiling = options?.env?.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS;
+          settings = JSON.parse(
+            fs.readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8"),
+          );
           return { exitCode: 0, stdout: RESULT, stderr: "", timedOut: false };
         },
       }),
   );
-  return { tools: tools.split(","), waitCeiling };
+  return { tools: tools.split(","), settings };
 }
 
 test("the setting of a repository reaches a run that trusts nothing in its checkout", async () => {
   const settings = await resolveSettings({
-    harnessSettings: { "claude-code": { maxSubagents: 5 } },
+    harnessSettings: {
+      "claude-code": {
+        env: { CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS: "5" },
+        workflowSizeGuideline: "small",
+      },
+    },
   });
-  const { tools, waitCeiling } = await invoke(settings);
+  const { tools, settings: used } = await invoke(settings);
   assert.ok(tools.includes("Agent") && tools.includes("Workflow"), tools.join());
-  assert.equal(waitCeiling, String(30 * 60_000));
+  assert.equal(used.env?.CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS, "5");
+  assert.equal(used.env?.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS, String(30 * 60_000));
+  assert.equal(used.workflowSizeGuideline, "small");
 
-  const off = await invoke(await resolveSettings({}));
+  const byDefault = await invoke(await resolveSettings({}));
+  assert.ok(byDefault.tools.includes("Agent") && byDefault.tools.includes("Workflow"));
+  assert.equal(byDefault.settings.workflowSizeGuideline, "medium");
+
+  const off = await invoke(await resolveSettings({ harnessSettings: {} }));
   assert.equal(off.tools.includes("Workflow"), false);
-  assert.equal(off.waitCeiling, undefined);
+  assert.equal(off.settings.env, undefined);
 });
 
-test("a run refuses a limit that the configuration would refuse", async () => {
-  await assert.rejects(invoke('{"claude-code":{"maxSubagents":0}}'), /maxSubagents/u);
+test("a run refuses settings that the configuration would refuse", async () => {
+  await assert.rejects(invoke('{"claude-code":{"hooks":{}}}'), /"hooks" is refused/u);
   await assert.rejects(invoke("{"), /harnessSettings must be valid JSON/u);
 });

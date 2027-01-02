@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { SecurityGuardError } from "#automation-core/types";
 
 import gitFixtures from "../../scripts/git-fixtures.cjs";
+import workflowYaml from "../../scripts/workflow-yaml.cjs";
 import { executeCommandAsync } from "./cli.ts";
 import {
   parseAllowedEffects,
@@ -155,6 +156,25 @@ test("a harness that cannot limit reads starts with the check tools and gives th
     }),
     /sandbox\.readOnlyPaths/u,
   );
+});
+
+test("the shell of an agent gets the repository visibility that CI gives the workflow checks", async () => {
+  const readVisibility = (action: string, command: string) => {
+    const file = path.join(import.meta.dirname, "..", action, "action.yml");
+    const { steps } = workflowYaml.parseWorkflow(fs.readFileSync(file, "utf8")).runs;
+    const step = steps.find(({ run }: { run?: string }) => run?.includes(command));
+    return step.env.CI_REPOSITORY_VISIBILITY;
+  };
+  const inCi = readVisibility("check-workflow-policies", "run.ts");
+  assert.match(inCi, /github\.event\.repository\.visibility/u);
+  assert.equal(readVisibility("run-automation-core", "run-cli.sh"), inCi);
+
+  const { seenEnv } = await invokeCase({
+    env: { CLAUDE_CODE_OAUTH_TOKEN: SUB_TOKEN, CI_REPOSITORY_VISIBILITY: "public" },
+    payload: { credentialKind: "subscription" },
+    events: [],
+  });
+  assert.equal(seenEnv.CI_REPOSITORY_VISIBILITY, "public");
 });
 
 test("per-credential-kind handoff matrix gates handoff on fallbackReady across all auth modes and preserves Codex usage-limit handoff", async () => {

@@ -96,7 +96,7 @@ for (const file of process.argv.slice(1)) {
 fi
 
 core_tests=(
-  .github/scripts/actions-lock.test.cjs
+  .github/scripts/action-references.test.cjs
   .github/scripts/repo-invariants.test.cjs
   .github/scripts/workflow-yaml.test.cjs
   .github/scripts/automation-ops.test.cjs

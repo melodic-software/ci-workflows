@@ -10,11 +10,11 @@ import { DOWN_FAILURE_CLASSES } from "#shared/kernel/index.ts";
 import { buildRunResult } from "#shared/telemetry/index.ts";
 
 import { formatCanonicalTranscriptJsonl } from "../canonical-transcript.ts";
+import { linesToMessages } from "../execution-classifier.mts";
 import {
   type ClassifiedExecutionFailure,
   classifyExecutionFailure,
 } from "../failure-classifier.ts";
-import { linesToMessages } from "../handoff-contract.ts";
 import { scrubValueCredentials, writeOutputArtifact } from "../security.ts";
 import { emptyAgentUsage } from "../stream-metadata.ts";
 import { asRecord } from "../stream-state.ts";
@@ -66,15 +66,13 @@ function explicitFailure(
 
 function resolveFailureClassification(ctx: ExecutionContext): ExecutionVerdict {
   const resp = ctx.transportResponse;
-  const atSubagentLimit = ctx.subagentLimitProblem !== undefined;
   const reachedTurnCap = ctx.parsedStream?.stopReasonHint === "max-turns" && !resp?.timedOut;
   if (ctx.policyViolations.length > 0) {
     return explicitFailure("fail", "policy-denied", "policy-blocked");
   }
-  if (ctx.schemaValidationError !== undefined && !reachedTurnCap && !atSubagentLimit) {
+  if (ctx.schemaValidationError !== undefined && !reachedTurnCap) {
     return explicitFailure("error", "schema-invalid", "schema-invalid");
   }
-  if (atSubagentLimit) return explicitFailure("error", "subagent-limit", "budget-exhausted");
   if (reachedTurnCap) return explicitFailure("error", "max-turns", "max-turns");
   if (resp !== undefined && (resp.exitCode !== 0 || resp.timedOut)) {
     const classified = classifyExecutionFailure({

@@ -12,8 +12,6 @@ const SELECT_ENV_MAP = [
   ["runAttempt", "RUN_ATTEMPT", "1"],
 ];
 
-const RUN_LIMIT_CLASSES = new Set(["max-turns", "subagent-limit"]);
-
 export function buildPartitionPlan(candidatePartitions, pending, fallback, reason = "") {
   const run = pending.length > 0;
   return {
@@ -31,8 +29,7 @@ export function isPrimaryKeyMissing(hasPrimaryKey, flags) {
 
 export function shouldFallbackSinglePartition(priorResult, priorHandoff, priorFailureClass) {
   return (
-    priorHandoff === "true" ||
-    (priorResult === "failure" && !RUN_LIMIT_CLASSES.has(priorFailureClass))
+    priorHandoff === "true" || (priorResult === "failure" && priorFailureClass !== "max-turns")
   );
 }
 

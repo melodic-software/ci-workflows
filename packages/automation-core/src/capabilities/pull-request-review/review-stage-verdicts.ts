@@ -90,11 +90,16 @@ export function recordEscalation(escalatedLanes: readonly string[], holdReasons:
   holdReasons.push(`${escalatedLanes.join(" and ")} asked for a person to decide`);
 }
 
-export function recordLostHeldReview(refusal: string, holdReasons: string[]): void {
+export function recordLostHeldReview(
+  refusal: string,
+  holdReasons: string[],
+  asksForApproval = false,
+): void {
   if (!refusal) return;
-  holdReasons.push(
-    `The held review could not be released: ${refusal}. Remove the needs-human label to start a new review of this commit.`,
-  );
+  const newReview = asksForApproval
+    ? ""
+    : " Remove the needs-human label to start a new review of this commit.";
+  holdReasons.push(`The held review could not be released: ${refusal}.${newReview}`);
 }
 
 export function computePipelineOutcome(

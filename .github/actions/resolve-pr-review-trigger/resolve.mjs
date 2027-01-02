@@ -39,7 +39,7 @@ export { validateDispatchedPullRequest };
 
 /** @import { BotBranch, Options, Request, Decision, Stop, GateArgs, Gates } from "./types.ts" */
 /** @import { PullPayload, Routing, ReadPolicyText, RequestConfig } from "./types.ts" */
-/** @import { ActorIds, TriggerEvent } from "../check-trusted-trigger/types.ts" */
+/** @import { TriggerEvent, TrustedList } from "../check-trusted-trigger/types.ts" */
 
 export const STANDARDS_POLICY_PATH = "components/dependabot-policy/policy.json";
 /** @param {Options} params */
@@ -280,9 +280,11 @@ const readPolicyText = (eventName, payload, env, allowWorkflowRun) =>
       )
     : "";
 
-/** @param {string} eventName @param {NodeJS.ProcessEnv} env @returns {ActorIds} */
-const readTrustedIds = (eventName, env) =>
-  eventName === "workflow_dispatch" ? new Set() : loadTrustedList(trustedListPath(env)).ids;
+/** @param {string} eventName @param {NodeJS.ProcessEnv} env @returns {Pick<TrustedList, "ids" | "humans">} */
+const readTrustedAccounts = (eventName, env) =>
+  eventName === "workflow_dispatch"
+    ? { ids: new Set(), humans: new Set() }
+    : loadTrustedList(trustedListPath(env));
 
 /** @param {Stop} params */
 function warnUntrusted({ reason, accountId }) {
@@ -300,6 +302,7 @@ function warnUntrusted({ reason, accountId }) {
 function buildResolveOptions(env, payload) {
   const eventName = env.EVENT_NAME || env.GITHUB_EVENT_NAME || "";
   const allowWorkflowRun = env.ALLOW_WORKFLOW_RUN !== "false";
+  const { ids: trustedIds, humans: trustedPeople } = readTrustedAccounts(eventName, env);
   return {
     eventName,
     ref: env.GITHUB_REF || "",
@@ -312,7 +315,8 @@ function buildResolveOptions(env, payload) {
     allowWorkflowRun,
     requireChecksForReady: env.REQUIRE_CHECKS_FOR_READY === "true",
     payload,
-    trustedIds: readTrustedIds(eventName, env),
+    trustedIds,
+    trustedPeople,
     policyText: readPolicyText(eventName, payload, env, allowWorkflowRun),
     runId: Number(env.GITHUB_RUN_ID),
     hasPassedReview: () =>

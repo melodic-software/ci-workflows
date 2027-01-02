@@ -74,6 +74,7 @@ async function startLeg({ origin, trustedRef, checkoutRef, script = SETUP_SCRIPT
     expectedSha256: hash("sha256", script),
     trustedRef,
     stage: "work-implementation",
+    setupDir: path.join(temp, "agent-setup"),
   });
   checkOut(workspace, origin, checkoutRef, { clean: false });
   const runScript = (name, env = {}) =>

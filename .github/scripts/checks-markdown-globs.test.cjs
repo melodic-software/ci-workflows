@@ -537,7 +537,6 @@ const CORE_CHECK_ORDER = [
   [
     "configuration_schemas",
     "zizmor",
-    "actions_lock",
     "runner_roles",
     "workflow_policies",
     "policy_literals",
@@ -797,15 +796,15 @@ test("dotfiles template paths are appended after the composite default", async (
   assert.deepEqual(wordSplit(forwarded), [...BASE_GLOBS, ...DOTFILES_EXTRA.split(" ")]);
 });
 
-test("the policies run in a private repository, or one with a runner policy file, without the workflow audit", () => {
+test("the policies run in a private repository, or one with a workflow contracts file, without the workflow audit", () => {
   const step = stepById(job("run-checks").steps, "workflow_policies");
   for (const [zizmor, enforced, skipped, runs, policies] of [
-    ["false", "runner-policy", "", true, "runner-policy"],
-    ["false", "runner-policy", ",typos,zizmor,", false],
+    ["false", "workflow-contracts", "", true, "workflow-contracts"],
+    ["false", "workflow-contracts", ",typos,zizmor,", false],
     ["false", "", "", false],
     ["true", "", "", true, ""],
-    ["true", "runner-policy", "", true, ""],
-    ["true", "runner-policy", ",zizmor,", false],
+    ["true", "workflow-contracts", "", true, ""],
+    ["true", "workflow-contracts", ",zizmor,", false],
   ]) {
     const contexts = {
       steps: {
@@ -828,7 +827,7 @@ test("workflow policies that do not finish fail the job unless every policy is a
     (step) => step.name === "Warn that the advisory policies did not finish",
   );
   for (const [mode, outcome, expected, warns, enforced = ""] of [
-    ["advisory", "failure", "failure", false, "runner-policy"],
+    ["advisory", "failure", "failure", false, "workflow-contracts"],
     ["advisory", "failure", "skipped", true],
     ["advisory", "success", "success", false],
     ["enforcing", "failure", "failure", false],
@@ -854,6 +853,7 @@ test("run-checks blocks on the estate extras, leaves SQL to the static analysis,
     assert.ok(step, `${name} must wire estate_extras`);
     assert.equal(step.uses, "$/.github/actions/check-estate-extras");
     assert.equal(step["continue-on-error"], true);
+    assert.equal(step.if, `\${{ !cancelled() }}`, `${name} must check every change`);
     assert.deepEqual(step.with, { checks: "awk,systemd" });
   }
 });

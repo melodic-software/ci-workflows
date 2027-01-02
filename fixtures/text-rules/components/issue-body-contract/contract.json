@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "sections": {
+    "summary": { "heading": "Summary" },
+    "motivation": { "heading": "Motivation" },
+    "acceptance-criteria": { "heading": "Acceptance criteria" },
+    "constraints": { "heading": "Constraints" },
+    "out-of-scope": { "heading": "Out of scope" },
+    "context": { "heading": "Context" },
+    "reproduction": {
+      "heading": "Reproduction",
+      "lines": [
+        { "id": "steps", "label": "Steps" },
+        { "id": "trigger", "label": "Trigger" },
+        { "id": "frequency", "label": "Frequency" }
+      ]
+    },
+    "expected-behavior": { "heading": "Expected behavior" },
+    "actual-behavior": { "heading": "Actual behavior" },
+    "diagnosis": {
+      "heading": "Diagnosis",
+      "lines": [{ "id": "root-cause", "label": "Root cause" }]
+    }
+  }
+}

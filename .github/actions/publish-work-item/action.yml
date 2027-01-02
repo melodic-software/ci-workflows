@@ -66,7 +66,6 @@ runs:
       uses: $/.github/actions/run-automation-script
       env:
         SELECTED_ISSUE: ${{ inputs.selected-issue }}
-        REQUIRED_SECTIONS: ${{ steps.opts.outputs.required-sections }}
         ARTIFACT_NAME: ${{ steps.opts.outputs.artifact-name }}
         OUTPUT_DIR: ${{ runner.temp }}/work-out
         PUSHED: ${{ steps.opts.outputs.pushed }}
@@ -76,18 +75,20 @@ runs:
       with:
         script: stage-workflow-payload:work-push-payload
 
-    - name: Normalize PR body
-      if: ${{ steps.prepare-pr-body.outputs.should-normalize == 'true' }}
-      uses: $/.github/actions/run-automation-core
-      with:
-        command: normalize-pr-body
-        payload-file: ${{ runner.temp }}/work-pr-body-input.json
-        write-summary: "false"
-
     - name: Download standards
       id: standards
       continue-on-error: true
       uses: $/.github/actions/download-standards
+
+    - name: Normalize PR body
+      if: ${{ steps.prepare-pr-body.outputs.should-normalize == 'true' }}
+      uses: $/.github/actions/run-automation-core
+      env:
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+      with:
+        command: normalize-pr-body
+        payload-file: ${{ runner.temp }}/work-pr-body-input.json
+        write-summary: "false"
 
     - name: Publish PR and outcome markers
       id: publish

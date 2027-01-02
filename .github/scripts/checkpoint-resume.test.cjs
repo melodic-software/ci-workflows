@@ -89,9 +89,19 @@ test("checkpoint/resume workflows wire patch-kind, prior-patch-artifact, WIP bra
   const adHocWf = parseWorkflow(
     fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/ad-hoc-agent.yml"), "utf8"),
   );
-  const uploadEnriched = adHocWf.jobs["stage-context-repos"].steps.find(
+  const stageRepos = adHocWf.jobs["stage-context-repos"].steps.find((s) => s.id === "stage");
+  assert.equal(stageRepos.uses, "$/.github/actions/run-ad-hoc-agent-ops");
+  assert.equal(stageRepos.with.operation, "stage-repos");
+  const opsAction = parseWorkflow(
+    fs.readFileSync(
+      path.join(REPO_ROOT, ".github/actions/run-ad-hoc-agent-ops/action.yml"),
+      "utf8",
+    ),
+  );
+  const uploadEnriched = opsAction.runs.steps.find(
     (s) => s.name === "Upload enriched ad-hoc context artifact",
   );
+  assert.match(uploadEnriched.if, /inputs\.operation == 'stage-repos'/u);
   assert.equal(uploadEnriched.with["include-hidden-files"], true);
 });
 

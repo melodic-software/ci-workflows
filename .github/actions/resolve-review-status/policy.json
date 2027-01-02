@@ -16,7 +16,7 @@
       "fileRules": [
         {
           "statuses": ["added", "modified"],
-          "filePatterns": ["^\\.github/workflows/actions\\.lock$", "^shared-files\\.(?:json|mjs)$"]
+          "filePatterns": ["^shared-files\\.(?:json|mjs)$"]
         }
       ]
     },

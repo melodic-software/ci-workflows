@@ -64,9 +64,8 @@ function collectUnsupportedRestrictions(
   const { invocation } = input;
   const checks: readonly (readonly [boolean, string])[] = [
     [Boolean(invocation.blockOutsideReads), "blockOutsideReads"],
-    [invocation.maxSubagents !== undefined, "maxSubagents"],
+    [invocation.harnessSettings !== undefined, "harnessSettings"],
     [Boolean(invocation.tools?.length), "tools"],
-    [Boolean(invocation.pluginDirs?.length), "pluginDirs"],
     [Boolean(invocation.skills?.length), "skills"],
     [invocation.sandbox.readOnlyPaths.length > 0, "sandbox.readOnlyPaths"],
     [Boolean(input.mcpServers?.length), "mcpServers"],
@@ -208,7 +207,6 @@ export const geminiDriver: HarnessDriver = Object.freeze({
         allowedTools: toolPolicy.coreTools,
         allowedEffects,
         hasOutputSchema: input.jsonSchema !== undefined,
-        pluginDirs: invocation.pluginDirs,
         skills: invocation.skills,
       });
       const manifestPath = layout.writeFile(
@@ -239,7 +237,8 @@ export const geminiDriver: HarnessDriver = Object.freeze({
       const stdinText =
         input.promptText + formatSchemaPromptInstruction(input.jsonSchema) + limitsNotice;
 
-      const { standardsDir } = invocation;
+      const { shellPath, standardsDir } = invocation;
+      const basePath = (input.baseEnv ?? process.env).PATH ?? "";
       const env = buildIsolatedDriverEnv({
         baseEnv: input.baseEnv,
         layout,
@@ -248,6 +247,9 @@ export const geminiDriver: HarnessDriver = Object.freeze({
           ...(standardsDir === undefined || !toolPolicy.includesShell
             ? {}
             : standardsVariables(standardsDir)),
+          ...(shellPath === undefined || !toolPolicy.includesShell
+            ? {}
+            : { PATH: `${basePath}:${shellPath}` }),
           AUTOMATION_HARNESS_MANIFEST: manifestPath,
           GEMINI_CLI_SYSTEM_SETTINGS_PATH: settingsPath,
           NO_COLOR: "1",

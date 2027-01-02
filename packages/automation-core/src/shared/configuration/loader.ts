@@ -10,7 +10,6 @@ import {
   parseReviewersConfig,
   parseTelemetryConfig,
 } from "./pipeline-parsers.ts";
-import { parsePolicyCascadeConfig } from "./policy-cascade-parsers.ts";
 import { parseReviewPolicy } from "./review-policy.ts";
 import {
   parseComputeSeam,
@@ -37,6 +36,7 @@ import {
   parseGardeningConfig,
   parseImplementationConfig,
   parseInvestigationConfig,
+  parsePreviewsConfig,
 } from "./work-parsers.ts";
 
 const KNOWN_TOP_LEVEL_KEYS = new Set([
@@ -55,6 +55,7 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
   "investigation",
   "discovery",
   "gardening",
+  "previews",
   "implementation",
   "simplification",
   "telemetry",
@@ -64,6 +65,8 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
   "policyCascade",
   "conventions",
 ]);
+
+const POLICY_CASCADE_REMOVAL = "2027-04-01";
 
 export type ConfigSourceFormat = "automation";
 
@@ -180,6 +183,13 @@ export function parseAutomationConfig(
   }
 
   const root = decoded.raw;
+  if (root.policyCascade !== undefined) {
+    warnings.push({
+      path: "policyCascade",
+      code: "deprecated-policy-cascade",
+      message: `"policyCascade" has no effect and is removed on ${POLICY_CASCADE_REMOVAL}. Fix: delete the section.`,
+    });
+  }
   checkSchemaAddress(root.$schema, rejections);
   requireSchemaVersion(root.schemaVersion, rejections);
   const checks = parseChecksConfig(root.checks, rejections);
@@ -195,11 +205,11 @@ export function parseAutomationConfig(
   const investigation = parseInvestigationConfig(root.investigation, rejections);
   const discovery = parseDiscoveryConfig(root.discovery, rejections);
   const gardening = parseGardeningConfig(root.gardening, rejections);
+  const previews = parsePreviewsConfig(root.previews, rejections);
   const implementation = parseImplementationConfig(root.implementation, rejections);
   const simplification = parseSimplifyConfig(root.simplification, rejections);
   const pipeline = parsePipelineConfig(root.pipeline, rejections);
   const dependabot = parseDependabotSection(root.dependabot, rejections);
-  const policyCascade = parsePolicyCascadeConfig(root.policyCascade, rejections);
   const conventions = parseConventionsConfig(root.conventions, rejections);
   const capabilities = parseCapabilitiesConfig(root.capabilities, rejections);
   const { policyStages, executionStages } = parseStageConfigurations(
@@ -234,12 +244,12 @@ export function parseAutomationConfig(
       discovery,
       ...(gardening === undefined ? {} : { gardening }),
       implementation,
+      previews,
       simplification,
       telemetry,
       dependabot,
       reviewers,
       reviewPolicy,
-      policyCascade,
       ...(conventions === undefined ? {} : { conventions }),
       extensions,
     },

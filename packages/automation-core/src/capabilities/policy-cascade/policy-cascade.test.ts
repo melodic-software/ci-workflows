@@ -6,7 +6,6 @@ import { promptOverridePath, SECTIONED_PROMPT_STAGES } from "#shared/configurati
 import {
   buildPolicyDiscoveryPlan,
   detectPolicySelfEdit,
-  evaluateBreakGlassEligibility,
   extractTouchedDirectories,
   mergePolicyCascade,
   normalizePolicyPath,
@@ -37,12 +36,10 @@ test("detectPolicySelfEdit names every changed file of the review rules", () => 
     "src/app.ts",
     "docs/review/policy.md",
     "packages/billing/REVIEW-POLICY.md",
-    ".github/CODEOWNERS",
     "REVIEW.md",
   ]);
   assert.equal(selfEdit.policySelfEdit, true);
   assert.deepEqual(selfEdit.matchedPaths, [
-    ".github/CODEOWNERS",
     "REVIEW.md",
     "docs/review/policy.md",
     "packages/billing/REVIEW-POLICY.md",
@@ -67,36 +64,6 @@ test("detectPolicySelfEdit covers the choice of the standards and the rules on w
     assert.equal(selfEdit.policySelfEdit, true, file);
     assert.deepEqual(selfEdit.matchedPaths, [file]);
   }
-});
-
-test("evaluateBreakGlassEligibility blocks self-edits and grants trusted red-main reverts", () => {
-  const blockedOnSelfEdit = evaluateBreakGlassEligibility({
-    labels: ["break-glass"],
-    headRef: "red-main-revert/abcdef123456",
-    baseBranchHealth: "red",
-    policySelfEdit: true,
-    authorIsTrusted: true,
-  });
-  assert.equal(blockedOnSelfEdit.eligible, false);
-  assert.match(blockedOnSelfEdit.reason, /forbidden/iu);
-
-  const redMainRevert = evaluateBreakGlassEligibility({
-    labels: [],
-    headRef: "red-main-revert/abcdef123456",
-    baseBranchHealth: "red",
-    policySelfEdit: false,
-    authorIsTrusted: true,
-  });
-  assert.equal(redMainRevert.eligible, true);
-  assert.deepEqual(redMainRevert.matchedSignals, ["branch:red-main-revert/abcdef123456"]);
-
-  const untrustedActor = evaluateBreakGlassEligibility({
-    labels: ["break-glass"],
-    baseBranchHealth: "red",
-    policySelfEdit: false,
-    authorIsTrusted: false,
-  });
-  assert.equal(untrustedActor.eligible, false);
 });
 
 test("mergePolicyCascade composes org -> repo (with owner-threat-model fallback) -> touched nested policies only", () => {
@@ -128,7 +95,6 @@ test("mergePolicyCascade composes org -> repo (with owner-threat-model fallback)
     ],
     touchedDirectories: plan.touchedDirectories,
     selfEdit: plan.selfEdit,
-    breakGlass: evaluateBreakGlassEligibility({ labels: [], policySelfEdit: false }),
   });
 
   assert.equal(fallbackMerged.usedFallbackThreatModel, true);
@@ -146,12 +112,10 @@ test("mergePolicyCascade composes org -> repo (with owner-threat-model fallback)
       content: "Legacy Owner Threat Model",
     },
     selfEdit: detectPolicySelfEdit(["docs/review/policy.md"]),
-    breakGlass: evaluateBreakGlassEligibility({ labels: ["break-glass"], policySelfEdit: true }),
   });
 
   assert.equal(repoPreferred.usedFallbackThreatModel, false);
   assert.equal(repoPreferred.policySelfEdit, true);
-  assert.equal(repoPreferred.breakGlassEligible, false);
   assert.match(repoPreferred.markdown, /Canonical 4-Axis Repo Policy/u);
   assert.doesNotMatch(repoPreferred.markdown, /Legacy Owner Threat Model/u);
   const note = repoPreferred.markdown
@@ -165,10 +129,7 @@ test("mergePolicyCascade composes org -> repo (with owner-threat-model fallback)
 });
 
 test("mergePolicyCascade names the source of the organization defaults and of all other files", () => {
-  const { markdown } = mergePolicyCascade({
-    selfEdit: detectPolicySelfEdit([]),
-    breakGlass: evaluateBreakGlassEligibility({ labels: [], policySelfEdit: false }),
-  });
+  const { markdown } = mergePolicyCascade({ selfEdit: detectPolicySelfEdit([]) });
   const header = markdown.slice(0, markdown.indexOf("\n## "));
   assert.match(header, /organization defaults come from `main` of `melodic-software\/standards`/iu);
   assert.match(header, /all other files come from the default branch of this repository/iu);
@@ -179,7 +140,6 @@ test("mergePolicyCascade reports each policy layer's size in UTF-8 bytes", () =>
   const merged = mergePolicyCascade({
     repoPolicy: { path: "docs/review/policy.md", content: "Règle 🚀" },
     selfEdit: detectPolicySelfEdit([]),
-    breakGlass: evaluateBreakGlassEligibility({ labels: [], policySelfEdit: false }),
   });
   assert.deepEqual(
     merged.sources.map((source) => source.bytes),

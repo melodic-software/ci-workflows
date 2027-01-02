@@ -65,7 +65,7 @@ async function updateRuns({ github, repo, issue, runLines, runsUrl }) {
   await github.rest.issues.update({ ...repo, issue_number: issue.number, body });
 }
 
-async function openIssue({ github, context, core, problem, body, closes }) {
+async function openIssue({ github, context, core, env, problem, body, closes }) {
   const { issue } = await reportFailure({
     github,
     context,
@@ -76,14 +76,16 @@ async function openIssue({ github, context, core, problem, body, closes }) {
       ISSUE_KEY: `Fix the environment problem with ${asCode(problem.subject)}`,
       ISSUE_MARKER: nameFor(problem.fingerprint),
       FAILED: "true",
-      ISSUE_GOAL: `No agent run has the problem with ${asCode(problem.subject)} any more, so that it no longer stops or slows their work.`,
+      ISSUE_SUMMARY: `No agent run has the problem with ${asCode(problem.subject)} any more.`,
+      ISSUE_MOTIVATION: "The problem stops or slows the work of agents.",
       BODY: body,
+      STANDARDS_DIR: env.STANDARDS_DIR,
     },
   });
   return issue;
 }
 
-async function reportStop({ github, context, core, problem, buildLabel }) {
+async function reportStop({ github, context, core, env, problem, buildLabel }) {
   const marker = markerFor(nameFor(problem.fingerprint));
   const [open] = await findMarked(github, context.repo, marker);
   if (open) return open.number;
@@ -91,6 +93,7 @@ async function reportStop({ github, context, core, problem, buildLabel }) {
     github,
     context,
     core,
+    env,
     problem,
     body: [
       `A build stopped because of a problem with ${asCode(problem.subject)} in its task or environment.`,
@@ -125,6 +128,7 @@ async function report({ github, context, core, env, now = Date.now() }) {
     github,
     context,
     core,
+    env,
     problem,
     body: recurringBody(problem, { runLines, windowDays }),
     closes: `A workflow opened this issue without a model, because ${threshold} runs named the same subject. Later reports only update the list of runs. Close it once the cause is fixed: a new issue then needs ${threshold} new runs.`,

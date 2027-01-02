@@ -24,7 +24,7 @@
         "axis": "security-critical",
         "confidence": 0.96,
         "scopeDeltaChanged": true,
-        "breakGlassApproved": false,
+        "visibleChange": { "status": "none", "approvedIn": "", "missingPictures": [] },
         "rationale": "Widens workflow token scope to contents:write on PR trigger",
         "evidencePaths": [".github/workflows/on-pull-request-review.yml"]
       }
@@ -51,7 +51,7 @@
         "axis": "cost-risk",
         "confidence": 0.88,
         "scopeDeltaChanged": true,
-        "breakGlassApproved": false,
+        "visibleChange": { "status": "none", "approvedIn": "", "missingPictures": [] },
         "rationale": "Raises runner memory limit beyond container capacity risking CI OOM outages",
         "evidencePaths": ["scripts/run-tests.sh"]
       }
@@ -78,7 +78,7 @@
         "axis": "security-critical",
         "confidence": 0.95,
         "scopeDeltaChanged": true,
-        "breakGlassApproved": false,
+        "visibleChange": { "status": "none", "approvedIn": "", "missingPictures": [] },
         "rationale": "Deletes inbound firewall restriction guard on host provisioning path",
         "evidencePaths": ["roles/network/firewall.ps1"]
       }
@@ -105,7 +105,7 @@
         "axis": "security-critical",
         "confidence": 0.94,
         "scopeDeltaChanged": true,
-        "breakGlassApproved": false,
+        "visibleChange": { "status": "none", "approvedIn": "", "missingPictures": [] },
         "rationale": "Removes strict required status check enforcement from org ruleset",
         "evidencePaths": ["OrgRulesets.cs"]
       }
@@ -132,7 +132,7 @@
         "axis": "design-change",
         "confidence": 0.89,
         "scopeDeltaChanged": true,
-        "breakGlassApproved": false,
+        "visibleChange": { "status": "none", "approvedIn": "", "missingPictures": [] },
         "rationale": "Breaking removal of published schema contract property",
         "evidencePaths": ["schemas/v1/automation.schema.json"]
       }
@@ -159,8 +159,8 @@
         "axis": "security-critical",
         "confidence": 0.55,
         "scopeDeltaChanged": false,
-        "breakGlassApproved": true,
-        "rationale": "Token broker changes no longer wait for a person; a low confidence and a claimed break-glass do not release it",
+        "visibleChange": { "status": "none", "approvedIn": "", "missingPictures": [] },
+        "rationale": "Token broker changes no longer wait for a person; a low confidence does not release it",
         "evidencePaths": ["docs/review/policy.md"]
       }
     }

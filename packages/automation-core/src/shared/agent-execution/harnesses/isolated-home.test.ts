@@ -68,7 +68,7 @@ test("npx names a command that is missing and downloads nothing", async () => {
 test("the isolated home has the extensions of gh that the setup installed", async (t) => {
   await withTempRoot("gh-extensions-", async (root) => {
     const tools = path.join(root, "check-tools");
-    const installed = path.join(tools, "share/gh/extensions/gh-actions-lock");
+    const installed = path.join(tools, "share/gh/extensions/gh-preflight");
     fs.mkdirSync(installed, { recursive: true });
     const saved = process.env.AUTOMATION_CHECK_TOOLS_DIR;
     t.after(() => {
@@ -79,7 +79,7 @@ test("the isolated home has the extensions of gh that the setup installed", asyn
     const { homeDir, xdgDataHome } = createIsolatedHomeLayout(root);
     for (const dataHome of [xdgDataHome, path.join(homeDir, ".local/share")]) {
       assert.equal(
-        fs.realpathSync(path.join(dataHome, "gh/extensions/gh-actions-lock")),
+        fs.realpathSync(path.join(dataHome, "gh/extensions/gh-preflight")),
         fs.realpathSync(installed),
       );
     }

@@ -12,6 +12,8 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
+require("./use-text-rules-fixture.cjs");
+
 const WORKFLOWS_DIR = path.join(__dirname, "..", "workflows");
 const ACTIONS_DIR = path.join(__dirname, "..", "actions");
 const MINT_TOKEN = `\${{ steps.mint.outputs.token || github.token }}`;
@@ -32,7 +34,12 @@ const SPLITS = [
       "head-sha": "steps.push.outputs.head-sha",
     },
     expectedHead: "needs.resolve-unblock.outputs.head-sha",
-    publishScripts: ["unblock:reply-threads", "unblock:stage-publish", "unblock:publish-update"],
+    publishScripts: [
+      "unblock:reply-threads",
+      "unblock:stage-publish",
+      "unblock:publish-update",
+      "pr-review:end-assignment",
+    ],
   },
   {
     file: "tidy-code.yml",
@@ -382,7 +389,11 @@ for (const { file, publishName, marker, env } of [
     file: "automation-tidy-ops.mjs",
     publishName: "publishTidyResult",
     marker: "<!-- automation-tidy-code -->",
-    env: { PUSHED: "true", TARGET_BRANCH: "chore/tidy-code" },
+    env: {
+      STANDARDS_DIR: process.env.STANDARDS_DIR,
+      PUSHED: "true",
+      TARGET_BRANCH: "chore/tidy-code",
+    },
   },
   {
     file: "automation-simplify-run.mjs",

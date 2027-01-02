@@ -24,12 +24,7 @@ import {
 } from "#automation-core/types";
 
 import { loadAdapterCredential } from "./adapter-credential.ts";
-import {
-  parseModelLevel,
-  parsePluginDirs,
-  parseStrictBoolean,
-  toStringArray,
-} from "./adapter-payload.ts";
+import { parseModelLevel, parseStrictBoolean, toStringArray } from "./adapter-payload.ts";
 import type { CommandResult } from "./batch.ts";
 import { readTrimmedString } from "./payload.ts";
 import { MODEL_BY_LEVEL, MODELS_BY_HARNESS } from "./shared.ts";
@@ -140,7 +135,6 @@ export function resolvePartitionFallback(params: {
         env.HAS_GEMINI_KEY === "true" &&
         canUseProfile &&
         !parseStrictBoolean(options["block-outside-reads"], "block-outside-reads") &&
-        parsePluginDirs(options["plugin-dirs"]).length === 0 &&
         options["has-shell"] !== "true",
     },
   });

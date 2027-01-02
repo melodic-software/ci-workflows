@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { assessRedMainRecovery, closeClearedRedMainIssues } from "./automation-red-main-ops.mjs";
 import gitFixtures from "./git-fixtures.cjs";
 import temporaryDirectories from "./temporary-directories.cjs";
+import "./use-text-rules-fixture.cjs";
 
 const CHECK = "PR Require Checks";
 const GATE = {
@@ -150,6 +151,7 @@ async function assess({ dir, runs, failed, optionsJson = "", pulls, openIssues, 
       },
     },
     env: {
+      STANDARDS_DIR: process.env.STANDARDS_DIR,
       REPO_DIR: dir,
       BASE_BRANCH: "main",
       WORKFLOW_NAME: CHECK,
@@ -495,7 +497,7 @@ test("a run-ID-only dispatch attributes the verified older commit after main adv
   assert.equal(outputs["culprit-sha"], red);
   assert.deepEqual(calls[0], ["run", failed.id]);
   assert.ok(
-    issue.startsWith(`<!-- red-main-demotion sha=${red} -->\n\n## Goal\n\nThe default branch `),
+    issue.startsWith(`<!-- red-main-demotion sha=${red} -->\n\n## Summary\n\nThe default branch `),
   );
   assert.deepEqual(warnings, []);
 });

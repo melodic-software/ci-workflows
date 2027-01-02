@@ -1,10 +1,14 @@
 import type { HarnessProblemEntry, StageReport } from "#shared/kernel/index.ts";
 import {
+  describeIsolatedCheck,
   formatShortSha,
+  type PrRisk,
+  parsePrRisk,
   renderPrBriefing,
   renderStageStepSummary,
   renderStickyCard,
 } from "#shared/presentation/index.ts";
+import type { PrTextRules } from "#shared/text-rules/index.ts";
 
 export type SimplifyOutcomeStatus = "changes-proposed" | "clean" | "skipped";
 
@@ -15,10 +19,12 @@ export interface SimplifyAgentOutput {
   readonly verification_command: string;
   readonly verification_passed: boolean;
   readonly summary: string;
+  readonly risk: PrRisk | null | undefined;
   readonly harness_problems?: readonly HarnessProblemEntry[] | undefined;
 }
 
 export interface EvaluateSimplifyResultInput {
+  readonly textRules: PrTextRules;
   readonly rawOutput: unknown;
   readonly hasPatchArtifact: boolean;
   readonly headSha?: string | undefined;
@@ -71,6 +77,7 @@ function parseRawAgentOutput(raw: unknown): SimplifyAgentOutput | null {
     verification_command: rec.verification_command.trim(),
     verification_passed: rec.verification_passed,
     summary: rec.summary.trim(),
+    risk: parsePrRisk(rec.risk),
   };
 }
 
@@ -79,26 +86,24 @@ function buildSimplifyPrBody(params: {
   readonly headSha?: string | undefined;
   readonly baseBranch?: string | undefined;
   readonly prNumber?: number | undefined;
+  readonly textRules: PrTextRules;
 }): string {
   const { parsed } = params;
-  const verificationLine = parsed.verification_command
-    ? `Ran \`${parsed.verification_command}\` inside isolated execution (passed=${String(parsed.verification_passed)}).`
-    : "No verification command was reported, so nothing is recorded as checked.";
-  const fixLines =
-    parsed.files_simplified.length > 0
-      ? parsed.files_simplified.slice(0, 8).map((file) => `Simplified \`${file}\``)
-      : ["Behavior-preserving structural simplification."];
-  return renderPrBriefing({
-    noIssueReason: "periodic code simplification.",
-    summaryLines: [parsed.summary],
-    fixLines,
-    verificationLines: [verificationLine],
-    relatedNotes: [
-      params.prNumber === undefined
-        ? `Batch simplification targeting \`${params.baseBranch || "main"}\` (${formatShortSha(params.headSha ?? "") || "HEAD"})`
-        : `Target PR #${params.prNumber} (${params.baseBranch || "main"})`,
-    ],
-  });
+  const base = params.baseBranch || "main";
+  return renderPrBriefing(
+    {
+      summaryLines: [
+        parsed.summary,
+        ...parsed.files_simplified.slice(0, 8).map((file) => `Simplified \`${file}\``),
+        params.prNumber === undefined
+          ? `Periodic simplification of recent changes on \`${base}\` (${formatShortSha(params.headSha ?? "") || "HEAD"})`
+          : `Simplifies pull request #${params.prNumber} (${base})`,
+      ],
+      ...describeIsolatedCheck(parsed),
+      risk: parsed.risk,
+    },
+    params.textRules,
+  );
 }
 
 function resolvePublicationGate(
@@ -176,6 +181,7 @@ export function evaluateSimplifyResult(
     headSha: input.headSha,
     baseBranch: input.baseBranch,
     prNumber: input.prNumber,
+    textRules: input.textRules,
   });
   const stickyComment = renderStickyCard({
     capability: "simplify-code",

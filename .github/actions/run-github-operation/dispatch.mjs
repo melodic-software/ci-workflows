@@ -3,6 +3,7 @@ const architecture = () => import("../../scripts/automation-architecture-ops.mjs
 const investigationFailure = () => import("../../scripts/automation-investigation-failure.mjs");
 const investigation = () => import("../../scripts/automation-investigation-ops.mjs");
 const prReview = () => import("../../scripts/automation-pr-review-ops.mjs");
+const prReviewAssignment = () => import("../../scripts/automation-pr-review-assignment.mjs");
 const prReviewApproval = () => import("../../scripts/find-approval-environment.mjs");
 const prReviewOwnerRelease = () => import("../../scripts/collect-owner-release.mjs");
 const prReviewState = () => import("../../scripts/automation-pr-review-state.mjs");
@@ -42,8 +43,9 @@ export const OPERATIONS = Object.freeze({
     (await partitionedLeg()).selectPendingPartitions(runtime),
   "pr-review:collect-owner-release": async (runtime) =>
     (await prReviewOwnerRelease()).collectOwnerReleaseEvidence(runtime),
-  "pr-review:fetch-metadata": async (runtime) =>
-    (await prReview()).fetchPrMetadataAndThreads(runtime),
+  "pr-review:end-assignment": async (runtime) =>
+    (await prReviewAssignment()).endAnsweredAssignment(runtime),
+  "pr-review:fetch-metadata": async (runtime) => (await prReview()).fetchPrMetadata(runtime),
   "pr-review:find-approval-environment": async (runtime) =>
     (await prReviewApproval()).findApprovalEnvironment(runtime),
   "pr-review:publish-verdict": async (runtime) => (await prReview()).publishPrVerdict(runtime),

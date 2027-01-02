@@ -68,35 +68,26 @@ async function findExistingOpenPr({ apiUrl, token, owner, repo, headBranch, fetc
 const MARK_READY_FOR_REVIEW_MUTATION =
   "mutation($pullRequestId: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $pullRequestId }) { pullRequest { isDraft } } }";
 
-async function markPullRequestReadyForReview({
-  apiUrl,
-  token,
-  nodeId,
-  prNumber,
-  fetchImpl = fetch,
-}) {
-  if (!nodeId) {
-    throw new Error(`Cannot mark PR #${prNumber} ready for review: missing GraphQL node_id`);
-  }
+async function markPullRequestReadyForReview({ apiUrl, token, pr, fetchImpl }) {
+  const fail = (reason) =>
+    attachPrContext(new Error(`Failed to mark PR #${pr.number} ready for review${reason}`), pr);
+  if (!pr.nodeId) throw fail(": missing GraphQL node_id");
   const url = `${apiUrl.replace(/\/$/u, "")}/graphql`;
   const response = await fetchImpl(url, {
     method: "POST",
     headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
     body: JSON.stringify({
       query: MARK_READY_FOR_REVIEW_MUTATION,
-      variables: { pullRequestId: nodeId },
+      variables: { pullRequestId: pr.nodeId },
     }),
   });
   if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(
-      `Failed to mark PR #${prNumber} ready for review (HTTP ${response.status}): ${detail.slice(0, 300)}`,
-    );
+    throw fail(` (HTTP ${response.status}): ${(await response.text()).slice(0, 300)}`);
   }
   const payload = await response.json();
   if (Array.isArray(payload?.errors) && payload.errors.length > 0) {
     const msg = payload.errors.map((e) => e?.message || "GraphQL error").join("; ");
-    throw new Error(`Failed to mark PR #${prNumber} ready for review: ${msg}`);
+    throw fail(`: ${msg}`);
   }
 }
 
@@ -104,130 +95,6 @@ function attachPrContext(error, pr) {
   const wrapped = error instanceof Error ? error : new Error(String(error));
   wrapped.pr = { number: pr.number, url: pr.url };
   return wrapped;
-}
-
-async function closePullRequestFailClosed({
-  apiUrl,
-  token,
-  owner,
-  repo,
-  prNumber,
-  fetchImpl = fetch,
-}) {
-  const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${encodeURIComponent(String(prNumber))}`;
-  const response = await fetchImpl(url, {
-    method: "PATCH",
-    headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
-    body: JSON.stringify({ state: "closed" }),
-  });
-  if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(
-      `Failed to close unheld PR #${prNumber} fail-closed (HTTP ${response.status}): ${detail.slice(0, 300)}`,
-    );
-  }
-}
-
-async function applyLabelsWithRollback({
-  apiUrl,
-  token,
-  owner,
-  repo,
-  pr,
-  labels,
-  closeOnLabelFailure,
-  fetchImpl,
-}) {
-  try {
-    await applyPullRequestLabels({
-      apiUrl,
-      token,
-      owner,
-      repo,
-      prNumber: pr.number,
-      labels,
-      fetchImpl,
-    });
-  } catch (labelError) {
-    if (!closeOnLabelFailure) throw labelError;
-    try {
-      await closePullRequestFailClosed({
-        apiUrl,
-        token,
-        owner,
-        repo,
-        prNumber: pr.number,
-        fetchImpl,
-      });
-    } catch (closeError) {
-      const labelMsg = labelError instanceof Error ? labelError.message : String(labelError);
-      const closeMsg = closeError instanceof Error ? closeError.message : String(closeError);
-      throw new Error(`${labelMsg}; fail-closed PR close also failed: ${closeMsg}`);
-    }
-    throw labelError;
-  }
-}
-
-async function applyLabelsAndFinalizePr({
-  apiUrl,
-  token,
-  owner,
-  repo,
-  pr,
-  labels,
-  promoteToReady,
-  closeOnLabelFailure = false,
-  fetchImpl,
-}) {
-  try {
-    if (labels.length > 0) {
-      await applyLabelsWithRollback({
-        apiUrl,
-        token,
-        owner,
-        repo,
-        pr,
-        labels,
-        closeOnLabelFailure,
-        fetchImpl,
-      });
-    }
-    if (promoteToReady) {
-      await markPullRequestReadyForReview({
-        apiUrl,
-        token,
-        nodeId: pr.nodeId,
-        prNumber: pr.number,
-        fetchImpl,
-      });
-    }
-  } catch (error) {
-    throw attachPrContext(error, pr);
-  }
-}
-
-async function applyPullRequestLabels({
-  apiUrl,
-  token,
-  owner,
-  repo,
-  prNumber,
-  labels,
-  fetchImpl = fetch,
-}) {
-  if (!prNumber || !Array.isArray(labels) || labels.length === 0) return;
-  const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${encodeURIComponent(String(prNumber))}/labels`;
-  const response = await fetchImpl(url, {
-    method: "POST",
-    headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
-    body: JSON.stringify({ labels }),
-  });
-  if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(
-      `Failed to apply label(s) [${labels.join(", ")}] to PR #${prNumber} (HTTP ${response.status}): ${detail.slice(0, 300)}`,
-    );
-  }
 }
 
 async function describePullRequest({ apiUrl, token, owner, repo, pr, title, body, fetchImpl }) {
@@ -275,7 +142,6 @@ export async function ensureDraftPullRequest({
   headBranch,
   baseBranch,
   draft = true,
-  labels = [],
   fetchImpl = fetch,
   retryOptions,
 }) {
@@ -290,15 +156,7 @@ export async function ensureDraftPullRequest({
     retryOptions,
   );
   if (!isNew) await describePullRequest({ ...target, pr, title, body });
-  if (pr.number) {
-    await applyLabelsAndFinalizePr({
-      ...target,
-      pr,
-      labels,
-      promoteToReady: !isNew && !draft && pr.isDraft,
-      closeOnLabelFailure: isNew && !draft && labels.length > 0,
-    });
-  }
+  if (!isNew && !draft && pr.isDraft) await markPullRequestReadyForReview({ ...target, pr });
   return { number: pr.number, url: pr.url };
 }
 
@@ -308,7 +166,16 @@ function resolveRunUrl(env, runId) {
   return `${server}/${env.GITHUB_REPOSITORY}/actions/runs/${runId}`;
 }
 
-async function maybeOpenDraftPr({ env, capability, mode, hold, evaluation, title, openDraftPr }) {
+async function maybeOpenDraftPr({
+  env,
+  capability,
+  mode,
+  hold,
+  evaluation,
+  textRules,
+  title,
+  openDraftPr,
+}) {
   const shouldOpen =
     (env.AD_HOC_OPERATION ?? "evaluate").trim() === "publish" &&
     isAdHocPrMode(mode) &&
@@ -318,6 +185,7 @@ async function maybeOpenDraftPr({ env, capability, mode, hold, evaluation, title
   const runId = env.GITHUB_RUN_ID ?? env.RUN_ID;
   const relatedIssueRef = resolveRelatedIssueRef(env);
   const prBody = renderAdHocPrBody({
+    textRules,
     capability,
     mode,
     hold,
@@ -336,8 +204,7 @@ async function maybeOpenDraftPr({ env, capability, mode, hold, evaluation, title
     body: prBody,
     headBranch: (env.TARGET_BRANCH ?? "").trim(),
     baseBranch: (env.BASE_BRANCH ?? "main").trim(),
-    draft: mode === "draft-pr",
-    labels: mode === "pr" && hold ? ["needs-human"] : [],
+    draft: evaluation.isDraftPr,
   });
 }
 
@@ -345,7 +212,12 @@ export async function runPublish({ env = process.env, openDraftPr = ensureDraftP
   const capability = (env.CAPABILITY ?? "simplify-code").trim();
   const mode = (env.MODE ?? "readonly").trim();
   const hold = parseHoldEnv(env);
-  const { evaluation, baseOutputs, reportDir } = evaluateReport({ env, capability, mode, hold });
+  const { evaluation, baseOutputs, reportDir, textRules } = evaluateReport({
+    env,
+    capability,
+    mode,
+    hold,
+  });
 
   let pr;
   try {
@@ -355,6 +227,7 @@ export async function runPublish({ env = process.env, openDraftPr = ensureDraftP
       mode,
       hold,
       evaluation,
+      textRules,
       title: baseOutputs["pr-title"],
       openDraftPr,
     });

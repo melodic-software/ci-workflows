@@ -12,6 +12,8 @@ const { listAttemptJobs, reviewFileOf, stageReviewContext } = require("./review-
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { zipOf } = require("./zip-fixtures.cjs");
 
+require("./use-text-rules-fixture.cjs");
+
 const ROOT = path.resolve(__dirname, "../..");
 const REPOSITORY = "melodic-software/demo";
 const REVIEW_WORKFLOW = ".github/workflows/on-pull-request-review.yml";

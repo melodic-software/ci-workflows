@@ -252,9 +252,7 @@ export function buildResolvedConfigOutputs(params: {
     "simplify-every-merges": String(params.config.simplification.everyMerges),
     "simplify-interval-hours": String(params.config.simplification.intervalHours),
     "work-admission-enabled": String(params.config.workAdmission.enabled),
-    "work-admission-low-water": String(params.config.workAdmission.lowWater),
     "work-admission-high-water": String(params.config.workAdmission.highWater),
-    "work-admission-bypass-tags": JSON.stringify(params.config.workAdmission.bypassTags),
     "work-admission-scope-memory-paths": JSON.stringify(
       params.config.workAdmission.scopeMemoryPaths,
     ),

@@ -172,14 +172,19 @@ test("codexDriver runs through createExecutionPipeline with secret scrubbing, no
   }
 });
 
-test("codexDriver names the runner and the standards checkout for the shell and changes no other setting", () => {
-  const readConfig = (standardsDir?: string) => {
+test("codexDriver names the runner, the standards checkout and the folders of the setup for the shell and changes no other setting", () => {
+  const readConfig = (overrides: Parameters<typeof makeCodexInvocation>[0] = {}) => {
     const prepared = codexDriver.prepareInvocation({
-      invocation: makeCodexInvocation({ standardsDir }),
-      baseEnv: { ...HOSTED_ENV, PLAYWRIGHT_BROWSERS_PATH: "/opt/browsers" },
+      invocation: makeCodexInvocation(overrides),
+      baseEnv: {
+        ...HOSTED_ENV,
+        CI_REPOSITORY_VISIBILITY: "public",
+        PLAYWRIGHT_BROWSERS_PATH: "/opt/browsers",
+      },
       promptText: "Implement change",
     });
     try {
+      assert.equal(prepared.env.PATH, HOSTED_ENV.PATH, "Codex itself keeps its PATH");
       return readCodexConfig(prepared).replaceAll(path.dirname(prepared.isolatedHomeDir), "/root");
     } finally {
       prepared.cleanup();
@@ -188,11 +193,15 @@ test("codexDriver names the runner and the standards checkout for the shell and 
   const before = readConfig().trimEnd();
   assert.match(
     before,
-    /\[shell_environment_policy\.set\]\nCI = "true"\nnpm_config_yes = "false"\nGITHUB_ACTIONS = "true"\nPLAYWRIGHT_BROWSERS_PATH = "\/opt\/browsers"$/u,
+    /\[shell_environment_policy\.set\]\nCI = "true"\nnpm_config_yes = "false"\nGITHUB_ACTIONS = "true"\nCI_REPOSITORY_VISIBILITY = "public"\nPLAYWRIGHT_BROWSERS_PATH = "\/opt\/browsers"$/u,
   );
   assert.equal(
-    readConfig("/runner/standards").trimEnd(),
+    readConfig({ standardsDir: "/runner/standards" }).trimEnd(),
     `${before}\nSTANDARDS_DIR = "/runner/standards"\nGH_PREFLIGHT_PROVIDERS = "/runner/standards/components/preflight-providers/manifest.json"`,
+  );
+  assert.equal(
+    readConfig({ shellPath: "/setup/b:/setup/a" }).trimEnd(),
+    `${before}\nPATH = "/setup/b:/setup/a:${HOSTED_ENV.PATH ?? ""}"`,
   );
 });
 

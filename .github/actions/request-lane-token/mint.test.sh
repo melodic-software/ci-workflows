@@ -109,6 +109,12 @@ n=$(( $(cat "$count_file" 2>/dev/null || echo 0) + 1 ))
 echo "$n" >"$count_file"
 printf '%s\n' "$data" >"${FAKE_LOG_BODY}"
 
+if [[ -n "${FAKE_BROKER_EXIT:-}" && "$n" -le "${FAKE_BROKER_EXIT_CALLS:-9}" ]]; then
+  printf '{"token":"ghs_partial"' >"$out_file"
+  [[ "$write_out" == '%{http_code}' ]] && printf '000'
+  exit "$FAKE_BROKER_EXIT"
+fi
+
 if [[ -n "${FAKE_BROKER_FAIL_FIRST_STATUS:-}" && "$n" -eq 1 ]]; then
   if [[ -n "$header_file" && -n "${FAKE_BROKER_FAIL_FIRST_HEADERS:-}" ]]; then
     printf '%b' "$FAKE_BROKER_FAIL_FIRST_HEADERS" >"$header_file"
@@ -155,6 +161,8 @@ run_mint() {
     RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
     "$@" bash "$MINT_SH"
 }
+
+capture() { log=$("$@" 2>&1) || true; }
 
 GRANT_ENV=(
   BROKER_AUDIENCE="lanes-broker" LANE="custom-maintenance" ACTIVITY="apply"
@@ -279,6 +287,62 @@ assert_fails "Retry-After exceeding 60s budget must fail closed without retrying
   BROKER_AUDIENCE="lanes-broker" LANE="implement-work-item" ACTIVITY="open-pr"
 assert_eq "1" "$(cat "$STATE_DIR/broker_calls")" "does not retry when Retry-After exceeds 60s budget"
 assert_contains "$(cat "$OUT")" "past the 1-minute retry budget" "records budget exhaustion in failure-reason"
+
+LOST_ENV=(RETRY_BACKOFF_CSV="0,0" LANE="implement-work-item" ACTIVITY="open-pr")
+for code in 6 7 16 18 28 35 52 55 56 92; do
+  capture run_mint "${LOST_ENV[@]}" FAKE_BROKER_EXIT="$code" FAKE_BROKER_EXIT_CALLS=1
+  assert_eq "2 2" "$(cat "$STATE_DIR/oidc_calls") $(cat "$STATE_DIR/broker_calls")" "retries curl exit $code with a fresh OIDC token"
+  assert_eq "token=ghs_minted_xyz" "$(cat "$OUT")" "outputs token after curl exit $code"
+done
+
+for code in 3 60; do
+  capture run_mint "${LOST_ENV[@]}" FAKE_BROKER_EXIT="$code"
+  assert_contains "$log" "::error::broker-unreachable: the lanes token broker gave no response (curl exit $code) on attempt 1 of 3" "reports curl exit $code at once"
+done
+
+capture run_mint "${LOST_ENV[@]}" RETRY_BUDGET_SECONDS="-1" FAKE_BROKER_EXIT=28
+assert_contains "$log" "(curl exit 28) on attempt 1 of 3" "does not retry a lost answer past the retry budget"
+
+capture run_mint "${LOST_ENV[@]}" FAKE_BROKER_EXIT=28
+assert_eq "::add-mask::oidc-jwt-123
+::warning::lane-token-retry: the broker gave no answer (curl exit 28); retry 1 of 2 in 0s
+::add-mask::oidc-jwt-123
+::warning::lane-token-retry: the broker gave no answer (curl exit 28); retry 2 of 2 in 0s
+::add-mask::oidc-jwt-123
+::error::broker-unreachable: the lanes token broker gave no response (curl exit 28) on attempt 3 of 3" "$log" "logs only masks, retries and attempts when no call is answered"
+
+capture run_mint "${LOST_ENV[@]}" FAKE_BROKER_EXIT=28 FAKE_BROKER_EXIT_CALLS=1 \
+  FAKE_BROKER_STATUS="503" FAKE_BROKER_BODY='{"reason":"mint-unavailable","detail":"already reserved","token":"ghs_secret"}'
+assert_eq "::add-mask::oidc-jwt-123
+::warning::lane-token-retry: the broker gave no answer (curl exit 28); retry 1 of 2 in 0s
+::add-mask::oidc-jwt-123
+::error::lane-token-denied: Broker refused implement-work-item/open-pr token (HTTP 503, reason: mint-unavailable): already reserved; final: the broker had reserved this job's one mint, so no retry can mint it; if the earlier call that got no answer used up this job's one token, rerunning the job helps" "$log" "explains a refusal after a lost answer"
+
+capture run_mint "${LOST_ENV[@]}" FAKE_BROKER_EXIT=28 FAKE_BROKER_EXIT_CALLS=1 \
+  FAKE_BROKER_STATUS="403" FAKE_BROKER_BODY='{}'
+unknown_refusal="::error::lane-token-denied: Broker refused implement-work-item/open-pr token (HTTP 403, reason: unknown)"
+assert_eq "$unknown_refusal; if the earlier call that got no answer used up this job's one token, rerunning the job helps" "$(tail -n 1 <<<"$log")" "words the hint as a condition for an unknown refusal after a timeout"
+
+for code in 6 7 35; do
+  capture run_mint "${LOST_ENV[@]}" FAKE_BROKER_EXIT="$code" FAKE_BROKER_EXIT_CALLS=1 \
+    FAKE_BROKER_STATUS="403" FAKE_BROKER_BODY='{}'
+  assert_eq "$unknown_refusal" "$(tail -n 1 <<<"$log")" "gives no rerun hint after curl exit $code, which never reached the broker"
+done
+
+for refusal in "403 bot-actor" "403 kill-switch" "403 pr-not-eligible" "503 github-unavailable" "503 github-rate-limited"; do
+  read -r status reason <<<"$refusal"
+  capture run_mint "${LOST_ENV[@]}" RETRY_BUDGET_SECONDS=0 FAKE_BROKER_EXIT=28 FAKE_BROKER_EXIT_CALLS=1 \
+    FAKE_BROKER_STATUS="$status" FAKE_BROKER_BODY="{\"reason\":\"$reason\"}"
+  assert_eq "1 0" "$(grep -c "token (HTTP $status, reason: $reason)" <<<"$log" || true) $(grep -c 'earlier call' <<<"$log" || true)" "gives no rerun hint for a $reason refusal after a timeout"
+done
+
+capture run_mint "${GRANT_ENV[@]}" RETRY_BACKOFF_CSV="0,0" \
+  FAKE_BROKER_EXIT=28 FAKE_BROKER_EXIT_CALLS=2 FAKE_BROKER_BODY="$bad_grant_resp" \
+  OPTIONS_JSON='{"effect":"pull-request-write","contents":"read","pull-requests":"write","issues":"read"}'
+retry_budget=60
+longest=$(awk -v s="$retry_budget" '{ for (i = 1; i < NF; i++) if ($i == "--max-time") s += $(i + 1) } END { print s }' "$FAKE_ARGV_LOG")
+shortest_job=$(grep -lr '/request-lane-token$' "$SCRIPT_DIR/../../workflows" | xargs grep -hE '^    timeout-minutes: [0-9]+$' | awk '{ print $2 * 60 }' | sort -n | head -n 1)
+assert_eq "270 of 300 seconds" "$longest of $shortest_job seconds" "fits the longest duration into the shortest job timeout"
 
 assert_fails "non-200 should fail closed" run_mint \
   FAKE_BROKER_STATUS="403" FAKE_BROKER_BODY='{"reason":"bot-actor"}' \

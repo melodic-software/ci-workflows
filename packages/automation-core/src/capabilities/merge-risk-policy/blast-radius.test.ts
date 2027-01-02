@@ -8,6 +8,8 @@ import { touchesProtectedPath } from "./index.ts";
 for (const [label, file, expected] of [
   ["ordinary code", { filename: "src/helper.ts" }, false],
   ["automation settings", { filename: "automation.json" }, true],
+  ["repository linter settings", { filename: "repository-linter.json" }, true],
+  ["a linter settings file below the top", { filename: "src/repository-linter.json" }, false],
   ["review rules", { filename: "docs/review/policy.md" }, true],
   ["a workflow", { filename: ".github/workflows/ci.yml" }, true],
   ["a nested network policy", { filename: "infra/tailscale/policy.hujson" }, true],
@@ -20,12 +22,12 @@ for (const [label, file, expected] of [
   ],
   [
     "a rename away from a protected path",
-    { filename: "docs/old.txt", oldFilename: ".github/CODEOWNERS", status: "R100" },
+    { filename: "docs/old.txt", oldFilename: "automation.json", status: "R100" },
     true,
   ],
   [
     "a copy of a protected file",
-    { filename: "docs/copy.txt", oldFilename: ".github/CODEOWNERS", status: "C100" },
+    { filename: "docs/copy.txt", oldFilename: "automation.json", status: "C100" },
     false,
   ],
 ] as const) {

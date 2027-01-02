@@ -4,6 +4,7 @@ import {
   DEGRADED_DETERMINISTIC_PROVENANCE,
   describeCauses,
   describeOutage,
+  GITHUB_THREAD_ADDRESS,
   LOCAL_REVIEW,
   MERGE_ON_REQUEST,
   NOT_REVIEWED,
@@ -34,6 +35,8 @@ const HOLD_RELEASE_LINE =
   "- Review the hold and push any needed changes. A newer commit that passes removes the hold label.";
 const NOT_RELEASABLE_LINE =
   "- This review cannot be released. Remove `needs-human` to start a new one. If that one cannot be released either, review the change by hand or open a new pull request from a new branch.";
+const START_BY_HAND_LINE =
+  "- This review cannot be released. To start a new one, run the workflow `On Pull Request Review` by hand for this pull request. A review started that way can pass, but it cannot be released either; for that, push a new commit. If the review of that commit cannot be released, open a new pull request from a new branch.";
 
 export interface OverlapItem {
   readonly prNumber?: unknown;
@@ -71,14 +74,24 @@ export interface NormalizedCommentContext {
   readonly riskScore: string;
 }
 
-export function inlineText(value: unknown): string {
-  return redactSensitiveTokens(stripBiDiControlChars(String(value ?? "")).replaceAll(/\s+/gu, " "))
+const ADDRESS_IN_TEXT = new RegExp(`(${GITHUB_THREAD_ADDRESS})`, "u");
+
+function escapeMarkdown(text: string): string {
+  return text
     .replaceAll("`", "'")
     .replaceAll("<", "&lt;")
     .replaceAll("#", "&#35;")
     .replaceAll("[", "&#91;")
     .replaceAll("]", "&#93;")
     .replaceAll(/[\\*_]/gu, "\\$&");
+}
+
+export function inlineText(value: unknown): string {
+  const text = String(value ?? "");
+  return redactSensitiveTokens(stripBiDiControlChars(text).replaceAll(/\s+/gu, " "))
+    .split(ADDRESS_IN_TEXT)
+    .map((part, index) => (index % 2 === 1 ? part : escapeMarkdown(part)))
+    .join("");
 }
 
 function hasPassWarnings(rec: VerdictHeadingInput): boolean {
@@ -255,6 +268,7 @@ export function buildHoldReleaseLines(
     ];
   }
   if (!isOffered) {
+    if (approval) return [START_BY_HAND_LINE];
     return [isReleasable(reduced, headSha) ? NOT_RELEASABLE_LINE : HOLD_RELEASE_LINE];
   }
   if (fullReview) return [fullReview, release];

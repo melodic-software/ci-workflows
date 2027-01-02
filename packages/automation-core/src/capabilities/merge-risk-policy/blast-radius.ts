@@ -1,4 +1,8 @@
-import { isHardBillingInfraPath, isRoutineDocOrTestPath } from "#shared/kernel/index.ts";
+import {
+  CHECK_SETTINGS_PATTERN,
+  isHardBillingInfraPath,
+  isRoutineDocOrTestPath,
+} from "#shared/kernel/index.ts";
 
 import type { ChangedPath } from "./types.ts";
 
@@ -10,7 +14,6 @@ const PROTECTED_PATHS: readonly string[] = Object.freeze([
   "**/*.tfvars",
   "**/.gitmodules",
   "**/BrokerStack.cs",
-  "**/CODEOWNERS",
   "**/OrgRulesets.cs",
   "**/Pulumi.*.yaml",
   "**/Pulumi.*.yml",
@@ -29,10 +32,8 @@ const PROTECTED_PATHS: readonly string[] = Object.freeze([
   "**/zizmor*.yml",
   ".claude/**",
   ".github/actions/**",
-  ".github/automation.json",
   ".github/scripts/**",
   ".github/workflows/**",
-  "automation.json",
   "docs/conventions/pr-pipeline.yaml",
   "docs/conventions/pr-pipeline.yml",
   "docs/review/**",
@@ -59,7 +60,7 @@ const PROTECTED_PATHS: readonly string[] = Object.freeze([
   "vendor/yaml.min.cjs",
 ]);
 
-const PROTECTED_PATTERNS = PROTECTED_PATHS.map(globToRegExp);
+const PROTECTED_PATTERNS = [CHECK_SETTINGS_PATTERN, ...PROTECTED_PATHS.map(globToRegExp)];
 
 function globToRegExp(glob: string): RegExp {
   const body = glob.replace(/(\*\*\/|\*\*|\*|\?|[.+^${}()|[\]\\])/gu, (token) => {

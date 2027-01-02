@@ -10,6 +10,8 @@ const { run: collect } = require("../collect-harness-problems/collect.cjs");
 const { issueTracker } = require("../report-failure-issue/issue-tracker-fixture.cjs");
 const { run } = require("./report.cjs");
 
+require("../../scripts/use-text-rules-fixture.cjs");
+
 const DAY_MS = 86_400_000;
 const NOW = Date.parse("2026-03-10T12:00:00Z");
 const PROBLEM = {
@@ -20,7 +22,7 @@ const PROBLEM = {
   summary: "GUIDE.md is listed as an input but does not exist.",
 };
 const NAME = "harness-problem-0123456789abcdef";
-const EXPECTED_ISSUE = fs.readFileSync(path.join(__dirname, "expected-issue.md"), "utf8");
+const EXPECTED_ISSUE = fs.readFileSync(path.join(__dirname, "expected-issue.txt"), "utf8");
 
 const REPO_ROOT = path.join(__dirname, "../../..");
 
@@ -46,6 +48,7 @@ function repository({ threshold = 2 } = {}) {
       context: { ...tracker.client.context, runId },
       now: NOW - daysAgo * DAY_MS,
       env: {
+        STANDARDS_DIR: process.env.STANDARDS_DIR,
         COMMAND: "report",
         PROBLEM: JSON.stringify(problem),
         SETTINGS: JSON.stringify({ enabled: true, threshold, windowDays: 7 }),
@@ -80,7 +83,11 @@ async function runAgent({ client, artifacts }, runId, stage, harnessProblems) {
   });
   collect({ core: coreFor(collected), env: { REPORTS_DIR: reportsDir } });
   for (const problem of JSON.parse(collected.problems)) {
-    const env = { PROBLEM: JSON.stringify(problem), RUNNER_TEMP: dir };
+    const env = {
+      PROBLEM: JSON.stringify(problem),
+      RUNNER_TEMP: dir,
+      STANDARDS_DIR: process.env.STANDARDS_DIR,
+    };
     const marker = {};
     await run({ core: coreFor(marker), env: { ...env, COMMAND: "stage" } });
     artifacts.push({
@@ -143,7 +150,10 @@ test("the second run opens the issue, and a repeated run changes nothing", async
   await report(2, { daysAgo: 1 });
   assert.deepEqual(writes, [["create", "Fix the environment problem with `GUIDE.md`"]]);
   const [{ body }] = issues;
-  assert.match(body, /^## Goal\n\nNo agent run has the problem with `GUIDE\.md` any more/u);
+  assert.match(
+    body,
+    /^## Summary\n\nNo agent run has the problem with `GUIDE\.md` any more\.\n\n## Motivation\n/u,
+  );
   for (const text of ["`code-review`", "`GUIDE.md`", PROBLEM.summary, "/runs/1\n", "/runs/2"]) {
     assert.ok(body.includes(text), text);
   }

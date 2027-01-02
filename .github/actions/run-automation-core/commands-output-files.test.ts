@@ -15,6 +15,7 @@ import test, { type TestContext } from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
 import { unseenProtectedFileReason } from "./commands/pr-verdict-unseen-file.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 function makeTempDir(t: TestContext): string {
   const dir = mkdtempSync(path.join(os.tmpdir(), "cli-output-files-"));
@@ -93,6 +94,7 @@ export function retry(limitCount, initialMs, seedArg) {
     verification_command: "npm test",
     verification_passed: true,
     summary: "Tidied.",
+    risk: null,
   });
   const evaluated = await run(tmp, "tidy-code", {
     structuredOutputFile: ` ${structuredOutputFile} `,
@@ -296,14 +298,14 @@ test("the review leaves out the skipPaths of diff-partitioning, except a file mo
     { names: ["captures/a/raw/b.txt", "captures/talk/raw/b.txt"], status: "R090" },
     { names: ["captures/talk/raw/page.html"], status: "M" },
     { names: ["captures/talk/raw/c.txt", "src/c.txt"], status: "R090" },
-    { names: ["captures/a/raw/CODEOWNERS"], status: "M" },
+    { names: ["captures/a/raw/policy.json"], status: "M" },
     { names: ["captures/a/raw/main.tf", "captures/a/raw/main.txt"], status: "R090" },
   ];
   const reviewed = [
     "captures/talk/notes.md",
     "captures/talk/raw/run.mjs",
     "src/c.txt",
-    "captures/a/raw/CODEOWNERS",
+    "captures/a/raw/policy.json",
     "captures/a/raw/main.txt",
   ];
   const leftOut = ["captures/talk/raw/b.txt", "captures/talk/raw/page.html"];
@@ -358,7 +360,6 @@ test("an unchanged move onto a protected path is fetched for the reviewers, and 
     return { fetched: read(pathsOutputFile), hold: unseenProtectedFileReason(summary, false) };
   };
   for (const [from, to] of [
-    ["docs/owners.txt", ".github/CODEOWNERS"],
     ["docs/main.txt", "infra/main.tf"],
     ["docs/a.json", "automation.json"],
     [".github/scripts/x.yml", ".github/workflows/x.yml"],

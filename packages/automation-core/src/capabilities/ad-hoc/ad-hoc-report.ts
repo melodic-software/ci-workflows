@@ -1,4 +1,5 @@
-import { escapeTags, GITHUB_COMMENT_LIMIT } from "#shared/presentation/index.ts";
+import { escapeTags, renderPrText } from "#shared/presentation/index.ts";
+import type { PrTextRules } from "#shared/text-rules/index.ts";
 
 import type { AdHocCapability, AdHocMode } from "./ad-hoc-context.ts";
 import type { AdHocGaps } from "./ad-hoc-gaps.ts";
@@ -12,6 +13,7 @@ import type {
 import { safeCodeSpan, safeProse, safeProseBlock, shortenText } from "./ad-hoc-prose.ts";
 
 export interface RenderAdHocReportInput {
+  readonly textRules: PrTextRules;
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
   readonly hold?: boolean | undefined;
@@ -25,6 +27,7 @@ export interface RenderAdHocReportInput {
 }
 
 export interface RenderAdHocPrBodyInput {
+  readonly textRules: PrTextRules;
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
   readonly runUrl?: string | undefined;
@@ -32,7 +35,6 @@ export interface RenderAdHocPrBodyInput {
   readonly gaps: AdHocGaps;
   readonly output: AdHocStructuredOutput | null;
   readonly benchmarkGate?: BenchmarkGateEvaluation | undefined;
-  readonly relatedIssueNumber?: number | undefined;
   readonly relatedIssueRef?: string | undefined;
   /** The one issue that the merge closes. Only the run's starter names it, never the agent. */
   readonly closesIssueNumber?: number | undefined;
@@ -73,7 +75,8 @@ function toBullets(lines: readonly string[]): string[] {
   return lines.map((line) => `- ${line}`);
 }
 
-function formatGaps({ unfinished, unproven }: AdHocGaps): string[] {
+function formatGaps({ unfinished, failed, unverified }: AdHocGaps): string[] {
+  const unproven = [...failed, ...unverified];
   return [
     ...(unproven.length === 0 ? ["", "Checks: passed"] : []),
     ...formatSection("Not finished", toBullets(unfinished)),
@@ -99,13 +102,14 @@ function formatOutputSections(
   output: AdHocStructuredOutput,
   gate: BenchmarkGateEvaluation,
   gapsAreShown: boolean,
+  { pullRequest: { headings } }: PrTextRules,
 ): string[] {
   const remaining = gapsAreShown ? [] : output.remaining_work;
   return [
     ...formatSection("Not finished", toBullets(remaining.map(safeProse))),
-    ...formatSection("Summary", [safeProseBlock(output.summary)]),
+    ...formatSection(headings.summary, [safeProseBlock(output.summary)]),
     ...formatSection("Changes", toBullets(output.changes.map(safeProse))),
-    ...formatSection("Verification", formatChecks(output, gapsAreShown)),
+    ...formatSection(headings.verification, formatChecks(output, gapsAreShown)),
     ...(output.benchmark ? formatBenchmarkSection(output.benchmark, gate) : []),
     ...formatSection("Findings", toBullets(output.findings.map(formatFinding))),
     ...formatSection(
@@ -121,7 +125,7 @@ export function renderAdHocReportMarkdown(params: RenderAdHocReportInput): strin
     params.mode === "pr" && params.hold
       ? [
           params.shouldPublishPr
-            ? "- **Hold:** `true` (`needs-human` applied on non-draft PR)"
+            ? "- **Hold:** `true` (opened as a draft)"
             : "- **Hold requested:** `true` (PR not published)",
         ]
       : [];
@@ -136,7 +140,12 @@ export function renderAdHocReportMarkdown(params: RenderAdHocReportInput): strin
       : []),
     ...(params.shouldPublishPr ? formatGaps(params.gaps) : []),
     ...(params.output
-      ? formatOutputSections(params.output, params.benchmarkGate, params.shouldPublishPr)
+      ? formatOutputSections(
+          params.output,
+          params.benchmarkGate,
+          params.shouldPublishPr,
+          params.textRules,
+        )
       : ["", "No valid structured agent output was produced."]),
     ...(params.harnessProblems.length === 0
       ? []
@@ -146,18 +155,31 @@ export function renderAdHocReportMarkdown(params: RenderAdHocReportInput): strin
   return lines.join("\n");
 }
 
-function buildAdHocPrChangeLines(output: AdHocStructuredOutput | null): string[] {
-  if (!output) return ["The agent left no description. Compare the change with the task."];
-  return output.changes.length > 0
-    ? toBullets(output.changes.map(safeProse))
-    : ["See the summary."];
+function buildAdHocPrSummary(params: RenderAdHocPrBodyInput): string {
+  const { capability, mode, hold, gaps, output, relatedIssueRef = "", closesIssueNumber } = params;
+  const source = relatedIssueRef.trim();
+  const isSourceOpen = source !== "" && source !== `#${closesIssueNumber}`;
+  return [
+    ...(gaps.unfinished.length > 0
+      ? ["This change is not finished:", toBullets(gaps.unfinished).join("\n")]
+      : []),
+    output
+      ? safeProseBlock(output.summary)
+      : `The agent wrote no summary of this \`${capability}\` change. Compare the change with the task.`,
+    toBullets((output?.changes ?? []).map(safeProse)).join("\n"),
+    ...(isSourceOpen ? [`The task comes from ${source}, which stays open.`] : []),
+    ...(mode === "pr" && hold
+      ? ["This pull request opens as a draft. A person reviews it and marks it ready."]
+      : []),
+  ]
+    .filter((block) => block !== "")
+    .join("\n\n");
 }
 
-function buildAdHocPrVerifyLines(
-  output: AdHocStructuredOutput | null,
-  benchmarkGate: BenchmarkGateEvaluation | undefined,
-): string[] {
-  const lines = formatChecks(output, true);
+function buildAdHocPrChecks(params: RenderAdHocPrBodyInput): string {
+  const { output, benchmarkGate, runUrl } = params;
+  const ran = output?.checks.filter(({ result }) => result !== "not-run") ?? [];
+  const lines = output && ran.length > 0 ? formatChecks({ ...output, checks: ran }, false) : [];
   if (output?.benchmark) {
     const b = output.benchmark;
     const speedup = benchmarkGate?.computedImprovementPct ?? b.improvement_pct;
@@ -165,54 +187,29 @@ function buildAdHocPrVerifyLines(
       `- Benchmark: \`${safeCodeSpan(b.command)}\` (${b.samples} samples, \`${b.baseline_median_ms} ms\` -> \`${b.candidate_median_ms} ms\`, \`${speedup}%\`, \`${b.sigma_separation}σ\`)`,
     );
   }
-  return lines;
+  return [lines.join("\n"), ...(runUrl ? [`${linkRun(runUrl)} has the full report.`] : [])]
+    .filter((block) => block !== "")
+    .join("\n\n");
 }
 
 function linkRun(runUrl: string): string {
   return `[Run ${runUrl.split("/").at(-1)}](${runUrl})`;
 }
 
-function buildAdHocPrRelatedLines(params: RenderAdHocPrBodyInput): string[] {
-  const explicitRef = params.relatedIssueRef?.trim() ?? "";
-  const hasIssue =
-    typeof params.relatedIssueNumber === "number" &&
-    Number.isInteger(params.relatedIssueNumber) &&
-    params.relatedIssueNumber > 0;
-  const source = explicitRef || (hasIssue ? `#${params.relatedIssueNumber}` : "");
-  const closed = params.closesIssueNumber === undefined ? "" : `#${params.closesIssueNumber}`;
-  const issueLines = [
-    ...(closed ? [`Closes ${closed}`] : []),
-    ...(source && source !== closed ? [`Refs: ${source}`] : []),
-  ];
-  if (issueLines.length === 0) {
-    issueLines.push(`No related issue: ad-hoc dispatch (${params.capability})`);
-  }
-  return [
-    ...issueLines,
-    ...(params.runUrl ? [`- ${linkRun(params.runUrl)}, with the full report`] : []),
-    ...(params.mode === "pr" && params.hold
-      ? ["- Hold: `needs-human` applied for operator review."]
-      : []),
-  ];
-}
-
 export function renderAdHocPrBody(params: RenderAdHocPrBodyInput): string {
-  const { output, runUrl } = params;
-  const text = [
-    ...formatGaps(params.gaps),
-    ...formatSection("Summary", [
-      output
-        ? safeProseBlock(output.summary)
-        : `The agent wrote no summary of this \`${params.capability}\` change.`,
-    ]),
-    ...formatSection("Changes", buildAdHocPrChangeLines(output)),
-    ...formatSection("Verification", buildAdHocPrVerifyLines(output, params.benchmarkGate)),
-  ].join("\n");
-  const related = formatSection("Related", buildAdHocPrRelatedLines(params)).join("\n");
+  const { gaps, output, runUrl, closesIssueNumber } = params;
   const source = runUrl ? `${linkRun(runUrl)} has the full report` : "the run has the full report";
-  return `${shortenText(
-    text.trim(),
-    GITHUB_COMMENT_LIMIT - related.length - 1,
-    `\n\nThis text is shortened; ${source}.`,
-  )}\n${related}`;
+  const notice = `\n\nThis text is shortened; ${source}.`;
+  return renderPrText(
+    {
+      summary: buildAdHocPrSummary(params),
+      verification: buildAdHocPrChecks(params),
+      unverified: gaps.unverified,
+      risk: output?.risk,
+      cleanRiskText: safeProse,
+      closingRefs: closesIssueNumber === undefined ? [] : [`#${closesIssueNumber}`],
+      shorten: (text, maxLength) => shortenText(text, maxLength, notice),
+    },
+    params.textRules,
+  );
 }

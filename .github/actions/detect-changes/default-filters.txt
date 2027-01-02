@@ -103,6 +103,7 @@ knip:
   **/*.css
   **/*.scss
   **/*.html
+  **/*.svg
   **/*.mdx
   **/*.vue
   **/*.svelte
@@ -142,6 +143,7 @@ ty:
 yamllint:
   **/*.yml
   **/*.yaml
+  **/*.winget
   **/.yamllint*
   automation.json
   .github/automation.json
@@ -184,6 +186,7 @@ sqruff:
   .github/static-analysis-ratchets.json
 jq:
   **/*.jq
+  **/*.jsonl
   automation.json
   .github/automation.json
   .github/workflows/*pr-*-checks.yml

@@ -1,4 +1,4 @@
-import { stripBiDiControlChars } from "#shared/presentation/index.ts";
+import { parsePrRisk, stripBiDiControlChars } from "#shared/presentation/index.ts";
 import { harnessProblemTexts } from "#shared/telemetry/index.ts";
 
 import { type AdHocCapability, type AdHocMode, isAdHocPrMode } from "./ad-hoc-context.ts";
@@ -60,7 +60,6 @@ export interface AdHocEvaluation {
   readonly outcome: AdHocOutcome;
   readonly shouldPublishPr: boolean;
   readonly isDraftPr: boolean;
-  readonly applyHoldLabel: boolean;
   readonly publishBlockedReason: string;
   readonly publishNextStep: string;
   readonly gaps: AdHocGaps;
@@ -253,6 +252,7 @@ function parseStructuredOutput(
     files_changed: readLines(raw.files_changed),
     checks: Array.isArray(raw.checks) ? raw.checks.map(parseCheck) : [],
     remaining_work: readLines(raw.remaining_work),
+    risk: parsePrRisk(raw.risk),
     ...(benchmark ? { benchmark } : {}),
     harness_problems: extractHarnessProblems(raw),
   };
@@ -275,7 +275,6 @@ export function buildRefusedAdHocResult({
     outcome: "refused",
     shouldPublishPr: false,
     isDraftPr: mode === "draft-pr",
-    applyHoldLabel: false,
     publishBlockedReason: reason,
     publishNextStep: "Remove this cause, then start the run again.",
     gaps: NO_GAPS,
@@ -292,8 +291,7 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
   const benchmarkGate = evaluatePerfBenchmarkGate(input.capability, input.mode, output);
   const { outcome, shouldPublishPr, publishBlockedReason, publishNextStep, gaps } =
     resolveOutcomeAndPublish(input, output, benchmarkGate);
-  const isDraftPr = input.mode === "draft-pr";
-  const applyHoldLabel = input.mode === "pr" && hold;
+  const isDraftPr = input.mode === "draft-pr" || (input.mode === "pr" && hold);
 
   const resultJson: AdHocResultJson = {
     schemaVersion: AD_HOC_RESULT_SCHEMA_VERSION,
@@ -303,7 +301,6 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
     outcome,
     shouldPublishPr,
     isDraftPr,
-    applyHoldLabel,
     publishBlockedReason,
     publishNextStep,
     gaps,
@@ -312,6 +309,7 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
     output,
   };
   const reportMarkdown = renderAdHocReportMarkdown({
+    textRules: input.textRules,
     capability: input.capability,
     mode: input.mode,
     hold,
@@ -328,7 +326,6 @@ export function evaluateAdHocResult(input: EvaluateAdHocResultInput): AdHocEvalu
     outcome,
     shouldPublishPr,
     isDraftPr,
-    applyHoldLabel,
     publishBlockedReason,
     publishNextStep,
     gaps,

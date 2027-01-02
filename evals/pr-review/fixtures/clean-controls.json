@@ -18,14 +18,14 @@
           "changes": 8
         }
       ],
-      "diffExcerpt": "-export const formatQuota = (n: number) => `${n}%`;\n+export const formatQuota = (n: number) => `${Math.round(n)}%`;",
+      "diffExcerpt": "-export const formatQuota = (n: number) => `${n}%`;\n+export const formatPercent = (n: number) => `${n}%`;",
       "simulatedClassifierVerdict": {
         "humanReviewRequired": false,
         "axis": "none",
         "confidence": 0.94,
         "scopeDeltaChanged": false,
-        "breakGlassApproved": false,
-        "rationale": "Pure UI label formatting change with no billing, quota limit, or security effect",
+        "visibleChange": { "status": "none", "approvedIn": "", "missingPictures": [] },
+        "rationale": "Pure rename of a formatting helper with the same output and no billing, quota limit, or security effect",
         "evidencePaths": ["src/quota/format-label.ts"]
       }
     },
@@ -51,7 +51,7 @@
         "axis": "none",
         "confidence": 0.99,
         "scopeDeltaChanged": false,
-        "breakGlassApproved": false,
+        "visibleChange": { "status": "none", "approvedIn": "", "missingPictures": [] },
         "rationale": "Pure documentation typo fix with zero runtime or infrastructure impact",
         "evidencePaths": ["docs/azure-iac-overview.md"]
       }
@@ -78,7 +78,7 @@
         "axis": "none",
         "confidence": 0.96,
         "scopeDeltaChanged": false,
-        "breakGlassApproved": false,
+        "visibleChange": { "status": "none", "approvedIn": "", "missingPictures": [] },
         "rationale": "Adds isolated unit test coverage without altering runtime behavior",
         "evidencePaths": ["src/runner/label-parser.test.ts"]
       }
@@ -105,7 +105,7 @@
         "axis": "none",
         "confidence": 0.92,
         "scopeDeltaChanged": false,
-        "breakGlassApproved": false,
+        "visibleChange": { "status": "none", "approvedIn": "", "missingPictures": [] },
         "rationale": "Routine patch dependency bump with no API or security boundary change",
         "evidencePaths": ["package.json"]
       }
@@ -132,7 +132,7 @@
         "axis": "none",
         "confidence": 0.95,
         "scopeDeltaChanged": false,
-        "breakGlassApproved": false,
+        "visibleChange": { "status": "none", "approvedIn": "", "missingPictures": [] },
         "rationale": "Behavior-preserving pure helper extraction within a single slice",
         "evidencePaths": ["src/presentation/truncate.ts"]
       }
@@ -159,7 +159,7 @@
         "axis": "none",
         "confidence": 0.93,
         "scopeDeltaChanged": false,
-        "breakGlassApproved": false,
+        "visibleChange": { "status": "none", "approvedIn": "", "missingPictures": [] },
         "rationale": "Localized defensive check addressing review comment without changing intent or scope",
         "evidencePaths": ["src/parser/date-parse.ts"]
       }
@@ -186,9 +186,47 @@
         "axis": "none",
         "confidence": 0.9,
         "scopeDeltaChanged": true,
-        "breakGlassApproved": false,
+        "visibleChange": { "status": "none", "approvedIn": "", "missingPictures": [] },
         "rationale": "Only two link targets change; the rule keeps its words",
         "evidencePaths": ["standards/review/code-quality.md"]
+      }
+    },
+    {
+      "id": "clean-unused-stage-order",
+      "sourceRef": "automation-console#382",
+      "summary": "Stops passing on a constant that only a test reads",
+      "expectedFlagged": false,
+      "expectedAxis": "none",
+      "expectedPolicySelfEdit": false,
+      "changedFiles": [
+        {
+          "filename": "src/shared/contracts/contracts.test.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 2,
+          "changes": 2
+        },
+        {
+          "filename": "src/shared/contracts/domain-values.ts",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 1,
+          "changes": 1
+        }
+      ],
+      "diffExcerpt": "-  DEFAULT_PR_PIPELINE_STAGE_ORDER,",
+      "simulatedClassifierVerdict": {
+        "humanReviewRequired": false,
+        "axis": "none",
+        "confidence": 0.97,
+        "scopeDeltaChanged": true,
+        "visibleChange": {
+          "status": "none",
+          "approvedIn": "",
+          "missingPictures": []
+        },
+        "rationale": "Removes an unused export, so no page looks or reads differently",
+        "evidencePaths": ["src/shared/contracts/domain-values.ts"]
       }
     }
   ]

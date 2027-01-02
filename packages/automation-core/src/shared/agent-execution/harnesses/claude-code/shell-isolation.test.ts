@@ -58,6 +58,27 @@ test("the shell cannot change what Claude Code reads outside the sandbox", () =>
   }
 });
 
+test("only the shell gets the folders of the setup on its PATH", () => {
+  const readShellPath = (shellPath?: string) => {
+    const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
+      invocation: makeInvocation({ sandbox: isolatedSandbox("bwrap"), shellPath }),
+      baseEnv: { PATH: "/usr/bin:/bin" },
+      promptText: "Review.",
+    });
+    try {
+      const { CLAUDE_ENV_FILE: file, HOME = "", PATH } = prepared.env;
+      assert.equal(PATH, "/usr/bin:/bin", "Claude Code runs its own programs outside the sandbox");
+      if (file === undefined) return undefined;
+      assert.equal(path.dirname(file), path.join(HOME, ".claude"), "the shell cannot change it");
+      return fs.readFileSync(file, "utf8");
+    } finally {
+      prepared.cleanup();
+    }
+  };
+  assert.equal(readShellPath(), undefined);
+  assert.equal(readShellPath("/setup/b:/setup/a"), 'export PATH="/setup/b:/setup/a:$PATH"\n');
+});
+
 test("the shell writes only to the repository, /tmp and the caches of the run", () => {
   const { allowed, denied } = writeLimits("/work/_temp/harness");
   assert.deepEqual(allowed, ["/tmp", "/work/_temp/harness/home", "/work/_temp/harness/xdg-data"]);

@@ -6,7 +6,6 @@ import {
   buildPolicyDiscoveryPlan,
   buildSemanticClassifierContext,
   decideRedMainRecovery,
-  evaluateBreakGlassEligibility,
   evaluateScopeDeltaCarryForward,
   evaluateSemanticClassifierGate,
   mergePolicyCascade,
@@ -17,7 +16,9 @@ import {
   resolveSemanticClassifierMode,
   scoreMergeRisk,
   shouldRunSemanticClassifier,
+  validateSemanticClassifierOutput,
 } from "#automation-core";
+import { readTextNames } from "#automation-core/text-rules";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { nonBlankString, readTrimmedString, writeTextFile } from "./payload.ts";
@@ -41,9 +42,8 @@ function readOptionalDoc(rootDir: string, relPath: string): PolicyDocumentInput 
 
 function handleResolvePolicyCascade(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const { config } = loadWorkspaceConfig(ctx);
   const changedFiles = toStringArray(payload.changedFiles);
-  const plan = buildPolicyDiscoveryPlan({ changedFiles, config: config.policyCascade });
+  const plan = buildPolicyDiscoveryPlan({ changedFiles });
 
   const baseRoot = readTrimmedString(payload.baseRootDir) || ctx.workspaceDir;
   const standardsDir = readTrimmedString(payload.standardsDir);
@@ -63,19 +63,6 @@ function handleResolvePolicyCascade(ctx: CommandExecutionContext): CommandResult
         .map((candidate) => readOptionalDoc(baseRoot, candidate))
         .filter((doc): doc is PolicyDocumentInput => doc !== null);
 
-  const rawHealth = String(payload.baseBranchHealth ?? "")
-    .trim()
-    .toLowerCase();
-  const baseBranchHealth = rawHealth === "green" || rawHealth === "red" ? rawHealth : "unknown";
-  const breakGlass = evaluateBreakGlassEligibility({
-    labels: toStringArray(payload.labels),
-    headRef: String(payload.headRef ?? ""),
-    baseBranchHealth,
-    policySelfEdit: plan.selfEdit.policySelfEdit,
-    trustedBreakGlassLabels: config.policyCascade?.breakGlassLabels,
-    authorIsTrusted: typeof payload.authorIsTrusted === "boolean" ? payload.authorIsTrusted : true,
-  });
-
   const merged = mergePolicyCascade({
     orgDefaults,
     repoPolicy,
@@ -83,7 +70,6 @@ function handleResolvePolicyCascade(ctx: CommandExecutionContext): CommandResult
     nestedPolicies,
     touchedDirectories: plan.touchedDirectories,
     selfEdit: plan.selfEdit,
-    breakGlass,
   });
 
   for (const rawDir of toStringArray(payload.targetDirs)) {
@@ -94,7 +80,6 @@ function handleResolvePolicyCascade(ctx: CommandExecutionContext): CommandResult
     outputs: {
       "result-json": JSON.stringify(merged),
       "policy-self-edit": String(merged.policySelfEdit),
-      "break-glass-eligible": String(merged.breakGlassEligible),
       "used-fallback-threat-model": String(merged.usedFallbackThreatModel),
       "policy-digest-input": merged.policyDigestInput,
     },
@@ -115,6 +100,10 @@ function loadOptionalClassifierOutput(payload: Record<string, unknown>): unknown
   }
 }
 
+function readPullRequest(payload: Record<string, unknown>) {
+  return { repository: String(payload.repository ?? ""), prNumber: Number(payload.prNumber ?? 0) };
+}
+
 function evaluateOptionalCarryForward(params: {
   readonly payload: Record<string, unknown>;
   readonly mode: "off" | "advisory" | "enforcing";
@@ -126,6 +115,11 @@ function evaluateOptionalCarryForward(params: {
   const { payload, mode, headSha, policySelfEdit, allowCarryForward, rawOutput } = params;
   const priorApprovalSha = nonBlankString(payload.priorApprovalSha);
   if (priorApprovalSha === undefined) return undefined;
+  const validation = validateSemanticClassifierOutput({
+    ...readPullRequest(payload),
+    raw: rawOutput,
+    expectedHeadSha: headSha,
+  });
   return evaluateScopeDeltaCarryForward({
     mode,
     allowScopeDeltaCarryForward: allowCarryForward,
@@ -134,10 +128,7 @@ function evaluateOptionalCarryForward(params: {
     priorMergeBase: String(payload.priorMergeBase ?? ""),
     currentMergeBase: String(payload.currentMergeBase ?? ""),
     policySelfEdit,
-    classifierVerdict:
-      rawOutput && typeof rawOutput === "object"
-        ? (rawOutput as Parameters<typeof evaluateScopeDeltaCarryForward>[0]["classifierVerdict"])
-        : null,
+    classifierVerdict: validation.ok ? validation.verdict : null,
   });
 }
 
@@ -150,6 +141,7 @@ function handleEvaluateSemanticClassifier(ctx: CommandExecutionContext): Command
   const headSha = String(payload.headSha ?? "").trim();
   const policySelfEdit = Boolean(payload.policySelfEdit);
   const outcome = evaluateSemanticClassifierGate({
+    ...readPullRequest(payload),
     mode,
     expectedHeadSha: headSha,
     rawOutput,
@@ -158,7 +150,6 @@ function handleEvaluateSemanticClassifier(ctx: CommandExecutionContext): Command
         ? payload.confidenceThreshold
         : config.reviewPolicy.riskConfidence,
     policySelfEdit,
-    breakGlassEligible: Boolean(payload.breakGlassEligible),
   });
   const carryForward = evaluateOptionalCarryForward({
     payload,
@@ -205,8 +196,6 @@ function handlePlanSemanticClassifier(ctx: CommandExecutionContext): CommandResu
     files: files.map((f) => ({ ...f, status: "modified" })),
     policySelfEdit: Boolean(payload.policySelfEdit),
     policySelfEditPaths: toStringArray(payload.policySelfEditPaths),
-    breakGlassEligible: Boolean(payload.breakGlassEligible),
-    breakGlassReason: String(payload.breakGlassReason ?? ""),
     priorApprovalSha: String(payload.priorApprovalSha ?? ""),
   });
   const contextOutFile = nonBlankString(payload.contextOutFile);
@@ -269,6 +258,7 @@ function handleEvaluateRedMainRecovery(ctx: CommandExecutionContext): CommandRes
           failingRunUrl: String(payload.failingRunUrl ?? ""),
           failingChecks: toStringArray(payload.failingChecks),
           baseBranch: String(payload.baseBranch ?? "main"),
+          textRules: readTextNames(process.env.STANDARDS_DIR),
         })
       : null;
 

@@ -37,7 +37,7 @@ test("a toggle that the file does not have yet, or no longer has, is reported wi
 });
 
 test("keys that only the Git hooks and their timing read do not stop the run", () => {
-  const defaults = { ...validDefaults(), gitHookBudgetMs: 1, commandTiming: { pairs: 1 } };
+  const defaults = { ...validDefaults(), gitHookBudgetMs: 1, performanceRegression: { pairs: 1 } };
   assert.deepEqual(readText(JSON.stringify(defaults)), defaults);
 });
 

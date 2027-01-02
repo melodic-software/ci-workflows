@@ -48,7 +48,7 @@ export const COMMAND_MODULE_SPECS = buildModuleIndex([
   [
     "./commands/work-simplify.ts",
     "WORK_SIMPLIFY_COMMANDS",
-    ["allocate-wip-slots", "triage-bot-threads", "resolve-pr-template", "normalize-pr-body"],
+    ["allocate-wip-slots", "resolve-pr-template", "normalize-pr-body"],
   ],
   [
     "./commands/triage.ts",
@@ -58,7 +58,6 @@ export const COMMAND_MODULE_SPECS = buildModuleIndex([
       "evaluate-work-triage-dedup",
       "render-triage-comment",
       "preclassify-work-triage",
-      "build-triage-investigation-handoff",
     ],
   ],
   [

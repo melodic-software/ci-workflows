@@ -2,12 +2,13 @@
 
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
-const { basename, join } = require("node:path");
+const { basename, dirname, join } = require("node:path");
 
 const {
   CallerReadError,
   DEFINITIONS,
   NEXT_STEP,
+  WORKFLOW_CONTRACTS_POLICY,
   newBreaks,
   readCallers,
   readTree,
@@ -15,10 +16,10 @@ const {
 const { grants, requestedPermissions } = require("./workflow-permissions.cjs");
 const { parseWorkflowDocument } = require("./workflow-yaml.cjs");
 
-const STANDARDS_POLICY_PATH = "components/runner-policy/policy.json";
 const DOWNLOAD_STANDARDS = join(__dirname, "..", "actions", "download-standards", "checkout.sh");
 const WORKFLOW_PATH = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
-const ORDER_SOURCE = 'standards components/runner-policy/README.md, "Contract revision lockstep"';
+
+const ORDER_SOURCE = `standards ${dirname(WORKFLOW_CONTRACTS_POLICY)}/README.md, "Contract revision lockstep"`;
 
 const report = (line) => process.stdout.write(`${line}\n`);
 
@@ -38,19 +39,19 @@ function readPolicy() {
     }).trim();
   } catch (error) {
     throw new SurfaceCheckError(
-      `runner-policy contract missing: melodic-software/standards could not be checked out, so nothing was compared; rerun this job: ${error.message}`,
+      `workflow contracts missing: melodic-software/standards could not be checked out, so nothing was compared; rerun this job: ${error.message}`,
     );
   }
-  const file = join(checkout, STANDARDS_POLICY_PATH);
+  const file = join(checkout, WORKFLOW_CONTRACTS_POLICY);
   if (!fs.existsSync(file)) {
     throw new SurfaceCheckError(
-      `runner-policy contract missing: melodic-software/standards at ${basename(checkout)} has no ${STANDARDS_POLICY_PATH}.`,
+      `workflow contracts missing: melodic-software/standards at ${basename(checkout)} has no ${WORKFLOW_CONTRACTS_POLICY}.`,
     );
   }
   return {
     checkout,
     text: fs.readFileSync(file, "utf8"),
-    source: `melodic-software/standards ${STANDARDS_POLICY_PATH} at ${basename(checkout)}`,
+    source: `melodic-software/standards ${WORKFLOW_CONTRACTS_POLICY} at ${basename(checkout)}`,
   };
 }
 
@@ -59,13 +60,13 @@ function loadContracts({ text, source }) {
   try {
     policy = JSON.parse(text);
   } catch (error) {
-    throw new SurfaceCheckError(`runner-policy contract unparsable: ${source}: ${error.message}.`);
+    throw new SurfaceCheckError(`workflow contracts unparsable: ${source}: ${error.message}.`);
   }
   return (field) => {
     const contracts = policy?.[field];
     if (contracts === null || typeof contracts !== "object" || Array.isArray(contracts)) {
       throw new SurfaceCheckError(
-        `runner-policy contract unparsable: ${source} has no ${field} object.`,
+        `workflow contracts unparsable: ${source} has no ${field} object.`,
       );
     }
     return contracts;
@@ -118,19 +119,19 @@ function compareEntry({ key, kind, name, prior, spec, listed }) {
   const isNewlyRequired = spec.required && !prior?.required;
   if (isRetyped(prior, spec) && listed.any(name)) {
     findings.push(
-      `${key}: input '${name}' changed type from '${prior.type}' to '${spec.type}', but the standards runner-policy contract still lists it, so callers passing '${prior.type}' may fail. Treat a type change as a rename: add a new optional input, migrate callers and standards components/runner-policy/policy.json, then remove '${name}' (${ORDER_SOURCE}).`,
+      `${key}: input '${name}' changed type from '${prior.type}' to '${spec.type}', but the standards workflow contract still lists it, so callers passing '${prior.type}' may fail. Treat a type change as a rename: add a new optional input, migrate callers and standards ${WORKFLOW_CONTRACTS_POLICY}, then remove '${name}' (${ORDER_SOURCE}).`,
     );
   }
   if (isNewlyRequired && !listed.every(name)) {
     findings.push(
-      `${key}: required ${kind} '${name}' was added, but the standards runner-policy contract does not list it${kind === "secret" ? " in every secret map" : ""}, so no caller may pass it and every call would fail. Expand first: add '${name}' to this path's contract in standards components/runner-policy/policy.json, let that standards change merge and callers pass it, then make it required here; or add it as optional (${ORDER_SOURCE}).`,
+      `${key}: required ${kind} '${name}' was added, but the standards workflow contract does not list it${kind === "secret" ? " in every secret map" : ""}, so no caller may pass it and every call would fail. Expand first: add '${name}' to this path's contract in standards ${WORKFLOW_CONTRACTS_POLICY}, let that standards change merge and callers pass it, then make it required here; or add it as optional (${ORDER_SOURCE}).`,
     );
   }
   const isNewOptional = !prior && !spec.required;
   const warnings =
     isNewOptional && !listed.any(name)
       ? [
-          `${key}: optional ${kind} '${name}' was added, but the standards runner-policy contract does not list it${kind === "secret" ? " in any secret map" : ""} yet, so governed callers cannot pass it until it is added to this path's contract in standards components/runner-policy/policy.json (${ORDER_SOURCE}).`,
+          `${key}: optional ${kind} '${name}' was added, but the standards workflow contract does not list it${kind === "secret" ? " in any secret map" : ""} yet, so governed callers cannot pass it until it is added to this path's contract in standards ${WORKFLOW_CONTRACTS_POLICY} (${ORDER_SOURCE}).`,
         ]
       : [];
   return { findings, warnings };
@@ -141,7 +142,7 @@ function findRemoved({ key, kind, before, after, listed }) {
     .filter((name) => !after.has(name) && listed.any(name))
     .map(
       (name) =>
-        `${key}: ${kind} '${name}' was removed or renamed, but the standards runner-policy contract still lists it, so callers may still pass it and GitHub would refuse their call. Contract first: remove '${name}' from every caller, then from this path's contract in standards components/runner-policy/policy.json, let that standards change merge, then remove it from the reusable (${ORDER_SOURCE}).`,
+        `${key}: ${kind} '${name}' was removed or renamed, but the standards workflow contract still lists it, so callers may still pass it and GitHub would refuse their call. Contract first: remove '${name}' from every caller, then from this path's contract in standards ${WORKFLOW_CONTRACTS_POLICY}, let that standards change merge, then remove it from the reusable (${ORDER_SOURCE}).`,
     );
 }
 
@@ -188,11 +189,11 @@ function contractGap({ contract, scope, access, grant, isNew }) {
   ) {
     return null;
   }
-  return `the standards runner-policy contract does not list it${allowed ? " in every allowedCallerPermissions map" : ""}, so GitHub would refuse to start any caller that does not grant it. ${contractRemedy({ grant, access, allowed, isNew })}`;
+  return `the standards workflow contract does not list it${allowed ? " in every allowedCallerPermissions map" : ""}, so GitHub would refuse to start any caller that does not grant it. ${contractRemedy({ grant, access, allowed, isNew })}`;
 }
 
 function contractRemedy({ grant, access, allowed, isNew }) {
-  const contract = "this path's contract in standards components/runner-policy/policy.json";
+  const contract = `this path's contract in standards ${WORKFLOW_CONTRACTS_POLICY}`;
   const merge = "let that standards change merge";
   const field =
     allowed || access === "write" ? "allowedCallerPermissions" : "minimumCallerPermissions";
@@ -270,7 +271,7 @@ function run({ baseRef, repository }) {
     findings.push(...comparePermissions({ key, base, head, contract }));
     if (!contract) {
       notices.push(
-        `${key}: no runner-policy contract entry, so no governed caller depends on its surface.`,
+        `${key}: no workflow contract entry, so no governed caller depends on its surface.`,
       );
       continue;
     }

@@ -25,7 +25,7 @@ on:
         type: string
         default: main
       options-json:
-        description: "Optional JSON object of kebab-case workflow option overrides (`hold` boolean to apply `needs-human` hold label on `mode: pr` so CI + AI review run while auto-merge stays blocked, `role`, `model`, `effort`, `max-turns`, `max-open-prs`, `plugin-dirs`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `context-repos`, `context-repo-ids`, `prefetch-urls`, `closes-issue`: number, `123` or `#123`, of the issue in this repository that the run completes; the merge of the PR closes it, so `mode` must be `draft-pr` or `pr` and `base-branch` the default branch). An unknown key is refused."
+        description: "Optional JSON object of kebab-case workflow option overrides (`hold` boolean to open the PR of `mode: pr` as a draft, which a person marks ready, `role`, `model`, `effort`, `max-turns`, `max-open-prs`, `config-path`, `broker-url`, `broker-audience`, `traceparent`, `context-repos`, `context-repo-ids`, `prefetch-urls`, `closes-issue`: number, `123` or `#123`, of the issue in this repository that the run completes; the merge of the PR closes it, so `mode` must be `draft-pr` or `pr` and `base-branch` the default branch). An unknown key is refused."
         type: string
         default: "{}"
     secrets:
@@ -130,7 +130,6 @@ jobs:
       timeout-minutes: ${{ steps.opts.outputs.timeout-minutes || steps.config.outputs.timeout-minutes }}
       model-level: ${{ steps.config.outputs.model-level }}
       role: ${{ steps.opts.outputs.role }}
-      plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       config-path: ${{ steps.opts.outputs.config-path }}
       broker-url: ${{ steps.opts.outputs.broker-url }}
       broker-audience: ${{ steps.opts.outputs.broker-audience }}
@@ -157,7 +156,7 @@ jobs:
           inputs-json: ${{ toJSON(inputs) }}
           options-json: ${{ inputs.options-json }}
           defaults-json: '{"base-branch":"main","role":"automations","block-outside-reads":true,"config-path":"automation.json"}'
-          strict-keys: '["role","model","effort","max-turns","timeout-minutes","max-open-prs","maxOpenPrs","plugin-dirs","config-path","broker-url","broker-audience","traceparent","context-repos","contextRepos","context_repos","context-repo-ids","contextRepoIds","context_repo_ids","prefetch-urls","prefetchUrls","prefetch_urls","hold","closes-issue"]'
+          strict-keys: '["role","model","effort","max-turns","timeout-minutes","max-open-prs","maxOpenPrs","config-path","broker-url","broker-audience","traceparent","context-repos","contextRepos","context_repos","context-repo-ids","contextRepoIds","context_repo_ids","prefetch-urls","prefetchUrls","prefetch_urls","hold","closes-issue"]'
           top-level-only-keys: '["capability","mode","task-instructions","issue-artifact-ref","exclude-paths","base-branch"]'
 
       - name: Resolve repository automation configuration
@@ -223,7 +222,6 @@ jobs:
           path: ${{ steps.prepare.outputs.context-dir }}
           retention-days: 1
           if-no-files-found: error
-          overwrite: false
 
   stage-context-repos:
     name: Stage Cross-Repo Context
@@ -244,6 +242,7 @@ jobs:
         with:
           name: ${{ needs.resolve-ad-hoc.outputs.context-artifact }}
           path: ${{ runner.temp }}/ad-hoc-context-enriched
+
       - name: Mint OIDC cross-repo read token
         id: mint
         if: ${{ needs.resolve-ad-hoc.outputs.broker-url != '' && needs.resolve-ad-hoc.outputs.broker-audience != '' && needs.resolve-ad-hoc.outputs.context-repo-ids != '' }}
@@ -254,6 +253,7 @@ jobs:
           lane: ad-hoc-agent
           activity: cross-repo-read
           options-json: ${{ format('{{"repository-ids":{0}}}', toJSON(needs.resolve-ad-hoc.outputs.context-repo-ids)) }}
+
       - name: Clone read-only context repositories into .automation-context/repos
         id: stage
         uses: $/.github/actions/run-ad-hoc-agent-ops
@@ -266,14 +266,7 @@ jobs:
         with:
           operation: stage-repos
           github-token: ${{ steps.mint.outputs.token || github.token }}
-      - name: Upload enriched ad-hoc context artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.stage.outputs.artifact-name }}
-          path: ${{ steps.stage.outputs.context-dir }}
-          include-hidden-files: true
-          retention-days: 1
-          if-no-files-found: error
+
       - name: Revoke lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
@@ -336,6 +329,7 @@ jobs:
           checkout-ref: ${{ needs.resolve-ad-hoc.outputs.head-sha || github.sha }}
           structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
           patch-artifact: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact }}
+
       - name: Evaluate the publish gate
         id: evaluate
         uses: $/.github/actions/run-ad-hoc-agent-ops
@@ -347,6 +341,7 @@ jobs:
           EXCLUDE_PATHS_JSON: ${{ needs.resolve-ad-hoc.outputs.exclude-paths }}
         with:
           operation: evaluate
+
       - name: Mint OIDC branch push token
         id: mint
         if: ${{ steps.evaluate.outputs.should-publish == 'true' && (needs.resolve-ad-hoc.outputs.mode == 'draft-pr' || needs.run-ad-hoc-agent.outputs.patch-rejected-reason == '') }}
@@ -357,6 +352,7 @@ jobs:
           lane: ad-hoc-agent
           activity: publish-branch
           allow-kill-switch-skip: "true"
+
       - name: Apply exported patch and create verified commit
         id: push
         if: ${{ steps.mint.outputs.token != '' }}
@@ -365,7 +361,8 @@ jobs:
           branch: ${{ needs.resolve-ad-hoc.outputs.target-branch }}
           commit-headline: "${{ steps.evaluate.outputs.pr-title || format('chore(ad-hoc): {0}', needs.resolve-ad-hoc.outputs.capability) }}"
           token: ${{ steps.mint.outputs.token }}
-          options-json: ${{ format('{{"base-sha":{0},"create-branch":true,"reset-to-base":true,"patch-file":{1}}}', toJSON(needs.resolve-ad-hoc.outputs.head-sha), toJSON(format('{0}/ad-hoc-patch/{1}', runner.temp, needs.run-ad-hoc-agent.outputs.patch-artifact))) }}
+          options-json: ${{ format('{{"base-sha":{0},"create-branch":true,"reset-to-base":true,"draft-only":{1},"patch-file":{2}}}', toJSON(needs.resolve-ad-hoc.outputs.head-sha), toJSON(needs.resolve-ad-hoc.outputs.mode == 'pr' && needs.resolve-ad-hoc.outputs.hold == 'true'), toJSON(format('{0}/ad-hoc-patch/{1}', runner.temp, needs.run-ad-hoc-agent.outputs.patch-artifact))) }}
+
       - name: Stop when the patch was rejected
         if: ${{ steps.push.outputs.rejected-reason != '' }}
         env:
@@ -408,6 +405,7 @@ jobs:
           structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
           patch-artifact: ${{ needs.run-ad-hoc-agent.outputs.patch-artifact }}
           patch-continue-on-error: "true"
+
       - name: Mint OIDC pull-request token
         id: mint
         if: >-
@@ -421,6 +419,7 @@ jobs:
           lane: ad-hoc-agent
           activity: open-pr
           allow-kill-switch-skip: "true"
+
       - name: Render the report and open the PR
         id: publish
         uses: $/.github/actions/run-ad-hoc-agent-ops
@@ -433,7 +432,6 @@ jobs:
           AGENT_OUTCOME: ${{ needs.run-ad-hoc-agent.outputs.outcome }}
           AGENT_FAILURE_CLASS: ${{ needs.run-ad-hoc-agent.outputs.failure-class }}
           AGENT_MAX_TURNS: ${{ needs.resolve-ad-hoc.outputs.max-turns }}
-          AGENT_HARNESS_SETTINGS: ${{ needs.resolve-ad-hoc.outputs.harness-settings }}
           EXCLUDE_PATHS_JSON: ${{ needs.resolve-ad-hoc.outputs.exclude-paths }}
           PUSHED: ${{ needs.push-ad-hoc-draft.outputs.pushed || 'false' }}
           VALIDATED_PR_TITLE: ${{ needs.push-ad-hoc-draft.outputs.pr-title }}
@@ -447,6 +445,7 @@ jobs:
           github-token: ${{ steps.mint.outputs.token }}
           report-artifact: ${{ format('automation-ad-hoc-report-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt) }}
           structured-output-artifact: ${{ needs.run-ad-hoc-agent.outputs.structured-output-artifact }}
+
       - name: Publish ad-hoc trace telemetry
         id: emit-telemetry
         if: ${{ always() && !cancelled() }}
@@ -457,6 +456,7 @@ jobs:
           entity-kind: ${{ steps.publish.outputs.pr-number != '' && 'pr' || 'repo' }}
           entity-id: ${{ steps.publish.outputs.pr-number || github.run_id }}
           options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"ad-hoc-agent","task-name":"ad-hoc","stage":"ad-hoc","capability":{0},"parent-traceparent":{1},"artifact-name":{2},"file-stem":{3},"retention-days":"7","push-result":{4},"harness-problems":{5},"harness-problems-json":{6}}}', toJSON(needs.resolve-ad-hoc.outputs.capability), toJSON(needs.resolve-ad-hoc.outputs.traceparent), toJSON(format('automation-otel-ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(format('ad-hoc-{0}-{1}-{2}-{3}', needs.resolve-ad-hoc.outputs.capability, needs.resolve-ad-hoc.outputs.mode, github.run_id, github.run_attempt)), toJSON(needs.push-ad-hoc-draft.result), toJSON((steps.publish.outputs.harness-problems-count != '0' && steps.publish.outputs.harness-problems-count) || needs.run-ad-hoc-agent.outputs.harness-problems || steps.publish.outputs.harness-problems-count), toJSON(steps.publish.outputs.harness-problems-json || needs.run-ad-hoc-agent.outputs.harness-problems-json)) }}
+
       - name: Revoke lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true

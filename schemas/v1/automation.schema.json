@@ -126,6 +126,15 @@
           "pattern": "\\S",
           "description": "Local pre-PR check command. No workflow runs it."
         },
+        "gitHookBudgetMs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pre-commit": { "type": "integer", "minimum": 1 },
+            "pre-push": { "type": "integer", "minimum": 1 }
+          },
+          "description": "Longest time in milliseconds that all jobs of this Git hook may take together. A hook that is left out keeps the default, which is in `components/check-defaults/check-defaults.json` of `melodic-software/standards`. No workflow reads it: Git hooks and the performance regression check do."
+        },
         "ratchets": {
           "$ref": "./ratchet-overrides.schema.json",
           "description": "Overrides for `components/policy-ratchets/policy.json` in `melodic-software/standards`; list only values that differ. In mode `auto` a finding blocks only when it is worse than on the base branch, in `enforcing` also when it is not, and in `advisory` never."
@@ -177,12 +186,27 @@
             "claude-code": {
               "type": "object",
               "additionalProperties": false,
+              "description": "Lets agents start subagents and workflows. Holds the allowed part of Claude Code's own settings, merged over the defaults; an empty object uses the defaults. On by default: only an empty `harnessSettings` turns it off.",
               "properties": {
-                "maxSubagents": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 256,
-                  "description": "Lets agents start subagents and workflows, and sets how many one run may start; the agents of a workflow count too. A run that asks for more is stopped. Without it, runs load no workflow tool and nothing limits the subagents of the stages that name the Agent tool."
+                "env": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]*$",
+                      "description": "How many subagents may work at the same time. Default: the one of Claude Code."
+                    },
+                    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": {
+                      "type": "string",
+                      "pattern": "^(?:[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-6])$",
+                      "description": "How many agents of one workflow may work at the same time, from 1 to 256. Default: 12."
+                    }
+                  }
+                },
+                "workflowSizeGuideline": {
+                  "enum": ["unrestricted", "small", "medium", "large"],
+                  "description": "The number of agents that Claude Code aims for in a workflow. It is advice, not a limit. Default: medium."
                 }
               }
             }
@@ -303,6 +327,19 @@
       }
     },
     "gardening": { "$ref": "./gardening.schema.json" },
+    "previews": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How long hosted previews are kept.",
+      "properties": {
+        "retentionDaysAfterClose": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 90,
+          "description": "Days that a preview is kept after its issue or pull request closes. Applies where the repository calls `maintenance-delete-previews.yml`. Default: 1."
+        }
+      }
+    },
     "implementation": {
       "type": "object",
       "additionalProperties": false,
@@ -394,7 +431,7 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1,
-          "description": "Confidence from which a finding of the merge risk classifier holds a pull request. A change of the review rules themselves always needs at least 0.7."
+          "description": "Confidence from which a finding of the merge risk classifier holds a pull request. A change of the review rules themselves always needs at least 0.7. A visible change that the owner has not approved is held at any confidence."
         },
         "dependabotReviewsPerDay": {
           "type": "integer",
@@ -410,7 +447,10 @@
         }
       }
     },
-    "policyCascade": { "$ref": "./policy-cascade.schema.json" },
+    "policyCascade": {
+      "deprecated": true,
+      "description": "Has no effect. Delete it: from 2027-04-01 a file with this section is refused."
+    },
     "conventions": { "$ref": "./conventions.schema.json" }
   },
   "$defs": {
@@ -832,7 +872,7 @@
         "policyRatchets": { "$ref": "#/$defs/checkSwitch" },
         "workflowPolicies": {
           "enum": ["advisory", "enforcing"],
-          "description": "Mode of the runner, concurrency and naming policies of melodic-software/standards, which run where the zizmor workflow audit runs. The default, `enforcing`, fails on any finding. `advisory` lists findings and never fails on them, except the runner policy in a private repository or one with `.github/runner-policy.json`."
+          "description": "Mode of the contract, concurrency and naming policies of melodic-software/standards, which run where the zizmor workflow audit runs. The default, `enforcing`, fails on any finding. `advisory` lists findings and never fails on them, except the workflow contracts policy in a private repository or one with `.github/workflow-contracts.json`."
         },
         "policyRatchetsMode": { "enum": ["auto", "enforcing", "advisory"] },
         "osvScanner": { "type": "boolean" },

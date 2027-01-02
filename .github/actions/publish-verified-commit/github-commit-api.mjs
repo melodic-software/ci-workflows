@@ -47,6 +47,17 @@ export async function readRemoteBranchSha(ctx) {
   return String(res.data?.object?.sha || "");
 }
 
+export async function findReadyPullRequest(ctx) {
+  const query = new URLSearchParams({ state: "open", head: `${ctx.owner}:${ctx.branch}` });
+  const res = await repoRequest(ctx, "GET", `pulls?${query}`);
+  if (!res.ok) {
+    throw new Error(
+      `Failed to list the pull requests of ${ctx.branch} (${String(res.status)}): ${String(res.data?.message || "")}`,
+    );
+  }
+  return res.data.find(({ draft }) => !draft)?.number ?? null;
+}
+
 export async function executeCreateCommitOnBranch({ graphqlUrl, token, variables }) {
   const response = await fetch(graphqlUrl, {
     method: "POST",

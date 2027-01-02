@@ -33,7 +33,7 @@ export const CHECK_TOGGLES = [
   "biomeIncludePlugins",
 ] as const;
 
-const GIT_HOOK_KEYS = ["gitHookBudgetMs", "commandTiming"];
+const GIT_HOOK_KEYS = ["gitHookBudgetMs", "performanceRegression"];
 
 type Section = Readonly<Record<string, unknown>>;
 

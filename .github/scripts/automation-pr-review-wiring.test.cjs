@@ -49,12 +49,7 @@ test("review-pull-request.yml and commit-investigation action wire required payl
 
   const publishStep = verdictAction.runs.steps.find((s) => s.id === "publish");
   assert.ok(publishStep?.env, "expected publish step env");
-  assert.equal(publishStep.env.CTX_RESULT, `\${{ steps.opts.outputs.ctx-result }}`);
   assert.equal(publishStep.env.HEAD_SHA, `\${{ steps.opts.outputs.head-sha }}`);
-  assert.equal(
-    publishStep.env.INVARIANT_COUNT,
-    `\${{ steps.opts.outputs.triage-invariant-protected-count }}`,
-  );
   assert.equal(
     publishStep.env.SUMMARY_PAYLOAD,
     `\${{ runner.temp }}/pr-review-summary-payload.json`,
@@ -81,11 +76,11 @@ test("review-pull-request.yml and commit-investigation action wire required payl
       },
       exportVariable: () => {},
       setFailed: () => {},
+      warning: () => {},
     },
     env: {
       PR_NUMBER: "42",
       HEAD_SHA: "a".repeat(40),
-      CTX_RESULT: "success",
       REDUCED_JSON: JSON.stringify({
         pipelineOutcome: "pass",
         codeVerdict: "pass",
@@ -93,7 +88,6 @@ test("review-pull-request.yml and commit-investigation action wire required payl
         specStatus: "skip",
         verifyHold: false,
       }),
-      INVARIANT_COUNT: "2",
       SUMMARY_PAYLOAD: summaryFile,
     },
   };
@@ -101,14 +95,6 @@ test("review-pull-request.yml and commit-investigation action wire required payl
   assert.equal(outputs["pipeline-outcome"], "pass");
   const written = JSON.parse(fs.readFileSync(summaryFile, "utf8"));
   assert.equal(written.status, "pass");
-  assert.match(written.metrics.botThreadsResolved, /invariant-protected: 2/u);
-  for (const count of ["", "0"]) {
-    runtime.env.INVARIANT_COUNT = count;
-    await prOps.publishPrVerdict(runtime);
-    const summary = JSON.parse(fs.readFileSync(summaryFile, "utf8"));
-    assert.equal(summary.status, "pass");
-    assert.equal(summary.metrics.botThreadsResolved, `0 (invariant-protected: ${count})`);
-  }
 });
 
 test("review-pull-request.yml always blocks reads outside the checkout on the code, security and spec legs", () => {
@@ -177,10 +163,9 @@ async function fetchMetaWithClosingIssues(
     RUN_ATTEMPT: "1",
     STANDARDS_DIR,
     META_FILE: path.join(tmpDir, "meta.json"),
-    THREADS_FILE: path.join(tmpDir, "threads.json"),
     ...eventVars,
   };
-  await prOps.fetchPrMetadataAndThreads({
+  await prOps.fetchPrMetadata({
     github: {
       rest: {
         pulls: {
@@ -194,10 +179,7 @@ async function fetchMetaWithClosingIssues(
           }),
         },
       },
-      graphql: async (query, vars) => {
-        if (query.includes("closingIssuesReferences")) return graphql(vars);
-        return { repository: { pullRequest: { reviewThreads: { nodes: [] } } } };
-      },
+      graphql: async (_query, vars) => graphql(vars),
     },
     context: { repo: { owner: "acme", repo: "demo" }, payload },
     core: {
@@ -302,7 +284,7 @@ const UNTRUSTED_ISSUES = {
 };
 
 for (const [name, overrides] of Object.entries(UNTRUSTED_ISSUES)) {
-  test(`fetchPrMetadataAndThreads ignores a closing issue when ${name}`, async () => {
+  test(`fetchPrMetadata ignores a closing issue when ${name}`, async () => {
     const { meta, infos } = await fetchMetaWithClosingIssues(
       closingIssues([trustedIssue(9, overrides)]),
     );
@@ -312,7 +294,7 @@ for (const [name, overrides] of Object.entries(UNTRUSTED_ISSUES)) {
   });
 }
 
-test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and passes them to the partition payload", async () => {
+test("fetchPrMetadata keeps trusted same-repo closing issues and passes them to the partition payload", async () => {
   const { meta, warnings, infos, metaFile, tmpDir } = await fetchMetaWithClosingIssues(
     closingIssues([
       ...ACCEPTED_ISSUES,
@@ -366,14 +348,14 @@ test("only a pull request that Dependabot did not open uses the paths the review
   }
 });
 
-test("fetchPrMetadataAndThreads logs when a pull request closes more issues than it reads", async () => {
+test("fetchPrMetadata logs when a pull request closes more issues than it reads", async () => {
   const { meta, infos } = await fetchMetaWithClosingIssues(closingIssues([trustedIssue(3)], 11));
   assert.deepEqual(meta.linkedIssues, [{ number: 3, body: trustedIssue(3).body }]);
   assert.equal(infos.length, 1);
   assert.match(infos[0], /closes 11 issues; spec-verify reads the first 10$/u);
 });
 
-test("fetchPrMetadataAndThreads warns and records no linked issues when the closing-issue read fails", async () => {
+test("fetchPrMetadata warns and records no linked issues when the closing-issue read fails", async () => {
   const { meta, warnings } = await fetchMetaWithClosingIssues(async () => {
     throw new Error("HTTP 502");
   });
@@ -402,7 +384,7 @@ const CLOSING_BODIES = {
 };
 
 for (const [body, listed] of Object.entries(CLOSING_BODIES)) {
-  test(`fetchPrMetadataAndThreads warns when GitHub lists no linked issue for ${JSON.stringify(body)}`, async () => {
+  test(`fetchPrMetadata warns when GitHub lists no linked issue for ${JSON.stringify(body)}`, async () => {
     const { meta, warnings } = await fetchMetaWithClosingIssues(
       async () => UNREADABLE_CLOSING_ISSUES,
       body,
@@ -432,7 +414,7 @@ const NON_CLOSING_BODIES = [
 ];
 
 for (const body of NON_CLOSING_BODIES) {
-  test(`fetchPrMetadataAndThreads does not warn for ${JSON.stringify(body)}`, async () => {
+  test(`fetchPrMetadata does not warn for ${JSON.stringify(body)}`, async () => {
     const { warnings } = await fetchMetaWithClosingIssues(
       async () => UNREADABLE_CLOSING_ISSUES,
       body,
@@ -441,7 +423,7 @@ for (const body of NON_CLOSING_BODIES) {
   });
 }
 
-test("fetchPrMetadataAndThreads does not warn when the base is not the default branch", async () => {
+test("fetchPrMetadata does not warn when the base is not the default branch", async () => {
   const { warnings } = await fetchMetaWithClosingIssues(
     async () => UNREADABLE_CLOSING_ISSUES,
     "Fixes #12",
@@ -450,7 +432,7 @@ test("fetchPrMetadataAndThreads does not warn when the base is not the default b
   assert.deepEqual(warnings, []);
 });
 
-test("fetchPrMetadataAndThreads does not warn when GitHub lists a linked issue", async () => {
+test("fetchPrMetadata does not warn when GitHub lists a linked issue", async () => {
   for (const overrides of [{}, { authorAssociation: "NONE" }]) {
     const { warnings } = await fetchMetaWithClosingIssues(
       closingIssues([trustedIssue(12, overrides)]),
@@ -460,7 +442,7 @@ test("fetchPrMetadataAndThreads does not warn when GitHub lists a linked issue",
   }
 });
 
-test("fetchPrMetadataAndThreads scans a long body of repeated markers in linear time", async () => {
+test("fetchPrMetadata scans a long body of repeated markers in linear time", async () => {
   const units = [
     "`",
     "~",
@@ -519,11 +501,11 @@ test("publishPrVerdict fails the step on hold, on fail and on a wait that no req
         exportVariable: () => {},
         notice: () => {},
         setFailed: (msg) => failed.push(msg),
+        warning: () => {},
       },
       env: {
         PR_NUMBER: "42",
         HEAD_SHA: "a".repeat(40),
-        CTX_RESULT: "success",
         REVIEW_STATUS_REQUIRED: required,
         REDUCED_JSON: outcome === "" ? "" : JSON.stringify({ pipelineOutcome: outcome, ...extra }),
       },
@@ -609,15 +591,11 @@ async function publishForBase(eventBase, liveBase, extraEnv = {}) {
     github: {
       paginate: async () => [],
       rest: {
-        pulls: { get: async () => ({ data: { base: { ref: liveBase } } }) },
+        pulls: { get: async () => ({ data: { base: { ref: liveBase }, assignees: [] } }) },
         issues: {
           createComment: async () => writes.push("comment"),
           updateComment: async () => writes.push("comment"),
         },
-      },
-      graphql: async () => {
-        writes.push("thread");
-        return { resolveReviewThread: { thread: { isResolved: true } } };
       },
     },
     context: {
@@ -638,8 +616,6 @@ async function publishForBase(eventBase, liveBase, extraEnv = {}) {
     env: {
       PR_NUMBER: "7",
       HEAD_SHA: "a".repeat(40),
-      CTX_RESULT: "success",
-      AUTO_RESOLVE_IDS: JSON.stringify(["PRRT_1"]),
       REDUCED_JSON: JSON.stringify({ pipelineOutcome: "pass", advisoryReasons: ["advisory"] }),
       COMMENTS_FILE: path.join(tmpDir, "none.json"),
       COMMENT_OUT: commentOut,
@@ -657,7 +633,6 @@ test("publishPrVerdict fails without writing when the event names another base b
     "security-review-verdict": "skip",
     "spec-verify-status": "hold",
     "verify-hold": "true",
-    "auto-resolved-threads": "0",
     "pipeline-outcome": "fail",
   });
   assert.equal(failed.length, 1);
@@ -666,7 +641,7 @@ test("publishPrVerdict fails without writing when the event names another base b
 
 test("publishPrVerdict publishes when the event's base branch is still current", async () => {
   const { writes, outputs, exported, failed } = await publishForBase("main", "main");
-  assert.deepEqual(writes, ["thread", "comment"]);
+  assert.deepEqual(writes, ["comment"]);
   assert.equal(outputs["pipeline-outcome"], "pass");
   assert.deepEqual(exported, { TELEMETRY_BASE_REF: "main" });
   assert.deepEqual(failed, []);
@@ -674,7 +649,7 @@ test("publishPrVerdict publishes when the event's base branch is still current",
 
 test("publishPrVerdict publishes when the run has no pull request event", async () => {
   const { writes, outputs, failed } = await publishForBase(null, "main");
-  assert.deepEqual(writes, ["thread", "comment"]);
+  assert.deepEqual(writes, ["comment"]);
   assert.equal(outputs["pipeline-outcome"], "pass");
   assert.deepEqual(failed, []);
 });
@@ -701,7 +676,7 @@ const fetchMetaForBase = (eventHasPr, eventBaseRef, liveBaseRef, extra = {}) =>
     ...extra,
   });
 
-test("fetchPrMetadataAndThreads stops a review whose event names another base branch", async () => {
+test("fetchPrMetadata stops a review whose event names another base branch", async () => {
   const tmpDir = makeTemporaryDirectory("event-base-");
   const META_FILE = path.join(tmpDir, "meta.json");
   for (const [eventBase, liveBase] of [
@@ -720,7 +695,7 @@ test("fetchPrMetadataAndThreads stops a review whose event names another base br
   }
 });
 
-test("fetchPrMetadataAndThreads reviews when the event's base branch is still current or the run has no pull request event", async () => {
+test("fetchPrMetadata reviews when the event's base branch is still current or the run has no pull request event", async () => {
   for (const [eventHasPr, eventBase, liveBase] of [
     ["true", "main", "main"],
     ["true", "feat/parent", "feat/parent"],
@@ -825,7 +800,7 @@ test("review-pull-request.yml opts into closed-pr-ok on verdict mint and publish
     "Stage reduction input and poll Codex fallback",
     "Await Codex fallback review when triggered",
     "Reduce SHA-bound pipeline verdicts and render comment",
-    "Publish PR verdict comment and auto-resolve bot threads",
+    "Publish PR verdict comment",
     "Publish additive PR review artifact",
   ]) {
     const step = verdictSteps.find((s) => s.name === stepName);

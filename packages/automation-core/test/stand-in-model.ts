@@ -8,7 +8,7 @@ export type Block = Readonly<Record<string, unknown>>;
 export interface ModelRequest {
   readonly system?: unknown;
   readonly messages: readonly { readonly role: string; readonly content: unknown }[];
-  readonly tools?: readonly { readonly name: string }[];
+  readonly tools?: readonly { readonly name: string; readonly description?: string }[];
 }
 
 export interface ToolCall {
@@ -50,7 +50,9 @@ export function toolResultsIn({ messages }: ModelRequest): ReadonlyMap<string, s
   );
 }
 
-export async function startStandInModel(answer: (request: ModelRequest) => ToolCall | undefined) {
+export async function startStandInModel(
+  answer: (request: ModelRequest) => ToolCall | undefined | Promise<ToolCall | undefined>,
+) {
   const server = http.createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += String(chunk);
@@ -58,7 +60,7 @@ export async function startStandInModel(answer: (request: ModelRequest) => ToolC
       response.writeHead(404).end("{}");
       return;
     }
-    const call = answer(JSON.parse(body) as ModelRequest);
+    const call = await answer(JSON.parse(body) as ModelRequest);
     if (call === undefined) {
       streamReply(response, { type: "text", text: "" }, { type: "text_delta", text: "Done." });
       return;

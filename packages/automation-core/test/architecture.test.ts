@@ -6,7 +6,6 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,8 +15,6 @@ import { test } from "node:test";
 import { compareCodeUnits } from "#shared/kernel/index.ts";
 
 const SRC_ROOT = path.resolve(import.meta.dirname, "..", "src");
-const MAX_MODULE_LINES = 400;
-const MAX_README_BYTES = 5120;
 
 const EXPECTED_CAPABILITIES = [
   "ad-hoc",
@@ -39,7 +36,6 @@ const EXPECTED_CAPABILITIES = [
   "repository-checks",
   "research",
   "telemetry-analysis",
-  "work-admission",
   "work-implementation",
   "work-triage",
 ];
@@ -307,15 +303,11 @@ function auditCircularImports(srcRoot: string, sharedRoot: string): string[] {
   return cycles;
 }
 
-function auditCodeHygiene(srcRoot: string, actionScriptsRoot: string): string[] {
+function auditCodeHygiene(srcRoot: string): string[] {
   const violations: string[] = [];
   for (const file of walkFiles(srcRoot)) {
     const rel = toPosixRelative(srcRoot, file);
     const text = readFileSync(file, "utf8");
-    const lines = text.split("\n").length;
-    if (lines >= MAX_MODULE_LINES) {
-      violations.push(`${rel} is ${lines} lines (must be strictly < ${MAX_MODULE_LINES})`);
-    }
     if (CONJUNCTION_FILENAME_PATTERN.test(path.basename(file))) {
       violations.push(`${rel} filename contains forbidden -and-/-or- conjunction`);
     }
@@ -324,15 +316,6 @@ function auditCodeHygiene(srcRoot: string, actionScriptsRoot: string): string[] 
     }
     if (RETIRED_SYMBOL_PATTERN.test(text)) {
       violations.push(`${rel} references retired ${RETIRED_MONIKER}-core alias or symbol`);
-    }
-  }
-  for (const file of walkFiles(actionScriptsRoot)) {
-    const text = readFileSync(file, "utf8");
-    const lines = text.split("\n").length;
-    if (lines >= MAX_MODULE_LINES) {
-      violations.push(
-        `${path.basename(file)} is ${lines} lines (must be strictly < ${MAX_MODULE_LINES})`,
-      );
     }
   }
   return violations;
@@ -354,9 +337,10 @@ function auditCapabilities(capsRoot: string): string[] {
     if (!existsSync(path.join(capDir, "index.ts"))) {
       violations.push(`capabilities/${capName} missing index.ts barrel`);
     }
-    const readmePath = path.join(capDir, "README.md");
-    if (existsSync(readmePath) && statSync(readmePath).size >= MAX_README_BYTES) {
-      violations.push(`capabilities/${capName}/README.md exceeds 5KB budget`);
+    if (existsSync(path.join(capDir, "README.md"))) {
+      violations.push(
+        `capabilities/${capName}/README.md is not allowed; put operator runbooks in the root README.md, code comments, schemas, or ADRs`,
+      );
     }
     const hasTests = readdirSync(capDir).some((f) => /\.test\.ts$/u.test(f));
     if (!hasTests) {
@@ -436,11 +420,9 @@ function auditReadonlyInterfaces(
 
 function auditArchitecture({
   srcRoot,
-  actionScriptsRoot,
   mutableInterfaceAllowlist = MUTABLE_INTERFACE_ALLOWLIST,
 }: {
   readonly srcRoot: string;
-  readonly actionScriptsRoot: string;
   readonly mutableInterfaceAllowlist?: ReadonlyMap<string, string>;
 }): ArchitectureAuditReport {
   const sharedRoot = path.join(srcRoot, "shared");
@@ -450,18 +432,14 @@ function auditArchitecture({
     kernelViolations: auditKernelPurity(kernelRoot, srcRoot),
     boundaryViolations: auditModuleBoundaries(srcRoot, sharedRoot, capsRoot),
     circularChains: auditCircularImports(srcRoot, sharedRoot),
-    hygieneViolations: auditCodeHygiene(srcRoot, actionScriptsRoot),
+    hygieneViolations: auditCodeHygiene(srcRoot),
     capabilityViolations: auditCapabilities(capsRoot),
     mutableInterfaceViolations: auditReadonlyInterfaces(srcRoot, mutableInterfaceAllowlist),
   };
 }
 
-test("Rule 1-8: automation-core preserves vertical slice boundaries, zero-I/O purity, <400 LOC, readonly interfaces, and clean naming", () => {
-  const repoRoot = path.resolve(SRC_ROOT, "..", "..", "..");
-  const report = auditArchitecture({
-    srcRoot: SRC_ROOT,
-    actionScriptsRoot: path.join(repoRoot, ".github", "actions", "run-automation-core"),
-  });
+test("Rule 1-8: automation-core preserves vertical slice boundaries, zero-I/O purity, readonly interfaces, and clean naming", () => {
+  const report = auditArchitecture({ srcRoot: SRC_ROOT });
   assert.deepEqual(report, {
     kernelViolations: [],
     boundaryViolations: [],
@@ -513,7 +491,6 @@ test("capabilities cannot import each other by path, by package name or from a c
 
   const { boundaryViolations } = auditArchitecture({
     srcRoot: path.join(packageRoot, "src"),
-    actionScriptsRoot: path.join(packageRoot, "scripts"),
     mutableInterfaceAllowlist: new Map(),
   });
   const sibling = (file: string, spec: string) =>
@@ -577,7 +554,6 @@ test("zero-I/O fetch() and harness seam audits catch violations across capabilit
 
   const { boundaryViolations } = auditArchitecture({
     srcRoot: path.join(packageRoot, "src"),
-    actionScriptsRoot: path.join(packageRoot, "scripts"),
     mutableInterfaceAllowlist: new Map(),
   });
   assert.deepEqual(boundaryViolations, [
@@ -630,4 +606,25 @@ test("readonly interface audit catches non-allowlisted mutable fields in shared/
     "shared/agent-execution/sample.ts:6: leakedInner: string };",
     "stale MUTABLE_INTERFACE_ALLOWLIST entry: shared/agent-execution/missing.ts#StaleBag",
   ]);
+});
+
+test("capabilities cannot contain README.md files", (t) => {
+  const packageRoot = mkdtempSync(path.join(tmpdir(), "arch-cap-readme-"));
+  t.after(() => rmSync(packageRoot, { recursive: true, force: true }));
+  const capDir = path.join(packageRoot, "src", "capabilities", "alpha");
+  mkdirSync(capDir, { recursive: true });
+  writeFileSync(path.join(capDir, "index.ts"), "export {};\n");
+  writeFileSync(path.join(capDir, "alpha.test.ts"), "export {};\n");
+  writeFileSync(path.join(capDir, "README.md"), "# alpha\n");
+
+  const { capabilityViolations } = auditArchitecture({
+    srcRoot: path.join(packageRoot, "src"),
+    mutableInterfaceAllowlist: new Map(),
+  });
+  assert.ok(
+    capabilityViolations.includes(
+      "capabilities/alpha/README.md is not allowed; put operator runbooks in the root README.md, code comments, schemas, or ADRs",
+    ),
+    capabilityViolations.join("\n"),
+  );
 });

@@ -54,6 +54,7 @@ test("geminiDriver registers with google provider and runs end-to-end with chunk
     files_changed: [],
     checks: [{ command: "npm test", result: "passed", detail: "" }],
     remaining_work: [],
+    risk: null,
     harness_problems: [],
   });
   const splitAt = Math.floor(payloadJson.length / 2);
@@ -233,7 +234,7 @@ test("geminiDriver maps readonly-inspect and workspace-edit toolProfiles into is
   }
 });
 
-test("geminiDriver names the standards checkout only for an agent with a shell", () => {
+test("geminiDriver names the standards checkout and the folders of the setup only for an agent with a shell", () => {
   const readVariables = (tool: string) => {
     const { env, cleanup } = geminiDriver.prepareInvocation({
       invocation: makeGeminiInvocation({
@@ -241,19 +242,21 @@ test("geminiDriver names the standards checkout only for an agent with a shell",
         toolProfile: undefined,
         allowedTools: ["read", tool],
         standardsDir: "/runner/standards",
+        shellPath: "/setup/b:/setup/a",
       }),
       allowedEffects: ["read-only", "branch-push"],
       baseEnv: HOSTED_ENV,
       promptText: "Implement change",
     });
     cleanup();
-    return [env.STANDARDS_DIR, env.GH_PREFLIGHT_PROVIDERS];
+    return [env.STANDARDS_DIR, env.GH_PREFLIGHT_PROVIDERS, env.PATH];
   };
   assert.deepEqual(readVariables("shell"), [
     "/runner/standards",
     "/runner/standards/components/preflight-providers/manifest.json",
+    `${HOSTED_ENV.PATH ?? ""}:/setup/b:/setup/a`,
   ]);
-  assert.deepEqual(readVariables("write_file"), [undefined, undefined]);
+  assert.deepEqual(readVariables("write_file"), [undefined, undefined, HOSTED_ENV.PATH]);
 });
 
 test("geminiDriver fails closed on readonly violations, bypassPermissions, incompatible models, self-hosted runners, and unsupported restrictions", () => {
@@ -303,14 +306,13 @@ test("geminiDriver fails closed on readonly violations, bypassPermissions, incom
       "SELF_HOSTED_RUNNER_READ_DENY_UNSUPPORTED",
     ],
     ["blockOutsideReads", { blockOutsideReads: true }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
-    ["maxSubagents", { maxSubagents: 5 }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
+    ["harnessSettings", { harnessSettings: {} }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     [
       "tools set with empty allowedTools",
       { toolProfile: undefined, tools: ["read"], allowedTools: [] },
       { allowedEffects: ["read-only", "branch-push"] },
       "HARNESS_CAPABILITY_UNSUPPORTED",
     ],
-    ["pluginDirs", { pluginDirs: ["/plugins/a"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     [
       "explicit shell tool with bwrap sandbox",
       {

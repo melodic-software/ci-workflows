@@ -10,6 +10,7 @@ import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 import { sha256Hex } from "#automation-core";
 
 import { PATCH_DIFF_ARGS, RAW_DIFF_ARGS, runGit, stageCase } from "./stage.mjs";
+import "#scripts/use-text-rules-fixture.cjs";
 
 const TITLE = "feat: change the greeting";
 const BODY = "Closes #7.\n";

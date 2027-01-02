@@ -1,3 +1,4 @@
+import { TEXT_NAMES } from "../../shared/text-rules/text-rules.fixture.ts";
 import { type FeedbackIngressAuditEvent, GitHubIssueSink, signHmacInviteToken } from "./index.ts";
 
 const VALID_PNG_BASE64 = Buffer.from([
@@ -70,6 +71,7 @@ async function createHandlerFixture() {
   };
 
   const ghSink = new GitHubIssueSink({
+    readIssueRules: async () => TEXT_NAMES.issue,
     repository: "acme/demo",
     token: "ghs_test",
     defaultLabels: ["feedback", "agent-ready", "run:implement"],

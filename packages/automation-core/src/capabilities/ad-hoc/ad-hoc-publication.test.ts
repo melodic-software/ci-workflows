@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import {
   type AdHocMode,
   type EvaluateAdHocResultInput,
@@ -21,11 +22,13 @@ const REPORT = {
   files_changed: ["src/parser.ts"],
   checks: [PASSED],
   remaining_work: [] as string[],
+  risk: null,
   harness_problems: [],
 };
 
 function evaluate(mode: AdHocMode, input: Partial<EvaluateAdHocResultInput> = {}) {
   const result = evaluateAdHocResult({
+    textRules: TEXT_RULES,
     capability: "custom",
     mode,
     agentOutcome: "success",
@@ -35,6 +38,7 @@ function evaluate(mode: AdHocMode, input: Partial<EvaluateAdHocResultInput> = {}
     ...input,
   });
   const body = renderAdHocPrBody({
+    textRules: TEXT_RULES,
     capability: "custom",
     mode,
     gaps: result.gaps,
@@ -46,114 +50,108 @@ function evaluate(mode: AdHocMode, input: Partial<EvaluateAdHocResultInput> = {}
 
 const TURN_LIMIT = { agentOutcome: "failure", failureClass: "max-turns", maxTurns: "45" };
 const DRAFTS: readonly [string, Partial<EvaluateAdHocResultInput>, string, string][] = [
-  ["passed checks", {}, "changes-proposed", "Checks: passed\n\n## Summary"],
+  ["passed checks", {}, "changes-proposed", "## Verification\n\n- `npm test`: passed (28 tests)"],
   [
     "a failed check",
     { rawOutput: { ...REPORT, checks: [PASSED, FAILED] } },
     "changes-unverified",
-    "## Not proven\n\n- Checks failed: `npm test`: 3 of 28 tests fail.",
+    "- `npm test`: failed (3 of 28 tests fail.)",
   ],
   [
     "a check that was not run",
     { rawOutput: { ...REPORT, checks: [PASSED, NOT_RUN] } },
     "changes-unverified",
-    "## Not proven\n\n- Checks not run: `knip`, because it is not installed.",
+    "**Unverified:** Checks not run: `knip`, because it is not installed.",
   ],
   [
     "no check",
     { rawOutput: { ...REPORT, checks: [] } },
     "changes-unverified",
-    "## Not proven\n\n- Checks not run: the agent reported none.",
+    "**Unverified:** Checks not run: the agent reported none.",
   ],
   [
     "a check without a readable result",
     { rawOutput: { ...REPORT, checks: [{ command: "npm test" }] } },
     "changes-unverified",
-    "## Not proven\n\n- Checks not run: `npm test`, because the report",
+    "**Unverified:** Checks not run: `npm test`, because the report",
   ],
   [
     "a passed check that names no command",
     { rawOutput: { ...REPORT, checks: [{ command: " ", result: "passed", detail: "" }] } },
     "changes-unverified",
-    "## Not proven\n\n- Checks not run: `unnamed check`, because the report",
+    "**Unverified:** Checks not run: `unnamed check`, because the report",
   ],
   [
     "a speedup that is not proven",
     { capability: "perf-hill-climb" },
     "changes-unverified",
-    "## Not proven\n\n- Speedup not proven: perf-hill-climb requires benchmark measurements",
+    "**Unverified:** Speedup not proven: perf-hill-climb requires benchmark measurements",
   ],
   [
     "a report that names no change",
     { rawOutput: { ...REPORT, status: "clean" } },
     "changes-unverified",
-    "## Not proven\n\n- The agent reported `clean`, but it left this change.",
+    "**Unverified:** The agent reported `clean`, but it left this change.",
   ],
   [
     "work that is left",
     { rawOutput: { ...REPORT, remaining_work: ["The test of the empty key."] } },
     "changes-unverified",
-    "Checks: passed\n\n## Not finished\n\n- Left to do: The test of the empty key.",
+    "## Summary\n\nThis change is not finished:\n\n- Left to do: The test of the empty key.",
   ],
   [
     "a file that the scan did not read",
     { omission: "image_1.bin (1048578 bytes) is over 1048576 bytes and not text." },
     "changes-unverified",
-    "Checks: passed\n\n## Not finished\n\n- Not published: image_1.bin (1048578 bytes) is over 1048576 bytes and not text.",
+    "## Summary\n\nThis change is not finished:\n\n- Not published: image_1.bin (1048578 bytes) is over 1048576 bytes and not text.",
   ],
   [
     "the limit of turns and a report",
     { ...TURN_LIMIT, rawOutput: { ...REPORT, remaining_work: ["The test of the empty key."] } },
     "changes-unfinished",
-    "Checks: passed\n\n## Not finished\n\n- The agent stopped at its limit of 45 turns.\n- Left to do: The test of the empty key.",
+    "## Summary\n\nThis change is not finished:\n\n- The agent stopped at its limit of 45 turns.\n- Left to do: The test of the empty key.",
   ],
   [
     "the limit of turns and no report",
     { ...TURN_LIMIT, rawOutput: null },
     "changes-unfinished",
-    "## Not finished\n\n- The agent stopped at its limit of 45 turns.\n- What is left is not known. Compare the change with the task.\n\n## Not proven\n\n- Checks not run: the agent reported none.",
+    "## Summary\n\nThis change is not finished:\n\n- The agent stopped at its limit of 45 turns.\n- What is left is not known. Compare the change with the task.",
   ],
   [
     "the limit of time",
     { agentOutcome: "failure", failureClass: "timeout", rawOutput: null },
     "changes-unfinished",
-    "## Not finished\n\n- The agent stopped at its time limit.",
-  ],
-  [
-    "the limit of subagents",
-    { agentOutcome: "failure", failureClass: "subagent-limit", maxSubagents: 30, rawOutput: null },
-    "changes-unfinished",
-    "## Not finished\n\n- The agent was stopped by its limit of 30 subagents, the setting `execution.harnessSettings.claude-code.maxSubagents` of `automation.json`.",
+    "## Summary\n\nThis change is not finished:\n\n- The agent stopped at its time limit.",
   ],
   [
     "an agent that broke off",
     { agentOutcome: "failure", failureClass: "shell-failed", rawOutput: null },
     "changes-unfinished",
-    "## Not finished\n\n- The agent stopped before it was done (`shell-failed`).",
+    "## Summary\n\nThis change is not finished:\n\n- The agent stopped before it was done (`shell-failed`).",
   ],
   ...["schema-invalid", "review-unposted"].map((failureClass): (typeof DRAFTS)[number] => [
     `a finished agent and a report of class ${failureClass}`,
     { agentOutcome: "failure", failureClass, rawOutput: null },
     "changes-unfinished",
-    "## Not finished\n\n- The agent wrote no valid report.",
+    "## Summary\n\nThis change is not finished:\n\n- The agent wrote no valid report.",
   ]),
   [
     "a report that cannot be read",
     { rawOutput: { status: "done" } },
     "changes-unfinished",
-    "## Not finished\n\n- The agent wrote no valid report.",
+    "## Summary\n\nThis change is not finished:\n\n- The agent wrote no valid report.",
   ],
 ];
 
-for (const [name, input, outcome, start] of DRAFTS) {
-  test(`mode draft-pr publishes a change with ${name} and says so first`, () => {
+for (const [name, input, outcome, shown] of DRAFTS) {
+  test(`mode draft-pr publishes a change with ${name} and says so`, () => {
     const result = evaluate("draft-pr", input);
     assert.equal(result.outcome, outcome);
     assert.equal(result.resultJson.outcome, outcome);
     assert.equal(result.shouldPublishPr, true);
     assert.equal(result.isDraftPr, true);
     assert.equal(result.publishBlockedReason, "");
-    assert.ok(result.body.startsWith(start), result.body);
+    assert.ok(result.body.includes(shown), result.body);
     assert.equal(isFailedAdHocRun(result), outcome === "changes-unfinished");
   });
 }
@@ -191,6 +189,22 @@ for (const [name, input, reason] of [
     }
   });
 }
+
+test("the next step of a refused change fits a finding, a scan that did not run and a patch that does not apply", () => {
+  for (const rejectedReason of [
+    "notes.txt:1: GitHub PAT",
+    "content scan did not run: gitleaks is not installed",
+    "patch failed git apply --check",
+  ]) {
+    for (const mode of ["draft-pr", "pr"] as const) {
+      const result = evaluate(mode, { rejectedReason });
+      assert.equal(result.outcome, "failed");
+      assert.equal(result.shouldPublishPr, false);
+      assert.equal(result.publishBlockedReason, `Nothing was pushed: ${rejectedReason}`);
+      assert.equal(result.publishNextStep, "Follow the reason above, then start the run again.");
+    }
+  }
+});
 
 test("mode pr names the file that is missing from a change that it does not publish", () => {
   const result = evaluate("pr", { omission: "image.bin (1048578 bytes) is over 1048576 bytes" });
@@ -289,11 +303,14 @@ test("a tag in one entry hides nothing after it, and code keeps its tags", () =>
       remaining_work: [entry],
     },
   });
-  for (const markdown of [body, reportMarkdown]) {
+  for (const [markdown, failed, notRun] of [
+    [body, `- \`npm test\`: failed (${shown})`, "**Unverified:** "],
+    [reportMarkdown, `- Checks failed: \`npm test\`: ${shown}`, "- "],
+  ] as const) {
     for (const line of [
       `- Left to do: ${shown}`,
-      `- Checks failed: \`npm test\`: ${shown}`,
-      `- Checks not run: \`knip\`, because ${shown}`,
+      failed,
+      `${notRun}Checks not run: \`knip\`, because ${shown}`,
       `- ${shown}`,
       `- \`${command}\`: passed (${shown})`,
     ]) {
@@ -360,27 +377,23 @@ test("a real long summary stays whole and readable in the pull request", () => {
   );
   assert.equal(
     body,
-    `## Not proven
-
-- Checks not run: \`knip\`, because it is not installed and the npm registry is blocked.
-
-## Summary
+    `## Summary
 
 ${summary}
-
-## Changes
 
 - A stopped build sets the status of its issue to Todo and says why.
 
 ## Verification
 
 - \`npm test\`: passed (28 tests)
-- \`knip\`: not run
 
-## Related
+[Run 42](${RUN_URL}) has the full report.
 
-No related issue: ad-hoc dispatch (custom)
-- [Run 42](${RUN_URL}), with the full report`,
+**Unverified:** Checks not run: \`knip\`, because it is not installed and the npm registry is blocked.
+
+## Risk
+
+None known`,
   );
 });
 
@@ -391,7 +404,32 @@ test("a text over the limit of GitHub ends at a word, says so and links the full
   assert.ok(body.length <= 65_536);
   assert.match(
     body,
-    /(?:parser )+parser\n\nThis text is shortened; \[Run 42\]\(\S+\/runs\/42\) has the full report\.\n\n## Related\n/u,
+    /(?:parser )+parser\n\nThis text is shortened; \[Run 42\]\(\S+\/runs\/42\) has the full report\.\n\n## Verification\n/u,
   );
   assert.equal(reportMarkdown.split("parser ").length, 12_000);
+});
+
+test("the risk of a change comes from its agent, and nothing else states one", () => {
+  const risk = {
+    door: "one-way",
+    rollback: "Revert it. Closes #9 stays out, and sent mail stays sent.",
+    blast_radius: "Every caller of `parse`.",
+    loosened_checks: ["`max-lines` goes from 500 to 600 for `a.ts` until it is split."],
+  };
+  const sectionOf = (rawOutput: unknown) => evaluate("draft-pr", { rawOutput }).body;
+  assert.ok(
+    sectionOf({ ...REPORT, risk }).endsWith(`## Risk
+
+**Reversibility:** One-way door. Revert it. Closes (ref 9) stays out, and sent mail stays sent.
+
+**Blast radius:** Every caller of \`parse\`.
+
+**Loosened checks:** \`max-lines\` goes from 500 to 600 for \`a.ts\` until it is split.`),
+  );
+  const silent = "**Unverified:** The run reported nothing about the risk of this change.";
+  assert.ok(!sectionOf({ ...REPORT, risk: null }).includes(silent));
+  for (const unreported of [null, { ...REPORT, risk: { ...risk, door: "trap" } }]) {
+    const body = sectionOf(unreported);
+    assert.ok(body.includes(`${silent}\n\n## Risk\n\nNone known`), body);
+  }
 });

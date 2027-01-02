@@ -12,7 +12,7 @@ const execFileAsync = promisify(execFile);
 
 const { escapeData, escapeProperty } = workflowCommands;
 const NAMING_POLICY = "check-workflow-naming";
-const ANALYZED_POLICIES = ["runner-policy", "concurrency-policy"];
+const ANALYZED_POLICIES = ["workflow-contracts", "concurrency-policy"];
 const ALL_POLICIES = [...ANALYZED_POLICIES, NAMING_POLICY];
 const POLICY_DOCS = "https://github.com/melodic-software/standards/tree/main/components";
 
@@ -41,7 +41,7 @@ function parseMode(raw: string | undefined): Mode {
 }
 
 function parsePolicies(raw: string | undefined): readonly string[] {
-  const names = (raw ?? "").split(/\s+/u).filter((name) => name !== "");
+  const names = [...new Set((raw ?? "").split(/\s+/u).filter((name) => name !== ""))];
   const unknown = names.find((name) => !ALL_POLICIES.includes(name));
   if (unknown === undefined) return names;
   throw new Error(

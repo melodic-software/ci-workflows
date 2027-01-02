@@ -16,10 +16,6 @@ const expr = (body) => `\${{ ${body} }}`;
 
 const ALLOWLISTED_RETENTION_EXPRESSIONS = new Map([
   [
-    ".github/workflows/maintenance-delete-stale-branches.yml#delete-stale-branches",
-    expr("inputs.ledger-retention-days"),
-  ],
-  [
     ".github/actions/publish-stage-telemetry/action.yml",
     expr("steps.stage.outputs.retention-days"),
   ],
@@ -102,11 +98,6 @@ function isValidRetentionDays(label, value, doc) {
   if (typeof value !== "string") return false;
   const trimmed = value.trim();
   if (ALLOWLISTED_RETENTION_EXPRESSIONS.get(label) !== trimmed) return false;
-  if (label === ".github/workflows/maintenance-delete-stale-branches.yml#delete-stale-branches") {
-    return isBoundedRetentionInteger(
-      doc?.on?.workflow_call?.inputs?.["ledger-retention-days"]?.default,
-    );
-  }
   if (label === ".github/actions/publish-stage-telemetry/action.yml") {
     const stageStep = flattenSteps(doc?.runs?.steps).find((step) => step?.id === "stage");
     return isBoundedRetentionInteger(stageStep?.env?.RETENTION_DAYS);

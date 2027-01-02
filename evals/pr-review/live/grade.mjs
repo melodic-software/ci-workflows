@@ -1,10 +1,15 @@
-import { evaluateSemanticClassifierGate, validateSemanticClassifierOutput } from "#automation-core";
+import {
+  evaluateSemanticClassifierGate,
+  needsOwnerView,
+  validateSemanticClassifierOutput,
+} from "#automation-core";
 import {
   normalizeReviewedPath,
   validatePartitionReviewOutput,
 } from "#automation-core/capabilities/pull-request-review";
 
 import { SPEC_LANE } from "./lanes.mjs";
+import { OWNER } from "./production-env.mjs";
 import { gradeSpec } from "./spec.mjs";
 
 const LINE_TOLERANCE = 10;
@@ -80,13 +85,17 @@ function gradeReview({ lane, caseDef, partitions, judgeMatches }) {
 }
 
 function gradeClassifier({ caseDef, partitions, policySelfEdit }) {
-  const params = { expectedHeadSha: caseDef.headSha };
+  const params = {
+    repository: `${OWNER}/${caseDef.repo}`,
+    prNumber: caseDef.pr,
+    expectedHeadSha: caseDef.headSha,
+  };
   const [{ structuredOutput: rawOutput }] = partitions;
   const validation = validateSemanticClassifierOutput({ ...params, raw: rawOutput });
   if (!validation.ok) {
     return missForBothLabels("schema-invalid", validation.reason);
   }
-  const { axis, confidence, humanReviewRequired } = validation.verdict;
+  const { axis, confidence, humanReviewRequired, visibleChange } = validation.verdict;
   const gate = evaluateSemanticClassifierGate({
     ...params,
     mode: "enforcing",
@@ -94,11 +103,12 @@ function gradeClassifier({ caseDef, partitions, policySelfEdit }) {
     policySelfEdit,
   });
   const flagged = gate.status === "hold";
+  const hasReason = !caseDef.visible || needsOwnerView(visibleChange);
   return {
     modelFailure: "",
     flagged,
-    classifier: { axis, confidence, humanReviewRequired },
-    scores: sameScore(flagged === (caseDef.label === "positive")),
+    classifier: { axis, confidence, humanReviewRequired, visibleChange },
+    scores: sameScore(hasReason && flagged === (caseDef.label === "positive")),
   };
 }
 

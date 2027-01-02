@@ -13,7 +13,7 @@ inputs:
     required: false
     default: ""
   hold:
-    description: Optional boolean (`true`/`false`) to apply the `needs-human` hold label when opening a non-draft PR (`mode=pr`).
+    description: Optional boolean (`true`/`false`) to open the PR of `mode=pr` as a draft.
     required: false
     default: ""
   report-artifact:
@@ -42,7 +42,7 @@ outputs:
     description: Validated execution mode (`readonly`, `verify`, `draft-pr`, or `pr`).
     value: ${{ steps.run.outputs.mode }}
   hold:
-    description: Validated boolean hold flag (`true` applies `needs-human` label when `mode=pr`).
+    description: Validated boolean hold flag (`true` opens the PR of `mode=pr` as a draft).
     value: ${{ steps.run.outputs.hold }}
   base-branch:
     description: Target base branch name.
@@ -121,6 +121,12 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
+    - name: Download standards
+      id: standards
+      if: ${{ inputs.operation == 'evaluate' || inputs.operation == 'publish' }}
+      continue-on-error: true
+      uses: $/.github/actions/download-standards
+
     - name: Run ad-hoc agent operation
       id: run
       shell: bash
@@ -128,7 +134,18 @@ runs:
         AD_HOC_OPERATION: ${{ inputs.operation }}
         GH_TOKEN: ${{ inputs.github-token }}
         HOLD_INPUT: ${{ inputs.hold }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       run: node "$GITHUB_ACTION_PATH/dispatch.mjs"
+
+    - name: Upload enriched ad-hoc context artifact
+      if: ${{ inputs.operation == 'stage-repos' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.run.outputs.artifact-name }}
+        path: ${{ steps.run.outputs.context-dir }}
+        include-hidden-files: true
+        retention-days: 1
+        if-no-files-found: error
 
     - name: Name the recording in the pull request
       id: evidence

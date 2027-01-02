@@ -143,6 +143,7 @@ function classify(caseDef, output, policySelfEdit = false) {
     axis: "design-change",
     confidence: 0.7,
     scopeDeltaChanged: false,
+    visibleChange: { status: "none", approvedIn: "", missingPictures: [] },
     rationale: "r",
     ...output,
   };
@@ -172,6 +173,34 @@ test("the classifier flags a changed review rule at any confidence, and a pass o
     assert.equal(classify(POSITIVE, output, true).flagged, flagged);
   }
   assert.equal(classify(POSITIVE, { confidence: 0.4 }).flagged, false);
+});
+
+test("a visible case counts only when it is held for that reason", () => {
+  const visibleCase = { ...POSITIVE, visible: true };
+  const visibleChange = { status: "unsure", approvedIn: "", missingPictures: [] };
+  const noRisk = { humanReviewRequired: false, axis: "none", confidence: 0.1 };
+  assert.equal(classify(visibleCase, { ...noRisk, visibleChange }).scores.judge, 1);
+  assert.equal(classify(visibleCase, {}).flagged, true);
+  assert.equal(classify(visibleCase, {}).scores.judge, 0);
+  assert.equal(classify(NEGATIVE, { ...noRisk, visibleChange }).scores.judge, 0);
+});
+
+test("an approval counts in another pull request of the owner, not in the graded one", () => {
+  const caseDef = { ...NEGATIVE, repo: "automation-console", pr: 127 };
+  const gradeApproval = (place) =>
+    classify(caseDef, {
+      humanReviewRequired: false,
+      axis: "none",
+      visibleChange: {
+        status: "approved",
+        approvedIn: `https://github.com/${place}`,
+        missingPictures: [],
+      },
+    });
+  assert.equal(gradeApproval("melodic-software/automation-console/pull/12").scores.judge, 1);
+  for (const place of ["melodic-software/automation-console/pull/127", "other/app/pull/12"]) {
+    assert.equal(gradeApproval(place).modelFailure, "schema-invalid", place);
+  }
 });
 
 test("invalid classifier output is a miss, not a flag", () => {

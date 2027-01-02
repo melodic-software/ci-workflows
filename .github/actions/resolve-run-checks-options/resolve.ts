@@ -43,7 +43,7 @@ import {
 import { settingsKeptFromBase, strictestSettings } from "./strictest-settings.ts";
 import { settingsForEvent } from "./whole-repository-events.ts";
 
-const RUNNER_POLICY_FILE = ".github/runner-policy.json";
+const WORKFLOW_CONTRACTS_FILE = ".github/workflow-contracts.json";
 
 export {
   type CheckMode,
@@ -84,14 +84,14 @@ export function resolveRunChecks(params: ResolveRunChecksParams): ResolvedRunChe
   });
 
   const executionMode = coerceExecutionMode(params.executionMode);
-  const followsRunnerPolicy =
+  const followsWorkflowContracts =
     (params.isPrivate ?? false) ||
-    fs.existsSync(path.join(rootDir, RUNNER_POLICY_FILE)) ||
-    (baseRef !== "" && isOnBaseBranch(rootDir, baseRef, RUNNER_POLICY_FILE));
+    fs.existsSync(path.join(rootDir, WORKFLOW_CONTRACTS_FILE)) ||
+    (baseRef !== "" && isOnBaseBranch(rootDir, baseRef, WORKFLOW_CONTRACTS_FILE));
 
   return {
     outputs: {
-      "enforced-policies": followsRunnerPolicy ? "runner-policy" : "",
+      "enforced-policies": followsWorkflowContracts ? "workflow-contracts" : "",
       "config-path": configPath,
       ...settings,
       ...deriveJobOutputs(settings, executionMode),

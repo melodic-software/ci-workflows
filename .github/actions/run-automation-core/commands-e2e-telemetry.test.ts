@@ -117,6 +117,8 @@ test("emit-telemetry round-trips usage, costUsd, turns, maxTurns, models, and sa
         cacheReadTokens: 8000,
         cacheCreationTokens: 1500,
         costUsd: 0.185,
+        subagents: { started: 9, completed: 8, failed: 1, prompt: "PRIVATE" },
+        workflows: "PRIVATE",
         otelOutputFile,
         lifecycleOutputFile,
       },
@@ -161,6 +163,8 @@ test("emit-telemetry round-trips usage, costUsd, turns, maxTurns, models, and sa
       cacheCreationTokens: 1500,
     });
     assert.equal(meta.costUsd, 0.185);
+    assert.deepEqual(meta.subagents, { started: 9, completed: 8, failed: 1, stopped: 0 });
+    assert.equal(Object.hasOwn(meta, "workflows"), false);
     assert.equal(meta.turns, 7);
     assert.equal(meta.maxTurns, 25);
     assert.deepEqual(meta.models, ["claude-sonnet-4-6", "claude-haiku-4-5"]);

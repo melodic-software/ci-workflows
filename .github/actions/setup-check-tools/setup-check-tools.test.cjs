@@ -20,7 +20,7 @@ const DIFFERENCES = require("./differences.json");
 
 const CLOUD = "components/cloud-environment";
 const HOST_TOOLS =
-  "awk base64 bash bwrap cat chmod cp date dirname env find git grep gzip head install jq ln mkdir mktemp mv od rm sed sha256sum sort tail tar timeout tr uname".split(
+  "awk base64 bash bwrap cat chmod cp date dirname env find git grep gzip head install jq ln mkdir mktemp mv od rm sed sha256sum sort tail tar tee timeout touch tr uname".split(
     " ",
   );
 const RECORD = 'env >>"$(dirname "$0")/../environment"\n';
@@ -33,6 +33,8 @@ const INSTALL_HOOKS = `for hook in ${[...HOOKS_OF_A_COMMIT, ...OTHER_HOOKS].join
 done
 `;
 const OFFLINE_PACKAGES = "Python and the packages of check-jsonschema";
+const LEFT_OUT =
+  "The hook pre-push is left out on purpose, because git would run it outside the sandbox of the agent.";
 const REFUSED_HOOKS = ["The agent ran without: git-hooks"];
 
 const read = (...parts) => fs.readFileSync(path.join(...parts), "utf8");
@@ -160,7 +162,7 @@ test("tools that cannot be installed stop nothing, and the result of the run nam
   const { root, tools, result, problems, missing } = runWithoutNetwork();
   assert.equal(result.status, 0, result.stderr);
   const named = missing().map(bareName);
-  for (const tool of ["biome", "shellcheck", "gh", "lychee", "gh-actions-lock", "gh-preflight"]) {
+  for (const tool of ["biome", "shellcheck", "gh", "lychee", "gh-preflight"]) {
     assert.equal(named.filter((name) => name === tool).length, 1, tool);
   }
   assert.ok(named.includes("the packages of standards"));
@@ -242,17 +244,30 @@ test("an installer that is stopped halfway is a problem, whatever it had reporte
   }
 });
 
-test("a tool that has no build for the machine is a notice and no problem, and another missing one stays a problem", () => {
+test("a tool that has no build for the machine is a notice, and the agent reads the reason", () => {
   const reason = " has no pinned build for Linux ";
   assert.ok(read(STANDARDS_ROOT, CLOUD, "setup.sh").includes(reason));
   const withoutBuild = `selene\tselene${reason}arm64\n`;
   const { stdout, summaries } = runInstallerThatReports(withoutBuild, 1);
   assert.match(stdout, /^::notice::The agent runs without selene: /mu);
   assert.doesNotMatch(stdout, /^::warning::/mu);
-  assert.deepEqual(summaries, []);
-  assert.deepEqual(runInstallerThatReports(`${withoutBuild}gh\tno network\n`, 1).summaries, [
-    "The agent ran without: gh",
-  ]);
+  const machine = execFileSync("uname", ["-sm"], { encoding: "utf8" }).trim();
+  const named = `The agent ran without: selene (no pinned build for ${machine})`;
+  assert.deepEqual(summaries, [named]);
+  const both = runInstallerThatReports(`${withoutBuild}gh\tno network\n`, 1);
+  assert.deepEqual(
+    both.problems().map(({ subject, summary }) => [subject, summary]),
+    [
+      ["check tools", "The agent ran without: gh"],
+      [undefined, named],
+    ],
+  );
+  assert.equal(both.run("install.sh", ["git-hooks"]).status, 0);
+  assert.deepEqual(both.missing(), ["selene", "gh", "git-hooks"]);
+  assert.deepEqual(
+    both.problems().map(({ summary }) => summary),
+    ["The agent ran without: gh", named, ...REFUSED_HOOKS],
+  );
 });
 
 test("Python or a package that uv finds only with a network is a problem of the run", () => {
@@ -412,8 +427,11 @@ test(
       [INSTALL_HOOKS, []],
       [`${INSTALL_HOOKS}exit 1\n`, REFUSED_HOOKS],
     ]) {
-      const { checkout, hooks, summaries } = installHooks({ install });
+      const { checkout, hooks, stdout, summaries, tools } = installHooks({ install });
       assert.deepEqual(hooks, HOOKS_OF_A_COMMIT);
+      const line = `The agent has these git hooks: ${hooks.join(", ")}. ${LEFT_OUT}\n`;
+      assert.ok(stdout.includes(line), stdout);
+      assert.ok(read(tools, "git-hooks.log").endsWith(line));
       const author = (key) => git(checkout, "config", "--local", `user.${key}`);
       assert.deepEqual([author("name"), author("email")], ["automation", "automation@localhost"]);
       assert.deepEqual(summaries, expected);
@@ -443,6 +461,13 @@ ${INSTALL_HOOKS}`,
     assert.doesNotMatch(environment, /SECRET_OF_THE_JOB/u);
   },
 );
+
+test("a run without git hooks says so", () => {
+  const { stdout, tools } = installHooks({ hasBwrap: false });
+  const line = `The agent has these git hooks: none. ${LEFT_OUT}\n`;
+  assert.ok(stdout.includes(line), stdout);
+  assert.equal(read(tools, "git-hooks.log"), line);
+});
 
 test("hooks that cannot be installed are one problem", () => {
   for (const missing of [{ hasBwrap: false }, { isRepository: false }]) {

@@ -352,9 +352,6 @@ outputs:
   pipeline-outcome:
     description: Resolved `pipeline-outcome` option.
     value: ${{ steps.resolve.outputs.pipeline-outcome }}
-  plugin-dirs:
-    description: Resolved `plugin-dirs` option.
-    value: ${{ steps.resolve.outputs.plugin-dirs }}
   policy-digest:
     description: Resolved `policy-digest` option.
     value: ${{ steps.resolve.outputs.policy-digest }}
@@ -394,9 +391,6 @@ outputs:
   reason:
     description: Resolved `reason` option.
     value: ${{ steps.resolve.outputs.reason }}
-  required-sections:
-    description: Resolved `required-sections` option.
-    value: ${{ steps.resolve.outputs.required-sections }}
   research-artifact:
     description: Resolved `research-artifact` option.
     value: ${{ steps.resolve.outputs.research-artifact }}
@@ -484,9 +478,6 @@ outputs:
   should-escalate:
     description: Resolved `should-escalate` option.
     value: ${{ steps.resolve.outputs.should-escalate }}
-  skip-handoff-artifact:
-    description: Resolved `skip-handoff-artifact` option.
-    value: ${{ steps.resolve.outputs.skip-handoff-artifact }}
   skipped-in-merge-queue:
     description: Resolved `skipped-in-merge-queue` option.
     value: ${{ steps.resolve.outputs.skipped-in-merge-queue }}
@@ -553,12 +544,6 @@ outputs:
   traceparent:
     description: Resolved `traceparent` option.
     value: ${{ steps.resolve.outputs.traceparent }}
-  triage-auto-resolve-ids:
-    description: Resolved `triage-auto-resolve-ids` option.
-    value: ${{ steps.resolve.outputs.triage-auto-resolve-ids }}
-  triage-invariant-protected-count:
-    description: Resolved `triage-invariant-protected-count` option.
-    value: ${{ steps.resolve.outputs.triage-invariant-protected-count }}
   triage-output-artifact:
     description: Resolved `triage-output-artifact` option.
     value: ${{ steps.resolve.outputs.triage-output-artifact }}

@@ -157,6 +157,15 @@ jobs:
           timeout-minutes: ${{ steps.opts.outputs.timeout-minutes }}
           options-json: ${{ steps.opts.outputs.resolved-json }}
 
+      - name: Install the system packages that the default branch declares
+        if: ${{ steps.opts.outputs.pre-sandbox-command != '' && runner.os == 'Linux' }}
+        timeout-minutes: 10
+        uses: $/.github/actions/run-automation-script
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRUSTED_REF: ${{ steps.opts.outputs.pre-sandbox-trusted-ref }}
+        with: { script: agent-stage-install-system-packages.sh }
+
       - name: Install subprocess isolation on Linux runners
         if: ${{ runner.os == 'Linux' }}
         timeout-minutes: 10
@@ -349,8 +358,9 @@ jobs:
           AUTOMATION_INVOKE_HARNESS_SETTINGS: ${{ steps.opts.outputs.harness-settings }}
           AUTOMATION_INVOKE_CREDENTIAL_KIND: ${{ steps.prepare.outputs.provider-fallback-applied == 'true' && 'subscription' || steps.opts.outputs.credential-kind }}
           AUTOMATION_INVOKE_PROMPT_PATH: ${{ steps.prepare.outputs.resolved-prompt-file || steps.opts.outputs.prompt-file }}
-          AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH: ${{ steps.standards.outputs.path }}/components/global-agent-instructions/instructions.md
+          AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH: ${{ steps.standards.outputs.path }}/components/global-agent-instructions/rendered/cloud.md
           AUTOMATION_INVOKE_STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+          AUTOMATION_INVOKE_SHELL_PATH: ${{ steps.pre-sandbox-setup.outputs.shell-path }}
           AUTOMATION_INVOKE_SCHEMA_PATH: ${{ steps.prepare.outputs.resolved-schema-file || steps.opts.outputs.json-schema-file }}
           AUTOMATION_INVOKE_STAGE: ${{ inputs.stage }}
           AUTOMATION_INVOKE_ROLE: ${{ inputs.role }}
@@ -366,7 +376,6 @@ jobs:
           AUTOMATION_INVOKE_TOOLS: ${{ steps.opts.outputs.tools }}
           AUTOMATION_INVOKE_ALLOWED_TOOLS: ${{ steps.opts.outputs.allowed-tools }}
           AUTOMATION_INVOKE_DISALLOWED_TOOLS: ${{ steps.opts.outputs.disallowed-tools }}
-          AUTOMATION_INVOKE_PLUGIN_DIRS: ${{ steps.opts.outputs.plugin-dirs }}
           AUTOMATION_INVOKE_SANDBOX: ${{ steps.opts.outputs.sandbox }}
           AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS: ${{ steps.opts.outputs.block-outside-reads }}
           AUTOMATION_INVOKE_TRUSTED_PROMPTS_ONLY: ${{ steps.opts.outputs.trusted-prompts-only }}

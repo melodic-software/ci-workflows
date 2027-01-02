@@ -8,6 +8,7 @@ import {
   isTrustedAccount,
   readTrustedList,
 } from "../actions/check-trusted-trigger/trusted-actors.mjs";
+import { updateReviewAssignment } from "./automation-pr-review-assignment.mjs";
 import {
   clearStaleHoldLabels,
   holdForPerson,
@@ -18,17 +19,12 @@ import {
 import {
   publishReviewOutputs,
   publishVerdictComment,
-  resolveBotThreads,
   writeReviewSummary,
 } from "./automation-pr-review-verdict.mjs";
-
-const PR_REVIEW_THREADS_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { id isResolved isOutdated path comments(first: 1) { nodes { body author { __typename login } } } } } } } }";
 
 const OPEN_PRS_OVERLAP_QUERY =
   "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { pullRequests(states: OPEN, first: 30, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number title headRefName isDraft files(first: 100) { nodes { path } } } } } }";
 
-const MAX_REVIEW_THREAD_PAGES = 20;
 const MAX_OPEN_PR_PAGES = 4;
 const MAX_CLOSING_ISSUES = 10;
 const CLOSING_ISSUES_QUERY = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){closingIssuesReferences(first:${MAX_CLOSING_ISSUES}){totalCount nodes{number state body authorAssociation author{__typename login ... on User{databaseId}} editor{__typename login} lastEditedAt userContentEdits(first:20){totalCount nodes{editor{__typename login}}} repository{nameWithOwner}}}}}}`;
@@ -50,35 +46,6 @@ function checkSameRepoOrigin(pr, repoFull, env, context) {
     (eventHead?.full_name === repoFull &&
       String(eventHead?.id ?? "") === String(env.GITHUB_REPOSITORY_ID ?? ""));
   return apiSameRepo && eventSameRepo;
-}
-
-async function fetchPaginatedReviewThreads(github, repo, pullNumber) {
-  const rawThreads = [];
-  let cursor = null;
-  for (let page = 0; page < MAX_REVIEW_THREAD_PAGES; page += 1) {
-    const gql = await github.graphql(PR_REVIEW_THREADS_QUERY, {
-      owner: repo.owner,
-      repo: repo.repo,
-      number: pullNumber,
-      cursor,
-    });
-    const conn = gql?.repository?.pullRequest?.reviewThreads;
-    rawThreads.push(...(conn?.nodes || []));
-    if (!conn?.pageInfo?.hasNextPage || !conn?.pageInfo?.endCursor) break;
-    cursor = conn.pageInfo.endCursor;
-  }
-  return rawThreads.map((t) => {
-    const first = t.comments?.nodes?.[0] || {};
-    return {
-      id: String(t.id),
-      authorLogin: first.author?.login || "",
-      authorType: first.author?.__typename || "User",
-      body: first.body || "",
-      path: t.path || "",
-      isOutdated: Boolean(t.isOutdated),
-      resolved: Boolean(t.isResolved),
-    };
-  });
 }
 
 function actorKey(actor) {
@@ -303,7 +270,7 @@ function buildPrMetaRecord({
   };
 }
 
-export async function fetchPrMetadataAndThreads({ github, context, core, env = process.env }) {
+export async function fetchPrMetadata({ github, context, core, env = process.env }) {
   const pullNumber = Number(env.PR_NUMBER);
   const pr = (await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })).data;
   if (context.payload?.pull_request) {
@@ -317,7 +284,7 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
   core.setOutput("is-same-repo", String(sameRepo));
   const isDependabot = isTrustedDependabotActor(pr.user);
   core.setOutput("is-dependabot", String(isDependabot));
-  const [closing, commits, threads, openPrs] = await Promise.all([
+  const [closing, commits, openPrs] = await Promise.all([
     fetchSameRepoClosingIssues(
       github,
       context.repo,
@@ -336,14 +303,12 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
           per_page: 100,
         })
       : Promise.resolve(null),
-    fetchPaginatedReviewThreads(github, context.repo, pullNumber),
     env.OVERLAP_OPEN_PRS_FILE
       ? fetchOpenPullRequestFiles(github, context.repo, pullNumber)
       : Promise.resolve(null),
   ]);
   const metaFile = resolveTempFile(env, "META_FILE", "pr-meta.json");
   const dependabotFile = resolveTempFile(env, "DEPENDABOT_FILE", "dependabot-pr-data.json");
-  const threadsFile = resolveTempFile(env, "THREADS_FILE", "pr-threads-input.json");
   fs.writeFileSync(
     metaFile,
     JSON.stringify(
@@ -393,12 +358,10 @@ export async function fetchPrMetadataAndThreads({ github, context, core, env = p
     `automation-pr-partitions-${pullNumber}-${env.RUN_ATTEMPT}`,
   );
 
-  writeReviewThreads(threadsFile, threads, env.OVERLAP_OPEN_PRS_FILE, openPrs);
+  writeOpenPullRequests(env.OVERLAP_OPEN_PRS_FILE, openPrs);
 }
 
-function writeReviewThreads(threadsFile, threads, overlapFile, openPrs) {
-  fs.writeFileSync(threadsFile, JSON.stringify({ threads }), "utf8");
-
+function writeOpenPullRequests(overlapFile, openPrs) {
   if (overlapFile && openPrs) {
     fs.writeFileSync(overlapFile, JSON.stringify({ openPullRequests: openPrs }), "utf8");
   }
@@ -416,7 +379,6 @@ export async function publishPrVerdict({ github, context, core, env = process.en
       core.setOutput("security-review-verdict", "skip");
       core.setOutput("spec-verify-status", "hold");
       core.setOutput("verify-hold", "true");
-      core.setOutput("auto-resolved-threads", "0");
       core.setOutput("pipeline-outcome", "fail");
       core.setFailed(changed);
       return;
@@ -424,8 +386,7 @@ export async function publishPrVerdict({ github, context, core, env = process.en
   }
   core.exportVariable("TELEMETRY_BASE_REF", checkedBase);
   const reduced = JSON.parse(env.REDUCED_JSON || "{}");
-  const resolvedCount = await resolveBotThreads(github, core, env);
-  const verdict = publishReviewOutputs(core, reduced, resolvedCount);
+  const verdict = publishReviewOutputs(core, reduced);
   const { outcome } = verdict;
   writeReviewSummary(env, verdict);
 
@@ -442,7 +403,19 @@ export async function publishPrVerdict({ github, context, core, env = process.en
   if (reduced.shouldSetFailed || outcome !== PIPELINE_OUTCOME.PASS) {
     const isStatusRequired = env.REVIEW_STATUS_REQUIRED === "true";
     reportVerdictStop({ ...verdict, core, prNum, hold, holdError, isStatusRequired });
-    return;
+  } else if (hasPullRequest) {
+    await clearStaleHoldLabels({ ...target, env, loadedComments, reduced });
   }
-  if (hasPullRequest) await clearStaleHoldLabels({ ...target, env, loadedComments, reduced });
+  if (hasPullRequest) {
+    await updateReviewAssignment({
+      github,
+      context,
+      core,
+      issueNumber: prNum,
+      env,
+      livePr,
+      outcome,
+      hold,
+    });
+  }
 }

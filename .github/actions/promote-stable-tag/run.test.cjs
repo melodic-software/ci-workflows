@@ -14,6 +14,8 @@ const {
 const { run } = require("./run.cjs");
 const { RUN_URL, issueTracker } = require("../report-failure-issue/issue-tracker-fixture.cjs");
 
+require("../../scripts/use-text-rules-fixture.cjs");
+
 const TAG = "v1";
 const BRANCH = "main";
 const [OLD, GOOD, NEW, FOREIGN] = ["1", "2", "3", "f"].map((digit) => digit.repeat(40));
@@ -115,7 +117,13 @@ async function invoke(
       ...runIdentity,
       sha,
     },
-    env: { COMMAND: command, NEEDS: JSON.stringify(needs), TAG, BRANCH },
+    env: {
+      STANDARDS_DIR: process.env.STANDARDS_DIR,
+      COMMAND: command,
+      NEEDS: JSON.stringify(needs),
+      TAG,
+      BRANCH,
+    },
   });
   return { outputs, failures, log, summary };
 }
@@ -254,7 +262,7 @@ test("one issue follows the canary from its first failure to the next promotion"
   assert.deepEqual(issue.labels, ["recurring"]);
   assert.match(
     issue.body,
-    /^## Goal\n\n`v1` is on the newest commit of `main` that passes the canary/u,
+    /^## Summary\n\n`v1` is on the newest commit of `main` that passes the canary\.\n\n## Motivation\n\nUntil then, the users of `v1` do not get/u,
   );
   assert.match(issue.body, /did not pass\. `v1` is on \[`1111111`\]/u);
   assert.match(issue.body, /^- `check-sandbox`: failure$/mu);

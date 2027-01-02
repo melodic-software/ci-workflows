@@ -45,6 +45,7 @@ const PERMISSION_PROFILE = "automation";
 
 const RUNNER_VARIABLES_OF_THE_SHELL: ReadonlySet<string> = new Set([
   "GITHUB_ACTIONS",
+  "CI_REPOSITORY_VISIBILITY",
   "PLAYWRIGHT_BROWSERS_PATH",
 ]);
 
@@ -116,11 +117,10 @@ function collectUnsupportedRestrictions(input: PrepareHarnessInput): readonly st
   const { invocation } = input;
   const checks: readonly (readonly [boolean, string])[] = [
     [Boolean(invocation.blockOutsideReads), "blockOutsideReads"],
-    [invocation.maxSubagents !== undefined, "maxSubagents"],
+    [invocation.harnessSettings !== undefined, "harnessSettings"],
     [Boolean(invocation.tools?.length), "tools"],
     [invocation.allowedTools.length > 0, "allowedTools"],
     [Boolean(invocation.disallowedTools?.length), "disallowedTools"],
-    [Boolean(invocation.pluginDirs?.length), "pluginDirs"],
     [Boolean(invocation.skills?.length), "skills"],
     [invocation.sandbox.readOnlyPaths.length > 0, "sandbox.readOnlyPaths"],
     [Boolean(input.mcpServers?.length), "mcpServers"],
@@ -283,7 +283,6 @@ export const codexDriver: HarnessDriver = Object.freeze({
         allowedTools: manifestAllowedTools,
         allowedEffects,
         hasOutputSchema: input.jsonSchema !== undefined,
-        pluginDirs: invocation.pluginDirs,
         skills: invocation.skills,
       });
       const manifestPath = layout.writeFile(
@@ -342,7 +341,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
         },
       });
 
-      const { standardsDir } = invocation;
+      const { shellPath, standardsDir } = invocation;
       layout.writeFile(
         path.join("home", ".codex", "config.toml"),
         buildCodexConfigToml({
@@ -359,6 +358,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
             ...Object.fromEntries(
               Object.entries(env).filter(([name]) => RUNNER_VARIABLES_OF_THE_SHELL.has(name)),
             ),
+            ...(shellPath === undefined ? {} : { PATH: `${shellPath}:${env.PATH ?? ""}` }),
             ...(standardsDir === undefined ? {} : standardsVariables(standardsDir)),
           },
         }),

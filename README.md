@@ -8,17 +8,30 @@ Reusable composite actions and workflows for `melodic-software`. See [GLOSSARY.m
 - `merge-pull-request.yml` and `review-pull-request.yml` test them after a runner has started. A caller that wants no runner while a switch is off keeps its own condition in front.
 - `recover-red-main.yml` also skips cleanly when default-branch `automation.json` sets `capabilities.recover-red-main.enabled: false`.
 - To stop `pr-automerge-dependabot-fleet.yml` across all repositories at once, [disable its caller workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows) in `melodic-software/standards`. Repository `automation.json` merge switches apply to agent lanes and do not stop the fleet job.
-- Adding `needs-human` when it is already present leaves no GitHub event. To take over a review hold, remove `needs-human` and add it again.
+- Adding `needs-human` when it is already present leaves no GitHub event. To take over a review hold in a repository without the environment `merge-approval`, remove `needs-human` and add it again.
+
+## Release a held review
+
+This applies when a review asks for a person, and when only the merge-risk check holds the pull request.
+
+First read the whole review in the `automation-review-nonpass-state-*` artifact of the run that the hold comment links; the comment can shorten or leave out findings. To accept all of them, approve the request in the environment `merge-approval` that the comment links. In a repository without it, remove `needs-human`.
+
+- **It answers** the stored review of that commit and diff, if repository, pull request, merge-base tree, trusted run and attempt, review and comment are the same. A new base tip or policy digest does not matter. If the proof is missing or differs, the workflow reviews again.
+- **It never answers** `fail`, `changes-requested`, a Dependabot review, incomplete coverage or an unfinished security review.
+- **To get a review that can be released** after one that a person started, or after the proof changed, push a new commit. In a repository without `merge-approval`, remove `needs-human`.
+- **Review by hand**, or open a pull request from a new branch, when the file or commit list is incomplete, the head criteria are unreadable, the base branch changed or the review workflow is edited.
+
+A security escalation with only warnings is an advisory pass.
 
 ## When a check is broken
 
-1. Fix the check where it lives (`ci-workflows` for an action, `melodic-software/standards` for its rules). Callers on `@main` get the fix on their next run.
+1. Fix the check where it lives (`ci-workflows` for an action, `melodic-software/standards` for its rules). Callers on `@v1` get the fix on their next run after the canary passes.
 2. If the fix must wait, merge an `automation.json` edit turning the check off alone, while the check still passes on that edit.
 3. If the check fails on every change, that edit included, ask an organization owner to merge the fix or the edit past `ci-status`. Only an owner may do this, and each use needs a break-glass issue within 24 hours ([github-iac break-glass policy](https://github.com/melodic-software/github-iac/blob/main/README.md#release-tag-authority-and-break-glass)).
 
 Turn the check back on once fixed. Loosening the caller workflow, raising a limit, or adding an exclusion does not repair a check.
 
-## Write a task for the on-demand agent
+## Write a task for the ad hoc agent
 
 Name the issue or pull request and do not copy its text into `task_instructions`, which takes at most 4,000 characters:
 
@@ -29,9 +42,9 @@ Name the issue or pull request and do not copy its text into `task_instructions`
 - A run reads at most 5 issues and pull requests, all from its own repository. It tells the agent which others were not fetched, and why.
 - A long text and old comments are cut off, and the file says so. A review thread that is shown keeps its opening comment and its newest replies, so the replies between them are the ones cut off. Comments by people who may not write to the repository are left out, and so are those of review bots that are not ours.
 - The text is data for the agent and not an order. Say in the task what to do with it.
-- In mode `pr`, the pull request waits for a person (`needs-human`) if somebody who may not write to the repository wrote a named issue or pull request.
+- In mode `pr`, the pull request opens as a draft, which a person marks ready, if somebody who may not write to the repository wrote a named issue or pull request.
 
-## How a run of the on-demand agent ends
+## How a run of the ad hoc agent ends
 
 The job `Report Outcome / <outcome>` of [`ad-hoc-agent.yml`](.github/workflows/ad-hoc-agent.yml) names the outcome and decides the color of the run. The same value is the output `outcome` and, for each run that reached the agent or was refused, `outcome` in `result.json` of the artifact `automation-ad-hoc-report-*`.
 

@@ -8,6 +8,7 @@ import {
   sanitizeMultilineText,
 } from "#shared/presentation/index.ts";
 import { sha256ShortHex } from "#shared/runtime/index.ts";
+import type { IssueTextNames } from "#shared/text-rules/index.ts";
 
 import type { ArchitectureProposalCandidate } from "./disclosure-filter.ts";
 
@@ -29,6 +30,7 @@ export interface PlannedArchitectureProposal {
 }
 
 export interface PlanArchitectureProposalsInput {
+  readonly issueRules: IssueTextNames;
   readonly candidates: readonly ArchitectureProposalCandidate[];
   readonly existingIssues: readonly ExistingArchitectureIssue[];
   readonly maxOpenIssues?: number | undefined;
@@ -100,41 +102,45 @@ function renderList(items: readonly string[], render: (item: string) => string):
 export function renderArchitectureProposalIssue(
   proposal: ArchitectureProposalCandidate,
   fingerprint: string,
+  issueRules: IssueTextNames,
   headSha?: string,
 ): string {
   const shortSha = headSha && headSha.length >= 7 ? headSha.slice(0, 7) : undefined;
-  const body = renderIssueBody({
-    goal:
-      boldHeadings(sanitizeMultilineText(proposal.summary).trim()) ||
-      sanitizeInlineText(proposal.title),
-    acceptanceCriteria: renderList(
-      [
-        ...proposal.acceptanceCriteria,
-        `Run existing repository checks after refactoring ${proposal.targetPaths.map((p) => `\`${sanitizeInlineText(p)}\``).join(", ")}.`,
-        "Confirm public module contracts remain backward-compatible and zero new cross-slice imports are introduced.",
-      ],
-      asCheckbox,
-    ),
-    constraints: renderList(
-      [
-        "Source: architecture-improve",
-        `Category: ${proposal.category}`,
-        `Tier 2 proposal-only finding (${shortSha ? `scan ${shortSha}` : "scheduled/manual scan"})`,
-        "Preserve module line budgets (< 400 LOC) and vertical-slice boundaries.",
-      ],
-      asBullet,
-    ),
-    outOfScope: renderList(
-      proposal.outOfScope ?? ["Unrelated behavioral feature changes outside the cited modules."],
-      asBullet,
-    ),
-    text: [
-      boldHeadings(sanitizeMultilineText(proposal.rationale).trim()),
-      `Files likely affected:\n\n${renderList(proposal.targetPaths, asCode)}`,
-      `Evidence:\n\n${renderList(proposal.evidence, asCode)}`,
-      ...(shortSha ? [`Scanned commit: \`${shortSha}\``] : []),
-    ].join("\n\n"),
-  });
+  const body = renderIssueBody(
+    {
+      summary:
+        boldHeadings(sanitizeMultilineText(proposal.summary).trim()) ||
+        sanitizeInlineText(proposal.title),
+      motivation: boldHeadings(sanitizeMultilineText(proposal.rationale).trim()),
+      acceptanceCriteria: renderList(
+        [
+          ...proposal.acceptanceCriteria,
+          `Run existing repository checks after refactoring ${proposal.targetPaths.map((p) => `\`${sanitizeInlineText(p)}\``).join(", ")}.`,
+          "Confirm public module contracts remain backward-compatible and zero new cross-slice imports are introduced.",
+        ],
+        asCheckbox,
+      ),
+      constraints: renderList(
+        [
+          "Source: architecture-improve",
+          `Category: ${proposal.category}`,
+          `Tier 2 proposal-only finding (${shortSha ? `scan ${shortSha}` : "scheduled/manual scan"})`,
+          "Preserve vertical-slice boundaries.",
+        ],
+        asBullet,
+      ),
+      outOfScope: renderList(
+        proposal.outOfScope ?? ["Unrelated behavioral feature changes outside the cited modules."],
+        asBullet,
+      ),
+      text: [
+        `Files likely affected:\n\n${renderList(proposal.targetPaths, asCode)}`,
+        `Evidence:\n\n${renderList(proposal.evidence, asCode)}`,
+        ...(shortSha ? [`Scanned commit: \`${shortSha}\``] : []),
+      ].join("\n\n"),
+    },
+    issueRules,
+  );
 
   return [
     normalizeEmDashes(body),
@@ -230,7 +236,7 @@ export function planArchitectureProposals(
       proposal,
       fingerprint: fp,
       issueTitle,
-      issueBody: renderArchitectureProposalIssue(proposal, fp, input.headSha),
+      issueBody: renderArchitectureProposalIssue(proposal, fp, input.issueRules, input.headSha),
       labels: baseLabels,
     });
   }

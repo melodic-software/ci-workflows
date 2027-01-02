@@ -17,19 +17,17 @@ function copyEntry(source: string, target: string): void {
   }
 }
 
-function createSetupHome(snapshot: string, home: string): string {
-  const setupHome = path.join(snapshot, "home");
-  fs.mkdirSync(setupHome);
+function createSetupHome(setupHome: string, home: string): void {
+  fs.mkdirSync(setupHome, { recursive: true });
   const includes = USER_CONFIGURATION_FILES.map(
     (name) => `[include]\n\tpath = ${JSON.stringify(path.join(home, name))}\n`,
   );
   fs.writeFileSync(path.join(setupHome, ".gitconfig"), includes.join(""));
-  return setupHome;
 }
 
 export async function withDisposableGitConfiguration<T>(
   repository: CheckoutRepository,
-  home: string,
+  { home, setupHome }: { readonly home: string; readonly setupHome: string },
   setup: (env: Readonly<Record<string, string>>) => T,
 ): Promise<T> {
   const entries = [
@@ -38,7 +36,7 @@ export async function withDisposableGitConfiguration<T>(
   ];
   const snapshot = fs.mkdtempSync(path.join(os.tmpdir(), "setup-git-configuration-"));
   try {
-    const setupHome = createSetupHome(snapshot, home);
+    createSetupHome(setupHome, home);
     for (const entry of entries) {
       copyEntry(entry, path.join(snapshot, path.basename(entry)));
     }

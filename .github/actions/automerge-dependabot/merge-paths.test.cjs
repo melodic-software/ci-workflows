@@ -84,7 +84,7 @@ test("the central job leaves what the sync writes into other repositories to a s
     "distribution/sync-manifest.yml",
     "distribution/dest-paths.json",
     "distribution/sync-manifest.mjs",
-    "components/runner-policy/policy.json",
+    "components/workflow-contracts/policy.json",
     "components/pr-unblock/on-pull-request-unblock.yml",
     "components/shared-files/fetch-shared-files.mjs",
     "components/red-main-recovery/README.md",
@@ -124,7 +124,6 @@ for (const name of [
   "REVIEW.md",
   "review-policy.md",
   "src/a/REVIEW-POLICY.md",
-  ".github/CODEOWNERS",
   ".github/version-bump/policy.yaml",
   ".github/workflows/_ci.yml",
   ".github/workflows/on-pull-request-review.yml",
@@ -147,9 +146,6 @@ test("the central job leaves every review rule that the review itself reports to
     "REVIEW.md",
     "REVIEW-POLICY.md",
     "a/REVIEW-POLICY.md",
-    "CODEOWNERS",
-    ".github/CODEOWNERS",
-    "docs/CODEOWNERS",
     "docs/conventions/source-control.yaml",
   ]) {
     assert.equal(detectPolicySelfEdit([name]).policySelfEdit, true, name);
@@ -160,7 +156,7 @@ test("the central job leaves every review rule that the review itself reports to
   }
 });
 
-test("a session merges a change of the list of fetched files or of its starter", async () => {
+test("a session merges a change of the list of fetched files or of its wrapper", async () => {
   for (const name of ["shared-files.json", "app/shared-files.json", "shared-files.mjs"]) {
     assert.deepEqual(await listed([file(name)], { fullName: "acme/app" }), {
       path: name,
@@ -192,7 +188,12 @@ for (const [label, before, after, held] of [
   ["a removed file", review(true), undefined, true],
   ["a new file with review settings", undefined, review(true), true],
   ["an unreadable file", review(true), "{", true],
-  ["a changed classifier", review(true), review(true, { policyCascade: { enabled: false } }), true],
+  [
+    "a changed classifier",
+    review(true),
+    review(true, { reviewPolicy: { riskConfidence: 1 } }),
+    true,
+  ],
   [
     "a changed merge contract",
     review(true),

@@ -9,6 +9,8 @@ const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.
 const { issueTracker } = require("../report-failure-issue/issue-tracker-fixture.cjs");
 const { resolveOutputMode, run } = require("./report.cjs");
 
+require("../../scripts/use-text-rules-fixture.cjs");
+
 const TITLE = "Review the release of node outside its allowed line";
 const marker = (group) => `<!-- report-failure-issue: version-bump-outside-line: ${group} -->`;
 const row = (over) => ({
@@ -32,6 +34,7 @@ function tracker(openIssues, { outputMode = "issue" } = {}) {
     await run({
       ...client,
       env: {
+        STANDARDS_DIR: process.env.STANDARDS_DIR,
         OUTSIDE_LINE: JSON.stringify(outside),
         UNFINISHED_GROUPS: JSON.stringify(unfinished),
         LABELS: "recurring",
@@ -50,7 +53,10 @@ test("one issue per group names every release, its pin, the fix and what is no f
   assert.deepEqual(await report([row(), row(pin)]), [["create", TITLE]]);
   const [{ body, labels }] = issues;
   assert.deepEqual(labels, ["recurring"]);
-  assert.match(body, /^## Goal\n\nEach release of node outside its allowed line is reviewed/u);
+  assert.match(
+    body,
+    /^## Summary\n\nEach release of node outside its allowed line is reviewed\.\n\n## Motivation\n/u,
+  );
   assert.match(body, /- `node` 26\.15\.0, pinned in `\.node-version`/u);
   assert.match(body, /- `node-image` 26\.15\.0, pinned in `Dockerfile`/u);
   assert.match(body, /`line` in `bumps\/policy\.yaml` keeps/u);

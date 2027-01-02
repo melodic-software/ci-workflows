@@ -5,10 +5,10 @@ import path from "node:path";
 import process from "node:process";
 import test from "node:test";
 
-import { resolveTriageInvestigationHandoff } from "#automation-core";
 import { writeGithubOutputs } from "#automation-core/runtime";
 
 import { executeCommandAsync } from "./cli.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -436,7 +436,7 @@ test("evaluate-unblock ignores spoofed unblock round markers from untrusted, non
 test("evaluate-unblock skips PRs with existing hold labels and Dependabot PRs without escalating", async () => {
   const tmp = makeTempDir("unblock-holds-dep-");
   try {
-    for (const label of ["do-not-merge", "wip", "needs-human", "needs-session"]) {
+    for (const label of ["do-not-merge", "needs-human", "needs-session"]) {
       const heldRes = await evaluateUnblock(tmp, {
         headRef: "feat/held",
         labels: [label],
@@ -489,7 +489,7 @@ test("evaluate-unblock skips PRs with existing hold labels and Dependabot PRs wi
   }
 });
 
-test("work-triage and investigation commands execute cleanly and round-trip handoff", async () => {
+test("work-triage and investigation commands execute cleanly", async () => {
   const tmp = makeTempDir("triage-invest-e2e-");
   try {
     const admRes = await executeCommandAsync({
@@ -555,24 +555,6 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
       },
     });
     assert.match(triageComment.outputs["comment-body"] ?? "", /<!-- automation-work-triage -->/);
-
-    const handoffFile = path.join(tmp, "triage-handoff.json");
-    await executeCommandAsync({
-      command: "build-triage-investigation-handoff",
-      workspaceDir: tmp,
-      traceparent: `00-${"1".repeat(32)}-${"2".repeat(16)}-01`,
-      payload: {
-        issueNumber: 88,
-        commandLabel: "needs-exploration",
-        nextAction: "explore",
-        bodySha256: "deadbeef",
-        outputFile: handoffFile,
-      },
-    });
-    const roundTripped = resolveTriageInvestigationHandoff(
-      JSON.parse(readFileSync(handoffFile, "utf8")),
-    );
-    assert.equal(roundTripped.ok, true);
 
     const fixPre = await executeCommandAsync({
       command: "evaluate-existing-fix-precheck",
@@ -644,8 +626,8 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
           },
         ],
         candidates: [
-          { number: 12, labels: [], workStatus: "agent-ready", ready: true },
-          { number: 15, labels: [], workStatus: "agent-ready", ready: true },
+          { number: 12, labels: [], ready: true },
+          { number: 15, labels: [], ready: true },
         ],
       },
     });
@@ -668,7 +650,7 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
           },
         ],
         candidates: [
-          { number: 12, labels: [], workStatus: "agent-ready", ready: true },
+          { number: 12, labels: [], ready: true },
           { number: 15, labels: ["enhancement"], explicitManualDispatch: true, ready: true },
         ],
       },

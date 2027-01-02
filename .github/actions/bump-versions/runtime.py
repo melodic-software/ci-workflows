@@ -113,7 +113,7 @@ def run(
     proc = run_raw(args, env=env, input_text=input_text)
     if proc.returncode != 0:
         raise BumpError(
-            f"{' '.join(args[:3])} failed ({proc.returncode}): {proc.stderr.strip()[-400:]}"
+            f"{' '.join(args[:3])} failed ({proc.returncode}): {proc.stderr.strip()[-1000:]}"
         )
     return proc.stdout
 

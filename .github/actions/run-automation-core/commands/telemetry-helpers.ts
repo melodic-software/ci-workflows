@@ -60,6 +60,18 @@ function optionalNonNegInt(value: unknown): number | undefined {
   return num !== undefined && num >= 0 ? Math.trunc(num) : undefined;
 }
 
+export function readStartCounts(value: unknown) {
+  const counts = value as Readonly<Record<string, unknown>> | null | undefined;
+  const started = optionalNonNegInt(counts?.started);
+  if (started === undefined) return undefined;
+  return {
+    started,
+    completed: optionalNonNegInt(counts?.completed) ?? 0,
+    failed: optionalNonNegInt(counts?.failed) ?? 0,
+    stopped: optionalNonNegInt(counts?.stopped) ?? 0,
+  };
+}
+
 export interface NormalizedTelemetryMetrics {
   readonly inputTokens: number;
   readonly outputTokens: number;

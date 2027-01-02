@@ -57,28 +57,6 @@ function pathsOverlap(a: string, b: string): boolean {
   return containsPath(normA, normB) || containsPath(normB, normA);
 }
 
-export function resolveExternalPluginCandidates(
-  workingDir: string,
-  realWorkingDir: string,
-  pluginDirs: readonly string[] | undefined,
-): readonly string[] {
-  const external: string[] = [];
-  for (const dir of pluginDirs ?? []) {
-    const candidate = path.resolve(workingDir, dir);
-    const realCandidate = fs.existsSync(candidate) ? fs.realpathSync(candidate) : candidate;
-    if (realCandidate !== realWorkingDir && containsPath(realCandidate, realWorkingDir)) {
-      throw new SecurityGuardError(
-        "PLUGIN_DIR_CONTAINS_WORKING_DIR",
-        `claude-code driver refuses pluginDir "${dir}" because it is an ancestor of workingDir "${workingDir}"`,
-      );
-    }
-    if (!containsPath(realWorkingDir, realCandidate)) {
-      external.push(candidate);
-    }
-  }
-  return external;
-}
-
 export function resolveSandboxReadOnlyPaths(
   candidates: readonly string[],
   protectedRoots: readonly (string | undefined)[],
@@ -119,6 +97,7 @@ export function assertRunnerTempReadBlocked(): void {
 const GITHUB_HOSTS: readonly string[] = Object.freeze(["github.com", "api.github.com"]);
 
 export function buildClaudeSettingsDocument(params: {
+  readonly subagentSettings: Readonly<Record<string, unknown>>;
   readonly sandboxEnabled: boolean;
   readonly denyRead: readonly string[];
   readonly writeLimits: ReturnType<typeof writeLimits>;
@@ -134,7 +113,9 @@ export function buildClaudeSettingsDocument(params: {
     `Write(/${dir}/**)`,
   ]);
   return {
+    ...params.subagentSettings,
     disableAllHooks: true,
+    ultracode: false,
     cleanupPeriodDays: 1,
     ...(params.sandboxEnabled
       ? {

@@ -153,8 +153,10 @@ test("biome keeps a standards rule for the change that turns it off in the root 
 });
 
 const UNFORMATTED = {
+  "demo.code-workspace": '{"folders":[]}',
   "src/biomes.json": '{"a":1}',
   "src/data.json": '{"a":1}',
+  "src/icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"><title>a</title></svg  >',
   "src/page.htm": "<p>a</p  >",
   "src/page.html": "<p>a</p  >",
   "src/settings.jsonc": '{"a":1}',
@@ -191,7 +193,7 @@ for (const [description, repositoryFiles] of [
   ],
 ]) {
   for (const [mode, baseRef] of MODES) {
-    test(`biome ${mode} mode checks CSS, HTML and JSON, but no lockfile or ignored folder, in a repository ${description}`, () => {
+    test(`biome ${mode} mode checks CSS, HTML, SVG and JSON, but no lockfile or ignored folder, in a repository ${description}`, () => {
       const standardsDir = standardsWithBiomePreset();
       writeFiles(standardsDir, {
         "components/biome/biome.json": STANDARDS_RULES,

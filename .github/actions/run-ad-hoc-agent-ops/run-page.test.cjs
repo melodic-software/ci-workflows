@@ -8,6 +8,8 @@ const { test } = require("node:test");
 
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 
+require("../../scripts/use-text-rules-fixture.cjs");
+
 const PULL_REQUEST = "[#7](https://github.com/acme/demo/pull/7)";
 const REPORT_URL = "https://github.com/acme/demo/actions/runs/42/artifacts/9";
 const REPORT_LINK = `[Download the report](${REPORT_URL})`;
@@ -43,6 +45,7 @@ async function showRun({
   if (report) fs.writeFileSync(file("structured.json"), JSON.stringify(report));
   if (hasPatch) fs.writeFileSync(file("a.patch"), "diff --git a/src/parser.ts b/src/parser.ts\n");
   const shared = {
+    STANDARDS_DIR: process.env.STANDARDS_DIR,
     CAPABILITY: "custom",
     MODE: mode,
     GITHUB_REPOSITORY: "acme/demo",
@@ -64,7 +67,7 @@ async function showRun({
     },
     openDraftPr: async () => {
       if (!isPullRequestRefused) return { number: "7", url: "https://github.com/acme/demo/pull/7" };
-      throw Object.assign(new Error("label refused <!-- a -->"), { pr: { number: "7", url: "" } });
+      throw Object.assign(new Error("text refused <!-- a -->"), { pr: { number: "7", url: "" } });
     },
   });
   await (isPullRequestRefused ? assert.rejects(publishing) : publishing);
@@ -208,7 +211,7 @@ for (const [name, run, expected] of [
   [
     "a pull request that could not be finished",
     { isPullRequestRefused: true },
-    `The run failed, and pull request ${PULL_REQUEST} may be closed.`,
+    `The run failed after it opened pull request ${PULL_REQUEST}.`,
   ],
 ]) {
   test(`the page of ${name} starts with its result`, async () => {
@@ -290,7 +293,7 @@ test("a page without a reported check says so in its open points", async () => {
 
 test("an error text of GitHub cannot break the page", async () => {
   const { page } = await showRun({ isPullRequestRefused: true });
-  assert.match(page, /- Reason: PR creation failed: label refused/u);
+  assert.match(page, /- Reason: PR creation failed: text refused/u);
   assert.doesNotMatch(page, /<!--/u);
 });
 

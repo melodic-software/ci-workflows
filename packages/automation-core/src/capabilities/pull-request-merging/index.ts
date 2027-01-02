@@ -6,7 +6,8 @@ export {
 } from "./auto-merge-eligibility.ts";
 export {
   type BotReviewThread,
-  type BotThreadTriageResult,
+  RATINGS_BELOW_CRITICAL,
+  reasonToLeaveThreadOpen,
   triageBotThreads,
 } from "./bot-thread-triage.ts";
 export {

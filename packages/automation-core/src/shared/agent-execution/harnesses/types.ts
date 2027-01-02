@@ -70,13 +70,14 @@ export interface SubagentTranscripts {
   readonly leftOut: number;
 }
 
-export interface SubagentActivity {
-  readonly started: number;
-  readonly leftSandbox: boolean;
+export interface SubagentInstructions {
+  readonly subagents: string;
+  readonly workflows?: string | undefined;
 }
 
 export interface SubagentSupport {
-  createWatch(): (line: string) => SubagentActivity;
+  readonly instructions: SubagentInstructions;
+  leavesSandbox(line: string): boolean;
   readTranscripts(homeDir: string, maxBytes: number): SubagentTranscripts;
 }
 

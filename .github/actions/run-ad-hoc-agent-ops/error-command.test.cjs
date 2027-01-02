@@ -8,6 +8,8 @@ const { test } = require("node:test");
 
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 
+require("../../scripts/use-text-rules-fixture.cjs");
+
 const FORGED = "x\n::set-output name=forged::1";
 
 function failWith(script, env) {
@@ -26,7 +28,10 @@ for (const [script, env] of [
   ["dispatch.mjs", () => ({ AD_HOC_OPERATION: FORGED })],
   ["prepare.mjs", () => ({ MODE: FORGED })],
   ["stage-repos.mjs", (unusablePath) => ({ CONTEXT_DIR: unusablePath })],
-  ["publish.mjs", (unusablePath) => ({ REPORT_DIR: unusablePath })],
+  [
+    "publish.mjs",
+    (unusablePath) => ({ REPORT_DIR: unusablePath, STANDARDS_DIR: process.env.STANDARDS_DIR }),
+  ],
 ]) {
   test(`an error message of ${script} with a line break stays one log command`, () => {
     const commands = failWith(script, env);

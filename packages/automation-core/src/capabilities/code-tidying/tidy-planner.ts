@@ -1,11 +1,15 @@
 import type { HarnessProblemEntry, StageReport } from "#shared/kernel/index.ts";
 import {
+  describeIsolatedCheck,
   formatShortSha,
+  type PrRisk,
+  parsePrRisk,
   renderPrBriefing,
   renderStageStepSummary,
   renderStickyCard,
 } from "#shared/presentation/index.ts";
 import { trimTrailingChar } from "#shared/runtime/index.ts";
+import type { PrTextRules } from "#shared/text-rules/index.ts";
 
 export interface TidyAreaWatermark {
   readonly area: string;
@@ -41,11 +45,13 @@ export interface TidyAgentOutput {
   readonly verification_command: string;
   readonly verification_passed: boolean;
   readonly summary: string;
+  readonly risk: PrRisk | null | undefined;
   readonly advisory_clones_addressed?: number | undefined;
   readonly harness_problems?: readonly HarnessProblemEntry[] | undefined;
 }
 
 export interface EvaluateTidyResultInput {
+  readonly textRules: PrTextRules;
   readonly rawOutput: unknown;
   readonly hasPatchArtifact: boolean;
   readonly headSha?: string | undefined;
@@ -178,6 +184,7 @@ function parseRawTidyOutput(raw: unknown): TidyAgentOutput | null {
     verification_command: rec.verification_command.trim(),
     verification_passed: rec.verification_passed,
     summary: rec.summary.trim(),
+    risk: parsePrRisk(rec.risk),
   };
 }
 
@@ -214,22 +221,18 @@ function tidyBriefing(input: EvaluateTidyResultInput, parsed: TidyAgentOutput): 
     input.advisoryCloneCount === undefined
       ? ""
       : `, ${input.advisoryCloneCount} advisory clone hint(s)`;
-  return renderPrBriefing({
-    noIssueReason: "periodic code tidying.",
-    summaryLines: [parsed.summary],
-    fixLines:
-      parsed.files_tidied.length > 0
-        ? parsed.files_tidied.slice(0, 8).map((f) => `Tidied \`${f}\``)
-        : ["Removed dead code and normalized duplicate helpers."],
-    verificationLines: [
-      parsed.verification_command
-        ? `Ran \`${parsed.verification_command}\` inside isolated execution (passed=${String(parsed.verification_passed)}).`
-        : "No verification command was reported, so nothing is recorded as checked.",
-    ],
-    relatedNotes: [
-      `Periodic Loop 3 tidying targeting \`${input.baseBranch || "main"}\` (${formatShortSha(input.headSha ?? "") || "HEAD"}${hints})`,
-    ],
-  });
+  return renderPrBriefing(
+    {
+      summaryLines: [
+        parsed.summary,
+        ...parsed.files_tidied.slice(0, 8).map((f) => `Tidied \`${f}\``),
+        `Periodic Loop 3 tidying of \`${input.baseBranch || "main"}\` (${formatShortSha(input.headSha ?? "") || "HEAD"}${hints})`,
+      ],
+      ...describeIsolatedCheck(parsed),
+      risk: parsed.risk,
+    },
+    input.textRules,
+  );
 }
 
 function tidyRejectionReason(parsed: TidyAgentOutput, hasPatchArtifact: boolean): string {

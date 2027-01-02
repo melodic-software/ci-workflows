@@ -7,9 +7,8 @@ test("HOLD_PATH_FLOOR always escalates deterministic merge risk on every trust-r
   assert.deepEqual(
     HOLD_PATH_FLOOR.map((entry) => entry.id),
     [
-      "**/CODEOWNERS",
       "**/.gitmodules",
-      "automation.json",
+      "check-settings",
       ".github/workflows/**",
       "docs/review/**",
       "docs/conventions/pr-pipeline.yaml",
@@ -17,10 +16,9 @@ test("HOLD_PATH_FLOOR always escalates deterministic merge risk on every trust-r
   );
 
   const samplePaths = [
-    ".github/CODEOWNERS",
-    "nested/CODEOWNERS",
     ".gitmodules",
     "automation.json",
+    "repository-linter.json",
     ".github/workflows/ci.yml",
     "docs/review/policy.md",
     "docs/conventions/pr-pipeline.yaml",
@@ -40,9 +38,9 @@ test("HOLD_PATH_FLOOR always escalates deterministic merge risk on every trust-r
 
 test("HOLD_PATH_FLOOR catches renames out of protected paths while ignoring unchanged copy sources", () => {
   const renamedPaths = [
-    ".github/CODEOWNERS",
     ".gitmodules",
     "automation.json",
+    "repository-linter.json",
     ".github/workflows/gate.yml",
     "docs/review/policy.md",
     "docs/conventions/pr-pipeline.yaml",

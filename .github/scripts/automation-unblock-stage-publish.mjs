@@ -20,23 +20,23 @@ function latestRoundMarker(body, roundMarker, { parseLatestUnblockMarker, ...cor
   return attempt > newAttempt ? core.formatUnblockRoundMarker(sha, attempt) : roundMarker;
 }
 
-function resolveStageOutcomeName(stageStatus, escalationLabel, outsideCause) {
+function resolveStageOutcomeName(stageStatus, stop, outsideCause) {
   if (stageStatus === "pass") return "pass";
-  if (escalationLabel !== "") return escalationLabel;
+  if (stop !== "") return stop;
   if (outsideCause !== "") return "blocked";
   return stageStatus === "skip" ? "skipped" : "fail";
 }
 
-function computeEscalationLabel(status) {
+function findStop(status) {
   if (status === "needs-human") return "needs-human";
   if (status === "needs-session" || status === "escalate-max-rounds") return "needs-session";
   return "";
 }
 
-function computeStageStatus(status, escalationLabel) {
+function computeStageStatus(status, stop) {
   if (status === "unblocked") return "pass";
   if (FAILED_STATUSES.has(status)) return "fail";
-  return escalationLabel === "" ? "skip" : "hold";
+  return stop === "" ? "skip" : "hold";
 }
 
 function parseStagePublishFlags(env) {
@@ -70,14 +70,14 @@ function parseStagePublishFlags(env) {
   };
 }
 
-function resolvePublishMarkers({ env, flags, final, existing, isRoundPost, escalationLabel }) {
+function resolvePublishMarkers({ env, flags, final, existing, isRoundPost, stop }) {
   const anyFailure = flags.pushFailed || final.closingFailed || flags.agentLegFailed;
   const allowRoundMarker =
     !anyFailure ||
     final.pushFailureCapReached ||
     flags.isMaxTurns ||
     final.outsideCause !== "" ||
-    escalationLabel !== "";
+    stop !== "";
   const roundMarker = isRoundPost && allowRoundMarker ? env.MARKER || "" : "";
   const recordedBody = existing?.body ?? "";
   const newFailureHead = MARKER_HEAD_RE.exec(final.pushFailureMarker)?.[1];
@@ -98,16 +98,16 @@ function writePublishPayloads({
   shouldPost,
   isRoundPost,
 }) {
-  const escalationLabel = computeEscalationLabel(final.status);
+  const stop = findStop(final.status);
   const { roundMarker, recordedBody, pushFailureMarkers } = resolvePublishMarkers({
     env,
     flags,
     final,
     existing,
     isRoundPost,
-    escalationLabel,
+    stop,
   });
-  const stageStatus = computeStageStatus(final.status, escalationLabel);
+  const stageStatus = computeStageStatus(final.status, stop);
   const round = Number(env.ROUND || "0");
   const maxRounds = Number(env.MAX_ROUNDS || readResolvedReviewPolicy(env).maxRepairRounds);
   const headSha = (env.NEW_HEAD_SHA || flags.staleBaseCommitSha || env.OLD_HEAD_SHA || "").slice(
@@ -119,7 +119,7 @@ function writePublishPayloads({
     env.COMMENT_PAYLOAD,
     JSON.stringify({
       heading: `PR Unblock: ${final.status} (round ${round}/${maxRounds})`,
-      outcome: resolveStageOutcomeName(stageStatus, escalationLabel, final.outsideCause),
+      outcome: resolveStageOutcomeName(stageStatus, stop, final.outsideCause),
       status: final.status,
       round,
       maxRounds,
@@ -158,7 +158,7 @@ function writePublishPayloads({
   core.setOutput("round-marker", roundMarker);
   core.setOutput("push-failure-marker", final.pushFailureMarker);
   core.setOutput("existing-comment-id", String(existing?.id ?? ""));
-  core.setOutput("escalation-label", escalationLabel);
+  core.setOutput("escalation-label", stop === "needs-session" ? stop : "");
 }
 
 export async function stageUnblockPublish({ github, context, core, env = process.env }) {

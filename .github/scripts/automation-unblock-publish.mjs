@@ -7,7 +7,7 @@ import { readResolvedReviewPolicy } from "./automation-unblock-review-policy.mjs
 import { SHA_RE } from "./automation-unblock-stage-outcome.mjs";
 import { sanitizeFallback } from "./automation-unblock-text.mjs";
 
-const ALLOWED_ESCALATION_LABELS = new Set(["needs-human", "needs-session"]);
+const OWNER_STOP = "needs-human";
 
 const PR_REVIEW_THREADS_QUERY = `query($owner: String!, $repo: String!, $prNumber: Int!) {
   repository(owner: $owner, name: $repo) {
@@ -103,11 +103,6 @@ async function detectStaleEscalation({
   return null;
 }
 
-function resolveEscalationLabel(env) {
-  const rawEscalationLabel = String(env.ESCALATION_LABEL || "").trim();
-  return ALLOWED_ESCALATION_LABELS.has(rawEscalationLabel) ? rawEscalationLabel : "";
-}
-
 function buildFallbackCommentBody(env) {
   const status = sanitizeFallback(env.UNBLOCK_STATUS || "skipped", 64) || "skipped";
   const safeSummary =
@@ -147,8 +142,8 @@ async function postUnblockComment({ github, context, core, env, prNumber }) {
   });
 }
 
-async function checkStaleEscalationSafe({ github, context, core, env, prNumber, labelToApply }) {
-  if (!labelToApply) return null;
+async function checkStaleEscalationSafe({ github, context, core, env, prNumber, stop }) {
+  if (!stop) return null;
   try {
     return await detectStaleEscalation({
       github,
@@ -162,7 +157,7 @@ async function checkStaleEscalationSafe({ github, context, core, env, prNumber, 
   } catch (error) {
     if (typeof core?.warning === "function") {
       core.warning(
-        `Could not verify live PR state before applying ${labelToApply}: ${error?.message || String(error)}`,
+        `Could not verify live PR state before the stop ${stop}: ${error?.message || String(error)}`,
       );
     }
     return null;
@@ -176,18 +171,19 @@ export async function publishUnblockUpdate({ github, context, core, env = proces
     core.setOutput("unblock-status", finalStatus);
     return;
   }
-  const labelToApply = resolveEscalationLabel(env);
+  const labelToApply = env.ESCALATION_LABEL === "needs-session" ? env.ESCALATION_LABEL : "";
+  const stop = finalStatus === OWNER_STOP ? OWNER_STOP : labelToApply;
   const staleReason = await checkStaleEscalationSafe({
     github,
     context,
     core,
     env,
     prNumber,
-    labelToApply,
+    stop,
   });
   if (staleReason) {
     if (typeof core?.warning === "function") {
-      core.warning(`Skipping stale unblock escalation label '${labelToApply}': ${staleReason}.`);
+      core.warning(`Skipping stale unblock stop '${stop}': ${staleReason}.`);
     }
     core.setOutput("unblock-status", "skipped");
     return;

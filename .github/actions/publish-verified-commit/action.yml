@@ -20,7 +20,8 @@ inputs:
     description: >-
       Optional JSON object carrying non-secret kebab-case commit options
       (commit-body, expected-head-oid, base-sha, create-branch, reset-to-base,
-      max-attempts, patch-file, structured-output-file, stage-dir, stage-subdir).
+      draft-only, max-attempts, patch-file, structured-output-file, stage-dir,
+      stage-subdir). `draft-only` refuses a branch whose open pull request is ready for review.
       Secrets such as token must be passed as dedicated
       inputs.
     required: false

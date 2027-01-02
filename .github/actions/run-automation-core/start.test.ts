@@ -14,6 +14,7 @@ import {
   createCleanRunnerTree,
   makeTemporaryDirectory,
 } from "./test-helpers.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 const COMMANDS = Object.keys(COMMAND_MODULE_SPECS);
@@ -29,7 +30,6 @@ const INPUTS_OF_COMMANDS_THAT_REFUSE_AN_EMPTY_PAYLOAD: Readonly<
   "render-triage-comment": {
     AUTOMATION_PAYLOAD_JSON: '{"outcome":"ready","nextAction":"explore"}',
   },
-  "build-triage-investigation-handoff": { AUTOMATION_PAYLOAD_JSON: '{"nextAction":"research"}' },
 };
 
 const cleanRoot = createCleanRunnerTree(makeTemporaryDirectory("start-clean-tree-"));
@@ -59,6 +59,7 @@ function startCommand(command: string, env: Readonly<Record<string, string>> = {
         env: {
           PATH: `${binDir}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
           HOME: runnerTemp,
+          STANDARDS_DIR: process.env.STANDARDS_DIR,
           RUNNER_TEMP: runnerTemp,
           GITHUB_WORKSPACE: cleanRoot,
           GITHUB_OUTPUT: path.join(runnerTemp, "output.txt"),

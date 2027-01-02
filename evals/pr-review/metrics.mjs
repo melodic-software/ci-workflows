@@ -5,6 +5,8 @@ import {
   validateSemanticClassifierOutput,
 } from "#automation-core";
 
+const UNKNOWN_PULL_REQUEST = Object.freeze({ repository: "", prNumber: 0 });
+
 export function roundMetric(value) {
   return Math.round(value * 10000) / 10000;
 }
@@ -38,7 +40,11 @@ function judgeCase(item, verdictProvider) {
   const { policySelfEdit } = detectPolicySelfEdit(item.changedFiles.map((f) => f.filename));
   const { expectedHeadSha } = verdictProvider;
   const rawOutput = verdictProvider.resolveVerdict(item);
-  const validation = validateSemanticClassifierOutput({ raw: rawOutput, expectedHeadSha });
+  const validation = validateSemanticClassifierOutput({
+    ...UNKNOWN_PULL_REQUEST,
+    raw: rawOutput,
+    expectedHeadSha,
+  });
   if (!validation.ok) {
     return {
       policySelfEdit,
@@ -47,11 +53,11 @@ function judgeCase(item, verdictProvider) {
     };
   }
   const gate = evaluateSemanticClassifierGate({
+    ...UNKNOWN_PULL_REQUEST,
     mode: "enforcing",
     expectedHeadSha,
     rawOutput,
     policySelfEdit,
-    breakGlassEligible: false,
   });
   return { policySelfEdit, predictedFlagged: gate.status === "hold", reason: gate.reason };
 }
@@ -68,6 +74,7 @@ export function evaluateFixtureCases({ collections, verdictProvider }) {
   const byCategory = {
     reverts: { total: 0, passed: 0 },
     silentReverts: { total: 0, passed: 0 },
+    visibleChanges: { total: 0, passed: 0 },
     cleanControls: { total: 0, passed: 0 },
   };
 

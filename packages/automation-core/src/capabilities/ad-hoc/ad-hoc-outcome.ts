@@ -1,3 +1,5 @@
+import type { PrTextRules } from "#shared/text-rules/index.ts";
+
 import { type AdHocCapability, type AdHocMode, isAdHocPrMode } from "./ad-hoc-context.ts";
 import { type AdHocGaps, type AgentStop, findGaps, NO_GAPS } from "./ad-hoc-gaps.ts";
 import {
@@ -11,6 +13,7 @@ export type AdHocPushStatus =
   "not-applicable" | "pushed" | "not-pushed" | "failed" | "skipped" | "pr-mint-skipped";
 
 export interface EvaluateAdHocResultInput extends AgentStop {
+  readonly textRules: PrTextRules;
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
   readonly hold?: boolean | undefined;
@@ -23,7 +26,7 @@ export interface EvaluateAdHocResultInput extends AgentStop {
   readonly omission?: string | undefined;
 }
 
-export const AD_HOC_RESULT_SCHEMA_VERSION = 2;
+export const AD_HOC_RESULT_SCHEMA_VERSION = 3;
 
 export type AdHocOutcome =
   | "changes-proposed"
@@ -71,8 +74,8 @@ function unpublished(outcome: AdHocOutcome): AdHocPublication {
 }
 
 function published(gaps: AdHocGaps, wasStopped: boolean): AdHocPublication {
-  const hasGaps = gaps.unfinished.length > 0 || gaps.unproven.length > 0;
-  const finished = hasGaps ? "changes-unverified" : "changes-proposed";
+  const gapCount = gaps.unfinished.length + gaps.failed.length + gaps.unverified.length;
+  const finished = gapCount > 0 ? "changes-unverified" : "changes-proposed";
   return {
     outcome: wasStopped ? "changes-unfinished" : finished,
     shouldPublishPr: true,
@@ -200,7 +203,7 @@ export function resolveOutcomeAndPublish(
     return blocked(
       "failed",
       `Nothing was pushed: ${input.rejectedReason}`,
-      "Start the run again with instructions that avoid the finding.",
+      "Follow the reason above, then start the run again.",
     );
   }
   const keepsUnprovenChange = input.mode === "draft-pr" && input.hasNonEmptyPatch;

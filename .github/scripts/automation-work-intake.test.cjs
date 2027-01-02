@@ -100,6 +100,35 @@ for (const [name, takes, overrides] of BOT_ORDERS) {
   });
 }
 
+test("the work queue takes the issues of a pull request from the link of GitHub", async () => {
+  const pull = (number, linked) => ({
+    number,
+    linked,
+    body: "Refs: #9",
+    head: { ref: `topic-${number}`, repo: { full_name: "acme/demo" } },
+    user: { login: MEMBER.login, type: "User" },
+    author_association: "MEMBER",
+  });
+  const { openPullRequests } = await runStep(
+    "automation-work-queue.mjs",
+    "fetchCandidateQueue",
+    readyIssue(),
+    {
+      pulls: [
+        pull(1, [
+          ["Acme/Demo", 7],
+          ["acme/other", 8],
+        ]),
+        pull(2, []),
+      ],
+    },
+  );
+  assert.deepEqual(
+    openPullRequests.map(({ workItemIds }) => workItemIds),
+    [["7"], []],
+  );
+});
+
 for (const [name, marker] of [
   ["the attempt limit", "class=agent attempt=2"],
   ["a cooldown", `class=agent attempt=1 next-after=${at(9)}`],
@@ -257,17 +286,13 @@ test("explicit work queue candidates enforce the label, blockedBy, leaf-only sub
   assert.equal(leafRes.candidates[0].openSubIssuesCount, 0);
 });
 
-test("work queue reads statusField and workAdmission from automation.json and falls back when subIssuesSummary is unsupported", async () => {
+test("work queue reads its limit from automation.json and falls back when subIssuesSummary is unsupported", async () => {
   const { fetchCandidateQueue } = await import("./automation-work-queue.mjs");
   const dir = makeTemporaryDirectory("work-queue-config-");
   const configPath = path.join(dir, "automation.json");
   fs.writeFileSync(
     configPath,
-    JSON.stringify({
-      schemaVersion: 1,
-      workTracking: { provider: "github-issues", statusField: "Queue status" },
-      workAdmission: { enabled: true, lowWater: 2, highWater: 5, bypassTags: ["sev0"] },
-    }),
+    JSON.stringify({ schemaVersion: 1, workAdmission: { highWater: 5 } }),
   );
   const payloadFile = path.join(dir, "queue.json");
   let sawFallbackQuery = false;
@@ -295,9 +320,7 @@ test("work queue reads statusField and workAdmission from automation.json and fa
                   authorAssociation: "MEMBER",
                   blockedBy: { nodes: [{ number: 11, state: "OPEN" }] },
                   labels: { nodes: [{ name: "run:implement" }] },
-                  issueFieldValues: {
-                    nodes: [{ name: "agent-ready", field: { name: "Queue status" } }],
-                  },
+                  issueFieldValues: { nodes: [] },
                   comments: { totalCount: 0, nodes: [] },
                 },
                 {
@@ -307,9 +330,7 @@ test("work queue reads statusField and workAdmission from automation.json and fa
                   authorAssociation: "MEMBER",
                   blockedBy: { nodes: [] },
                   labels: { nodes: [{ name: "run:implement" }, { name: "priority:medium" }] },
-                  issueFieldValues: {
-                    nodes: [{ name: "agent-ready", field: { name: "Queue status" } }],
-                  },
+                  issueFieldValues: { nodes: [] },
                   comments: { totalCount: 0, nodes: [] },
                 },
               ],
@@ -335,11 +356,7 @@ test("work queue reads statusField and workAdmission from automation.json and fa
     queuePayload.candidates.map((c) => c.number),
     [11],
   );
-  assert.equal(queuePayload.statusField, "Queue status");
   assert.equal(queuePayload.maxConcurrent, 5);
-  assert.equal(queuePayload.conwip.lowWater, 2);
-  assert.equal(queuePayload.conwip.highWater, 5);
-  assert.deepEqual(queuePayload.conwip.bypassTags, ["sev0"]);
 });
 
 test("listActiveWork counts active implement-work-item runs when called from another workflow", async () => {
@@ -417,6 +434,40 @@ test("a running On Work Implement run counts as an active implementation", async
   };
   assert.deepEqual(await countFrom(100, 500), [400, 600]);
   assert.deepEqual(await countFrom(200, 500), [400]);
+});
+
+test("the work queue stops when it cannot read all linked issues of a pull request that it counts", async () => {
+  const { addLinkedIssues } = await import("./automation-work-linked-issues.mjs");
+  const nodes = [{ number: 7, repository: { nameWithOwner: "acme/demo" } }];
+  const unreadable = { number: 13, closingIssuesReferences: { totalCount: 3, nodes: [null] } };
+  const read = (totalCount, linked = nodes) => {
+    const pull = { number: 12, closingIssuesReferences: { totalCount, nodes: linked } };
+    const pullRequests = { pageInfo: { hasNextPage: false }, nodes: [unreadable, pull] };
+    return addLinkedIssues(
+      { graphql: async () => ({ repository: { pullRequests } }) },
+      { owner: "acme", repo: "demo" },
+      { openPullRequests: [{ number: 12 }], maxPages: 1, retry: (call) => call() },
+    );
+  };
+  assert.deepEqual(await read(1), [{ number: 12, workItemIds: ["7"] }]);
+  assert.deepEqual(await read(2, [...nodes, null]), [{ number: 12, workItemIds: ["7"] }]);
+  await assert.rejects(read(2), /1 of 2 linked issues of #12.*Fix: give the token .*read access/u);
+  await assert.rejects(read(101), /1 of 101 linked issues of #12.*Fix: link fewer issues to #12/u);
+});
+
+test("the required sections are those of the policy, whatever sections the template shows", async () => {
+  const context = await runStep(
+    "automation-work-ops.mjs",
+    "stageWorkContext",
+    readyIssue(),
+    undefined,
+    {
+      PR_TEMPLATE: "## Summary\n\n## Verification\n\n## Risk\n\n## Scope\n",
+      REQUIRED_SECTIONS: '["Summary","Verification","Risk","Scope"]',
+    },
+  );
+  assert.deepEqual(context.required_sections, ["Summary", "Verification"]);
+  assert.equal(context.unverified_label, "Unverified");
 });
 
 test("stageWorkContext stages sanitized parent_issue summary when implementing a child sub-issue", async () => {
@@ -694,13 +745,13 @@ test("work queue probes .github/automation.json, paginates >100 active runs, and
   fs.mkdirSync(path.join(dir, ".github"), { recursive: true });
   fs.writeFileSync(
     path.join(dir, ".github", "automation.json"),
-    JSON.stringify({ workTracking: { statusField: "Queue stage" } }),
+    JSON.stringify({ workAdmission: { highWater: 6 } }),
   );
   const loaded = loadQueuePolicyConfig(
     { GITHUB_WORKSPACE: dir, AUTOMATION_CONFIG_PATH: "automation.json" },
     { warning() {} },
   );
-  assert.equal(loaded.statusField, "Queue stage");
+  assert.deepEqual(loaded, { maxConcurrent: 6 });
 
   const page1Runs = Array.from({ length: 100 }, (_, i) => ({
     id: 1000 + i,

@@ -292,11 +292,12 @@ export function resolveSemanticClassifierOutcomeFromPayload(
   const isWholeReview = (payload.stage ?? "all") === "all";
   if (!raw?.run && !(raw?.policySelfEdit && isWholeReview)) return undefined;
   return evaluateSemanticClassifierGate({
+    repository: String(payload.repository ?? ""),
+    prNumber: Number(payload.prNumber ?? 0),
     mode: resolveSemanticClassifierMode(raw.mode),
     expectedHeadSha: headSha,
     rawOutput: classifierArtifactData,
     policySelfEdit: Boolean(raw.policySelfEdit),
-    breakGlassEligible: Boolean(raw.breakGlassEligible),
     refusal: limitRefusal(normalizeLegOutcomes(payload.classifierLegOutcomes)),
     ...(typeof raw.confidenceThreshold === "number"
       ? { confidenceThreshold: raw.confidenceThreshold }

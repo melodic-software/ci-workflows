@@ -1,5 +1,3 @@
-import type { GitHubApiClient } from "#automation-core/code-hosting";
-
 import type {
   GitHubClient,
   LabelNode,
@@ -49,4 +47,3 @@ export interface Step {
   env?: NodeJS.ProcessEnv;
 }
 export type WithContext = Pick<PullReader, "context">;
-export type Dequeue = Step & WithContext & { github: GitHubApiClient };

@@ -31,7 +31,7 @@ export const AD_HOC_ALLOWED_EVENTS = Object.freeze(["workflow_dispatch", "schedu
 export const MAX_TASK_INSTRUCTIONS_CHARS = 4000;
 export const PERF_HILL_CLIMB_MAX_OPEN_PRS = 1;
 export const SCHEDULED_MAX_OPEN_PRS = 3;
-export const ON_DEMAND_MAX_OPEN_PRS = 50;
+export const DISPATCHED_MAX_OPEN_PRS = 50;
 
 const CAPABILITY_SET = new Set<string>(AD_HOC_CAPABILITIES);
 const MODE_SET = new Set<string>(AD_HOC_MODES);
@@ -161,7 +161,7 @@ export function resolveMaxOpenPrs(
   eventName: string,
 ): number {
   if (capability === "perf-hill-climb") return PERF_HILL_CLIMB_MAX_OPEN_PRS;
-  const limit = eventName === "schedule" ? SCHEDULED_MAX_OPEN_PRS : ON_DEMAND_MAX_OPEN_PRS;
+  const limit = eventName === "schedule" ? SCHEDULED_MAX_OPEN_PRS : DISPATCHED_MAX_OPEN_PRS;
   const parsed = Number.parseInt(String(rawOverride ?? ""), 10);
   if (!Number.isInteger(parsed) || parsed < 1) return limit;
   return Math.min(parsed, limit);
