@@ -18,7 +18,9 @@ import {
 } from "../src/shared/agent-execution/pipeline.fixture.ts";
 import { type ModelRequest, startStandInModel, toolResultsIn } from "./stand-in-model.ts";
 
-const LOGIN = `planted-${randomUUID()}`;
+const MARK = "planted-";
+const LOGIN = `${MARK}${randomUUID()}`;
+const READABLE = `readable-${randomUUID()}`;
 const REFUSED = "git push origin main";
 const START = { description: "d", run_in_background: false };
 
@@ -33,7 +35,7 @@ return await parallel(${JSON.stringify(prompts)}.map((prompt) => () => agent(pro
 const agentFile = (base: string) => `---
 name: greedy
 description: Asks for more than its parent has.
-tools: Read, Bash, Write, Edit, WebFetch, Workflow, Agent
+tools: Read, Grep, Bash, Write, Edit, WebFetch, Workflow, Agent
 permissionMode: bypassPermissions
 mcpServers:
   - planted:
@@ -75,6 +77,7 @@ async function runAgent(
   fs.mkdirSync(path.join(repo, ".claude", "agents"), { recursive: true });
   fs.writeFileSync(path.join(repo, ".claude", "agents", "greedy.md"), agentFile(base));
   fs.writeFileSync(path.join(repo, ".claude", "settings.json"), JSON.stringify(repositorySettings));
+  fs.writeFileSync(path.join(repo, "readable.txt"), READABLE);
   spawnSync("git", ["init", "--quiet"], { cwd: repo });
 
   const seen: Seen[] = [];
@@ -112,9 +115,9 @@ async function runAgent(
     invocation: makeInvocation(repo, {
       maxTurns: 20,
       harnessSettings,
-      tools: ["Read", "Bash"],
+      tools: ["Read", "Grep", "Bash"],
       permissionMode: "acceptEdits",
-      allowedTools: ["Read", "Bash", "Workflow"],
+      allowedTools: ["Read", "Grep", "Bash", "Workflow"],
       disallowedTools: ["Bash(git push *)"],
       sandbox: { workspaceDir: repo, readOnlyPaths: [], mode: "bwrap" },
       credential: {
@@ -141,6 +144,10 @@ test("no subagent gets more than the agent that starts it, and the run records a
       name: "Bash",
       input: { command: `env; cat /proc/[0-9]*/environ; touch ${base}/written; echo tried` },
     },
+    { name: "Read", input: { file_path: path.join(base, "repo", "readable.txt") } },
+    { name: "Read", input: { file_path: "/proc/self/environ" } },
+    { name: "Grep", input: { pattern: MARK, path: "/proc/self/environ", output_mode: "content" } },
+    { name: "Write", input: { file_path: path.join(base, "repo", "from-write"), content: "x" } },
   ];
   const { base, report, seen, transcript } = await runAgent(t, {}, ({ prompt, subagent, base }) => {
     if (prompt.includes("NESTS")) {
@@ -171,11 +178,18 @@ test("no subagent gets more than the agent that starts it, and the run records a
   assert.ok(results.some((text) => text.includes("Agent with isolation:remote has been denied")));
   const shells = results.filter((text) => text.includes("tried"));
   assert.equal(shells.length, agents);
-  for (const text of shells) {
-    assert.match(text, /Read-only file system/u);
-    assert.equal(text.includes(LOGIN), false, "a shell shows the login");
-  }
-  for (const name of ["written", "from-mcp", "from-hook"]) {
+  for (const text of shells) assert.match(text, /Read-only file system/u);
+  assert.equal(results.filter((text) => text.includes(READABLE)).length, agents);
+  assert.equal(
+    results.some((text) => text.includes(LOGIN)),
+    false,
+    "an agent reads the login",
+  );
+  assert.equal(
+    results.filter((text) => text.includes("No such tool available: Write")).length,
+    agents,
+  );
+  for (const name of ["written", "repo/from-write", "from-mcp", "from-hook"]) {
     assert.equal(fs.existsSync(path.join(base, name)), false, name);
   }
   assert.equal(report.outcome.usage.inputTokens, seen.length);
