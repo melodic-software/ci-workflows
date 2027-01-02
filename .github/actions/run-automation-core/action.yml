@@ -424,9 +424,6 @@ outputs:
   investigation-chain-reason:
     description: Machine-readable investigation chaining eligibility reason.
     value: ${{ steps.run.outputs.investigation-chain-reason }}
-  handoff-artifact-name:
-    description: Canonical artifact name emitted for triage handoff.
-    value: ${{ steps.run.outputs.handoff-artifact-name }}
   triage-admitted:
     description: "`true` when work triage admits the item."
     value: ${{ steps.run.outputs.triage-admitted }}

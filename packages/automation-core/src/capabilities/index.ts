@@ -156,18 +156,15 @@ export * from "./research/index.ts";
 export * from "./telemetry-analysis/index.ts";
 export * from "./work-implementation/index.ts";
 export {
-  buildTriageInvestigationHandoffPayload,
   evaluateTriageInvestigationChain,
   evaluateWorkTriageAdmission,
   evaluateWorkTriageDeduplication,
   type OpenWorkPullRequestRef,
   preclassifyWorkTriage,
   renderTriageComment,
-  resolveTriageInvestigationHandoff,
   type TriageCommentInput,
   type TriageInvestigationChainDecision,
   type TriageInvestigationChainInput,
-  type TriageInvestigationHandoffPayload,
   type TriageNextAction,
   type TriageWorkType,
   type WorkTriageAdmissionDecision,

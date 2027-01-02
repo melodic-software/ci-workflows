@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -19,7 +19,7 @@ async function loadOps(): Promise<Ops> {
   return import(pathToFileURL(path.join(SCRIPTS, "automation-work-triage-ops.mjs")).href);
 }
 
-test("applyWorkTriage writes no Work status, normalizes legacy size, and populates handoff bodySha256/url", async () => {
+test("applyWorkTriage writes no Work status and normalizes legacy size", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "triage-2stage-"));
   try {
     const ops = await loadOps();
@@ -82,46 +82,6 @@ test("applyWorkTriage writes no Work status, normalizes legacy size, and populat
       },
     });
     assert.deepEqual(postedValues, [{ field_id: 102, value: "medium" }]);
-
-    const handoffInputPath = path.join(dir, "handoff.json");
-    writeFileSync(
-      triagePath,
-      JSON.stringify({
-        issue_type: "Bug",
-        labels: ["needs-exploration"],
-        needs_human: false,
-        conwip_eligible: false,
-        escalation_reason: "",
-        triage_summary: "Needs exploration.",
-      }),
-    );
-    await ops.applyWorkTriage({
-      github: { ...github, paginate: async () => [{ name: "needs-exploration" }] },
-      context: { repo: { owner: "acme", repo: "demo" } },
-      core: { warning: () => {}, setOutput: () => {} },
-      env: {
-        ENABLED: "true",
-        ISSUE_NUMBER: "7",
-        OUTPUT_DIR: dir,
-        ARTIFACT_NAME: "triage.json",
-        TRUSTED_ORG_AUTHOR: "true",
-        TRIAGE_ADMITTED: "true",
-        INVESTIGATION_ENABLED: "true",
-        ALLOWED_LABELS: "needs-exploration",
-        BODY_SHA256: "a".repeat(64),
-        HANDOFF_INPUT: handoffInputPath,
-        COMMENT_PAYLOAD: path.join(dir, "comment-2.json"),
-        COMMENT_OUT: path.join(dir, "comment-2.md"),
-        SUMMARY_PAYLOAD: path.join(dir, "summary-2.json"),
-      },
-    });
-    assert.equal(existsSync(handoffInputPath), true);
-    const handoff = JSON.parse(readFileSync(handoffInputPath, "utf8")) as {
-      bodySha256?: string;
-      url?: string;
-    };
-    assert.equal(handoff.bodySha256, "a".repeat(64));
-    assert.equal(handoff.url, "https://github.com/acme/demo/issues/7");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

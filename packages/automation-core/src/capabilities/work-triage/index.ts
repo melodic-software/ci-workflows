@@ -21,11 +21,8 @@ export {
   type WorkTriageDeduplicationResult,
 } from "./triage-dedup.ts";
 export {
-  buildTriageInvestigationHandoffPayload,
   evaluateTriageInvestigationChain,
-  resolveTriageInvestigationHandoff,
   type TriageInvestigationChainDecision,
   type TriageInvestigationChainInput,
-  type TriageInvestigationHandoffPayload,
   type TriageNextAction,
-} from "./triage-handoff.ts";
+} from "./triage-investigation-chain.ts";

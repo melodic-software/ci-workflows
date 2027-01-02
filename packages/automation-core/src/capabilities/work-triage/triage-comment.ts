@@ -7,7 +7,7 @@ import {
 } from "#shared/presentation/index.ts";
 import { X_ACCESS_TOKEN_PREFIX } from "#shared/runtime/token-redaction.ts";
 
-import type { TriageNextAction } from "./triage-handoff.ts";
+import type { TriageNextAction } from "./triage-investigation-chain.ts";
 
 export interface TriageCommentInput {
   readonly workItemId: WorkItemId;
