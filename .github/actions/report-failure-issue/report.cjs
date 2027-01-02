@@ -7,6 +7,8 @@ const { watch } = require("../report-api-budget/api-budget.cjs");
 
 const MAX_TITLE = 256;
 const MARKER_PREFIX = "<!-- report-failure-issue:";
+const DEFAULT_ISSUE_TYPE = "Task";
+const ISSUE_TYPES = new Set(["Task", "Bug", "Feature"]);
 const FAILURE_WORDING = {
   run: "Failed run",
   closes: "This issue closes itself when the next run passes.",
@@ -85,6 +87,14 @@ function readFlag(env, variable, name, fallback = "") {
   return value === "true";
 }
 
+function readIssueType(env) {
+  const value = input(env, "ISSUE_TYPE") || DEFAULT_ISSUE_TYPE;
+  if (!ISSUE_TYPES.has(value)) {
+    throw new Error(`issue-type must be one of ${[...ISSUE_TYPES].join(", ")}, not "${value}"`);
+  }
+  return value;
+}
+
 function readRequest(env) {
   const key = input(env, "ISSUE_KEY");
   validateOneLine(key, "key");
@@ -100,6 +110,7 @@ function readRequest(env) {
     failed: readFlag(env, "FAILED", "failed"),
     markerOnly: readFlag(env, "MARKER_ONLY", "MARKER_ONLY", "false"),
     labels: labelsOf(input(env, "LABELS")),
+    issueType: readIssueType(env),
     summary: input(env, "ISSUE_SUMMARY"),
     motivation: input(env, "ISSUE_MOTIVATION"),
     rawBody: input(env, "BODY"),
@@ -108,12 +119,13 @@ function readRequest(env) {
 }
 
 async function recordFailure({ github, repo, issue, request, runUrl, wording }) {
-  const { title, markerOnly, labels, rawBody } = request;
+  const { title, markerOnly, labels, issueType, rawBody } = request;
   if (!issue) {
     const created = await github.rest.issues.create({
       ...repo,
       title,
       body: buildIssueBody(request, runUrl, wording),
+      type: issueType,
       ...(labels.length ? { labels } : {}),
     });
     return { action: "opened", issue: created.data.number };
