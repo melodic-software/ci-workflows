@@ -60,7 +60,7 @@ const packages = (...lines) => ["[bootstrap.packages]", ...lines, ""].join("\n")
 
 test("the apt packages of both mise files are installed in one call, without those that are present", () => {
   const { status, stderr, commands } = install({
-    "mise.toml": packages('"apt:jq" = "latest"', '"brew:jq" = "latest"'),
+    "mise.toml": packages('jq = "latest"', '"brew:jq" = "latest"'),
     "mise.cloud.toml": packages(
       '"apt:present" = "latest" # comment',
       '"apt:curl" = "8.5.0-2ubuntu10"',

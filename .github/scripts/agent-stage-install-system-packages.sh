@@ -20,7 +20,7 @@ base="$(jq -r '.data.repository.base.text // empty' <<<"$files" | parse_toml)"
 cloud="$(jq -r '.data.repository.cloud.text // empty' <<<"$files" | parse_toml)"
 declared="$(jq -r --slurp '
   (.[0].bootstrap.packages // {}) + (.[1].bootstrap.packages // {})
-  | to_entries[] | select(.key | startswith("apt:"))
+  | to_entries[] | select(.key | startswith("apt:") or (contains(":") | not))
   | (.key | ltrimstr("apt:")) + (if .value == "latest" then "" else "=\(.value)" end)' <<<"$base$cloud")"
 [[ -n "$declared" ]] || exit 0
 mapfile -t packages <<<"$declared"

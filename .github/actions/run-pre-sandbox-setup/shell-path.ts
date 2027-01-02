@@ -19,7 +19,6 @@ function readToolDirectory(entry: string, setupHome: string): string {
   return directory;
 }
 
-/** Joins the folders that the setup wrote to GITHUB_PATH; the last one comes first, as in GitHub Actions. */
 export function readShellPath(pathFile: string, setupHome: string): string {
   return fs
     .readFileSync(pathFile, "utf8")
