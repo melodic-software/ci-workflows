@@ -36,9 +36,25 @@ function isAnswer(text: string, { openStates }: TextRules): boolean {
     );
 }
 
+function readListItem(lines: readonly string[], start: number): string {
+  const first = lines[start] ?? "";
+  if (first.replace(LIST_MARKER, "").replace(LINE_LABEL, "").trim() !== "") return first;
+  let next = start + 1;
+  while (lines[next]?.trim() === "") next += 1;
+  const following = lines[next] ?? "";
+  const isPartOfItem =
+    !LIST_MARKER.test(following) &&
+    !/^\s*#/u.test(following) &&
+    (next === start + 1 || /^\s/u.test(following));
+  return isPartOfItem ? `${first} ${following.trim()}` : first;
+}
+
 export function isAnsweredSectionText(text: string, rules: TextRules): boolean {
   const isAnswered = (part: string): boolean => isAnswer(part, rules);
-  const items = text.split("\n").filter((line) => LIST_MARKER.test(line));
+  const lines = text.split("\n");
+  const items = lines.flatMap((line, index) =>
+    LIST_MARKER.test(line) ? [readListItem(lines, index)] : [],
+  );
   const startsWithItem = LIST_MARKER.test(text.trimStart());
   return (startsWithItem || isAnswered(text)) && (items.length === 0 || items.some(isAnswered));
 }
