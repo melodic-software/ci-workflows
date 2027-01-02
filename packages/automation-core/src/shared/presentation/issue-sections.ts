@@ -1,4 +1,4 @@
-import type { IssueSectionId, TextRules, TextState } from "../text-rules/text-rules.ts";
+import type { ReadIssueSectionId, TextRules, TextState } from "../text-rules/text-rules.ts";
 import {
   extractMarkdownSectionByHeadings,
   isNonEmptySectionText,
@@ -96,7 +96,7 @@ function extractReproductionSteps(markdown: string, { issue }: TextRules): strin
 
 export function hasCompleteBugReproSections(markdown: string, rules: TextRules): boolean {
   const text = textWithMarkedFences(markdown);
-  const read = (id: IssueSectionId): string =>
+  const read = (id: ReadIssueSectionId): string =>
     extractMarkdownSectionByHeadings(text, [rules.issue.headings[id]]);
   const steps = [
     extractReproductionSteps(text, rules),

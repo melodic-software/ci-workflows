@@ -188,7 +188,8 @@ async function ensureDemotionIssue({
   ].join("\n");
   const body = renderIssueBody(
     {
-      goal: `The default branch passes \`${workflowName}\` again, so that changes can merge onto a working state.`,
+      summary: `The default branch passes \`${workflowName}\` again.`,
+      motivation: "Until it does, changes merge onto a broken state or cannot merge at all.",
       text,
     },
     textRules.issue,

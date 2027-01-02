@@ -5,7 +5,12 @@ import path from "node:path";
 import test from "node:test";
 
 import { ISSUE_RULES_FILE, PR_RULES_FILE, readTextNames, readTextRules } from "./index.ts";
-import { makeRenamedCheckout, makeTextRulesCheckout, TEXT_RULES } from "./text-rules.fixture.ts";
+import {
+  makeRenamedCheckout,
+  makeTextRulesCheckout,
+  TEXT_NAMES,
+  TEXT_RULES,
+} from "./text-rules.fixture.ts";
 
 type Change = Parameters<typeof makeTextRulesCheckout>[0];
 
@@ -38,15 +43,14 @@ test("the required sections come from the policy, never from the list of heading
 });
 
 test("a writer gets names from the ids without usable rules, and the rules from a checkout", (t) => {
-  const { pullRequest, issue, states } = TEXT_RULES;
   for (const unset of [undefined, "", " "]) {
-    assert.deepEqual(readTextNames(unset), { pullRequest, issue, states });
+    assert.deepEqual(readTextNames(unset), TEXT_NAMES);
   }
   const { standardsDir, remove } = makeRenamedCheckout();
   assert.equal(readTextNames(standardsDir).pullRequest.headings.risk, "Hazards");
   remove();
   const logged = t.mock.method(console, "error", () => {}).mock;
-  assert.deepEqual(readTextNames(standardsDir), { pullRequest, issue, states });
+  assert.deepEqual(readTextNames(standardsDir), TEXT_NAMES);
   assert.match(
     String(logged.calls[0]?.arguments[0]),
     /^::warning::This text takes its names from the ids: .*policy\.json/u,
@@ -131,6 +135,23 @@ for (const [file, id, change] of MISSING) {
     assert.throws(
       () => readChanged(change),
       (error: Error) => error.message.startsWith(file) && error.message.includes(`the id "${id}"`),
+    );
+  });
+}
+
+for (const id of ["summary", "motivation", "constraints", "out-of-scope", "context"]) {
+  test(`without the id ${id}, which only writers use, a reader works and a writer takes the ids`, (t) => {
+    const { standardsDir, remove } = makeTextRulesCheckout(({ contract }) => {
+      delete contract.sections[id];
+    });
+    t.after(remove);
+    const logged = t.mock.method(console, "error", () => {}).mock;
+    assert.deepEqual(readTextRules(standardsDir), TEXT_RULES);
+    assert.equal(logged.calls.length, 0);
+    assert.deepEqual(readTextNames(standardsDir), TEXT_NAMES);
+    assert.match(
+      String(logged.calls[0]?.arguments[0]),
+      new RegExp(`contract\\.json .*"${id}"`, "u"),
     );
   });
 }

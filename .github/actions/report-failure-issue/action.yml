@@ -33,12 +33,18 @@ inputs:
   failed:
     description: "`true` when the tracked thing failed in this run, `false` when it passed."
     required: true
-  goal:
+  summary:
     description: >-
-      The section `goal` of a new issue: the result and why it matters, in one
-      to three sentences. Empty says that the check has nothing to report any
-      more. A `body` with
-      its own section for the goal keeps that one.
+      The section `summary` of a new issue: what is different once it is
+      solved, in one or two sentences. Empty says that the check has nothing to
+      report any more. A `body` with its own section `summary` keeps that one.
+    required: false
+    default: ""
+  motivation:
+    description: >-
+      The section `motivation` of a new issue: what is missing or costs
+      something today. Empty says that the reported problem stays open until
+      then. A `body` with its own section `motivation` keeps that one.
     required: false
     default: ""
   body:
@@ -86,7 +92,8 @@ runs:
         ISSUE_TITLE: ${{ inputs.title }}
         ISSUE_MARKER: ${{ inputs.marker }}
         FAILED: ${{ inputs.failed }}
-        ISSUE_GOAL: ${{ inputs.goal }}
+        ISSUE_SUMMARY: ${{ inputs.summary }}
+        ISSUE_MOTIVATION: ${{ inputs.motivation }}
         BODY: ${{ inputs.body }}
         LABELS: ${{ inputs.labels }}
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}

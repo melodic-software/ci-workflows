@@ -8,7 +8,7 @@ import {
   sanitizeMultilineText,
 } from "#shared/presentation/index.ts";
 import { sha256ShortHex } from "#shared/runtime/index.ts";
-import type { IssueTextRules } from "#shared/text-rules/index.ts";
+import type { IssueTextNames } from "#shared/text-rules/index.ts";
 
 import type { ArchitectureProposalCandidate } from "./disclosure-filter.ts";
 
@@ -30,7 +30,7 @@ export interface PlannedArchitectureProposal {
 }
 
 export interface PlanArchitectureProposalsInput {
-  readonly issueRules: IssueTextRules;
+  readonly issueRules: IssueTextNames;
   readonly candidates: readonly ArchitectureProposalCandidate[];
   readonly existingIssues: readonly ExistingArchitectureIssue[];
   readonly maxOpenIssues?: number | undefined;
@@ -102,15 +102,16 @@ function renderList(items: readonly string[], render: (item: string) => string):
 export function renderArchitectureProposalIssue(
   proposal: ArchitectureProposalCandidate,
   fingerprint: string,
-  issueRules: IssueTextRules,
+  issueRules: IssueTextNames,
   headSha?: string,
 ): string {
   const shortSha = headSha && headSha.length >= 7 ? headSha.slice(0, 7) : undefined;
   const body = renderIssueBody(
     {
-      goal:
+      summary:
         boldHeadings(sanitizeMultilineText(proposal.summary).trim()) ||
         sanitizeInlineText(proposal.title),
+      motivation: boldHeadings(sanitizeMultilineText(proposal.rationale).trim()),
       acceptanceCriteria: renderList(
         [
           ...proposal.acceptanceCriteria,
@@ -133,7 +134,6 @@ export function renderArchitectureProposalIssue(
         asBullet,
       ),
       text: [
-        boldHeadings(sanitizeMultilineText(proposal.rationale).trim()),
         `Files likely affected:\n\n${renderList(proposal.targetPaths, asCode)}`,
         `Evidence:\n\n${renderList(proposal.evidence, asCode)}`,
         ...(shortSha ? [`Scanned commit: \`${shortSha}\``] : []),

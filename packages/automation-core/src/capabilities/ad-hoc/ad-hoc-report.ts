@@ -1,5 +1,5 @@
 import { escapeTags, renderPrText } from "#shared/presentation/index.ts";
-import type { TextNames } from "#shared/text-rules/index.ts";
+import type { PrTextRules } from "#shared/text-rules/index.ts";
 
 import type { AdHocCapability, AdHocMode } from "./ad-hoc-context.ts";
 import type { AdHocGaps } from "./ad-hoc-gaps.ts";
@@ -13,7 +13,7 @@ import type {
 import { safeCodeSpan, safeProse, safeProseBlock, shortenText } from "./ad-hoc-prose.ts";
 
 export interface RenderAdHocReportInput {
-  readonly textRules: TextNames;
+  readonly textRules: PrTextRules;
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
   readonly hold?: boolean | undefined;
@@ -27,7 +27,7 @@ export interface RenderAdHocReportInput {
 }
 
 export interface RenderAdHocPrBodyInput {
-  readonly textRules: TextNames;
+  readonly textRules: PrTextRules;
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
   readonly runUrl?: string | undefined;
@@ -102,7 +102,7 @@ function formatOutputSections(
   output: AdHocStructuredOutput,
   gate: BenchmarkGateEvaluation,
   gapsAreShown: boolean,
-  { pullRequest: { headings } }: TextNames,
+  { pullRequest: { headings } }: PrTextRules,
 ): string[] {
   const remaining = gapsAreShown ? [] : output.remaining_work;
   return [
