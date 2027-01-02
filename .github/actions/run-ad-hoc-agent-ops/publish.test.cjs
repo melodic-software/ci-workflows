@@ -166,7 +166,7 @@ const OPEN = { number: 9, html_url: "https://github.com/org/repo/pull/9", draft:
 const refusal = (status) => ({ ok: false, status, text: async () => "GitHub is not well" });
 const answer = (data) => ({ ok: true, status: 200, json: async () => data });
 
-async function openWithAnswers(answers) {
+async function openWithAnswers(answers, options = {}) {
   const { ensureDraftPullRequest } = await import("./publish.mjs");
   const requests = [];
   const publication = ensureDraftPullRequest({
@@ -182,6 +182,7 @@ async function openWithAnswers(answers) {
       return answers.shift();
     },
     retryOptions: { sleep: async () => {} },
+    ...options,
   });
   return { publication, requests };
 }
@@ -208,6 +209,26 @@ test("a pull request that GitHub refuses is not tried again", async () => {
   const { publication, requests } = await openWithAnswers([answer([]), refusal(422)]);
   await assert.rejects(publication, /Failed to open PR \(HTTP 422\): GitHub is not well/u);
   assert.deepEqual(requests, ["GET pulls", "POST pulls"]);
+});
+
+test("a repeated run never reports a hold on a pull request that is ready for review", async () => {
+  const ready = { ...OPEN, draft: false };
+  const held = await openWithAnswers([answer([ready])], { isHeld: true });
+  await assert.rejects(held.publication, (error) => {
+    assert.match(error.message, /^PR #9 is ready for review, so nothing holds the new commit/u);
+    assert.equal(error.pr.number, "9");
+    return true;
+  });
+  assert.deepEqual(held.requests, ["GET pulls"]);
+
+  for (const [found, isHeld] of [
+    [OPEN, true],
+    [ready, false],
+  ]) {
+    const reused = await openWithAnswers([answer([found]), answer({})], { isHeld });
+    assert.equal((await reused.publication).number, "9");
+    assert.deepEqual(reused.requests, ["GET pulls", "PATCH pulls/9"]);
+  }
 });
 
 test("publish.mjs opens a held mode=pr pull request as a draft without a label, and marks only an unheld one ready", async () => {
@@ -289,7 +310,10 @@ test("publish.mjs opens a held mode=pr pull request as a draft without a label, 
 
   const published = await runPublish({
     env: baseEnv,
-    openDraftPr: (opts) => ensureDraftPullRequest({ ...opts, fetchImpl: fakeFetch }),
+    openDraftPr: (opts) => {
+      assert.equal(opts.isHeld, true);
+      return ensureDraftPullRequest({ ...opts, fetchImpl: fakeFetch });
+    },
   });
 
   assert.equal(published.outputs["pr-number"], "321");
