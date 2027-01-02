@@ -16,6 +16,7 @@ import {
   DEFAULT_SHARED_PREVIEW_PROJECT,
   evaluateProviderReadiness,
   formatPreviewArtifactName,
+  formatPreviewDocumentName,
   formatPreviewMarker,
   isAllowedPersistentEvent,
   isSharedEphemeralPreviewProject,
@@ -322,7 +323,7 @@ describe("preview-deploy capability seam", () => {
         "| Project | `melodic-previews-public` |",
         "| Alias | `demo-n42` |",
         "| Deployed commit | `aaaaaaa` |",
-        "| Version ID | `ver-123` |",
+        "| Deployment ID | `ver-123` |",
         "| Workflow run | [View run](https://github.com/acme/demo/actions/runs/99) |",
         "",
       ].join("\n"),
@@ -378,6 +379,21 @@ describe("preview-deploy capability seam", () => {
     });
   });
 
+  it("names a document after its page title, in the characters that GitHub accepts", () => {
+    for (const [title, name] of [
+      ["Level map", "Level map"],
+      ["  Q3: plan & (draft)\n v2! ", "Q3 plan draft v2"],
+      ["Übersicht für José 東京", "Übersicht für José 東京"],
+      ["--- .hidden name_", "hidden name"],
+      ["pr-review-verdict", "Preview pr-review-verdict"],
+      ["2027", "Preview 2027"],
+      ["<>&", ""],
+    ] as const) {
+      assert.equal(formatPreviewDocumentName(title), name);
+    }
+    assert.equal(formatPreviewDocumentName(`a ${"b".repeat(200)}`).length, 80);
+  });
+
   it("keeps document cells inside their table row and refuses a URL it cannot link", () => {
     const fields = {
       provider: "cloudflare-workers-assets",
@@ -390,8 +406,8 @@ describe("preview-deploy capability seam", () => {
       runUrl: "javascript:alert(1)",
     } as const;
     const document = renderPreviewDocument(fields);
-    const idRow = document.split("\n").find((line) => line.startsWith("| Version ID |"));
-    assert.equal(idRow, "| Version ID | `ver\\|1' --&gt; @\u200Bteam` |");
+    const idRow = document.split("\n").find((line) => line.startsWith("| Deployment ID |"));
+    assert.equal(idRow, "| Deployment ID | `ver\\|1' --&gt; @\u200Bteam` |");
     assert.equal(document.includes("javascript:"), false);
     assert.throws(
       () => renderPreviewDocument({ ...fields, url: "https://demo.workers.dev/) [x](https://e" }),

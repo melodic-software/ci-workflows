@@ -22,12 +22,12 @@ for (const [label, file, expected] of [
   ],
   [
     "a rename away from a protected path",
-    { filename: "docs/old.txt", oldFilename: ".github/CODEOWNERS", status: "R100" },
+    { filename: "docs/old.txt", oldFilename: "automation.json", status: "R100" },
     true,
   ],
   [
     "a copy of a protected file",
-    { filename: "docs/copy.txt", oldFilename: ".github/CODEOWNERS", status: "C100" },
+    { filename: "docs/copy.txt", oldFilename: "automation.json", status: "C100" },
     false,
   ],
 ] as const) {

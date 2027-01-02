@@ -216,7 +216,7 @@ test("claude-code driver puts the harness root under RUNNER_TEMP in Actions and 
 
 test("claude-code lets an agent with blocked reads read the installed packages and nothing else in RUNNER_TEMP", () => {
   const runnerTemp = fs.realpathSync(fs.mkdtempSync(path.join(os.homedir(), "runner-temp-")));
-  const packages = ["agent-dotnet", "agent-go", "agent-python"].map((name) =>
+  const packages = ["agent-dotnet", "agent-go", "agent-python", "agent-setup"].map((name) =>
     path.join(runnerTemp, name),
   );
   for (const dir of [...packages, path.join(runnerTemp, "other")]) fs.mkdirSync(dir);

@@ -15,6 +15,7 @@ import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 import {
   executeCreateCommitOnBranch,
   executeVerifiedRestCommit,
+  findReadyPullRequest,
   readRemoteBranchSha,
   repoRequest,
 } from "./github-commit-api.mjs";
@@ -165,6 +166,12 @@ export async function createVerifiedCommit(opts) {
     return { pushed: false, branch, headSha: fallbackHead, rejectedReason };
   }
 
+  const readyPullRequest = opts.draftOnly ? await findReadyPullRequest(apiCtx) : null;
+  if (readyPullRequest !== null) {
+    const rejectedReason = `pull request #${readyPullRequest} is ready for review, so nothing would hold the new commit. Fix: convert it to a draft and run again, or start a new run.`;
+    return { pushed: false, branch, headSha: fallbackHead, rejectedReason };
+  }
+
   const heads = { baseSha, expectedHeadOid, fallbackHead };
   const { pushed, headSha } = await pushStaged(opts, apiCtx, staged, heads);
   return { pushed, branch, headSha: headSha || fallbackHead, rejectedReason: "" };
@@ -225,6 +232,7 @@ const PUBLISH_COMMIT_OPTION_SPECS = [
   { key: "base-sha", envVar: "BASE_SHA", defaultValue: "" },
   { key: "create-branch", envVar: "CREATE_BRANCH", defaultValue: "false" },
   { key: "reset-to-base", envVar: "RESET_TO_BASE", defaultValue: "false" },
+  { key: "draft-only", envVar: "DRAFT_ONLY", defaultValue: "false" },
   { key: "max-attempts", envVar: "MAX_ATTEMPTS", defaultValue: "1" },
   { key: "patch-file", envVar: "PATCH_FILE", defaultValue: "" },
   { key: "structured-output-file", envVar: "STRUCTURED_OUTPUT_FILE", defaultValue: "" },
@@ -256,6 +264,7 @@ async function main() {
     baseSha: text("BASE_SHA"),
     createBranch: env.CREATE_BRANCH === "true",
     resetToBase: env.RESET_TO_BASE === "true",
+    draftOnly: env.DRAFT_ONLY === "true",
     maxAttempts: Number.parseInt(text("MAX_ATTEMPTS", "1"), 10) || 1,
     patchFile: text("PATCH_FILE"),
     structuredOutputFile: text("STRUCTURED_OUTPUT_FILE"),

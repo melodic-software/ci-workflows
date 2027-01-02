@@ -8,15 +8,8 @@ const { CI_STATUS } = require("./queue.cjs");
 
 /** @import { GitHubClient, LabelNode, MergeStateStatus, PullFacts, PullFactsResponse, PullRequest, RepositoryRef, Sleep } from "./types.ts" */
 
-const HOLD_LABELS = [
-  "do-not-merge",
-  "needs-human",
-  "needs-session",
-  "needs-owner-decision",
-  "security: outside-actor",
-  "wip",
-];
-const PERMANENT_LABELS = ["owner-decision", "needs-owner-decision"];
+const HOLD_LABELS = ["do-not-merge", "needs-human", "needs-session", "security: outside-actor"];
+const PERMANENT_LABELS = ["owner-decision"];
 // https://docs.github.com/en/graphql/reference/enums#mergestatestatus
 /** @type {ReadonlySet<MergeStateStatus>} */
 const READY_STATES = new Set(["CLEAN", "HAS_HOOKS", "UNSTABLE"]);

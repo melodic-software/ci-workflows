@@ -34,7 +34,12 @@ const SPLITS = [
       "head-sha": "steps.push.outputs.head-sha",
     },
     expectedHead: "needs.resolve-unblock.outputs.head-sha",
-    publishScripts: ["unblock:reply-threads", "unblock:stage-publish", "unblock:publish-update"],
+    publishScripts: [
+      "unblock:reply-threads",
+      "unblock:stage-publish",
+      "unblock:publish-update",
+      "pr-review:end-assignment",
+    ],
   },
   {
     file: "tidy-code.yml",
@@ -120,7 +125,6 @@ const JOB_PERMISSIONS = {
     "id-token": "write",
     issues: "write",
     "pull-requests": "write",
-    statuses: "read",
   },
   "review-pull-request.yml:collect-harness-problems": { contents: "read" },
   "review-pull-request.yml:report-harness-problem": {

@@ -636,7 +636,7 @@ test("PR risk, D3 spec-verify short-circuit, D6 overlap, verdict comments, reduc
   }
 });
 
-test("invoke-agent-adapter hands AUTOMATION_INVOKE_STANDARDS_DIR to the shell of an ad-hoc run, which blocks outside reads", async () => {
+test("invoke-agent-adapter hands AUTOMATION_INVOKE_STANDARDS_DIR and AUTOMATION_INVOKE_SHELL_PATH to the shell of an ad-hoc run, which blocks outside reads", async () => {
   const tmp = makeTemporaryDirectory("invoke-standards-dir-");
   const standardsDir = path.join(realpathSync(tmp), "standards");
   const settingsDir = path.join(standardsDir, "components/global-agent-settings/rendered");
@@ -654,6 +654,7 @@ test("invoke-agent-adapter hands AUTOMATION_INVOKE_STANDARDS_DIR to the shell of
     AUTOMATION_INVOKE_STAGE: "ad-hoc-draft",
     AUTOMATION_INVOKE_TOOL_PROFILE: "workspace-edit",
     AUTOMATION_INVOKE_STANDARDS_DIR: standardsDir,
+    AUTOMATION_INVOKE_SHELL_PATH: "/setup/bin",
     GITHUB_ACTIONS: undefined,
     RUNNER_TEMP: undefined,
   };
@@ -667,6 +668,7 @@ test("invoke-agent-adapter hands AUTOMATION_INVOKE_STANDARDS_DIR to the shell of
           readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8"),
         );
         assert.equal(options.env.STANDARDS_DIR, standardsDir);
+        assert.match(readFileSync(options.env.CLAUDE_ENV_FILE ?? "", "utf8"), /"\/setup\/bin:/u);
         assert.ok(permissions.deny.includes("RemoteTrigger"));
         assert.equal(permissions.blockReadsOutsideWorkingDirectories, true);
         assert.deepEqual(sandbox.filesystem.allowRead, [standardsDir]);

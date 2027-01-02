@@ -124,7 +124,6 @@ for (const name of [
   "REVIEW.md",
   "review-policy.md",
   "src/a/REVIEW-POLICY.md",
-  ".github/CODEOWNERS",
   ".github/version-bump/policy.yaml",
   ".github/workflows/_ci.yml",
   ".github/workflows/on-pull-request-review.yml",
@@ -147,9 +146,6 @@ test("the central job leaves every review rule that the review itself reports to
     "REVIEW.md",
     "REVIEW-POLICY.md",
     "a/REVIEW-POLICY.md",
-    "CODEOWNERS",
-    ".github/CODEOWNERS",
-    "docs/CODEOWNERS",
     "docs/conventions/source-control.yaml",
   ]) {
     assert.equal(detectPolicySelfEdit([name]).policySelfEdit, true, name);

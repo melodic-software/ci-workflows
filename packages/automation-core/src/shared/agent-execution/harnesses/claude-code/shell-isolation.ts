@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { AGENT_SETUP_DIR } from "#shared/configuration/index.ts";
 import type { AgentCredential, AgentInvocation } from "#shared/kernel/index.ts";
 
 import { STRIPPED_PROVIDER_ENV_KEYS } from "../../constants.ts";
@@ -34,6 +35,19 @@ export function createStartupFiles(
   for (const file of STARTUP_FILES) writeFile(file, "");
 }
 
+export function extendShellPath(
+  { shellPath }: AgentInvocation,
+  writeFile: (relativePath: string, content: string) => string,
+): Readonly<Record<string, string>> {
+  if (shellPath === undefined) return {};
+  return {
+    CLAUDE_ENV_FILE: writeFile(
+      "home/.claude/shell-path.sh",
+      `export PATH=${JSON.stringify(`${shellPath}:$PATH`)}\n`,
+    ),
+  };
+}
+
 export function writeLimits(harnessRoot: string): {
   readonly allowed: readonly string[];
   readonly denied: readonly string[];
@@ -56,7 +70,12 @@ export function shareStandards(
   return { readOnlyPaths: [standardsDir], env: standardsVariables(standardsDir) };
 }
 
-const PACKAGE_DIRS: readonly string[] = Object.freeze(["agent-dotnet", "agent-go", "agent-python"]);
+const PACKAGE_DIRS: readonly string[] = Object.freeze([
+  "agent-dotnet",
+  "agent-go",
+  "agent-python",
+  AGENT_SETUP_DIR,
+]);
 
 export function sharePackages(
   invocation: AgentInvocation,

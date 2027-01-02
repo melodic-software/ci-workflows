@@ -156,6 +156,7 @@ export interface ReducePrPipelineVerdictsParams {
   readonly securityCarriedForward?: CarriedForwardStageInput | undefined;
   readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;
   readonly heldReview?: HeldReviewLookup | undefined;
+  readonly asksForApproval?: boolean;
   readonly ownerRelease?: OwnerReleaseVerification | undefined;
 }
 

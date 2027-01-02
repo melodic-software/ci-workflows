@@ -5,9 +5,8 @@ import process from "node:process";
 import { DEPENDABOT_USER_ID } from "#automation-core/code-hosting";
 
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
-import { maybePostStaleNeedsHumanDequeueDiagnostic } from "./stale-hold-diagnostic.mjs";
 
-/** @import { Core, Step, WithContext, Dequeue, PullState, StateResponse, MutationResponse, MutationVariables } from "./types.ts" */
+/** @import { Core, Step, WithContext, PullState, StateResponse, MutationResponse, MutationVariables } from "./types.ts" */
 /** @typedef {NonNullable<PullState["reviewThreads"]>} Threads */
 
 const RECONCILE_OPTION_SPECS = [
@@ -311,8 +310,8 @@ export async function merge({ github, core, env: rawEnv = process.env }) {
   ]);
 }
 
-/** @param {Dequeue} params */
-export async function dequeue({ github, context, core, env: rawEnv = process.env }) {
+/** @param {Step} params */
+export async function dequeue({ github, core, env: rawEnv = process.env }) {
   const env = resolveReconcileEnv(rawEnv);
   await mutateOrFail({
     github,
@@ -321,7 +320,6 @@ export async function dequeue({ github, context, core, env: rawEnv = process.env
     mutation: DEQUEUE_MUTATION,
     failure: "Merge Queue Dequeue Failed",
   });
-  await maybePostStaleNeedsHumanDequeueDiagnostic({ github, context, core, env });
   core.setOutput("auto-merge-status", "dequeued");
   await writeOutcomeSummary(core, `Merge Queue Dequeued: PR #${env.PR_NUMBER}`, [
     ["Status", "`dequeued`"],

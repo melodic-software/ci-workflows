@@ -51,7 +51,6 @@ export const BILLING_PATH_PATTERN: PathMatcher = createPathMatcher(BILLING_PATH_
 
 export const HOLD_PATH_FLOOR: readonly { readonly id: string; readonly pattern: RegExp }[] =
   Object.freeze([
-    Object.freeze({ id: "**/CODEOWNERS", pattern: /(?:^|\/)CODEOWNERS$/iu }),
     Object.freeze({ id: "**/.gitmodules", pattern: /(?:^|\/)\.gitmodules$/iu }),
     Object.freeze({ id: "check-settings", pattern: CHECK_SETTINGS_PATTERN }),
     Object.freeze({ id: ".github/workflows/**", pattern: /^\.github\/workflows\//iu }),

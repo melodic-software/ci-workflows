@@ -2,49 +2,105 @@
 
 const assert = require("node:assert/strict");
 
-async function assertMockVersionRequest({
+async function assertMockVersionRequest({ init, bucketsMode, expectedSha }) {
+  const meta = JSON.parse(await init.body.get("metadata").text());
+  assert.equal(Object.hasOwn(meta, "main_module"), false);
+  assertMockAssets({ meta, bucketsMode, expectedSha });
+}
+
+function assertMockAssets({ meta, bucketsMode, expectedSha }) {
+  assert.equal(meta.assets.jwt, bucketsMode === "empty" ? "upload-jwt-123" : "completion-jwt-456");
+  assert.equal(meta.assets.config.html_handling, "auto-trailing-slash");
+  assert.equal(Object.hasOwn(meta.annotations, "workers/alias"), false);
+  assert.equal(meta.annotations["workers/commit_sha"], expectedSha);
+  assert.equal(meta.annotations["workers/tag"], expectedSha.slice(0, 12));
+}
+
+async function assertMockPreviewDeployment({
   init,
   bucketsMode,
   expectRedirects,
-  expectedAlias,
   expectedSha,
-  lifecycle = "ephemeral",
-  expectedIntakeRelay = null,
+  expectedIntakeRelay,
 }) {
-  const metadataBlob = init.body.get("metadata");
-  const meta = JSON.parse(await metadataBlob.text());
+  const meta = JSON.parse(init.body.get("metadata"));
+  const files = new Map(init.body.getAll("files").map((file) => [file.name, file]));
+  assertMockAssets({ meta, bucketsMode, expectedSha });
+  assert.equal(Object.hasOwn(meta, "bindings"), false);
   if (expectedIntakeRelay) {
+    const { assetsBindingName, bindingName, serviceName } = expectedIntakeRelay;
     assert.equal(meta.main_module, expectedIntakeRelay.moduleName);
     assert.equal(meta.compatibility_date, expectedIntakeRelay.compatibilityDate);
-    assert.deepEqual(meta.bindings, [
-      { type: "assets", name: expectedIntakeRelay.assetsBindingName },
-      {
-        type: "service",
-        name: expectedIntakeRelay.bindingName,
-        service: expectedIntakeRelay.serviceName,
-      },
-    ]);
-    assert.equal(Object.hasOwn(meta.assets.config, "not_found_handling"), false);
+    assert.deepEqual(meta.env, {
+      [assetsBindingName]: { type: "assets" },
+      [bindingName]: { type: "service", service: serviceName },
+    });
     assert.deepEqual(meta.assets.config.run_worker_first, expectedIntakeRelay.runWorkerFirstPaths);
-    const workerBlob = init.body.get(expectedIntakeRelay.moduleName);
-    assert.ok(workerBlob, "expected relay worker module blob in FormData");
-    const workerText = await workerBlob.text();
-    assert.match(workerText, /relayPreviewRequest/u);
+    assert.match(await files.get(expectedIntakeRelay.moduleName).text(), /relayPreviewRequest/u);
   } else {
     assert.equal(Object.hasOwn(meta, "main_module"), false);
   }
-  assert.equal(meta.assets.jwt, bucketsMode === "empty" ? "upload-jwt-123" : "completion-jwt-456");
-  assert.equal(meta.assets.config.html_handling, "auto-trailing-slash");
   if (expectRedirects) {
-    assert.match(meta.assets.config._redirects, /\/docs\/\* \/guide\/:splat 301/u);
+    assert.equal(files.get("_redirects").type, "text/plain");
+    assert.match(await files.get("_redirects").text(), /\/docs\/\* \/guide\/:splat 301/u);
   }
-  if (lifecycle === "persistent") {
-    assert.equal(Object.hasOwn(meta.annotations, "workers/alias"), false);
-  } else {
-    assert.equal(meta.annotations["workers/alias"], expectedAlias);
-  }
-  assert.equal(meta.annotations["workers/commit_sha"], expectedSha);
-  assert.equal(meta.annotations["workers/tag"], expectedSha.slice(0, 12));
+}
+
+/**
+ * The preview endpoints as the OpenAPI schema of Cloudflare describes them, with the previews in a
+ * Map: https://developers.cloudflare.com/api/resources/workers/
+ */
+function buildPreviewsApi({ projectName, previews = new Map(), onDeployment = () => {} }) {
+  const reply = (body, status = 200) =>
+    new Response(JSON.stringify({ errors: [], messages: [], success: status < 400, ...body }), {
+      status,
+    });
+  const notFound = () =>
+    reply({ errors: [{ code: 10025, message: "Preview not found" }], result: null }, 404);
+  const base = `/workers/workers/${projectName}/previews`;
+  const save = (name, tags) => {
+    const preview = {
+      id: "63bafce9179948688866bb22268eb1c6",
+      name,
+      slug: name,
+      tags,
+      urls: [`https://${name}-${projectName}.melodicacct.workers.dev`],
+    };
+    previews.set(name, preview);
+    return reply({ result: preview });
+  };
+  const list = (query) => {
+    const size = Number(query.get("per_page"));
+    assert.ok(size <= 100);
+    const start = (Number(query.get("page")) - 1) * size;
+    return reply({ result: [...previews.values()].slice(start, start + size) });
+  };
+  const create = (init) => {
+    const { name, tags } = JSON.parse(init.body);
+    for (const tag of tags) assert.match(tag, /^[^,&]{1,1024}$/u);
+    return save(name, tags);
+  };
+  const change = (name, init) => {
+    if (!previews.has(name)) return notFound();
+    if (init.method === "PATCH") return save(name, JSON.parse(init.body).tags);
+    assert.equal(init.method, "DELETE");
+    previews.delete(name);
+    return reply({});
+  };
+  return async (url, init = {}) => {
+    const { pathname, searchParams } = new URL(url);
+    const at = pathname.indexOf(base);
+    if (at === -1) return null;
+    const [name, rest] = pathname
+      .slice(at + base.length + 1)
+      .split("/")
+      .map(decodeURIComponent);
+    if (!name) return init.method === "POST" ? create(init) : list(searchParams);
+    if (rest !== "deployments") return change(name, init);
+    if (!previews.has(name)) return notFound();
+    await onDeployment(init);
+    return reply({ result: { id: "ver-uuid-777", preview_name: name } });
+  };
 }
 
 function assertMockSessionManifest(init) {
@@ -72,13 +128,11 @@ function assertMockDeploymentRequest(init, expectedSha) {
 function buildMockWorkersFetch({
   calls,
   projectName,
-  expectedAlias = "",
   expectedSha,
   bucketsMode,
   expectRedirects = false,
-  lifecycle = "ephemeral",
   expectedIntakeRelay = null,
-  hasPreview = true,
+  previews,
   scriptSubdomainEnabled = true,
   accountSubdomainStatus = 200,
   deploymentId = "dep-uuid-999",
@@ -90,7 +144,7 @@ function buildMockWorkersFetch({
       `/workers/scripts/${projectName}/subdomain`,
       (init) => {
         assert.equal(init.method ?? "GET", "GET");
-        return jsonOk({ enabled: scriptSubdomainEnabled, previews_enabled: hasPreview });
+        return jsonOk({ enabled: scriptSubdomainEnabled, previews_enabled: true });
       },
     ],
     [
@@ -111,16 +165,8 @@ function buildMockWorkersFetch({
     [
       `/workers/scripts/${projectName}/versions`,
       async (init) => {
-        await assertMockVersionRequest({
-          init,
-          bucketsMode,
-          expectRedirects,
-          expectedAlias,
-          expectedSha,
-          lifecycle,
-          expectedIntakeRelay,
-        });
-        return jsonOk({ id: "ver-uuid-777", metadata: { has_preview: hasPreview } });
+        await assertMockVersionRequest({ init, bucketsMode, expectedSha });
+        return jsonOk({ id: "ver-uuid-777" });
       },
     ],
     [
@@ -140,8 +186,28 @@ function buildMockWorkersFetch({
             }),
     ],
   ];
+  const previewsApi = buildPreviewsApi({
+    projectName,
+    previews,
+    onDeployment: (init) =>
+      assertMockPreviewDeployment({
+        init,
+        bucketsMode,
+        expectRedirects,
+        expectedSha,
+        expectedIntakeRelay,
+      }),
+  });
   return async (url, init = {}) => {
     calls.push({ url, method: init.method ?? "GET" });
+    if (new URL(url).hostname.endsWith(".workers.dev")) {
+      return new Response(null, {
+        status: 302,
+        headers: { location: "https://melodicacct.cloudflareaccess.com/cdn-cgi/access/login" },
+      });
+    }
+    const response = await previewsApi(url, init);
+    if (response) return response;
     const match = handlers.find(([suffix]) => url.endsWith(suffix));
     return match ? await match[1](init) : new Response("not found", { status: 404 });
   };

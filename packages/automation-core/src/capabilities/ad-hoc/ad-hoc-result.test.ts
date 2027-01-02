@@ -435,8 +435,7 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
     },
   });
   assert.equal(evalPrHold.shouldPublishPr, true);
-  assert.equal(evalPrHold.isDraftPr, false);
-  assert.equal(evalPrHold.applyHoldLabel, true);
+  assert.equal(evalPrHold.isDraftPr, true);
 
   const { gaps } = evalPrHold;
   const bodyNoIssue = renderAdHocPrBody({
@@ -448,7 +447,7 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
     output: evalPrHold.output,
   });
   assert.deepEqual(bodyNoIssue.match(/^## .+$/gmu), ["## Summary", "## Verification", "## Risk"]);
-  assert.match(bodyNoIssue, /`needs-human` holds this pull request/u);
+  assert.match(bodyNoIssue, /opens as a draft\. A person reviews it and marks it ready/u);
 
   const unPublishedHold = evaluateAdHocResult({
     textRules: TEXT_RULES,
@@ -471,5 +470,5 @@ test("ad-hoc supports 4-state mode (readonly, verify, draft-pr, pr + hold) and P
     },
   });
   assert.match(unPublishedHold.reportMarkdown, /Hold requested/u);
-  assert.doesNotMatch(unPublishedHold.reportMarkdown, /needs-human` applied/u);
+  assert.doesNotMatch(unPublishedHold.reportMarkdown, /opened as a draft/u);
 });

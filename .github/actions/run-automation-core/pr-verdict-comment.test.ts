@@ -217,7 +217,7 @@ test("a hold with an approval environment names the waiting request instead of t
     assert.match(labeled.comment, /removes the `needs-human` label/u);
     const refused = render({ releaseBlocked: true }, "merge-approval");
     assert.ok(!refused.isOffered);
-    assert.doesNotMatch(refused.comment, /approves/u);
+    assert.doesNotMatch(refused.comment, /approves|needs-human/u);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -470,6 +470,7 @@ async function commentsOnCleanPass(partitionSummary: object): Promise<readonly s
       github: {
         paginate: async () => [],
         rest: {
+          pulls: { get: async () => ({ data: { state: "open", assignees: [] } }) },
           issues: {
             listComments: {},
             createComment: async ({ body }: { body: string }) => posted.push(body),

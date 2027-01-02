@@ -59,6 +59,7 @@ export {
   resolveSemanticClassifierMode,
 } from "./semantic-classifier-parsers.ts";
 export {
+  AGENT_SETUP_DIR,
   buildPreSandboxSetupEnv,
   type ParsedPreSandboxCommand,
   PRE_SANDBOX_ALLOWED_STAGES,

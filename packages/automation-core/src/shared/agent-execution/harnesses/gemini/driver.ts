@@ -237,7 +237,8 @@ export const geminiDriver: HarnessDriver = Object.freeze({
       const stdinText =
         input.promptText + formatSchemaPromptInstruction(input.jsonSchema) + limitsNotice;
 
-      const { standardsDir } = invocation;
+      const { shellPath, standardsDir } = invocation;
+      const basePath = (input.baseEnv ?? process.env).PATH ?? "";
       const env = buildIsolatedDriverEnv({
         baseEnv: input.baseEnv,
         layout,
@@ -246,6 +247,9 @@ export const geminiDriver: HarnessDriver = Object.freeze({
           ...(standardsDir === undefined || !toolPolicy.includesShell
             ? {}
             : standardsVariables(standardsDir)),
+          ...(shellPath === undefined || !toolPolicy.includesShell
+            ? {}
+            : { PATH: `${basePath}:${shellPath}` }),
           AUTOMATION_HARNESS_MANIFEST: manifestPath,
           GEMINI_CLI_SYSTEM_SETTINGS_PATH: settingsPath,
           NO_COLOR: "1",

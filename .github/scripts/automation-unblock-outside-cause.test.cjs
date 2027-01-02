@@ -96,18 +96,18 @@ for (const [group, claim, env] of [
   ["heldForPullRequest", {}, {}],
   ["heldAfterEdits", { outside_cause: "red-main" }, { PATCH_NAME: "fix.patch" }],
 ]) {
-  test(`a recorded hold in ${group} keeps its label`, async () => {
+  test(`a recorded hold in ${group} keeps its label, but an owner stop needs none`, async () => {
     for (const [label, numbers] of Object.entries(recorded[group])) {
       for (const number of numbers) {
         const run = await publishResult({ status: label, ...claim }, env);
-        assert.deepEqual(run.addedLabels, [label], `#${number}`);
+        assert.deepEqual(run.addedLabels, label === "needs-session" ? [label] : [], `#${number}`);
       }
     }
   });
 }
 
 test("a hold that somebody else set starts no round and is not touched", async () => {
-  const others = ["do-not-merge", "needs-owner-decision"].map((label) => ({ number: 1, label }));
+  const others = ["do-not-merge", "needs-human"].map((label) => ({ number: 1, label }));
   for (const { number, label } of [...recorded.heldBySession, ...others]) {
     const outputs = await evaluateUnblock({ prNumber: number, labels: [label] });
     assert.match(outputs["unblock-reason"], /human-hold label/u, label);
@@ -137,7 +137,7 @@ test("a red base branch at the round limit adds no label", async () => {
 });
 
 for (const [name, result, env, label] of [
-  ["an owner stop", { status: "needs-human", outside_cause: "red-main" }, {}, "needs-human"],
+  ["an owner stop", { status: "needs-human", outside_cause: "red-main" }, {}, ""],
   ["no cause", { status: "needs-session" }, {}, "needs-session"],
   [
     "an unknown cause",
@@ -182,8 +182,8 @@ for (const [name, result, env, label] of [
     "needs-session",
   ],
 ]) {
-  test(`a result with ${name} keeps ${label}`, async () => {
-    assert.deepEqual((await publishResult(result, env)).addedLabels, [label]);
+  test(`a result with ${name} ${label ? `keeps ${label}` : "adds no label"}`, async () => {
+    assert.deepEqual((await publishResult(result, env)).addedLabels, label ? [label] : []);
   });
 }
 
