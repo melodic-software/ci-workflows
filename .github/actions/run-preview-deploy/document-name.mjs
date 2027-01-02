@@ -12,8 +12,8 @@ function readPageTitle(files) {
   const [head = ""] = (page?.content.subarray(0, MAX_HEAD_BYTES).toString("utf8") ?? "").split(
     /<body[\s>]/iu,
   );
-  const commentOrTitle = /<!--[\s\S]*?-->|<title(?:\s[^<>]*)?>([^<]*)<\/title\s*>/giu;
-  const title = head.matchAll(commentOrTitle).find((found) => found[1] !== undefined);
+  const hiddenOrTitle = /<!--[\s\S]*?-->|<title(?:\s[^<>]*)?>([^<]*)<\/title\s*>/giu;
+  const title = head.matchAll(hiddenOrTitle).find((found) => found[1] !== undefined);
   return decodeHtmlEntities(title?.[1] ?? "");
 }
 
