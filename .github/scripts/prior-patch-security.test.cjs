@@ -1,7 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
@@ -74,6 +74,36 @@ test("agent-stage-apply-prior-patch.sh blocks retargeted symlinks and applies a 
   fs.writeFileSync(path.join(patchDir, "instructions.patch"), instructionPatch);
   runApplyPriorPatch(repoDir, patchDir, "instructions.patch");
   assert.equal(fs.readFileSync(path.join(repoDir, "AGENTS.md"), "utf8"), "new instructions\n");
+});
+
+function validateLatePatch(...entries) {
+  const script = path.join(__dirname, "validate-prior-patch.mjs");
+  const pipeline = 'set -o pipefail; (sleep 1.5; shift; printf "%s\\0" "$@") | "$0" "$1"';
+  const input = entries.flatMap(({ mode = "100644", file }) => [
+    `:100644 ${mode} 1111111 2222222 M`,
+    file,
+  ]);
+  const { status, stderr } = spawnSync(
+    "bash",
+    ["-c", pipeline, process.execPath, script, ...input],
+    { encoding: "utf8" },
+  );
+  return { status, stderr };
+}
+
+test("validate-prior-patch.mjs accepts a valid patch that arrives late", () => {
+  assert.deepEqual(validateLatePatch({ file: "app.txt" }), { status: 0, stderr: "" });
+});
+
+test("validate-prior-patch.mjs refuses a disallowed path or mode that arrives late", () => {
+  assert.deepEqual(validateLatePatch({ file: "app.txt" }, { file: "../escape.txt" }), {
+    status: 2,
+    stderr: "patch touches path(s) outside the repository: ../escape.txt\n",
+  });
+  assert.deepEqual(validateLatePatch({ file: "app.txt" }, { mode: "120000", file: "link" }), {
+    status: 2,
+    stderr: "patch contains symlink mode 120000 (link)\n",
+  });
 });
 
 test("agent-stage-export-patch.sh emits patch-kind=none when workspace has no diff", () => {
