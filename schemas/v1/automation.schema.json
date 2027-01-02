@@ -346,6 +346,19 @@
         }
       }
     },
+    "previews": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How long hosted previews are kept.",
+      "properties": {
+        "retentionDaysAfterClose": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 90,
+          "description": "Days that a preview is kept after its issue or pull request closes. Applies where the repository calls `maintenance-delete-previews.yml`. Default: 1."
+        }
+      }
+    },
     "implementation": {
       "type": "object",
       "additionalProperties": false,

@@ -12,22 +12,20 @@ import {
   trimEdgeHyphens,
 } from "./preview-contract.ts";
 import { DEFAULT_PREVIEW_LIFECYCLE, type PreviewLifecycle } from "./preview-providers.ts";
+import type { PreviewAddressState } from "./preview-retention.ts";
+import { PREVIEW_TARGET_KINDS, type PreviewTargetKind } from "./preview-target.ts";
 import { validatePreviewUrl } from "./preview-url.ts";
 
 export const PREVIEW_LIFECYCLE_RETENTION_NOTES: Readonly<Record<PreviewLifecycle, string>> =
   Object.freeze({
-    ephemeral: "30-day / 100-version sliding retention",
+    ephemeral: "temporary: can be deleted after its issue or pull request closes",
     persistent: "permanent 100% production deployment",
   });
-
-const DEPLOYMENT_ID_LABELS: Readonly<Record<PreviewLifecycle, string>> = Object.freeze({
-  ephemeral: "Version ID",
-  persistent: "Deployment ID",
-});
 
 const PREVIEW_ARTIFACT_NAME_PREFIX = "preview-";
 const PROJECT_ALIAS_SEPARATOR = ".";
 const UNSAFE_ARTIFACT_NAME_CHARS_RE = /[^a-z0-9-]+/gu;
+const MAX_TITLE_CHARS = 80;
 
 const PREVIEW_MARKER_RE =
   /<!--\s*automation-preview:v1\s+provider=([a-z][a-z0-9-]{1,39})\s+url=(https:\/\/[^\s<>"]+)\s+sha=([0-9a-f]{7,40})(?:\s+lifecycle=(ephemeral|persistent))?\s*-->/u;
@@ -61,6 +59,21 @@ export function formatPreviewArtifactName(
     throw new Error(`Cannot name the ${target.lifecycle} preview artifact from an empty label`);
   }
   return `${PREVIEW_ARTIFACT_NAME_PREFIX}${labels.join(PROJECT_ALIAS_SEPARATOR)}`;
+}
+
+/** GitHub accepts only these characters in a document name. Empty when the title has none. */
+export function formatPreviewDocumentName(title: string): string {
+  const allowed = title
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{M}\p{N}._-]+/gu, " ")
+    .trim();
+  const name = [...allowed]
+    .slice(0, MAX_TITLE_CHARS)
+    .join("")
+    .replace(/^[^\p{L}\p{N}]+/u, "")
+    .replace(/[^\p{L}\p{N}]+$/u, "");
+  const couldBeAutomationDocument = name !== "" && !name.includes(" ");
+  return couldBeAutomationDocument ? `Preview ${name}` : name;
 }
 
 export function parsePreviewMarker(
@@ -102,7 +115,7 @@ export function renderPreviewDocument(options: {
     ["Project", codeCell(options.projectName)],
     ["Alias", codeCell(options.previewAlias)],
     ["Deployed commit", codeCell(formatShortSha(options.sha))],
-    [DEPLOYMENT_ID_LABELS[lifecycle], codeCell(options.deploymentId)],
+    ["Deployment ID", codeCell(options.deploymentId)],
     ["Workflow run", runLink === undefined ? "" : `[View run](${runLink})`],
   ].filter(([, value]) => value !== "");
 
@@ -119,6 +132,31 @@ export function renderPreviewDocument(options: {
   ].join("\n")}\n`;
 }
 
+const ENDED_ADDRESS_NOTES: Readonly<Record<PreviewAddressState, string>> = Object.freeze({
+  gone: "The address no longer answers.",
+  reachable: "The address still answered with a page after the deletion:",
+  unknown: "The check could not tell whether the address still answers:",
+});
+
+export function renderEndedPreviewDocument(options: {
+  readonly url: string;
+  readonly addressState: PreviewAddressState;
+  readonly targetKind: PreviewTargetKind;
+  readonly workflowUrl: string;
+}): string {
+  const target = options.targetKind === PREVIEW_TARGET_KINDS.pullRequest ? "pull request" : "issue";
+  const address = sanitizeLinkUrl(options.url);
+  const workflow = sanitizeLinkUrl(options.workflowUrl);
+  const showAddress = options.addressState !== "gone" && address !== undefined;
+  return `${[
+    "### Preview ended",
+    "",
+    `This preview was deleted. ${ENDED_ADDRESS_NOTES[options.addressState]}${showAddress ? ` ${address}` : ""}`,
+    "",
+    `To publish it again, run ${workflow === undefined ? "the workflow that published it" : `[the workflow that published it](${workflow})`}. While the ${target} is closed, the daily run deletes the preview again.`,
+  ].join("\n")}\n`;
+}
+
 export function renderUnconfiguredSummary(options: {
   readonly provider: string;
   readonly missingCredentials: readonly string[];
@@ -128,7 +166,7 @@ export function renderUnconfiguredSummary(options: {
     .map((key) => `\`${sanitizeInlineText(key)}\``)
     .join(", ");
   return [
-    "### Preview Deploy Skipped (Unconfigured)",
+    "### Preview Skipped (Unconfigured)",
     "",
     `- **Outcome:** \`skipped-unconfigured\``,
     `- **Provider:** \`${safeProvider}\``,

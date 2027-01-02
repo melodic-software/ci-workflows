@@ -4,21 +4,30 @@ import {
   ALLOWED_INTAKE_RELAY_PROJECTS,
   ALLOWED_INTAKE_SERVICE_NAMES,
   ALLOWED_PERSISTENT_EVENTS,
-  DEFAULT_PREVIEW_LIFECYCLE,
+  DEFAULT_PRIVATE_PREVIEW_PROJECT,
   DEFAULT_PUBLIC_PREVIEW_PROJECT,
+  DEFAULT_SHARED_PREVIEW_PROJECT,
   isAllowedPersistentEvent,
   isSharedEphemeralPreviewProject,
   parsePreviewLifecycle,
   validatePreviewUrl,
 } from "#automation-core/capabilities/preview-deploy";
 
+import { accountUrl, fetchCloudflareJson, UPLOAD_TIMEOUT_MS } from "./cloudflare-api.mjs";
+import {
+  createPreviewDeployment,
+  listPreviews,
+  requireLogin,
+  savePreview,
+} from "./cloudflare-previews.mjs";
 import { scanPreviewAssets } from "./content-scan.mjs";
 import { collectStaticFiles } from "./static-assets.mjs";
 
-const REQUEST_TIMEOUT_MS = 30_000;
-const UPLOAD_TIMEOUT_MS = 90_000;
-const DEFAULT_API_BASE = "https://api.cloudflare.com/client/v4";
 const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+const PROJECTS_BEHIND_LOGIN = new Set([
+  DEFAULT_PRIVATE_PREVIEW_PROJECT,
+  DEFAULT_SHARED_PREVIEW_PROJECT,
+]);
 const CONTROL_CONFIG_FILES = new Set(["/_headers", "/_redirects"]);
 
 function partitionWorkersAssets(files) {
@@ -43,36 +52,6 @@ function maskSecretInActions(secret) {
   if (secret && process.env.GITHUB_ACTIONS === "true") {
     process.stdout.write(`::add-mask::${secret}\n`);
   }
-}
-
-async function fetchCloudflareJson({
-  url,
-  method = "GET",
-  token,
-  body,
-  headers = {},
-  timeoutMs = REQUEST_TIMEOUT_MS,
-  fetchImpl,
-}) {
-  const res = await fetchImpl(url, {
-    method,
-    headers: { authorization: `Bearer ${token}`, ...headers },
-    ...(body === undefined ? {} : { body }),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  let parsed = null;
-  try {
-    parsed = JSON.parse(await res.text());
-  } catch {
-    parsed = null;
-  }
-  if (!res.ok || (typeof parsed?.success === "boolean" && !parsed.success)) {
-    const firstErr = Array.isArray(parsed?.errors) ? parsed.errors[0]?.message : "";
-    throw new Error(
-      `Cloudflare Workers API request failed (HTTP ${res.status})${firstErr ? `: ${firstErr}` : ""}`,
-    );
-  }
-  return parsed?.result;
 }
 
 async function uploadAssetBuckets({ accountBase, uploadJwt, buckets, filesByHash, fetchImpl }) {
@@ -139,48 +118,23 @@ async function resolveAccountSubdomain({ accountBase, apiToken, fetchImpl }) {
 async function createWorkersVersion({
   scriptBase,
   projectName,
-  previewAlias,
-  lifecycle,
   commitSha,
   completionJwt,
   controlConfigs,
-  intakeRelay,
-  relayModuleSource,
   apiToken,
   fetchImpl,
 }) {
   const shortSha = commitSha.slice(0, 12);
-  const annotations =
-    lifecycle === "persistent"
-      ? {
-          "workers/tag": shortSha,
-          "workers/commit_sha": commitSha,
-          "workers/message": `Persistent preview version for ${projectName} (${shortSha})`,
-        }
-      : {
-          "workers/alias": previewAlias,
-          "workers/tag": shortSha,
-          "workers/commit_sha": commitSha,
-          "workers/message": `Interactive preview for ${previewAlias} (${shortSha})`,
-        };
-  const assetsConfig = {
-    html_handling: "auto-trailing-slash",
-    ...controlConfigs,
-    ...(intakeRelay ? { run_worker_first: [...intakeRelay.runWorkerFirstPaths] } : {}),
-  };
   const metadata = {
-    ...(intakeRelay
-      ? {
-          main_module: intakeRelay.moduleName,
-          compatibility_date: intakeRelay.compatibilityDate,
-          bindings: [
-            { type: "assets", name: intakeRelay.assetsBindingName },
-            { type: "service", name: intakeRelay.bindingName, service: intakeRelay.serviceName },
-          ],
-        }
-      : {}),
-    assets: { jwt: completionJwt, config: assetsConfig },
-    annotations,
+    assets: {
+      jwt: completionJwt,
+      config: { html_handling: "auto-trailing-slash", ...controlConfigs },
+    },
+    annotations: {
+      "workers/tag": shortSha,
+      "workers/commit_sha": commitSha,
+      "workers/message": `Persistent preview version for ${projectName} (${shortSha})`,
+    },
   };
   const versionForm = new FormData();
   versionForm.append(
@@ -188,13 +142,6 @@ async function createWorkersVersion({
     new Blob([JSON.stringify(metadata)], { type: "application/json" }),
     "metadata",
   );
-  if (intakeRelay) {
-    versionForm.append(
-      intakeRelay.moduleName,
-      new Blob([relayModuleSource], { type: "application/javascript+module" }),
-      intakeRelay.moduleName,
-    );
-  }
   const version = await fetchCloudflareJson({
     url: `${scriptBase}/versions`,
     method: "POST",
@@ -206,15 +153,6 @@ async function createWorkersVersion({
   const versionId = typeof version?.id === "string" ? version.id.trim() : "";
   if (!versionId) {
     throw new Error("Cloudflare Workers version upload response missing id");
-  }
-  if (
-    lifecycle === "ephemeral" &&
-    typeof version?.metadata?.has_preview === "boolean" &&
-    !version.metadata.has_preview
-  ) {
-    throw new Error(
-      `Cloudflare Workers Version URLs (preview_urls) are disabled on Worker "${projectName}"`,
-    );
   }
   return versionId;
 }
@@ -239,7 +177,6 @@ async function createWorkersDeployment({
         "workers/message": `Persistent preview deploy for ${projectName} (${commitSha.slice(0, 12)})`,
       },
     }),
-    timeoutMs: REQUEST_TIMEOUT_MS,
     fetchImpl,
   });
   const deploymentId = typeof deployment?.id === "string" ? deployment.id.trim() : "";
@@ -356,36 +293,77 @@ async function uploadStaticAssetsSession({
   });
 }
 
-export async function deployCloudflareWorkersAssets({
-  projectName,
+function buildPreviewDeployment({
   previewAlias,
-  lifecycle = DEFAULT_PREVIEW_LIFECYCLE,
+  commitSha,
+  completionJwt,
+  controlConfigs,
+  intakeRelay,
+  relayModuleSource,
+}) {
+  const shortSha = commitSha.slice(0, 12);
+  const metadata = {
+    ...(intakeRelay && {
+      main_module: intakeRelay.moduleName,
+      compatibility_date: intakeRelay.compatibilityDate,
+      env: {
+        [intakeRelay.assetsBindingName]: { type: "assets" },
+        [intakeRelay.bindingName]: { type: "service", service: intakeRelay.serviceName },
+      },
+    }),
+    assets: {
+      jwt: completionJwt,
+      config: {
+        html_handling: "auto-trailing-slash",
+        ...(intakeRelay && { run_worker_first: [...intakeRelay.runWorkerFirstPaths] }),
+      },
+    },
+    annotations: {
+      "workers/tag": shortSha,
+      "workers/commit_sha": commitSha,
+      "workers/message": `Interactive preview for ${previewAlias} (${shortSha})`,
+    },
+  };
+  const modules = Object.entries(controlConfigs).map(([name, content]) => ({
+    name,
+    type: "text/plain",
+    content,
+  }));
+  if (intakeRelay) {
+    modules.push({
+      name: intakeRelay.moduleName,
+      type: "application/javascript+module",
+      content: relayModuleSource,
+    });
+  }
+  return { metadata, modules };
+}
+
+export async function deployCloudflareWorkersAssets({
+  connection,
+  plan,
   eventName = "",
+  repository,
+  workflow,
   buildDir,
   workspaceDir = process.cwd(),
-  commitSha,
-  repositoryVisibility = "unknown",
-  apiToken,
-  accountId,
-  allowedHostSuffixes,
-  minHostnameLabels = 4,
-  apiBaseUrl = DEFAULT_API_BASE,
+  descriptor,
   intakeRelay = null,
   relayModuleSource = "",
-  fetchImpl = fetch,
+  resolveDocumentName,
+  wait,
 }) {
-  if (!apiToken || !accountId) {
-    throw new Error(
-      "PREVIEW_DEPLOY_TOKEN and PREVIEW_DEPLOY_ACCOUNT_ID are required for deployment",
-    );
-  }
+  const { apiToken, fetchImpl } = connection;
+  const { projectName, previewAlias, commitSha } = plan;
+  const accountBase = accountUrl(connection);
   assertValidRelayDeploymentInput({ intakeRelay, projectName, relayModuleSource });
-  const { lifecycle: resolvedLifecycle, isDeclaredPrivate } = assertSafeDeployTarget({
-    lifecycle,
+  const { lifecycle, isDeclaredPrivate } = assertSafeDeployTarget({
+    lifecycle: plan.lifecycle,
     projectName,
-    repositoryVisibility,
+    repositoryVisibility: plan.repositoryVisibility,
     eventName,
   });
+  const isPersistent = lifecycle === "persistent";
   const allFiles = collectStaticFiles(buildDir, workspaceDir);
   const { assets, controlConfigs } = partitionWorkersAssets(allFiles);
   if (assets.length === 0) {
@@ -395,27 +373,36 @@ export async function deployCloudflareWorkersAssets({
   }
   scanPreviewAssets(allFiles, {
     enforceMachineScan:
-      resolvedLifecycle === "persistent" ||
-      !isDeclaredPrivate ||
-      projectName === DEFAULT_PUBLIC_PREVIEW_PROJECT,
+      isPersistent || !isDeclaredPrivate || projectName === DEFAULT_PUBLIC_PREVIEW_PROJECT,
   });
 
   const { manifest, filesByHash } = buildManifestAndIndex(assets);
-  const apiBase = apiBaseUrl.replace(/\/+$/u, "");
-  const accountBase = `${apiBase}/accounts/${encodeURIComponent(accountId)}`;
   const scriptBase = `${accountBase}/workers/scripts/${encodeURIComponent(projectName)}`;
+  const previews = isPersistent ? [] : await listPreviews(connection);
+  const documentName = resolveDocumentName({ files: assets, plan, repository, previews });
 
-  if (resolvedLifecycle === "persistent") {
+  let rawUrl;
+  if (isPersistent) {
     await assertScriptSubdomainEnabled({ scriptBase, projectName, apiToken, fetchImpl });
+    const subdomain = await resolveAccountSubdomain({ accountBase, apiToken, fetchImpl });
+    rawUrl = `https://${projectName}.${subdomain}.workers.dev/`;
+  } else {
+    rawUrl = await savePreview(connection, {
+      alias: previewAlias,
+      record: { repository, targetNumber: plan.targetNumber, documentName, workflow },
+      exists: previews.some((preview) => preview.alias === previewAlias),
+    });
   }
-  const subdomain = await resolveAccountSubdomain({ accountBase, apiToken, fetchImpl });
-  const rawUrl =
-    resolvedLifecycle === "persistent"
-      ? `https://${projectName}.${subdomain}.workers.dev/`
-      : `https://${previewAlias}-${projectName}.${subdomain}.workers.dev/`;
-  const urlCheck = validatePreviewUrl(rawUrl, allowedHostSuffixes, minHostnameLabels);
+  const urlCheck = validatePreviewUrl(
+    rawUrl,
+    descriptor.allowedHostSuffixes,
+    descriptor.minHostnameLabels,
+  );
   if (!urlCheck.ok) {
-    throw new Error(`Constructed Workers preview URL is invalid: ${urlCheck.error}`);
+    throw new Error(`Workers preview URL is invalid: ${urlCheck.error}`);
+  }
+  if (!isPersistent && (isDeclaredPrivate || PROJECTS_BEHIND_LOGIN.has(projectName))) {
+    await requireLogin({ url: urlCheck.url, fetchImpl, wait });
   }
 
   const completionJwt = await uploadStaticAssetsSession({
@@ -426,32 +413,37 @@ export async function deployCloudflareWorkersAssets({
     apiToken,
     fetchImpl,
   });
+  if (!isPersistent) {
+    const deploymentId = await createPreviewDeployment(connection, {
+      alias: previewAlias,
+      ...buildPreviewDeployment({
+        previewAlias,
+        commitSha,
+        completionJwt,
+        controlConfigs,
+        intakeRelay,
+        relayModuleSource,
+      }),
+    });
+    return { previewUrl: urlCheck.url, deploymentId, documentName };
+  }
 
   const versionId = await createWorkersVersion({
     scriptBase,
     projectName,
-    previewAlias,
-    lifecycle: resolvedLifecycle,
     commitSha,
     completionJwt,
     controlConfigs,
-    intakeRelay,
-    relayModuleSource,
     apiToken,
     fetchImpl,
   });
-
-  const deploymentId =
-    resolvedLifecycle === "persistent"
-      ? await createWorkersDeployment({
-          scriptBase,
-          projectName,
-          versionId,
-          commitSha,
-          apiToken,
-          fetchImpl,
-        })
-      : versionId;
-
-  return { previewUrl: urlCheck.url, deploymentId, versionId, filesUploaded: assets.length };
+  const deploymentId = await createWorkersDeployment({
+    scriptBase,
+    projectName,
+    versionId,
+    commitSha,
+    apiToken,
+    fetchImpl,
+  });
+  return { previewUrl: urlCheck.url, deploymentId, documentName };
 }

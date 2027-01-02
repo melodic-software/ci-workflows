@@ -219,7 +219,7 @@ test("render writes the marker document and names it after the project and alias
     ),
   );
   assert.ok(document.includes(`[${PREVIEW_URL}](${PREVIEW_URL})`));
-  assert.ok(document.includes("| Version ID | `ver-uuid-777` |"));
+  assert.ok(document.includes("| Deployment ID | `ver-uuid-777` |"));
   assert.ok(document.includes("(https://github.com/acme/demo-app/actions/runs/555)"));
 });
 

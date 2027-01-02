@@ -72,7 +72,7 @@ function codePoint(n) {
   return n <= 0x10ffff ? String.fromCodePoint(n) : "";
 }
 
-function decodeHtmlEntities(text) {
+export function decodeHtmlEntities(text) {
   return text
     .replace(/&(?:#x([0-9a-f]+)|#([0-9]+)|(amp|lt|gt|quot|apos|nbsp));/giu, (_, hex, dec, name) =>
       hex

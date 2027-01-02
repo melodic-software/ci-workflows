@@ -1,0 +1,111 @@
+name: Maintenance Delete Previews
+
+on:
+  workflow_call:
+    inputs:
+      provider:
+        description: Registered preview provider adapter slug (`cloudflare-workers-assets`).
+        type: string
+        default: cloudflare-workers-assets
+      project-name:
+        description: Preview project to clean up, as passed to `release-deploy-preview.yml`. Has no default, because a scheduled run does not know the repository visibility.
+        type: string
+        required: true
+      dry-run:
+        description: Whether a run started by hand only reports what is due. Other events always delete.
+        type: boolean
+        default: true
+    secrets:
+      PREVIEW_DEPLOY_TOKEN:
+        description: Optional preview provider API token. When absent, the run skips cleanly.
+        required: false
+      PREVIEW_DEPLOY_ACCOUNT_ID:
+        description: Optional preview provider account identifier. When absent, the run skips cleanly.
+        required: false
+
+permissions: {}
+
+jobs:
+  select-due-previews:
+    name: Select Due Previews
+    if: ${{ vars.WORKFLOWS_DISABLED != 'true' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      previews: ${{ steps.select.outputs.previews }}
+    steps:
+      - name: Check out the settings of the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: |
+            automation.json
+            .github/automation.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Select the due previews
+        id: select
+        uses: $/.github/actions/run-preview-deploy
+        env:
+          PREVIEW_PROVIDER: ${{ inputs.provider }}
+          PREVIEW_PROJECT_NAME: ${{ inputs.project-name }}
+          PREVIEW_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
+          PREVIEW_DEPLOY_TOKEN: ${{ secrets.PREVIEW_DEPLOY_TOKEN }}
+          PREVIEW_DEPLOY_ACCOUNT_ID: ${{ secrets.PREVIEW_DEPLOY_ACCOUNT_ID }}
+        with:
+          operation: select-due
+          github-token: ${{ github.token }}
+
+  delete-preview:
+    name: Delete Preview
+    needs: select-due-previews
+    if: ${{ !cancelled() && needs.select-due-previews.result == 'success' && needs.select-due-previews.outputs.previews != '[]' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
+    timeout-minutes: 10
+    cache-mode: none
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        preview: ${{ fromJSON(needs.select-due-previews.outputs.previews) }}
+    concurrency:
+      group: delete-preview-${{ github.repository }}-${{ matrix.preview.alias }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Delete the preview
+        id: delete
+        uses: $/.github/actions/run-preview-deploy
+        env:
+          PREVIEW_PROVIDER: ${{ inputs.provider }}
+          PREVIEW_PROJECT_NAME: ${{ inputs.project-name }}
+          PREVIEW_ALIAS: ${{ matrix.preview.alias }}
+          PREVIEW_TARGET_NUMBER: ${{ matrix.preview.targetNumber }}
+          PREVIEW_TARGET_KIND: ${{ matrix.preview.targetKind }}
+          PREVIEW_RECORD: ${{ toJSON(matrix.preview) }}
+          PREVIEW_DEPLOY_TOKEN: ${{ secrets.PREVIEW_DEPLOY_TOKEN }}
+          PREVIEW_DEPLOY_ACCOUNT_ID: ${{ secrets.PREVIEW_DEPLOY_ACCOUNT_ID }}
+        with:
+          operation: delete
+          github-token: ${{ github.token }}
+
+      - name: Publish the ended document
+        if: ${{ steps.delete.outputs.outcome == 'deleted' }}
+        uses: $/.github/actions/publish-github-artifact
+        env:
+          ARTIFACT_REQUIRED: "true"
+        with:
+          kind: ${{ steps.delete.outputs.target-kind }}
+          target: ${{ steps.delete.outputs.target-number }}
+          name: ${{ steps.delete.outputs.document-name }}
+          body-file: ${{ steps.delete.outputs.document-file }}
+          github-token: ${{ github.token }}
