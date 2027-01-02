@@ -34,7 +34,12 @@ const SPLITS = [
       "head-sha": "steps.push.outputs.head-sha",
     },
     expectedHead: "needs.resolve-unblock.outputs.head-sha",
-    publishScripts: ["unblock:reply-threads", "unblock:stage-publish", "unblock:publish-update"],
+    publishScripts: [
+      "unblock:reply-threads",
+      "unblock:stage-publish",
+      "unblock:publish-update",
+      "pr-review:end-assignment",
+    ],
   },
   {
     file: "tidy-code.yml",

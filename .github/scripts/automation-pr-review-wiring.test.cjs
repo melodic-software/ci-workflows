@@ -76,6 +76,7 @@ test("review-pull-request.yml and commit-investigation action wire required payl
       },
       exportVariable: () => {},
       setFailed: () => {},
+      warning: () => {},
     },
     env: {
       PR_NUMBER: "42",
@@ -500,6 +501,7 @@ test("publishPrVerdict fails the step on hold, on fail and on a wait that no req
         exportVariable: () => {},
         notice: () => {},
         setFailed: (msg) => failed.push(msg),
+        warning: () => {},
       },
       env: {
         PR_NUMBER: "42",
@@ -589,7 +591,7 @@ async function publishForBase(eventBase, liveBase, extraEnv = {}) {
     github: {
       paginate: async () => [],
       rest: {
-        pulls: { get: async () => ({ data: { base: { ref: liveBase } } }) },
+        pulls: { get: async () => ({ data: { base: { ref: liveBase }, assignees: [] } }) },
         issues: {
           createComment: async () => writes.push("comment"),
           updateComment: async () => writes.push("comment"),

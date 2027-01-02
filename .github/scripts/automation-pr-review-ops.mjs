@@ -8,6 +8,7 @@ import {
   isTrustedAccount,
   readTrustedList,
 } from "../actions/check-trusted-trigger/trusted-actors.mjs";
+import { updateReviewAssignment } from "./automation-pr-review-assignment.mjs";
 import {
   clearStaleHoldLabels,
   holdForPerson,
@@ -402,7 +403,19 @@ export async function publishPrVerdict({ github, context, core, env = process.en
   if (reduced.shouldSetFailed || outcome !== PIPELINE_OUTCOME.PASS) {
     const isStatusRequired = env.REVIEW_STATUS_REQUIRED === "true";
     reportVerdictStop({ ...verdict, core, prNum, hold, holdError, isStatusRequired });
-    return;
+  } else if (hasPullRequest) {
+    await clearStaleHoldLabels({ ...target, env, loadedComments, reduced });
   }
-  if (hasPullRequest) await clearStaleHoldLabels({ ...target, env, loadedComments, reduced });
+  if (hasPullRequest) {
+    await updateReviewAssignment({
+      github,
+      context,
+      core,
+      issueNumber: prNum,
+      env,
+      livePr,
+      outcome,
+      hold,
+    });
+  }
 }

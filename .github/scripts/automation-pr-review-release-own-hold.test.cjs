@@ -5,6 +5,7 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { LISTED_PERSON, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
 const HELD_SHA = "1".repeat(40);
 const NEXT_SHA = "2".repeat(40);
@@ -35,7 +36,14 @@ const FAIL = {
 };
 
 function createPullRequest() {
-  const pr = { state: "open", base: { ref: "main" }, head: { sha: HELD_SHA }, labels: [] };
+  const pr = {
+    state: "open",
+    base: { ref: "main" },
+    head: { sha: HELD_SHA },
+    user: LANES_BOT,
+    labels: [],
+    assignees: [],
+  };
   const events = [];
   const comments = [];
   const warnings = [];
@@ -71,6 +79,7 @@ function createPullRequest() {
       addLabels: async ({ labels }) => {
         for (const name of labels) addLabel(LANES_BOT, name);
       },
+      addAssignees: async () => ({ data: { assignees: [LISTED_PERSON] } }),
       removeLabel: async ({ name }) => removeLabel(LANES_BOT, name),
       listEvents: async () => ({ data: structuredClone(events) }),
       listComments: async () => ({ data: structuredClone(comments) }),
@@ -134,6 +143,7 @@ async function review(pull, headSha, reduced, { liveSha = headSha, whilePublishi
       HEAD_SHA: headSha,
       CTX_RESULT: "success",
       COMMENT_OUT: commentFile,
+      STANDARDS_DIR,
       REDUCED_JSON: JSON.stringify(reduced),
     },
   });
