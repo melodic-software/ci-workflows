@@ -89,14 +89,21 @@ function closeOpenFence(text: string): string {
   return marker ? `${text}\n${marker}` : text;
 }
 
+function continuesSentence(body: string, offset: number): boolean {
+  const before = body.slice(body.lastIndexOf("\n", offset - 2) + 1, offset).trim();
+  return before !== "" && !before.startsWith("#") && /[a-z]/u.test(body.charAt(offset));
+}
+
 function replaceLinkageLines(body: string, closed: readonly string[]): string {
   const fences = findFences(body);
   return body.replace(LINKAGE_LINE_PATTERN, (line, ...rest) => {
     const groups = rest.at(-1) as Record<"closing" | "note" | "open" | "rest", string | undefined>;
-    if (isInside(fences, rest.at(-3) as number)) return line;
+    const offset = rest.at(-3) as number;
+    if (isInside(fences, offset)) return line;
+    if (groups.closing === undefined && continuesSentence(body, offset)) return line;
     if (groups.open === undefined) return groups.note?.trim() ?? "";
-    if (groups.rest?.trim()) return `Issue ${groups.open}${groups.rest}`;
-    return closed.includes(groups.open) ? "" : `Issue ${groups.open} stays open.`;
+    if (groups.rest?.trim()) return `See ${groups.open}${groups.rest}`;
+    return closed.includes(groups.open) ? "" : `See ${groups.open}.`;
   });
 }
 

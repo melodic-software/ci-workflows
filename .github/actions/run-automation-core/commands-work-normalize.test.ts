@@ -125,7 +125,7 @@ test("normalize-pr-body turns the lines of the old form into the new one", async
   });
   assert.equal(
     body,
-    `## Summary\n\nIssue #12 stays open.\n\nAdds it.\n\n${example}\n\n## Verification\n\n- Ran it.\n\n## Risk\n\nNone known\n\nCloses #7`,
+    `## Summary\n\nSee #12.\n\nAdds it.\n\n${example}\n\n## Verification\n\n- Ran it.\n\n## Risk\n\nNone known\n\nCloses #7`,
   );
 });
 
@@ -312,8 +312,10 @@ test("normalize-pr-body keeps what else a line about issues says", async () => {
   for (const [line, kept] of [
     ["No related issue. This raises the limit.", "This raises the limit."],
     ["No related issue: v1.2 run. This raises the limit.", "This raises the limit."],
-    ["Refs #7, #12", "Issue #7, #12"],
-    ["Refs: #7 - only the parser part is done", "Issue #7 - only the parser part is done"],
+    ["Refs #7, #12", "See #7, #12"],
+    ["This change\nrelates to #5 and #6.", "This change\nrelates to #5 and #6."],
+    ["There is\nno related issue for it.", "There is\nno related issue for it."],
+    ["Refs: #7 - only the parser part is done", "See #7 - only the parser part is done"],
   ] as const) {
     const { "pr-body": body = "" } = await run("normalize-pr-body", {
       body: `${line}\n\nText`,

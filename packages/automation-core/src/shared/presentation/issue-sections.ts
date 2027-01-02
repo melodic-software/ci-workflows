@@ -13,7 +13,8 @@ const OLD_HEADINGS = Object.freeze({
 
 const LIST_MARKER = /^\s*(?:[-*+]|\d{1,3}[.)])(?:\s+|$)(?:\[[ x]\](?:\s+|$))?/iu;
 const EMPTY_FORM_FIELD = "no response";
-const LINE_LABEL = /^\s*(?:[-*+]\s+)?(?:\*\*|__)([^*_:]{1,60})(?::(?:\*\*|__)|(?:\*\*|__):)/u;
+const LINE_LABEL =
+  /^(?<indent>\s*(?:[-*+]\s+)?)(?:\*\*|__)(?<label>[^*_:]{1,60})(?::(?:\*\*|__)|(?:\*\*|__):)/u;
 
 const isSameName = (text: string, name: string): boolean =>
   text.trim().toLowerCase() === name.toLowerCase();
@@ -53,13 +54,22 @@ function extractReproductionSteps(markdown: string, { issue }: TextRules): strin
     "\n",
   );
   const first = lines.findIndex((line) =>
-    isSameName(LINE_LABEL.exec(line)?.[1] ?? "", issue.labels.steps),
+    isSameName(LINE_LABEL.exec(line)?.groups?.label ?? "", issue.labels.steps),
   );
-  if (first === -1) return "";
+  const stepsLine = lines[first];
+  if (stepsLine === undefined) return "";
+  const indentOf = (line: string): number | undefined =>
+    LINE_LABEL.exec(line)?.groups?.indent?.length;
+  const sameLine = stepsLine.replace(LINE_LABEL, "").trim();
+  const ownIndent = sameLine === "" ? (indentOf(stepsLine) ?? 0) : Number.POSITIVE_INFINITY;
+  const endsSteps = (line: string): boolean => {
+    const indent = indentOf(line);
+    return indent !== undefined && indent <= ownIndent;
+  };
   const rest = lines.slice(first + 1);
-  const next = rest.findIndex((line) => LINE_LABEL.test(line) || /^\s*#{1,6}\s/u.test(line));
+  const next = rest.findIndex((line) => endsSteps(line) || /^\s*#{1,6}\s/u.test(line));
   const following = next === -1 ? rest : rest.slice(0, next);
-  return [lines[first]?.replace(LINE_LABEL, ""), ...following].join("\n").trim();
+  return [sameLine, ...following].join("\n").trim();
 }
 
 export function hasCompleteBugReproSections(markdown: string, rules: TextRules): boolean {
