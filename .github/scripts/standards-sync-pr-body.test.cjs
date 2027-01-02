@@ -88,6 +88,16 @@ test("a list of changes that cannot be made stops the sync instead of leaving an
   );
 });
 
+test("the renderer of a text waits for input that arrives late", () => {
+  const script = path.join(__dirname, "render-pr-text.mjs");
+  const pipeline = 'set -o pipefail; (sleep 1.5; printf "%s" "$2") | "$0" "$1"';
+  const input = JSON.stringify({ summary: "Late text." });
+  const text = execFileSync("bash", ["-c", pipeline, process.execPath, script, input], {
+    encoding: "utf8",
+  });
+  assert.match(text, /^## Summary\n\nLate text\./u);
+});
+
 test("multi-target sync rejects bare refs and accepts qualified owner/repo#N refs", () => {
   for (const bare of ["#18899", "18899"]) {
     assert.throws(

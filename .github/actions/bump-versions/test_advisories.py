@@ -9,6 +9,7 @@ from unittest import mock
 
 import advisories
 import pins
+import policy
 import resolve as resolve_mod
 import runtime
 import sources
@@ -269,6 +270,14 @@ class AdvisoryBypassTest(TextRulesTestCase):
 
         _, gh = self.resolve(GH_TOOL, [release("2.97.0", 10)], listed)
         gh.assert_not_called()
+
+    def test_a_failed_download_of_the_rules_loses_no_pull_request_text(self) -> None:
+        bump_info = {"paths": [], "targets": "t"}
+        with mock.patch.object(
+            policy, "standards_checkout", side_effect=BumpError("checkout.sh failed")
+        ):
+            body = bump.pr_body(bump_info, [], "u", "p", [])
+        self.assertEqual(body, bump.pr_body(bump_info, [], "u", "p", []))
 
     def test_resolve_matches_the_advisories_to_the_tools_package(self) -> None:
         listed: Response = (200, {}, json.dumps(GH_ADVISORIES))

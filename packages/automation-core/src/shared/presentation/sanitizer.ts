@@ -61,7 +61,7 @@ export function textOutsideFences(markdown: string): string {
 }
 
 export function textWithMarkedFences(markdown: string): string {
-  const mark = OBJECT_REPLACEMENT_CHARACTER;
+  const mark = `${OBJECT_REPLACEMENT_CHARACTER}\n`;
   return replaceRanges(markdown, { comment: "", fence: mark, fenceInHtml: mark });
 }
 

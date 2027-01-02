@@ -448,6 +448,22 @@ test("a running On Work Implement run counts as an active implementation", async
   assert.deepEqual(await countFrom(200, 500), [400]);
 });
 
+test("the work queue stops when GitHub names more linked issues than it returns", async () => {
+  const { addLinkedIssues } = await import("./automation-work-linked-issues.mjs");
+  const nodes = [{ number: 7, repository: { nameWithOwner: "acme/demo" } }];
+  const read = (totalCount) => {
+    const pull = { number: 12, closingIssuesReferences: { totalCount, nodes } };
+    const pullRequests = { pageInfo: { hasNextPage: false }, nodes: [pull] };
+    return addLinkedIssues(
+      { graphql: async () => ({ repository: { pullRequests } }) },
+      { owner: "acme", repo: "demo" },
+      { openPullRequests: [{ number: 12 }], maxPages: 1, retry: (call) => call() },
+    );
+  };
+  assert.deepEqual(await read(1), [{ number: 12, workItemIds: ["7"] }]);
+  await assert.rejects(read(2), /1 of 2 linked issues of #12/u);
+});
+
 test("the required sections are those of the policy, whatever sections the template shows", async () => {
   const context = await runStep(
     "automation-work-ops.mjs",

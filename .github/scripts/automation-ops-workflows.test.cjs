@@ -148,10 +148,11 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates labeled a
         pullRequests: {
           pageInfo: { hasNextPage: false },
           nodes: [
-            { number: 70, closingIssuesReferences: { nodes: [] } },
+            { number: 70, closingIssuesReferences: { totalCount: 0, nodes: [] } },
             {
               number: 71,
               closingIssuesReferences: {
+                totalCount: 1,
                 nodes: [{ number: 102, repository: { nameWithOwner: "acme/demo" } }],
               },
             },

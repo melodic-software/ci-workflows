@@ -49,6 +49,19 @@ SUMMARY_COLUMNS = (
 )
 
 
+def _text_rules_dir() -> str:
+    try:
+        return str(policy_mod.standards_checkout())
+    except BumpError as error:
+        reason = " ".join(str(error).split())
+        print(
+            f"::warning::The names of the text rules could not be downloaded,"
+            f" so this pull request text takes them from the ids: {reason}",
+            flush=True,
+        )
+        return ""
+
+
 def pr_title(bump: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     if len(rows) == 1:
         return f"chore(deps): bump {rows[0]['tool']} to {rows[0]['target']}"
@@ -130,7 +143,7 @@ def pr_body(
     }
     body = runtime.run(
         ["node", str(RENDER_PR_TEXT)],
-        env={"STANDARDS_DIR": str(policy_mod.standards_checkout())},
+        env={"STANDARDS_DIR": _text_rules_dir()},
         input_text=json.dumps(text),
     )
     return f"{body}\n<!-- version-bump-targets: {bump['targets']} -->\n"

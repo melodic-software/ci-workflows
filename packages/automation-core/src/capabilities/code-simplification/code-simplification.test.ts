@@ -65,6 +65,26 @@ test("evaluateSimplifyCadence triggers when merge threshold is reached", () => {
   assert.deepEqual(selected.skippedPaths, ["a.ts"]);
 });
 
+for (const risk of [undefined, { door: "trap", rollback: "Revert.", blast_radius: "CI" }]) {
+  test(`a change is published as unverified with the risk report ${JSON.stringify(risk)}`, () => {
+    const result = evaluateSimplifyResult({
+      textRules: TEXT_RULES,
+      rawOutput: {
+        status: "changes-proposed",
+        commits_reviewed: 1,
+        files_simplified: ["src/a.ts"],
+        verification_command: "npm test",
+        verification_passed: true,
+        risk,
+        summary: "Removes a helper.",
+      },
+      hasPatchArtifact: true,
+    });
+    assert.equal(result.shouldPublishPatch, true);
+    assert.match(result.prBody, /\*\*Unverified:\*\* The run reported nothing about the risk/u);
+  });
+}
+
 test("evaluateSimplifyResult gates verified patches and renders <=40-line briefings and sticky cards", () => {
   const verified = evaluateSimplifyResult({
     textRules: TEXT_RULES,

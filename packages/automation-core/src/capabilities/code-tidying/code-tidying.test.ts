@@ -111,6 +111,11 @@ test("planTidyTargets generalizes area selection with failure circuit breaker an
     headSha: "abcdef0123456789abcdef0123456789abcdef01",
     baseBranch: "main",
   };
+  for (const risk of [undefined, { door: "trap", rollback: "Revert.", blast_radius: "CI" }]) {
+    const silent = evaluateTidyResult({ ...input, rawOutput: { ...input.rawOutput, risk } });
+    assert.equal(silent.shouldPublishPatch, true);
+    assert.match(silent.prBody, /\*\*Unverified:\*\* The run reported nothing about the risk/u);
+  }
   const evaluated = evaluateTidyResult({ ...input, advisoryCloneCount: 1 });
   assert.equal(evaluated.shouldPublishPatch, true);
   assert.ok(evaluated.prBody.split("\n").length <= 40);

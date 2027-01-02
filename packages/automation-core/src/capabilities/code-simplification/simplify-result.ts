@@ -19,7 +19,7 @@ export interface SimplifyAgentOutput {
   readonly verification_command: string;
   readonly verification_passed: boolean;
   readonly summary: string;
-  readonly risk: PrRisk | null;
+  readonly risk: PrRisk | null | undefined;
   readonly harness_problems?: readonly HarnessProblemEntry[] | undefined;
 }
 
@@ -68,8 +68,6 @@ function parseRawAgentOutput(raw: unknown): SimplifyAgentOutput | null {
   if (typeof rec.verification_command !== "string") return null;
   if (typeof rec.verification_passed !== "boolean") return null;
   if (typeof rec.summary !== "string" || rec.summary.trim() === "") return null;
-  const risk = parsePrRisk(rec.risk);
-  if (risk === undefined) return null;
   return {
     status,
     commits_reviewed: commitsReviewed,
@@ -79,7 +77,7 @@ function parseRawAgentOutput(raw: unknown): SimplifyAgentOutput | null {
     verification_command: rec.verification_command.trim(),
     verification_passed: rec.verification_passed,
     summary: rec.summary.trim(),
-    risk,
+    risk: parsePrRisk(rec.risk),
   };
 }
 

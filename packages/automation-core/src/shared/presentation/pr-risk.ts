@@ -17,8 +17,8 @@ export function parsePrRisk(raw: unknown): PrRisk | null | undefined {
   if ((door !== "two-way" && door !== "one-way") || !risk.rollback || !risk.blastRadius) {
     return undefined;
   }
-  const loosenedChecks = Array.isArray(loosened_checks)
-    ? loosened_checks.map(readText).filter((text) => text !== "")
-    : [];
+  if (!Array.isArray(loosened_checks)) return undefined;
+  const loosenedChecks = loosened_checks.map(readText);
+  if (loosenedChecks.includes("")) return undefined;
   return { door, ...risk, loosenedChecks };
 }

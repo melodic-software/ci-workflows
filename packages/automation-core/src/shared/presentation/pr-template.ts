@@ -21,7 +21,7 @@ const CLOSING_KEYWORD_PATTERN =
   /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)/gi;
 
 const NEGATED_CLOSING_PATTERN =
-  /\b(?:do\s+not|don't|does\s+not|doesn't|not|never|won't|will\s+not|cannot|can't)\s+(?:auto-?)?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)|this\s+issue|issues?)/i;
+  /\b(?:do\s+not|don't|does\s+not|doesn't|not|never|won't|will\s+not|cannot|can't)\s+(?:auto-?)?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:(?:issues?\s+)?(?<ref>(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)|(?<own>this\s+issue)|issues?)/i;
 
 export function containsNegatedClosingKeyword(body: string): boolean {
   const stripped = visibleProse(body);
@@ -106,7 +106,7 @@ function listClosingLineRefs(body: string): readonly string[] {
 
 function isLeftOpen(body: string, issueRef: string): boolean {
   const negated = visibleProse(body).matchAll(new RegExp(NEGATED_CLOSING_PATTERN, "gi"));
-  return [...negated].some(([, ref = issueRef]) => ref.endsWith(issueRef));
+  return [...negated].some(({ groups }) => groups?.own || groups?.ref === issueRef);
 }
 
 function splitWrittenSections(body: string): readonly WrittenSection[] {

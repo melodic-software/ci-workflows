@@ -6,7 +6,6 @@ import { findRepoRoot } from "../runtime/automation-schema.fixture.ts";
 import { readTextRules } from "./read-text-rules.ts";
 import { ISSUE_RULES_FILE, PR_RULES_FILE } from "./text-rules.ts";
 
-/** Stands in for a checkout of `melodic-software/standards` that has the rules for texts. */
 export const TEXT_RULES_STANDARDS_DIR: string = path.join(findRepoRoot(), "fixtures/text-rules");
 export const TEXT_RULES = readTextRules(TEXT_RULES_STANDARDS_DIR);
 
@@ -15,7 +14,6 @@ type RulesFile = ReturnType<typeof JSON.parse>;
 const readFixture = (file: string): RulesFile =>
   JSON.parse(readFileSync(path.join(TEXT_RULES_STANDARDS_DIR, file), "utf8"));
 
-/** Writes the fixture with changes, as a commit in standards would make them. */
 export function makeTextRulesCheckout(
   change: (files: { readonly policy: RulesFile; readonly contract: RulesFile }) => void,
 ): { readonly standardsDir: string; readonly remove: () => void } {
@@ -32,7 +30,6 @@ export function makeTextRulesCheckout(
   return { standardsDir, remove: () => rmSync(standardsDir, { recursive: true, force: true }) };
 }
 
-/** One pull request heading, one issue heading, one label of each and two states have new names. */
 export const makeRenamedCheckout = (): ReturnType<typeof makeTextRulesCheckout> =>
   makeTextRulesCheckout(({ policy, contract }) => {
     const { body } = policy;

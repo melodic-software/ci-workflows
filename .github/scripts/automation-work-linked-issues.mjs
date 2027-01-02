@@ -4,7 +4,7 @@ const LINKED_ISSUES_QUERY = `query($owner: String!, $repo: String!, $after: Stri
       pageInfo { hasNextPage endCursor }
       nodes {
         number
-        closingIssuesReferences(first: 20) { nodes { number repository { nameWithOwner } } }
+        closingIssuesReferences(first: 100) { totalCount nodes { number repository { nameWithOwner } } }
       }
     }
   }
@@ -23,7 +23,13 @@ export async function addLinkedIssues(github, repo, { openPullRequests, maxPages
     );
     const { nodes, pageInfo } = data.repository.pullRequests;
     for (const { number, closingIssuesReferences } of nodes) {
-      const ids = closingIssuesReferences.nodes
+      const { totalCount, nodes: issues } = closingIssuesReferences;
+      if (issues.length !== totalCount) {
+        throw new Error(
+          `GitHub returned ${issues.length} of ${totalCount} linked issues of #${number}, so the work queue cannot tell which issues are taken. Fix: link fewer issues to #${number}.`,
+        );
+      }
+      const ids = issues
         .filter(({ repository }) => repository.nameWithOwner.toLowerCase() === fullName)
         .map((issue) => String(issue.number));
       linked.set(number, ids);

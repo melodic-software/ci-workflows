@@ -1,10 +1,10 @@
-import { readFileSync } from "node:fs";
 import process from "node:process";
+import { json } from "node:stream/consumers";
 
 import { renderPrText } from "#automation-core/presentation";
 import { readTextNames } from "#automation-core/text-rules";
 
-const text = JSON.parse(readFileSync(process.stdin.fd, "utf8"));
+const text = await json(process.stdin);
 try {
   process.stdout.write(`${renderPrText(text, readTextNames(process.env.STANDARDS_DIR))}\n`);
 } catch (error) {

@@ -79,6 +79,7 @@ function githubWith(
         const nodes = pulls.map(({ number, linked = [] }) => ({
           number,
           closingIssuesReferences: {
+            totalCount: linked.length,
             nodes: linked.map(([repo, issueNumber]) => ({
               number: issueNumber,
               repository: { nameWithOwner: repo },

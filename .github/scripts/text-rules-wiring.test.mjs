@@ -138,11 +138,7 @@ function assertGetsRules({ file, steps, step, isWriter }) {
     }
     return;
   }
-  assert.match(
-    value,
-    /^(?:\$\{\{ inputs\.standards-path \}\}|\$\{\{ github\.workspace \}\}\/\.standards-src)$/u,
-    at,
-  );
+  assert.match(value, /^\$\{\{ inputs\.standards-path \}\}$/u, at);
 }
 
 for (const [name, [matches, files]] of Object.entries(STEPS)) {

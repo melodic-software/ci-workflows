@@ -121,7 +121,9 @@ for (const [steps, isComplete] of [
   ["## Reproduction\n\n- **Steps**: Run it.\n- **Version:** Unknown", true],
   ["### Reproduction\n**Steps:**\n\n1. Run it\n2. Wait\n\n**Version:** 1.2", true],
   ["## Reproduction\n**Steps:**\n```sh\nnpm test\n```", true],
+  ["## Reproduction\n**Steps:**\n```sh\nnpm test\n```\n**Version:** 1.2", true],
   ["## Reproduction\n**Steps:** Unknown\n**Version:** 1.2", false],
+  ["## Reproduction\n- Steps: Unknown\n- Version: 1.2", false],
   ["## Reproduction\n**Version:** 1.2", false],
   ["## Reproduction\n**Steps:** Undecided.", false],
   ["## Reproduction\n**Steps:** **Unverified:** it may need two runs", false],
@@ -133,6 +135,11 @@ for (const [steps, isComplete] of [
     assert.equal(hasCompleteBugReproSections(`${steps}\n\n${OUTCOME}`, TEXT_RULES), isComplete);
   });
 }
+
+test("a section that follows a code block without a blank line is read", () => {
+  const body = `## Steps to reproduce\n1. Run\n\`\`\`\nx\n\`\`\`\n${OUTCOME}`;
+  assert.equal(hasCompleteBugReproSections(body, TEXT_RULES), true);
+});
 
 test("a placeholder is no answer, and a sentence that only begins like one is", () => {
   for (const text of [

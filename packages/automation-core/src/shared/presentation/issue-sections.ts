@@ -13,9 +13,7 @@ const OLD_HEADINGS = Object.freeze({
 
 const LIST_MARKER = /^\s*(?:[-*+]|\d{1,3}[.)])(?:\s+|$)(?:\[[ x]\](?:\s+|$))?/iu;
 const EMPTY_FORM_FIELD = "no response";
-const LINE_LABEL = /^\s*(?:[-*+]\s+)?[*_]{0,2}([^*_:]{1,60})[*_]{0,2}:[*_]{0,2}/u;
-const LINE_END =
-  /^\s*(?:#{1,6}\s|(?:[-*+]\s+)?(?:\*\*|__)[^*_:]{1,60}(?::(?:\*\*|__)|(?:\*\*|__):))/u;
+const LINE_LABEL = /^\s*(?:[-*+]\s+)?(?:\*\*|__)([^*_:]{1,60})(?::(?:\*\*|__)|(?:\*\*|__):)/u;
 
 const isSameName = (text: string, name: string): boolean =>
   text.trim().toLowerCase() === name.toLowerCase();
@@ -59,7 +57,7 @@ function extractReproductionSteps(markdown: string, { issue }: TextRules): strin
   );
   if (first === -1) return "";
   const rest = lines.slice(first + 1);
-  const next = rest.findIndex((line) => LINE_END.test(line));
+  const next = rest.findIndex((line) => LINE_LABEL.test(line) || /^\s*#{1,6}\s/u.test(line));
   const following = next === -1 ? rest : rest.slice(0, next);
   return [lines[first]?.replace(LINE_LABEL, ""), ...following].join("\n").trim();
 }
@@ -90,7 +88,6 @@ export interface CriteriaNames {
   readonly open_states: readonly Readonly<Record<"text" | "covers", string>>[];
 }
 
-/** The names by which an agent finds the criteria in an issue. */
 export function describeCriteriaNames(rules: TextRules): CriteriaNames {
   const { headings, labels } = rules.issue;
   return {

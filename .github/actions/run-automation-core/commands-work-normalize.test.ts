@@ -152,7 +152,14 @@ test("normalize-pr-body renders the risk that the agent reported, also over a wr
   assert.doesNotMatch(written, /reported nothing about the risk/u);
   const { "pr-body": silent = "" } = await run("normalize-pr-body", { body: "Text" });
   const { "pr-body": unreported = "" } = await run("normalize-pr-body", { body });
-  for (const text of [silent, unreported]) {
+  const { loosened_checks: _, ...incomplete } = risk;
+  const unreadable: string[] = [];
+  for (const report of [incomplete, { ...risk, loosened_checks: "typos" }]) {
+    unreadable.push(
+      (await run("normalize-pr-body", { body: "Text", risk: report }))["pr-body"] ?? "",
+    );
+  }
+  for (const text of [silent, unreported, ...unreadable]) {
     assert.match(text, /\*\*Unverified:\*\* The run reported nothing about the risk/u);
   }
 });
@@ -267,6 +274,10 @@ test("normalize-pr-body closes the selected issue, whatever other issues the des
     ["This does not fix #9.", ["#7"]],
     ["This does not fix #7.", []],
     ["This does not close this issue.", []],
+    ["This does not close issue #7.", []],
+    ["This does not close issue #12.", ["#7"]],
+    ["This does not fix issues in the parser.", ["#7"]],
+    ["This does not close other/repo#7.", ["#7"]],
     ["Text\n\nCloses #8", ["#7", "#8"]],
   ] as const) {
     const { "pr-body": text = "" } = await run("normalize-pr-body", {

@@ -23,7 +23,6 @@ function readRulesFile(root: string, file: string): unknown {
   }
 }
 
-/** Reads the rules from a checkout of `melodic-software/standards`, the value of `STANDARDS_DIR`. */
 export function readTextRules(standardsDir: string | undefined): TextRules {
   const root = standardsDir?.trim() ?? "";
   if (root === "") {
@@ -37,7 +36,6 @@ export function readTextRules(standardsDir: string | undefined): TextRules {
   });
 }
 
-/** Gives a writer its names even when the download of standards failed and left no checkout. */
 export function readTextNames(standardsDir: string | undefined): TextNames {
   return standardsDir?.trim() ? readTextRules(standardsDir) : TEXT_NAMES_FROM_IDS;
 }

@@ -43,17 +43,14 @@ export interface IssueTextRules {
   readonly labels: Readonly<Record<IssueLineId, string>>;
 }
 
-/** The names of the parts of pull request and issue texts, which is all that a writer needs. */
 export interface TextNames {
   readonly pullRequest: PrTextNames;
   readonly issue: IssueTextRules;
   readonly states: Readonly<Record<TextStateId, string>>;
 }
 
-/** What `melodic-software/standards` says about pull request and issue texts. */
 export interface TextRules extends TextNames {
   readonly requiredPrSections: readonly string[];
-  /** Each state that says that the content is still missing. */
   readonly openStates: readonly TextState[];
 }
 
@@ -92,7 +89,6 @@ const findById = (list: unknown, id: string): JsonObject =>
 const nameFromId = (id: string): string =>
   `${id.charAt(0).toUpperCase()}${id.slice(1).replaceAll("-", " ")}`;
 
-/** Stands in for the names in a text that has to be written while the rules cannot be downloaded. */
 export const TEXT_NAMES_FROM_IDS: TextNames = Object.freeze({
   pullRequest: Object.freeze({
     headings: mapIds(PR_SECTION_IDS, nameFromId),
