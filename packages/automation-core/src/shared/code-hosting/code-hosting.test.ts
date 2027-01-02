@@ -44,6 +44,10 @@ test("bot identity helpers recognize canonical GitHub bot accounts", () => {
   assert.equal(isWebFlowBotActor({ login: WEB_FLOW_USER_LOGIN }), true);
   assert.equal(isKnownBotAccount("github-actions[bot]"), true);
   assert.equal(isKnownBotAccount("ordinary-user"), false);
+  assert.equal(isKnownBotAccount("chatgpt-codex-connector", "Bot"), true);
+  assert.equal(isKnownBotAccount("chatgpt-codex-connector", "User"), false);
+  assert.equal(isKnownBotAccount("chatgpt-codex-connector"), false);
+  assert.equal(isKnownBotAccount("some-other-app", "Bot"), false);
 });
 
 test("PR reader normalizes PrSnapshotIR and reads canonical verdict markers", () => {

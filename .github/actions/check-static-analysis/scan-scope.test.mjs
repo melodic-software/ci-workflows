@@ -287,22 +287,26 @@ test("biome checks every changed file type that it checks in a whole run", (t) =
   ]);
 });
 
-for (const mode of ["auto", "enforcing"]) {
-  test(`biome ${mode} mode blocks a broken SVG that is the whole change, and passes a valid one`, (t) => {
-    const valid = '<svg xmlns="http://www.w3.org/2000/svg"><title>a</title></svg>\n';
-    for (const [drawing, blocked] of [
-      [valid, []],
-      [valid.replace("</title>", ""), ["icon.svg"]],
-    ]) {
-      const { enforce } = change(t, {
-        base: { "biome.json": BIOME },
-        edit: { "icon.svg": drawing },
-      });
-      const result = enforce("biome", { mode });
-      assert.equal(result.skipped, false);
-      assert.deepEqual([...new Set(blockedFiles(result))], blocked);
-    }
-  });
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg"><title>a</title></svg>\n';
+const WORKSPACE = '{\n  // folders\n  "folders": [{ "path": "." }]\n}\n';
+
+for (const [file, valid, broken] of [
+  ["icon.svg", SVG, SVG.replace("</title>", "")],
+  ["demo.code-workspace", WORKSPACE, WORKSPACE.replace("]", "")],
+]) {
+  for (const mode of ["auto", "enforcing"]) {
+    test(`biome ${mode} mode blocks a broken ${file} that is the whole change, and passes a valid one`, (t) => {
+      for (const [content, blocked] of [
+        [valid, []],
+        [broken, [file]],
+      ]) {
+        const { enforce } = change(t, { base: { "biome.json": BIOME }, edit: { [file]: content } });
+        const result = enforce("biome", { mode });
+        assert.equal(result.skipped, false);
+        assert.deepEqual(blockedFiles(result), blocked);
+      }
+    });
+  }
 }
 
 test("biome leaves plugins out of a changed-files run when they are out of a whole run", (t) => {

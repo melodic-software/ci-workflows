@@ -16,33 +16,7 @@ import {
   withReviewHoldRecord,
 } from "./automation-pr-review-holds.mjs";
 
-const RESOLVE_REVIEW_THREAD_MUTATION = `
-  mutation($threadId: ID!) {
-    resolveReviewThread(input: { threadId: $threadId }) {
-      thread { id isResolved }
-    }
-  }
-`;
-
-export async function resolveBotThreads(github, core, env) {
-  let resolvedCount = 0;
-
-  if (env.CTX_RESULT === "success") {
-    const autoIds = JSON.parse(env.AUTO_RESOLVE_IDS || "[]");
-    for (const threadId of autoIds) {
-      if (typeof threadId !== "string" || threadId === "") continue;
-      try {
-        const res = await github.graphql(RESOLVE_REVIEW_THREAD_MUTATION, { threadId });
-        if (res?.resolveReviewThread?.thread?.isResolved) resolvedCount += 1;
-      } catch (error) {
-        core.info(`Could not resolve thread ${threadId}: ${error.message}`);
-      }
-    }
-  }
-  return resolvedCount;
-}
-
-export function publishReviewOutputs(core, reduced, resolvedCount) {
+export function publishReviewOutputs(core, reduced) {
   const codeVerdict = String(reduced.codeVerdict || "fail");
   const codeProvenance = String(reduced.codeProvenance || "");
   const secVerdict = String(reduced.securityVerdict || "fail");
@@ -59,7 +33,6 @@ export function publishReviewOutputs(core, reduced, resolvedCount) {
   core.setOutput("security-review-verdict", secVerdict);
   core.setOutput("spec-verify-status", specStatus);
   core.setOutput("verify-hold", String(verifyHold));
-  core.setOutput("auto-resolved-threads", String(resolvedCount));
   core.setOutput("pipeline-outcome", outcome);
 
   const codeMetric = `${codeVerdict} (${reduced.codeFindingsCount ?? "unknown"} finding(s)${formatProvenanceSuffix(codeProvenance)})`;
@@ -73,7 +46,6 @@ export function publishReviewOutputs(core, reduced, resolvedCount) {
     reasons,
     holdReasons,
     waiting: reduced.waiting,
-    resolvedCount,
     codeProvenance,
     secProvenance,
     specProvenance,
@@ -85,7 +57,7 @@ export function publishReviewOutputs(core, reduced, resolvedCount) {
 }
 
 export function writeReviewSummary(env, verdict) {
-  const { outcome, reasons, holdReasons, resolvedCount, waiting } = verdict;
+  const { outcome, reasons, holdReasons, waiting } = verdict;
   const stageStatus = resolveReviewStageStatus(outcome);
   const summaryInput = {
     stageId: `review-pull-request (PR #${env.PR_NUMBER})`,
@@ -103,7 +75,6 @@ export function writeReviewSummary(env, verdict) {
       codeReview: verdict.codeMetric,
       securityReview: verdict.secMetric,
       specVerify: verdict.specMetric,
-      botThreadsResolved: `${resolvedCount} (invariant-protected: ${env.INVARIANT_COUNT || ""})`,
       pipelineOutcome: outcome,
     },
   };

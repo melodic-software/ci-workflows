@@ -186,7 +186,7 @@
             "claude-code": {
               "type": "object",
               "additionalProperties": false,
-              "description": "Lets agents start subagents and workflows. Holds the allowed part of Claude Code's own settings, merged over the defaults; an empty object uses the defaults. Without it, runs load no workflow tool.",
+              "description": "Lets agents start subagents and workflows. Holds the allowed part of Claude Code's own settings, merged over the defaults; an empty object uses the defaults. On by default: only an empty `harnessSettings` turns it off.",
               "properties": {
                 "env": {
                   "type": "object",
@@ -337,6 +337,12 @@
           "minimum": 1,
           "maximum": 90,
           "description": "Days that the files are kept. GitHub can shorten this to the limit of the repository."
+        },
+        "retentionDaysAfterClose": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 90,
+          "description": "Days after a pull request is merged or closed before its files are deleted."
         }
       }
     },

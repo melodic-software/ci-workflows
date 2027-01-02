@@ -7,6 +7,7 @@ import { globMatchesPath } from "#automation-core/runtime";
 import { STATIC_ANALYSIS_TOOL_REGISTRY } from "#automation-core/types";
 
 import { judgeWithOwnAndBaseConfig } from "./base-config.mjs";
+import { gitOutput } from "./git-files.mjs";
 import { repoPrefix, withBaseContent } from "./git-snapshots.mjs";
 
 export const leavesOut = ({ glob, rule }, { file, code }) =>
@@ -68,8 +69,12 @@ function explainFullScan(params) {
     : undefined;
 }
 
-const hasSameContent = (oneDir, otherDir, file) =>
-  fs.readFileSync(path.join(oneDir, file)).equals(fs.readFileSync(path.join(otherDir, file)));
+function hasSameContentInGit(rootDir, baseDir, file) {
+  const copies = [rootDir, baseDir].map((folder) => path.resolve(folder, file));
+  const args = ["hash-object", `--path=${file}`, "--", ...copies];
+  const [current, base] = gitOutput(rootDir, args).split("\n");
+  return current === base;
+}
 
 function scanChangedFilesOnBase(params) {
   const { rootDir, snapshot, filePattern, readsWholeFolder, isUnreadable } = params;
@@ -79,7 +84,7 @@ function scanChangedFilesOnBase(params) {
   const scanDir = (baseDir, ...scope) =>
     params
       .scanDir(baseDir, ...scope)
-      .filter((item) => !isUnreadable?.(item) || hasSameContent(baseDir, rootDir, item.file));
+      .filter((item) => !isUnreadable?.(item) || hasSameContentInGit(rootDir, baseDir, item.file));
   return withBaseContent({ rootDir, diffBaseRef, files, renames, readsWholeFolder }, scanDir);
 }
 

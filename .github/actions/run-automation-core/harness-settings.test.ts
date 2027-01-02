@@ -72,7 +72,11 @@ test("the setting of a repository reaches a run that trusts nothing in its check
   assert.equal(used.env?.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS, String(30 * 60_000));
   assert.equal(used.workflowSizeGuideline, "small");
 
-  const off = await invoke(await resolveSettings({}));
+  const byDefault = await invoke(await resolveSettings({}));
+  assert.ok(byDefault.tools.includes("Agent") && byDefault.tools.includes("Workflow"));
+  assert.equal(byDefault.settings.workflowSizeGuideline, "medium");
+
+  const off = await invoke(await resolveSettings({ harnessSettings: {} }));
   assert.equal(off.tools.includes("Workflow"), false);
   assert.equal(off.settings.env, undefined);
 });

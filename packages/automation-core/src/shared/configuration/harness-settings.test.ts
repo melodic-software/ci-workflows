@@ -19,8 +19,11 @@ const SETTINGS_PATH = "execution.harnessSettings.claude-code";
 const SUBAGENTS = "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS";
 const WORKFLOW_AGENTS = "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS";
 
-test("subagents are off until a repository sets them, and its values are kept as written", () => {
-  assert.deepEqual(loadConfig(VERSION_1).execution.harnessSettings, {});
+test("subagents are on until a repository turns them off, and its values are kept as written", () => {
+  assert.deepEqual(loadConfig(VERSION_1).execution.harnessSettings, { "claude-code": {} });
+  const off = withSettings({});
+  assert.equal(validate(off), true);
+  assert.deepEqual(loadConfig(off).execution.harnessSettings, {});
   for (const settings of [
     {},
     { env: {} },
