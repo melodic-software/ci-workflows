@@ -1,9 +1,10 @@
 # Give every agent the open web
 
-The owner decided that cloud agents may reach what local agents reach, whatever their model and harness; more hardening may follow. Every tool profile loads web search and fetch, and sandboxed shells reach every public host while blocking private and cloud metadata addresses (except DNS and the machine's own addresses, because Ubicloud serves DNS and the Actions cache from private addresses).
+The owner decided that cloud agents may reach what local agents reach, whatever their model and harness; more hardening may follow. Every tool profile loads web search and fetch, and sandboxed shells reach every public host when allowed below.
 
-- **Claude Code** runs in auto mode so each web request and shell command is checked; passing shell allow rules such as `Bash(curl *)` would skip that check, whereas a skill's `allowed-tools` does not (measured with 2.1.358), and [a subagent's `permissionMode` is ignored](https://code.claude.com/docs/en/sub-agents#permission-modes).
+- **Claude Code** runs in auto mode so each web request and shell command is checked; passing shell allow rules such as `Bash(curl *)` would skip that check, whereas a skill's `allowed-tools` does not (measured with 2.1.358), and [a subagent's `permissionMode` is ignored](https://code.claude.com/docs/en/sub-agents#permission-modes). Outside auto mode, the driver refuses web tools and limits the shell to GitHub; a run that starts in another mode fails and hands over neither a report nor a patch.
 - **Codex** filters shell traffic through its network proxy with a hidden login; **Gemini CLI** approves web tools ahead without a shell because its plan mode refuses `web_fetch` without a person.
+- **Unchanged boundaries:** hidden logins, write limits, a read-only contents token, no `bypassPermissions`, hosted runners for Codex and Gemini, and a fail-closed Linux firewall blocking private and cloud metadata addresses (leaving DNS and the machine's own addresses open because Ubicloud serves DNS and the Actions cache from private addresses).
 - **Research** gets the same checkout and trusted text in private and public repositories, and fails without an opened page.
 
 ## Considered options
