@@ -24,7 +24,8 @@ export const issueTitle = (row) => row.title;
 export function issueBody(row, issueRules) {
   const body = renderIssueBody(
     {
-      goal: `The recurring check "${row.title}" that came due on ${row.next_due} is complete, so that what it covers stays up to date.`,
+      summary: `The recurring check "${row.title}" that came due on ${row.next_due} is complete.`,
+      motivation: "Without the check, what it covers goes out of date unnoticed.",
       constraints: row.precondition?.prompt ? `Precondition: ${row.precondition.prompt}` : "",
       text: [
         `Schedule row \`${row.id}\` (cadence ${row.cadence}) in \`.github/recurring-schedule.json\` came due on ${row.next_due}. Complete the check, update \`last_checked\` and \`next_due\` in \`.github/recurring-schedule.json\`, and close this issue.`,

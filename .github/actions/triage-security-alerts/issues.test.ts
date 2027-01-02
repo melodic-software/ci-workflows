@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { readTextRules } from "#automation-core/text-rules";
+import { readTextNames } from "#automation-core/text-rules";
 
 import { normalize, readSarif } from "./alerts.ts";
 import { type Issue, plan as planWith } from "./issues.ts";
 import "#scripts/use-text-rules-fixture.cjs";
 
-const { issue: issueRules } = readTextRules(process.env.STANDARDS_DIR);
+const { issue: issueRules } = readTextNames(process.env.STANDARDS_DIR);
 const plan = (snapshot: Parameters<typeof planWith>[0]) => planWith(snapshot, issueRules);
 
 const repo = "company/project";
@@ -62,7 +62,8 @@ for (const [source, feed, name] of [
     assert.equal(
       first.body,
       `<!-- security-triage:v1 repo=company/project source=${source} -->\n\n` +
-        `## Goal\n\nEvery open ${name} finding has a decision, so that no known weakness stays open unnoticed.\n\n` +
+        `## Summary\n\nEvery open ${name} finding has a decision.\n\n` +
+        "## Motivation\n\nWithout a decision, a known weakness can stay open unnoticed.\n\n" +
         `## Context\n\nOpen post-merge security alerts require maintainer triage in the repository [Security tab](${url}).`,
     );
     const issues = [{ ...existing, body: first.body }];
@@ -77,7 +78,11 @@ for (const [source, feed, name] of [
   test(`private ${source} tracker keeps canonical alert links and severities without raw data`, () => {
     const first = plan(snapshot);
     assert.equal(first.action, "create");
-    assert.ok(first.body.includes(`-->\n\n## Goal\n\nEvery open ${name} finding has a decision`));
+    assert.ok(
+      first.body.includes(
+        `-->\n\n## Summary\n\nEvery open ${name} finding has a decision.\n\n## Motivation\n`,
+      ),
+    );
     assert.ok(first.body.includes(`](${url}) (4)`));
     assert.ok(first.body.includes(`[Alert 731](${url}/731) critical`));
     assert.ok(first.body.includes(`[Alert 732](${url}/732) high`));

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
+import { TEXT_NAMES } from "../../shared/text-rules/text-rules.fixture.ts";
 import {
   createHandlerFixture,
   createMemoryFs,
@@ -200,7 +200,7 @@ describe("feedback-ingress capability slice", () => {
     assert.equal(issueBody.labels.includes("run:implement"), false);
     assert.match(
       issueBody.body,
-      /^<!-- [^\n]+ -->\n\n## Goal\n\n.+\n\n## Context\n\n> \[!CAUTION\]/u,
+      /^<!-- [^\n]+ -->\n\n## Summary\n\n.+\n\n## Motivation\n\n.+\n\n## Context\n\n> \[!CAUTION\]/u,
     );
     assert.ok(issueBody.body.includes(FEEDBACK_UNTRUSTED_DATA_BANNER));
 
@@ -252,7 +252,7 @@ describe("feedback-ingress capability slice", () => {
     assert.match(fsPort.appended.get("/tmp/feedback/feedback.jsonl") ?? "", /"id":"fb-local-1"/u);
 
     const truncatedSink = new GitHubIssueSink({
-      readIssueRules: async () => TEXT_RULES.issue,
+      readIssueRules: async () => TEXT_NAMES.issue,
       repository: "acme/demo",
       token: "ghs_test",
       fetchImpl: async () => new Response("truncated-not-json", { status: 201 }),

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { renderIssueBody } from "#automation-core/presentation";
-import type { IssueTextRules } from "#automation-core/text-rules";
+import type { IssueTextNames } from "#automation-core/text-rules";
 
 import { type Alert, type Scan, type Source, scanWorkflow, sources } from "./alerts.ts";
 import { identifier } from "./safety.ts";
@@ -81,13 +81,14 @@ export function previousEvidence(identity: Identity, issues: Issue[]) {
 
 function issueBody(
   snapshot: Snapshot,
-  issueRules: IssueTextRules,
+  issueRules: IssueTextNames,
   text: string,
   acceptanceCriteria = "",
 ) {
   const body = renderIssueBody(
     {
-      goal: `Every open ${sources[snapshot.source].name} finding has a decision, so that no known weakness stays open unnoticed.`,
+      summary: `Every open ${sources[snapshot.source].name} finding has a decision.`,
+      motivation: "Without a decision, a known weakness can stay open unnoticed.",
       acceptanceCriteria,
       text,
     },
@@ -96,7 +97,7 @@ function issueBody(
   return `${marker(snapshot)}\n\n${body}`;
 }
 
-function publicBody(snapshot: Snapshot, issueRules: IssueTextRules) {
+function publicBody(snapshot: Snapshot, issueRules: IssueTextNames) {
   const message = snapshot.alerts.length
     ? "Open post-merge security alerts require maintainer triage in the repository"
     : "See the repository";
@@ -107,7 +108,7 @@ function publicBody(snapshot: Snapshot, issueRules: IssueTextRules) {
   );
 }
 
-function privateBody(snapshot: Snapshot, issueRules: IssueTextRules) {
+function privateBody(snapshot: Snapshot, issueRules: IssueTextNames) {
   const { source, alerts, scan } = snapshot;
   const { name } = sources[source];
   const { alerts: url, scan: scanUrl } = evidenceLinks(snapshot);
@@ -146,7 +147,7 @@ function privateBody(snapshot: Snapshot, issueRules: IssueTextRules) {
   );
 }
 
-export function plan(snapshot: Snapshot, issueRules: IssueTextRules): Decision {
+export function plan(snapshot: Snapshot, issueRules: IssueTextNames): Decision {
   if (!canTrack(snapshot.source, snapshot.private)) return { action: "skip" };
   const matchesFound = snapshot.issues.filter((issue) => matches(snapshot, issue));
   const [issue] = matchesFound;
@@ -170,7 +171,7 @@ export function plan(snapshot: Snapshot, issueRules: IssueTextRules): Decision {
 function upsert(
   snapshot: Snapshot,
   issue: Issue | undefined,
-  issueRules: IssueTextRules,
+  issueRules: IssueTextNames,
 ): Decision {
   const body = confirmedPrivate(snapshot.private)
     ? privateBody(snapshot, issueRules)

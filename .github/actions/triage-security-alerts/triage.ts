@@ -1,4 +1,4 @@
-import type { IssueTextRules } from "#automation-core/text-rules";
+import type { IssueTextNames } from "#automation-core/text-rules";
 
 import { type Alert, type Feed, normalize, type Source, sources } from "./alerts.ts";
 import { BudgetStop, type GitHub, RequestError } from "./github.ts";
@@ -23,7 +23,7 @@ interface Scope {
   bot: string;
   repo: string;
   selected: Source[];
-  issueRules: IssueTextRules;
+  issueRules: IssueTextNames;
 }
 export type Report = (
   ...event: [Decision["action"] | "failed"] | ["degraded", Source | "inventory"]

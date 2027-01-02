@@ -1,7 +1,8 @@
 {
   "schemaVersion": 2,
   "sections": {
-    "goal": { "heading": "Goal" },
+    "summary": { "heading": "Summary" },
+    "motivation": { "heading": "Motivation" },
     "acceptance-criteria": { "heading": "Acceptance criteria" },
     "constraints": { "heading": "Constraints" },
     "out-of-scope": { "heading": "Out of scope" },
