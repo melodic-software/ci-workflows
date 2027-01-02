@@ -10,10 +10,20 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const INSTALL = "apt-get -o DPkg::Lock::Timeout=60 -o Acquire::Retries=3 -qq install -y";
 const FAKES = {
-  gh: 'printf "%s\\n" "$@" >"$API_CALL"; [[ -n "$API_ANSWER" ]] && printf "%s" "$API_ANSWER"',
+  gh: `printf '%s\\n' "$@" END >>"$API_CALLS"
+if (($(grep -cx END "$API_CALLS") <= API_FAILURES)); then
+  echo "gh: Bad Gateway (HTTP 502)" >&2
+  exit 1
+fi
+printf '%s' "$API_ANSWER"`,
   sudo: `printf '%s\\n' "$*" >>"$CALLS"
-[[ $* == *" update" || ! -e "$STALE_LISTS" ]] || { rm "$STALE_LISTS"; exit 100; }
-[[ $* != *" missing-from-apt"* ]]`,
+if [[ $* == *" update" ]]; then
+  rm -f "$STALE_LISTS"
+  exit 0
+fi
+[[ ! -e "$STALE_LISTS" && $* != *" broken"* ]]`,
+  "apt-cache": `[[ "$*" == pkgnames ]] && printf '%s\\n' jq g++ gcc curl zsh broken libc6 libc6.1-dev
+[[ -e "$STALE_LISTS" ]] || echo new-package`,
   "dpkg-query": '[[ " $* " == *" present " ]] && printf installed',
 };
 
@@ -24,7 +34,7 @@ function toApiAnswer(files) {
   });
 }
 
-function install(files, { hasStaleLists = false, apiAnswer = toApiAnswer(files) } = {}) {
+function install(files, { hasStaleLists = false, apiFailures = 0 } = {}) {
   const root = makeTemporaryDirectory("system-packages-");
   const bin = path.join(root, "bin");
   fs.mkdirSync(bin);
@@ -32,7 +42,7 @@ function install(files, { hasStaleLists = false, apiAnswer = toApiAnswer(files) 
     fs.writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
   }
   const calls = path.join(root, "calls");
-  const apiCall = path.join(root, "api-call");
+  const apiCalls = path.join(root, "api-calls");
   const staleLists = path.join(root, "stale-lists");
   if (hasStaleLists) fs.writeFileSync(staleLists, "");
   const { status, stdout, stderr } = spawnSync(
@@ -45,15 +55,18 @@ function install(files, { hasStaleLists = false, apiAnswer = toApiAnswer(files) 
         PATH: `${bin}:${process.env.PATH}`,
         GITHUB_REPOSITORY: "octo-org/octo-repo",
         TRUSTED_REF: "a".repeat(40),
-        API_ANSWER: apiAnswer,
-        API_CALL: apiCall,
+        API_ANSWER: toApiAnswer(files),
+        API_CALLS: apiCalls,
+        API_FAILURES: String(apiFailures),
+        GH_API_RETRY_BASE_SECONDS: "0",
         CALLS: calls,
         STALE_LISTS: staleLists,
       },
     },
   );
   const commands = fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").trim().split("\n") : [];
-  return { status, stdout, stderr, commands, apiCall: fs.readFileSync(apiCall, "utf8") };
+  const reads = fs.readFileSync(apiCalls, "utf8").trimEnd().split("\n");
+  return { status, stdout, stderr, commands, reads };
 }
 
 const packages = (...lines) => ["[bootstrap.packages]", ...lines, ""].join("\n");
@@ -85,7 +98,7 @@ test("the cloud file replaces an entry of the other file, as in mise", () => {
 });
 
 test("the declarations come from the trusted commit, without a checkout", () => {
-  const { status, stderr, apiCall } = install({});
+  const { status, stderr, reads } = install({});
   assert.equal(status, 0, stderr);
   const ref = "a".repeat(40);
   for (const field of [
@@ -94,13 +107,22 @@ test("the declarations come from the trusted commit, without a checkout", () => 
     `base=${ref}:mise.toml`,
     `cloud=${ref}:mise.cloud.toml`,
   ]) {
-    assert.ok(apiCall.split("\n").includes(field), field);
+    assert.ok(reads.includes(field), field);
   }
 });
 
-test("a failed read of the declarations stops the run", () => {
-  const { status, commands } = install({}, { apiAnswer: "" });
-  assert.notEqual(status, 0);
+test("a short failure of the API is retried", () => {
+  const files = { "mise.cloud.toml": packages('"apt:zsh" = "latest"') };
+  const { status, stdout, commands } = install(files, { apiFailures: 2 });
+  assert.equal(status, 0, stdout);
+  assert.equal(commands.length, 1);
+});
+
+test("a read of the declarations that keeps failing stops the run", () => {
+  const { status, stdout, commands, reads } = install({}, { apiFailures: 9 });
+  assert.equal(status, 1);
+  assert.match(stdout, /^::error::.* cannot read mise\.toml .*HTTP 502.* Fix: /mu);
+  assert.equal(reads.filter((line) => line === "END").length, 3);
   assert.deepEqual(commands, []);
 });
 
@@ -126,11 +148,32 @@ test("a failed install refreshes the package lists and tries again", () => {
   );
 });
 
-test("a package that apt does not have stops the run", () => {
-  const files = { "mise.cloud.toml": packages('"apt:missing-from-apt" = "latest"') };
+test("a package that only the refreshed lists have is installed", () => {
+  const files = { "mise.cloud.toml": packages('"apt:new-package" = "latest"') };
+  const { status, stdout, commands } = install(files, { hasStaleLists: true });
+  assert.equal(status, 0, stdout);
+  assert.deepEqual(
+    commands.map((command) => command.split(" ").slice(-1)[0]),
+    ["update", "new-package"],
+  );
+});
+
+test("a name that apt-get would read as a pattern is never installed", () => {
+  for (const name of ["libc6.", "lib.6", "libc6+", "missing-from-apt"]) {
+    const files = { "mise.cloud.toml": packages(`"apt:${name}" = "latest"`) };
+    const { status, stdout, commands } = install(files);
+    assert.equal(status, 1);
+    assert.match(stdout, /^::error::.* does not list under exactly this name\. Fix: /mu);
+    assert.ok(stdout.endsWith(`: ${name}\n`), stdout);
+    assert.ok(!commands.some((command) => command.includes(" install ")), name);
+  }
+});
+
+test("a package that apt-get cannot install stops the run", () => {
+  const files = { "mise.cloud.toml": packages('"apt:broken" = "latest"') };
   const { status, stdout } = install(files);
   assert.equal(status, 1);
-  assert.match(stdout, /^::error::apt-get .*: missing-from-apt$/mu);
+  assert.match(stdout, /^::error::apt-get .*: broken$/mu);
 });
 
 for (const [name, text] of [
