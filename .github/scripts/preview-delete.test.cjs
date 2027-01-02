@@ -45,7 +45,7 @@ function createWorld({ issues = {}, address = gone, project = PROJECT } = {}) {
       world.probes += 1;
       return world.address(world.probes);
     }
-    return await cloudflare(url, init);
+    return world.instead?.(url, init) ?? (await cloudflare(url, init));
   };
   world.run = async (operation, env = {}) => {
     world.operation = operation;
@@ -186,6 +186,27 @@ test("a deployment that answers without a login is deleted again", async () => {
   world.entrance = (hostname) => (hostname.startsWith("9387e76d-") ? page() : login());
   await assert.rejects(() => world.deploy(7, "<title>A page</title>"), /does not ask for a login/u);
   assert.equal(world.previews.size, 0);
+});
+
+test("a deployment without an address is deleted again", async () => {
+  for (const result of [{ id: "1" }, { id: "1", urls: [] }]) {
+    const world = createWorld();
+    world.instead = (url) =>
+      url.endsWith("/deployments") ? Response.json({ success: true, result }) : undefined;
+    await assert.rejects(() => world.deploy(7, "<title>A page</title>"), /named no address/u);
+    assert.equal(world.previews.size, 0);
+  }
+});
+
+test("a failed deletion still names the address without a login", async () => {
+  const world = createWorld();
+  world.entrance = (hostname) => (hostname.startsWith("9387e76d-") ? page() : login());
+  world.instead = (_url, { method } = {}) =>
+    method === "DELETE" ? Response.json({ success: false }, { status: 500 }) : undefined;
+  await assert.rejects(
+    () => world.deploy(7, "<title>A page</title>"),
+    /9387e76d-.* does not ask for a login, and it could not be deleted/u,
+  );
 });
 
 test("a dedicated project asks for the login when the visibility is unknown", async () => {
