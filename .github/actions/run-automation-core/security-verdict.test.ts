@@ -7,6 +7,7 @@ import { test } from "node:test";
 import {
   CODEX_BOT_USER_ID,
   CODEX_BOT_USER_LOGIN,
+  classifyDiffFile,
   isSecuritySensitiveChange,
   reducePrPipelineVerdicts,
 } from "#automation-core";
@@ -333,6 +334,24 @@ test("a review policy is never skipped as documentation", async () => {
   };
   assert.equal(await skips("docs/guide/intro.md"), "true");
   assert.equal(await skips("docs/guide/REVIEW-POLICY.md"), "false");
+});
+
+test("a change of only repository-linter.json is reviewed like one of only automation.json", async () => {
+  const review = async (filename: string) => {
+    const file = { filename, status: "M", oldMode: "100644", newMode: "100644" };
+    const { outputs, summaryMarkdown } = await executeCommandAsync({
+      command: "score-merge-risk",
+      workspaceDir: ROOT,
+      payload: { files: [{ ...file, additions: 1, deletions: 1, changes: 2 }] },
+    });
+    const report = JSON.stringify({ outputs, summaryMarkdown }).replaceAll(filename, "<settings>");
+    return { ...JSON.parse(report), diff: classifyDiffFile({ ...file, isSkippedPath: true }) };
+  };
+  const reviewed = await review("repository-linter.json");
+  assert.deepEqual(reviewed, await review("automation.json"));
+  assert.equal(reviewed.outputs["security-sensitive"], "true");
+  assert.equal(reviewed.outputs["merge-risk-escalated"], "true");
+  assert.equal(reviewed.diff.category, "reviewable");
 });
 
 test("the code review keeps its own rules", async () => {
