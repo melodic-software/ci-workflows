@@ -304,12 +304,27 @@ const CLOSES_ISSUE_ENV = {
   GH_TOKEN: "test-token",
 };
 
-async function prepareWithClosesIssue(t, { value, response, env = {} }) {
+const pullRequest = (overrides) => ({
+  number: 12,
+  state: "OPEN",
+  isCrossRepository: false,
+  authorAssociation: "MEMBER",
+  headRefName: "automation/ad-hoc-simplify-code-424",
+  repository: { nameWithOwner: "melodic-software/ci-workflows" },
+  ...overrides,
+});
+const closedBy = (nodes) => ({
+  data: { repository: { issue: { closedByPullRequestsReferences: { nodes } } } },
+});
+
+async function prepareWithClosesIssue(t, { value, response, links, env = {} }) {
   const { runPrepare } = await import("./prepare.mjs");
   const urls = [];
   t.mock.method(globalThis, "fetch", async (url) => {
     urls.push(String(url));
-    return response;
+    return String(url).endsWith("/graphql")
+      ? (links ?? { ok: true, json: async () => closedBy([]) })
+      : response;
   });
   const contextDir = path.join(makeTemporaryDirectory("adhoc-closes-issue-"), "ctx");
   const run = runPrepare({
@@ -317,6 +332,7 @@ async function prepareWithClosesIssue(t, { value, response, env = {} }) {
       ...CLOSES_ISSUE_ENV,
       GITHUB_WORKSPACE: writableCheckout(),
       OPTIONS_JSON: JSON.stringify({ "closes-issue": value }),
+      ISSUE_OF_TURN: value,
       CONTEXT_DIR: contextDir,
       ...env,
     },
@@ -327,12 +343,84 @@ async function prepareWithClosesIssue(t, { value, response, env = {} }) {
 
 test("an existing issue in closes_issue reaches the publish step as a plain number", async (t) => {
   const response = { ok: true, status: 200, json: async () => ({ number: 7, state: "open" }) };
-  const { run, urls } = await prepareWithClosesIssue(t, { value: "#7", response });
+  const { run, urls } = await prepareWithClosesIssue(t, { value: "7", response });
   const { outputs } = await run;
   assert.equal(outputs["should-run"], "true");
   assert.equal(outputs["closes-issue"], "7");
-  assert.deepEqual(urls, ["https://api.github.com/repos/melodic-software/ci-workflows/issues/7"]);
+  assert.deepEqual(urls, [
+    "https://api.github.com/repos/melodic-software/ci-workflows/issues/7",
+    "https://api.github.com/graphql",
+  ]);
 });
+
+const OPEN_ISSUE = { ok: true, status: 200, json: async () => ({ number: 7, state: "open" }) };
+const OWN_BRANCH = "automation/ad-hoc-simplify-code-425";
+
+for (const [name, nodes, holder] of [
+  ["an open pull request", [pullRequest()], 12],
+  ["a closed pull request", [pullRequest({ state: "CLOSED" })], undefined],
+  ["its own pull request in a rerun", [pullRequest({ headRefName: OWN_BRANCH })], undefined],
+  [
+    "another pull request beside its own",
+    [pullRequest({ headRefName: OWN_BRANCH }), pullRequest({ number: 13 })],
+    13,
+  ],
+  [
+    "the fork of an outsider",
+    [pullRequest({ isCrossRepository: true, authorAssociation: "NONE" })],
+    undefined,
+  ],
+  ["the fork of a member", [pullRequest({ isCrossRepository: true })], 12],
+  [
+    "a pull request of another repository, or one it may not read",
+    [null, pullRequest({ repository: { nameWithOwner: "someone/else" } })],
+    undefined,
+  ],
+]) {
+  const effect = holder ? `is refused and names #${holder}` : "starts";
+  test(`a run for an issue that is closed by ${name} ${effect}`, async (t) => {
+    const links = { ok: true, json: async () => closedBy(nodes) };
+    const options = { value: "7", response: OPEN_ISSUE, links };
+    const { run, contextDir } = await prepareWithClosesIssue(t, options);
+    const { outputs } = await run;
+    assert.equal(outputs["should-run"], String(!holder));
+    assert.equal(fs.existsSync(contextDir), !holder);
+    if (!holder) return;
+    assert.match(
+      outputs["skip-reason"],
+      new RegExp(`^issue-has-pull-request: .* #${holder} closes #7 already\\. Fix: `, "u"),
+    );
+  });
+}
+
+for (const [name, value, turn] of [
+  ["whose input has a # before the number", "#7", "#7"],
+  ["whose input has a space before the number", " 7", " 7"],
+  ["whose caller names the issue only in its options", "7", ""],
+]) {
+  test(`a run ${name} is refused, because it took no turn for the issue`, async (t) => {
+    const options = { value, response: OPEN_ISSUE, env: { ISSUE_OF_TURN: turn } };
+    const { run } = await prepareWithClosesIssue(t, options);
+    const { outputs } = await run;
+    assert.equal(outputs["should-run"], "false");
+    assert.match(outputs["skip-reason"], /^issue-without-turn: .*Fix: enter the plain number 7 /u);
+  });
+}
+
+for (const [name, links] of [
+  ["an HTTP error", { ok: false, status: 502 }],
+  ["an error without data", { ok: true, status: 200, json: async () => ({ errors: [{}] }) }],
+]) {
+  test(`${name} for the pull requests of the issue starts no agent`, async (t) => {
+    const options = { value: "7", response: OPEN_ISSUE, links };
+    const { run, contextDir } = await prepareWithClosesIssue(t, options);
+    await assert.rejects(
+      run,
+      /GitHub gave no list of its pull requests .*Fix: start the run again/u,
+    );
+    assert.equal(fs.existsSync(contextDir), false);
+  });
+}
 
 test("a run without closes_issue looks up no issue and closes nothing", async (t) => {
   const { run, urls } = await prepareWithClosesIssue(t, { value: "" });

@@ -55,6 +55,7 @@ export function readPrepareParams(env) {
     taskInstructions: env.TASK_INSTRUCTIONS,
     issueArtifactRef: env.ISSUE_ARTIFACT_REF,
     closesIssue: String(resolveOptionField(env, "CLOSES_ISSUE", ["closes-issue"]) ?? ""),
+    issueOfTurn: env.ISSUE_OF_TURN ?? "",
     excludePaths: env.EXCLUDE_PATHS,
     contextRepos: resolveOptionField(env, "CONTEXT_REPOS", [
       "context-repos",
