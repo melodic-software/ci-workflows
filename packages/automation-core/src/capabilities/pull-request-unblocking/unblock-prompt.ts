@@ -40,20 +40,36 @@ export interface UnblockMarkerLookup {
   readonly source: StickyMarkerMatch["source"];
   readonly attempt?: number;
   readonly sha?: string;
+  readonly attemptedKeys?: readonly string[];
+}
+
+function collectMarkerKeys(match: StickyMarkerMatch, sha: string, seenKeys: Set<string>): void {
+  seenKeys.add(sha.toLowerCase());
+  for (const key of (match.meta.keys ?? "").split(",")) {
+    const normalized = key.trim().toLowerCase();
+    if (normalized !== "") {
+      seenKeys.add(normalized);
+    }
+  }
 }
 
 export function parseLatestUnblockMarker(commentBodies: readonly string[]): UnblockMarkerLookup {
-  for (let index = commentBodies.length - 1; index >= 0; index -= 1) {
-    const body = commentBodies[index] ?? "";
-    for (const match of listStickyMarkers(body, "unblock-pull-request")) {
-      const attempt = Number(match.meta.attempt ?? "");
-      const sha = match.meta.sha;
-      if (sha && Number.isInteger(attempt) && attempt > 0) {
-        return { found: true, source: match.source, attempt, sha };
-      }
-    }
+  let latest: { source: StickyMarkerMatch["source"]; attempt: number; sha: string } | undefined;
+  const seenKeys = new Set<string>();
+  const markers = commentBodies
+    .slice()
+    .reverse()
+    .flatMap((body) => listStickyMarkers(body, "unblock-pull-request"));
+  for (const match of markers) {
+    const attempt = Number(match.meta.attempt ?? "");
+    const sha = match.meta.sha;
+    if (!sha || !Number.isInteger(attempt) || attempt <= 0) continue;
+    latest ??= { source: match.source, attempt, sha };
+    collectMarkerKeys(match, sha, seenKeys);
   }
-  return { found: false, source: "none" };
+  return latest === undefined
+    ? { found: false, source: "none" }
+    : { found: true, ...latest, attemptedKeys: [...seenKeys] };
 }
 
 function describeOrder(order: MaintainerOrder): string {

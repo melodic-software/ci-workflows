@@ -167,8 +167,12 @@ function findSkip(unblock: UnblockCase): { status: string; reason: string } | un
   const orderBlocker =
     order && findOrderBlocker(order, { orderedSha: trigger.failedHeadSha, headSha });
   if (orderBlocker) return { status: "skipped", reason: orderBlocker };
-  const { found, sha } = rounds.lastMarker;
-  const isRepeat = found && sha?.toLowerCase() === attemptKey.toLowerCase();
+  const { found, sha, attemptedKeys } = rounds.lastMarker;
+  const normalizedAttemptKey = attemptKey.toLowerCase();
+  const isRepeat =
+    found &&
+    (sha?.toLowerCase() === normalizedAttemptKey ||
+      Boolean(attemptedKeys?.includes(normalizedAttemptKey)));
   if (isRepeat && !isStartedByHand(trigger.triggerEvent)) {
     return {
       status: "already-attempted-head",
@@ -329,7 +333,9 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   const deterministicOnly = Boolean(verdict.deterministicOnly);
 
   const nextRound = eligible ? priorRounds + 1 : priorRounds;
-  const marker = attemptKey ? formatUnblockRoundMarker(attemptKey, nextRound) : "";
+  const marker = attemptKey
+    ? formatUnblockRoundMarker(attemptKey, nextRound, rounds.lastMarker.attemptedKeys)
+    : "";
   const staleBasePlan = eligible
     ? planStaleBaseSync(unblock)
     : { shouldMerge: false as const, reason: "PR is not eligible for unblock" };

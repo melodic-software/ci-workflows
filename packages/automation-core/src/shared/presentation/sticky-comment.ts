@@ -312,8 +312,19 @@ export function isUnblockStickyComment(body: string): boolean {
   return listStickyMarkers(body, UNBLOCK_CAPABILITY).length > 0;
 }
 
-export function formatUnblockRoundMarker(sha: string, attempt: number): string {
-  return `${formatStickyMarker(UNBLOCK_CAPABILITY)}\n${formatStickyMarkerMeta(UNBLOCK_CAPABILITY, { sha, attempt })}`;
+export function formatUnblockRoundMarker(
+  sha: string,
+  attempt: number,
+  attemptedKeys: readonly string[] = [],
+): string {
+  const unique = [
+    ...new Set([...attemptedKeys, sha].map((key) => key.trim().toLowerCase()).filter(Boolean)),
+  ];
+  const meta: Record<string, string | number> = { sha, attempt };
+  if (unique.length > 1) {
+    meta.keys = unique.join(",");
+  }
+  return `${formatStickyMarker(UNBLOCK_CAPABILITY)}\n${formatStickyMarkerMeta(UNBLOCK_CAPABILITY, meta)}`;
 }
 
 export function renderUnblockStickyComment(input: Omit<StickyCardInput, "capability">): string {

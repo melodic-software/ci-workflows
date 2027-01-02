@@ -678,10 +678,34 @@ test("a submitted review gets one round, and the next review on the commit gets 
   const second = await unblockReviewed({ comments: [{ user: BOT, body: earlier }] });
   assert.equal(second.starts, true);
   assert.equal(second.round, "2");
-  const used = second.marker.replace(REVIEW_ID, "3000000002");
+  const used = second.marker.replaceAll(REVIEW_ID, "3000000003");
   const third = await unblockReviewed({ comments: [{ user: BOT, body: used }] });
   assert.equal(third.starts, false);
   assert.equal(third.status, "escalate-max-rounds");
+});
+
+test("an earlier review stays recorded after a second review completes a round on the same commit", async () => {
+  const first = await unblockReviewed();
+  assert.equal(first.starts, true);
+  assert.equal(first.round, "1");
+
+  const secondReviewId = "3000000002";
+  const earlier = first.marker.replace(REVIEW_ID, secondReviewId);
+  const second = await unblockReviewed({ comments: [{ user: BOT, body: earlier }] });
+  assert.equal(second.starts, true);
+  assert.equal(second.round, "2");
+  assert.ok(
+    second.marker.includes(`keys=${HEAD}:review:${secondReviewId},${HEAD}:review:${REVIEW_ID}`),
+    second.marker,
+  );
+
+  const afterOtherReview = second.marker.replace(
+    `sha=${HEAD}:review:${REVIEW_ID}`,
+    `sha=${HEAD}:review:${secondReviewId}`,
+  );
+  const replayFirst = await unblockReviewed({ comments: [{ user: BOT, body: afterOtherReview }] });
+  assert.equal(replayFirst.starts, false);
+  assert.equal(replayFirst.status, "already-attempted-head");
 });
 
 test("a submitted review is handled before a merge of the base, which would lose it", async () => {

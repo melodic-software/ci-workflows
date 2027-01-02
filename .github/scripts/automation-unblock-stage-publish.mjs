@@ -15,9 +15,17 @@ import {
 } from "./automation-unblock-stage-outcome.mjs";
 
 function latestRoundMarker(body, roundMarker, { parseLatestUnblockMarker, ...core }) {
-  const { sha, attempt = 0 } = parseLatestUnblockMarker([body]);
-  const { attempt: newAttempt = 0 } = parseLatestUnblockMarker([roundMarker]);
-  return attempt > newAttempt ? core.formatUnblockRoundMarker(sha, attempt) : roundMarker;
+  const recorded = parseLatestUnblockMarker([body]);
+  const incoming = parseLatestUnblockMarker([roundMarker]);
+  const attempt = recorded.attempt ?? 0;
+  const newAttempt = incoming.attempt ?? 0;
+  const mergedKeys = [...(recorded.attemptedKeys ?? []), ...(incoming.attemptedKeys ?? [])];
+  if (attempt > newAttempt) {
+    return core.formatUnblockRoundMarker(recorded.sha, attempt, mergedKeys);
+  }
+  return incoming.found
+    ? core.formatUnblockRoundMarker(incoming.sha, newAttempt, mergedKeys)
+    : roundMarker;
 }
 
 function resolveStageOutcomeName(stageStatus, stop, outsideCause) {
