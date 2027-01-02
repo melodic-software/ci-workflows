@@ -58,16 +58,16 @@ function describeSkip({ result, isPushed, recoveryMarkdown }: AdHocRunSummaryInp
 
 function describeFailure({ mode, pullRequest }: AdHocRunSummaryInput): string {
   if (pullRequest) {
-    return `The run failed, and pull request ${linkTo(`#${pullRequest.number}`, pullRequest.url)} may be closed.`;
+    return `The run failed after it opened pull request ${linkTo(`#${pullRequest.number}`, pullRequest.url)}.`;
   }
   return isAdHocPrMode(mode) ? "The run failed and opened no pull request." : "The run failed.";
 }
 
 function describeResult(input: AdHocRunSummaryInput): string {
-  const { outcome, mode, pullRequest } = input;
+  const { outcome, pullRequest } = input;
   const state = OPEN_PULL_REQUEST[outcome];
   if (state !== undefined) {
-    const kind = mode === "draft-pr" ? "Draft pull request" : "Pull request";
+    const kind = input.result?.isDraftPr ? "Draft pull request" : "Pull request";
     const name = pullRequest ? ` ${linkTo(`#${pullRequest.number}`, pullRequest.url)}` : "";
     const title = input.result?.title;
     const subject = title ? `**${safeProse(title)}**\n\n` : "";
@@ -88,15 +88,15 @@ function describeResult(input: AdHocRunSummaryInput): string {
 }
 
 function listOpenPoints(input: AdHocRunSummaryInput): readonly string[] {
-  const { outcome, reason, result } = input;
+  const { outcome, mode, reason, result } = input;
   if (outcome === "refused") return [safeProse(reason)];
   if (OPEN_PULL_REQUEST[outcome] !== undefined) {
     return [
       ...(result?.gaps.unfinished ?? []),
       ...(result?.gaps.failed ?? []),
       ...(result?.gaps.unverified ?? []),
-      ...(result?.applyHoldLabel
-        ? ["The pull request waits for a person, because it has the label `needs-human`."]
+      ...(mode === "pr" && result?.isDraftPr
+        ? ["The draft waits for a person, who reviews it and marks it ready."]
         : []),
     ];
   }

@@ -10,6 +10,7 @@ export const PR_LABELS = Object.freeze({
   DO_NOT_MERGE: "do-not-merge",
   NEEDS_HUMAN: "needs-human",
   NEEDS_SESSION: "needs-session",
+  OUTSIDE_ACTOR: "security: outside-actor",
   SESSION_OWNED: "session-owned",
 } as const);
 
@@ -35,7 +36,7 @@ export const PR_LABEL_POLICIES: readonly PrLabelPolicy[] = Object.freeze([
   holds(PR_LABELS.NEEDS_HUMAN, ["unblock", "merge"], { removalStartsReview: true }),
   holds(PR_LABELS.NEEDS_SESSION, ["unblock", "merge"]),
   holds("needs-owner-decision", ["unblock", "merge"]),
-  holds("security: outside-actor", ["unblock", "merge"]),
+  holds(PR_LABELS.OUTSIDE_ACTOR, ["unblock", "merge"]),
   holds("wip", ["unblock", "merge"]),
   holds("do-not-unblock", ["unblock"]),
   holds("no-auto-unblock", ["unblock"]),

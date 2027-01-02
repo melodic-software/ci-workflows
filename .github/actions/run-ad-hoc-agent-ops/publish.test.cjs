@@ -166,7 +166,7 @@ const OPEN = { number: 9, html_url: "https://github.com/org/repo/pull/9", draft:
 const refusal = (status) => ({ ok: false, status, text: async () => "GitHub is not well" });
 const answer = (data) => ({ ok: true, status: 200, json: async () => data });
 
-async function openWithAnswers(answers, { draft = true, labels = [] } = {}) {
+async function openWithAnswers(answers) {
   const { ensureDraftPullRequest } = await import("./publish.mjs");
   const requests = [];
   const publication = ensureDraftPullRequest({
@@ -177,8 +177,6 @@ async function openWithAnswers(answers, { draft = true, labels = [] } = {}) {
     body: "Checks: passed",
     headBranch: "automation/ad-hoc-custom-9",
     baseBranch: "main",
-    draft,
-    labels,
     fetchImpl: async (url, { method = "GET" } = {}) => {
       requests.push(`${method} ${new URL(url).pathname.split("/").slice(4).join("/")}`);
       return answers.shift();
@@ -200,18 +198,10 @@ test("a pull request that GitHub fails to open is tried again after a new look f
   assert.deepEqual(requests, ["GET pulls", "GET pulls", "POST pulls", "GET pulls", "POST pulls"]);
 });
 
-test("a pull request that GitHub opened in spite of its error is used, and closed when it cannot be held", async () => {
-  const opened = [answer([]), refusal(500), answer([OPEN])];
-  const used = await openWithAnswers([...opened]);
+test("a pull request that GitHub opened in spite of its error is used", async () => {
+  const used = await openWithAnswers([answer([]), refusal(500), answer([OPEN])]);
   assert.equal((await used.publication).number, "9");
   assert.deepEqual(used.requests, ["GET pulls", "POST pulls", "GET pulls"]);
-
-  const held = await openWithAnswers([...opened, refusal(503), answer({})], {
-    draft: false,
-    labels: ["needs-human"],
-  });
-  await assert.rejects(held.publication, /Failed to apply label/u);
-  assert.deepEqual(held.requests.slice(3), ["POST issues/9/labels", "PATCH pulls/9"]);
 });
 
 test("a pull request that GitHub refuses is not tried again", async () => {
@@ -220,32 +210,7 @@ test("a pull request that GitHub refuses is not tried again", async () => {
   assert.deepEqual(requests, ["GET pulls", "POST pulls"]);
 });
 
-function makeLabelFailFetch(status, failRequests) {
-  return async (url, init = {}) => {
-    const method = init.method ?? "GET";
-    failRequests.push({ method, url, body: init.body ? JSON.parse(init.body) : null });
-    if (method === "GET") return { ok: true, json: async () => [] };
-    if (method === "POST" && url.endsWith("/pulls")) {
-      return {
-        ok: true,
-        json: async () => ({
-          number: 322,
-          html_url: "https://github.com/org/repo/pull/322",
-          node_id: "PR_node_322",
-        }),
-      };
-    }
-    if (url.endsWith("/labels")) {
-      return { ok: false, status, text: async () => "label write denied" };
-    }
-    if (method === "PATCH" && url.endsWith("/pulls/322")) {
-      return { ok: true, json: async () => ({ number: 322, state: "closed" }) };
-    }
-    throw new Error(`unexpected request: ${method} ${url}`);
-  };
-}
-
-test("publish.mjs creates mode=pr hold PR directly with draft:false, closes fail-closed on label failure, and promotes resumed draft PRs", async () => {
+test("publish.mjs opens a held mode=pr pull request as a draft without a label, and marks only an unheld one ready", async () => {
   const { ensureDraftPullRequest, runPublish } = await import("./publish.mjs");
   const root = makeTemporaryDirectory("ad-hoc-pr-hold-");
   const structuredFile = path.join(root, "structured.json");
@@ -329,54 +294,17 @@ test("publish.mjs creates mode=pr hold PR directly with draft:false, closes fail
 
   assert.equal(published.outputs["pr-number"], "321");
   const postOrder = requests.filter((r) => r.method === "POST").map((r) => r.url);
-  assert.equal(postOrder.length, 2, "new PR should not call GraphQL markPullRequestReadyForReview");
+  assert.equal(postOrder.length, 1, "a held pull request gets no label and is not marked ready");
   assert.match(postOrder[0], /\/pulls$/u);
-  assert.match(postOrder[1], /\/issues\/321\/labels$/u);
-  assert.equal(
-    requests.some((r) => r.url.endsWith("/graphql")),
-    false,
-    "new mode=pr hold PR must not invoke GraphQL markPullRequestReadyForReview",
-  );
 
   const prReq = requests.find((r) => r.method === "POST" && r.url.endsWith("/pulls"));
-  assert.equal(prReq.body.draft, false, "new mode=pr PR must be created directly with draft:false");
+  assert.equal(prReq.body.draft, true);
   assert.deepEqual(prReq.body.body.match(/^## .+$/gmu), [
     "## Summary",
     "## Verification",
     "## Risk",
   ]);
   assert.match(prReq.body.body, /comes from #42, which stays open/u);
-
-  const labelReq = requests.find(
-    (r) => r.method === "POST" && r.url.endsWith("/issues/321/labels"),
-  );
-  assert.deepEqual(labelReq.body, { labels: ["needs-human"] });
-
-  for (const status of [500, 403]) {
-    const failRequests = [];
-    const labelFailFetch = makeLabelFailFetch(status, failRequests);
-    const failOutFile = path.join(root, `fail-output-${status}`);
-    fs.writeFileSync(failOutFile, "");
-    await assert.rejects(
-      runPublish({
-        env: { ...baseEnv, GITHUB_OUTPUT: failOutFile },
-        openDraftPr: (opts) => ensureDraftPullRequest({ ...opts, fetchImpl: labelFailFetch }),
-      }),
-      /Failed to apply label\(s\) \[needs-human\]/u,
-    );
-    const closeReq = failRequests.find((r) => r.method === "PATCH" && r.url.endsWith("/pulls/322"));
-    assert.ok(closeReq, `HTTP ${status} label failure must close PR #322 fail-closed`);
-    assert.deepEqual(closeReq.body, { state: "closed" });
-    assert.equal(
-      failRequests.some((r) => r.url.endsWith("/graphql")),
-      false,
-      "must not call GraphQL when labeling fails",
-    );
-    const failOutputs = fs.readFileSync(failOutFile, "utf8");
-    assert.match(failOutputs, /pr-number=322/u);
-    assert.match(failOutputs, /pr-url=https:\/\/github\.com\/org\/repo\/pull\/322/u);
-    assert.match(failOutputs, /outcome=failed/u);
-  }
 
   const resumedRequests = [];
   const resumedDraftFetch = async (url, init = {}) => {
@@ -401,9 +329,6 @@ test("publish.mjs creates mode=pr hold PR directly with draft:false, closes fail
     if (init.method === "PATCH" && url.endsWith("/pulls/323")) {
       return { ok: true };
     }
-    if (url.endsWith("/labels")) {
-      return { ok: true, json: async () => [] };
-    }
     if (url.endsWith("/graphql")) {
       return {
         ok: true,
@@ -414,15 +339,17 @@ test("publish.mjs creates mode=pr hold PR directly with draft:false, closes fail
     }
     throw new Error(`unexpected resumed draft request: ${init.method} ${url}`);
   };
-  const resumed = await runPublish({
-    env: baseEnv,
-    openDraftPr: (opts) => ensureDraftPullRequest({ ...opts, fetchImpl: resumedDraftFetch }),
-  });
-  assert.equal(resumed.outputs["pr-number"], "323");
-  const resumedPosts = resumedRequests.filter((r) => r.method === "POST").map((r) => r.url);
-  assert.equal(resumedPosts.length, 2);
-  assert.match(resumedPosts[0], /\/issues\/323\/labels$/u);
-  assert.match(resumedPosts[1], /\/graphql$/u);
+  const resume = (env) =>
+    runPublish({
+      env: { ...baseEnv, ...env },
+      openDraftPr: (opts) => ensureDraftPullRequest({ ...opts, fetchImpl: resumedDraftFetch }),
+    });
+  const postsOfResumed = () => resumedRequests.filter((r) => r.method === "POST");
+  assert.equal((await resume({})).outputs["pr-number"], "323");
+  assert.deepEqual(postsOfResumed(), []);
+
+  assert.equal((await resume({ HOLD: "false" })).outputs["pr-number"], "323");
+  assert.equal(postsOfResumed().length, 1);
   const resumedGql = resumedRequests.find((r) => r.url.endsWith("/graphql"));
   assert.match(resumedGql.body.query, /markPullRequestReadyForReview/u);
   assert.deepEqual(resumedGql.body.variables, { pullRequestId: "PR_node_323" });

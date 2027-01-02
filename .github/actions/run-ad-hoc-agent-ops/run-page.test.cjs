@@ -67,7 +67,7 @@ async function showRun({
     },
     openDraftPr: async () => {
       if (!isPullRequestRefused) return { number: "7", url: "https://github.com/acme/demo/pull/7" };
-      throw Object.assign(new Error("label refused <!-- a -->"), { pr: { number: "7", url: "" } });
+      throw Object.assign(new Error("text refused <!-- a -->"), { pr: { number: "7", url: "" } });
     },
   });
   await (isPullRequestRefused ? assert.rejects(publishing) : publishing);
@@ -211,7 +211,7 @@ for (const [name, run, expected] of [
   [
     "a pull request that could not be finished",
     { isPullRequestRefused: true },
-    `The run failed, and pull request ${PULL_REQUEST} may be closed.`,
+    `The run failed after it opened pull request ${PULL_REQUEST}.`,
   ],
 ]) {
   test(`the page of ${name} starts with its result`, async () => {
@@ -293,7 +293,7 @@ test("a page without a reported check says so in its open points", async () => {
 
 test("an error text of GitHub cannot break the page", async () => {
   const { page } = await showRun({ isPullRequestRefused: true });
-  assert.match(page, /- Reason: PR creation failed: label refused/u);
+  assert.match(page, /- Reason: PR creation failed: text refused/u);
   assert.doesNotMatch(page, /<!--/u);
 });
 

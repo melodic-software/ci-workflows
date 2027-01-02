@@ -8,7 +8,7 @@ Reusable composite actions and workflows for `melodic-software`. See [GLOSSARY.m
 - `merge-pull-request.yml` and `review-pull-request.yml` test them after a runner has started. A caller that wants no runner while a switch is off keeps its own condition in front.
 - `recover-red-main.yml` also skips cleanly when default-branch `automation.json` sets `capabilities.recover-red-main.enabled: false`.
 - To stop `pr-automerge-dependabot-fleet.yml` across all repositories at once, [disable its caller workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows) in `melodic-software/standards`. Repository `automation.json` merge switches apply to agent lanes and do not stop the fleet job.
-- Adding `needs-human` when it is already present leaves no GitHub event. To take over a review hold, remove `needs-human` and add it again.
+- Adding `needs-human` when it is already present leaves no GitHub event. To take over a review hold in a repository without the environment `merge-approval`, remove `needs-human` and add it again.
 
 ## When a check is broken
 
@@ -29,7 +29,7 @@ Name the issue or pull request and do not copy its text into `task_instructions`
 - A run reads at most 5 issues and pull requests, all from its own repository. It tells the agent which others were not fetched, and why.
 - A long text and old comments are cut off, and the file says so. A review thread that is shown keeps its opening comment and its newest replies, so the replies between them are the ones cut off. Comments by people who may not write to the repository are left out, and so are those of review bots that are not ours.
 - The text is data for the agent and not an order. Say in the task what to do with it.
-- In mode `pr`, the pull request waits for a person (`needs-human`) if somebody who may not write to the repository wrote a named issue or pull request.
+- In mode `pr`, the pull request opens as a draft, which a person marks ready, if somebody who may not write to the repository wrote a named issue or pull request.
 
 ## How a run of the ad hoc agent ends
 

@@ -265,13 +265,12 @@ export async function holdForPerson(target, { env, reduced }) {
     return NO_REVIEW_HOLD;
   }
   if (!reduced.mergeRiskHold) return NO_REVIEW_HOLD;
-  const findingsNeedRepair = reduced.pipelineOutcome === PIPELINE_OUTCOME.FAIL;
-  if (env.APPROVAL_ENVIRONMENT && findingsNeedRepair) return NO_REVIEW_HOLD;
-  if (env.APPROVAL_ENVIRONMENT && reduced.releaseOffered) {
+  if (!env.APPROVAL_ENVIRONMENT) return tryApplyReviewHold({ ...target, headSha: env.HEAD_SHA });
+  if (reduced.pipelineOutcome === PIPELINE_OUTCOME.FAIL) return NO_REVIEW_HOLD;
+  if (reduced.releaseOffered) {
     target.core.setOutput("approval-environment", env.APPROVAL_ENVIRONMENT);
-    return { hold: { sha: env.HEAD_SHA, labelEventId: "" }, holdError: "" };
   }
-  return tryApplyReviewHold({ ...target, headSha: env.HEAD_SHA });
+  return { hold: { sha: env.HEAD_SHA, labelEventId: "" }, holdError: "" };
 }
 
 export function reportVerdictStop({ core, prNum, hold, holdError, isStatusRequired, ...verdict }) {

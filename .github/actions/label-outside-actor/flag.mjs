@@ -4,6 +4,10 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { isTrustedAccount, readTrustedList } from "../check-trusted-trigger/trusted-actors.mjs";
+import {
+  APPROVAL_ENVIRONMENT,
+  hasRequiredReviewer,
+} from "../resolve-review-status/approval-environment.mjs";
 
 export const ACTIONS_BOT_ID = 41898282;
 export const DEFAULT_LABEL = "security: outside-actor";
@@ -119,10 +123,10 @@ export const mayRemove = (remover, humans) => !remover.bot && humans.has(remover
 
 export const removalMarkerFor = (remover) => `${MARKER} removed-by=${remover.id ?? "unknown"} -->`;
 
-export function removalBody(remover, labelName, needsHumanLabel) {
+export function removalBody(remover, labelName) {
   return [
     removalMarkerFor(remover),
-    `**Outside-actor label restored.** ${who(remover)} (id ${remover.id ?? "unknown"}) removed \`${labelName}\` and is not a person on the trusted-actor list, so it and \`${needsHumanLabel}\` are back.`,
+    `**Outside-actor label restored.** ${who(remover)} (id ${remover.id ?? "unknown"}) removed \`${labelName}\` and is not a person on the trusted-actor list, so the label is back.`,
     "",
     "Only a person on the trusted-actor list removes it.",
   ].join("\n");
@@ -174,8 +178,16 @@ const commentOnce =
     return posted;
   };
 
-async function writeFlag({ github, base, item, labelName, needsHumanLabel, comment, what }) {
-  const labels = item.pull ? [labelName, needsHumanLabel] : [labelName];
+async function waitsForApproval({ github, repository, labelName, isStatusRequired }) {
+  if (!isStatusRequired || labelName !== DEFAULT_LABEL) return false;
+  const route = `/repos/${repository}/environments/${APPROVAL_ENVIRONMENT}`;
+  return github("GET", route).then(hasRequiredReviewer, () => false);
+}
+
+async function writeFlag({ context, base, item, comment, what }) {
+  const { github, labelName, needsHumanLabel } = context;
+  const needsHold = item.pull && !(await waitsForApproval(context));
+  const labels = needsHold ? [labelName, needsHumanLabel] : [labelName];
   const results = await Promise.allSettled([
     comment(),
     github("POST", `${base}/labels`, { labels }),
@@ -197,7 +209,7 @@ function requireItem(item) {
 
 async function restoreLabel(context, remover, humans) {
   requireItem(remover);
-  const { github, repository, labelName, needsHumanLabel, log } = context;
+  const { github, repository, labelName, log } = context;
   if (mayRemove(remover, humans)) {
     log(
       `security-outside-actor: #${remover.number} listed person id ${remover.id} removed ${labelName}; nothing changed`,
@@ -206,16 +218,14 @@ async function restoreLabel(context, remover, humans) {
   }
   const base = `/repos/${repository}/issues/${remover.number}`;
   const outcome = await writeFlag({
-    github,
+    context,
     base,
     item: remover,
-    labelName,
-    needsHumanLabel,
     comment: commentOnce({
       github,
       base,
       marker: removalMarkerFor(remover),
-      body: removalBody(remover, labelName, needsHumanLabel),
+      body: removalBody(remover, labelName),
       seen: "restored",
       posted: "restored and commented",
     }),
@@ -228,7 +238,7 @@ async function restoreLabel(context, remover, humans) {
 
 async function flagAuthor(context, author, trustedIds) {
   requireItem(author);
-  const { github, repository, labelName, needsHumanLabel, log } = context;
+  const { github, repository, log } = context;
   if (isTrustedAccount(author, trustedIds)) {
     log(
       `security-outside-actor: #${author.number} author id ${author.id} is trusted; nothing changed`,
@@ -237,11 +247,9 @@ async function flagAuthor(context, author, trustedIds) {
   }
   const base = `/repos/${repository}/issues/${author.number}`;
   const outcome = await writeFlag({
-    github,
+    context,
     base,
     item: author,
-    labelName,
-    needsHumanLabel,
     comment: commentOnce({
       github,
       base,
@@ -286,6 +294,7 @@ export async function main({
       repository: env.GITHUB_REPOSITORY,
       labelName,
       needsHumanLabel,
+      isStatusRequired: env.REVIEW_STATUS_REQUIRED === "true",
       log,
     };
     if (payload.action === "unlabeled") {

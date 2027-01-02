@@ -13,7 +13,7 @@ inputs:
     required: false
     default: ""
   hold:
-    description: Optional boolean (`true`/`false`) to apply the `needs-human` hold label when opening a non-draft PR (`mode=pr`).
+    description: Optional boolean (`true`/`false`) to open the PR of `mode=pr` as a draft.
     required: false
     default: ""
   report-artifact:
@@ -50,7 +50,7 @@ outputs:
     description: Validated execution mode (`readonly`, `verify`, `draft-pr`, or `pr`).
     value: ${{ steps.run.outputs.mode }}
   hold:
-    description: Validated boolean hold flag (`true` applies `needs-human` label when `mode=pr`).
+    description: Validated boolean hold flag (`true` opens the PR of `mode=pr` as a draft).
     value: ${{ steps.run.outputs.hold }}
   base-branch:
     description: Target base branch name.

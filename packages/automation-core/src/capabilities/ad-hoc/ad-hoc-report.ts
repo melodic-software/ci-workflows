@@ -125,7 +125,7 @@ export function renderAdHocReportMarkdown(params: RenderAdHocReportInput): strin
     params.mode === "pr" && params.hold
       ? [
           params.shouldPublishPr
-            ? "- **Hold:** `true` (`needs-human` applied on non-draft PR)"
+            ? "- **Hold:** `true` (opened as a draft)"
             : "- **Hold requested:** `true` (PR not published)",
         ]
       : [];
@@ -169,7 +169,7 @@ function buildAdHocPrSummary(params: RenderAdHocPrBodyInput): string {
     toBullets((output?.changes ?? []).map(safeProse)).join("\n"),
     ...(isSourceOpen ? [`The task comes from ${source}, which stays open.`] : []),
     ...(mode === "pr" && hold
-      ? ["The label `needs-human` holds this pull request until a person has reviewed it."]
+      ? ["This pull request opens as a draft. A person reviews it and marks it ready."]
       : []),
   ]
     .filter((block) => block !== "")

@@ -34,6 +34,8 @@ const HOLD_RELEASE_LINE =
   "- Review the hold and push any needed changes. A newer commit that passes removes the hold label.";
 const NOT_RELEASABLE_LINE =
   "- This review cannot be released. Remove `needs-human` to start a new one. If that one cannot be released either, review the change by hand or open a new pull request from a new branch.";
+const START_BY_HAND_LINE =
+  "- This review cannot be released. To start a new one, run the workflow `On Pull Request Review` by hand for this pull request. A review started that way can pass, but it cannot be released either; for that, push a new commit.";
 
 export interface OverlapItem {
   readonly prNumber?: unknown;
@@ -255,6 +257,7 @@ export function buildHoldReleaseLines(
     ];
   }
   if (!isOffered) {
+    if (approval) return [START_BY_HAND_LINE];
     return [isReleasable(reduced, headSha) ? NOT_RELEASABLE_LINE : HOLD_RELEASE_LINE];
   }
   if (fullReview) return [fullReview, release];

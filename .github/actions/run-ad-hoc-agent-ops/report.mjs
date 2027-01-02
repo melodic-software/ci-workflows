@@ -138,7 +138,7 @@ export function recordPublishFailure({ reportDir, evaluation, env, error }) {
     shouldPublishPr: false,
     publishBlockedReason: failedReason,
     publishNextStep: partialPr?.number
-      ? `Check pull request #${partialPr.number}, which may be closed, then start the run again.`
+      ? `Check pull request #${partialPr.number}, then start the run again.`
       : "Open the pull request from the pushed branch, or start the run again.",
     ...partialFields,
   };

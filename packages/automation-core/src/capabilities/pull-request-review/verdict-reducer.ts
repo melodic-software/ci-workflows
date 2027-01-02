@@ -339,7 +339,7 @@ export function reducePrPipelineVerdicts(
   ];
   const escalation = escalatedLanes.length > 0;
   const dependabot = isDependabotCarryForwardDisallowed(dependabotTier);
-  recordLostHeldReview(refusal, notes.holdReasons);
+  recordLostHeldReview(refusal, notes.holdReasons, params.asksForApproval);
   if (!snapshot) recordEscalation(escalatedLanes, notes.holdReasons);
   const { holds: classifierHolds } = routeSemanticClassifierOutcome({
     ...notes,
