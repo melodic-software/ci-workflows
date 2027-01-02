@@ -93,7 +93,7 @@ test("work triage holds an issue a local session owns", () => {
   assert.equal(admission.outcome, "blocked-human-hold");
 });
 
-test("work triage admission, preclassification, and investigation chain preserve #1454/#1456 chain", () => {
+test("work triage admits a trusted security item, preclassifies it as frontier and renders its comment", () => {
   const issue = normalizeGitHubIssueSnapshot({
     number: 99,
     title: "Add security audit schema migration",
