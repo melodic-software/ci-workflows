@@ -7,6 +7,7 @@ const {
   OUTSIDER,
   MEMBER,
   WORK_STATUS,
+  at,
   readyIssue,
   runStep,
 } = require("./automation-work-fixtures.cjs");
@@ -73,6 +74,24 @@ for (const [name, overrides, reason] of [
     "has open sub-issues",
     { subIssuesSummary: { total: 3, completed: 1 } },
     /#7: parent issue has 2 open sub-issue/u,
+  ],
+  [
+    "has the size large",
+    { fieldValues: [{ name: "large", field: { name: "Size" } }] },
+    /#7: Size is 'large'/u,
+  ],
+  [
+    "failed as often as it may",
+    {
+      comments: [
+        {
+          author: LANES,
+          createdAt: at(4),
+          body: "<!-- automation-work-failure class=infrastructure attempt=2 -->",
+        },
+      ],
+    },
+    /#7: latest work-failure marker reached attempt=2/u,
   ],
 ]) {
   test(`a labeled issue is not built while it ${name}, and the log says why`, async () => {

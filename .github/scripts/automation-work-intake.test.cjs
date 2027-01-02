@@ -257,17 +257,13 @@ test("explicit work queue candidates enforce the label, blockedBy, leaf-only sub
   assert.equal(leafRes.candidates[0].openSubIssuesCount, 0);
 });
 
-test("work queue reads statusField and workAdmission from automation.json and falls back when subIssuesSummary is unsupported", async () => {
+test("work queue reads its limit from automation.json and falls back when subIssuesSummary is unsupported", async () => {
   const { fetchCandidateQueue } = await import("./automation-work-queue.mjs");
   const dir = makeTemporaryDirectory("work-queue-config-");
   const configPath = path.join(dir, "automation.json");
   fs.writeFileSync(
     configPath,
-    JSON.stringify({
-      schemaVersion: 1,
-      workTracking: { provider: "github-issues", statusField: "Queue status" },
-      workAdmission: { enabled: true, lowWater: 2, highWater: 5, bypassTags: ["sev0"] },
-    }),
+    JSON.stringify({ schemaVersion: 1, workAdmission: { highWater: 5 } }),
   );
   const payloadFile = path.join(dir, "queue.json");
   let sawFallbackQuery = false;
@@ -295,9 +291,7 @@ test("work queue reads statusField and workAdmission from automation.json and fa
                   authorAssociation: "MEMBER",
                   blockedBy: { nodes: [{ number: 11, state: "OPEN" }] },
                   labels: { nodes: [{ name: "run:implement" }] },
-                  issueFieldValues: {
-                    nodes: [{ name: "agent-ready", field: { name: "Queue status" } }],
-                  },
+                  issueFieldValues: { nodes: [] },
                   comments: { totalCount: 0, nodes: [] },
                 },
                 {
@@ -307,9 +301,7 @@ test("work queue reads statusField and workAdmission from automation.json and fa
                   authorAssociation: "MEMBER",
                   blockedBy: { nodes: [] },
                   labels: { nodes: [{ name: "run:implement" }, { name: "priority:medium" }] },
-                  issueFieldValues: {
-                    nodes: [{ name: "agent-ready", field: { name: "Queue status" } }],
-                  },
+                  issueFieldValues: { nodes: [] },
                   comments: { totalCount: 0, nodes: [] },
                 },
               ],
@@ -335,11 +327,7 @@ test("work queue reads statusField and workAdmission from automation.json and fa
     queuePayload.candidates.map((c) => c.number),
     [11],
   );
-  assert.equal(queuePayload.statusField, "Queue status");
   assert.equal(queuePayload.maxConcurrent, 5);
-  assert.equal(queuePayload.conwip.lowWater, 2);
-  assert.equal(queuePayload.conwip.highWater, 5);
-  assert.deepEqual(queuePayload.conwip.bypassTags, ["sev0"]);
 });
 
 test("listActiveWork counts active implement-work-item runs when called from another workflow", async () => {
@@ -694,13 +682,13 @@ test("work queue probes .github/automation.json, paginates >100 active runs, and
   fs.mkdirSync(path.join(dir, ".github"), { recursive: true });
   fs.writeFileSync(
     path.join(dir, ".github", "automation.json"),
-    JSON.stringify({ workTracking: { statusField: "Queue stage" } }),
+    JSON.stringify({ workAdmission: { highWater: 6 } }),
   );
   const loaded = loadQueuePolicyConfig(
     { GITHUB_WORKSPACE: dir, AUTOMATION_CONFIG_PATH: "automation.json" },
     { warning() {} },
   );
-  assert.equal(loaded.statusField, "Queue stage");
+  assert.deepEqual(loaded, { maxConcurrent: 6 });
 
   const page1Runs = Array.from({ length: 100 }, (_, i) => ({
     id: 1000 + i,

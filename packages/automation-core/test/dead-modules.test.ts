@@ -20,10 +20,6 @@ const IGNORED_WALK_DIRS = new Set(["node_modules", ".git", "fixtures"]);
 
 const TEST_ONLY_MODULE_ALLOWLIST: ReadonlyMap<string, string> = new Map([
   [
-    "capabilities/work-admission/admission-fsm.ts",
-    "Its only caller, the work admission workflow, is deleted. Issue #2619 removes this module.",
-  ],
-  [
     "shared/agent-execution/middleware/otlp-receiver.ts",
     "Pending telemetry OTLP receiver production wiring.",
   ],
