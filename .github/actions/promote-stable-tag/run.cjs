@@ -12,8 +12,9 @@ const {
   planIssue,
 } = require("./policy.cjs");
 const {
-  issueGoal,
   issueMarker,
+  issueMotivation,
+  issueSummary,
   issueTitle,
   issueWording,
   readFailures,
@@ -145,7 +146,8 @@ async function report({ github, context, core, assessment, env }) {
       MARKER_ONLY: "true",
       LABELS: TRACKING_LABEL,
       FAILED: String(failed),
-      ISSUE_GOAL: issueGoal(assessment),
+      ISSUE_SUMMARY: issueSummary(assessment),
+      ISSUE_MOTIVATION: issueMotivation(assessment.tag),
       BODY: failed ? renderFailure({ ...assessment, failures }) : "",
       STANDARDS_DIR: env.STANDARDS_DIR,
     },

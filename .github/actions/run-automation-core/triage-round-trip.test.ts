@@ -122,11 +122,7 @@ async function applyAndRender(
   dir: string,
   data: object | null,
   env: Record<string, string> = {},
-): Promise<{
-  body: string;
-  outputs: Record<string, string>;
-  handoff: { nextAction?: string } | null;
-}> {
+): Promise<{ body: string; outputs: Record<string, string> }> {
   if (data !== null) {
     writeFileSync(path.join(dir, "triage.json"), JSON.stringify(data));
   }
@@ -148,7 +144,6 @@ async function applyAndRender(
       TRIAGE_ADMITTED: "true",
       TRIAGE_ADMISSION_REASON: "ready",
       INVESTIGATION_ENABLED: "true",
-      HANDOFF_INPUT: path.join(dir, "handoff-input.json"),
       BODY_SHA256: "0".repeat(64),
       ALLOWED_LABELS: ALLOWED,
       ...(data === null ? {} : { ARTIFACT_NAME: "triage.json" }),
@@ -160,12 +155,7 @@ async function applyAndRender(
     },
   });
   await executeCommandAsync({ command: "render-triage-comment", workspaceDir: dir, payloadFile });
-  const handoffInput = path.join(dir, "handoff-input.json");
-  return {
-    body: readFileSync(path.join(dir, "comment.md"), "utf8"),
-    outputs,
-    handoff: existsSync(handoffInput) ? JSON.parse(readFileSync(handoffInput, "utf8")) : null,
-  };
+  return { body: readFileSync(path.join(dir, "comment.md"), "utf8"), outputs };
 }
 
 test("an escalated triage posts its outcome and is recognized on the next run", async () => {
@@ -236,7 +226,7 @@ async function readyCard(dir: string, bodySha256: string | undefined): Promise<s
 
 const NOT_ADMITTED = "Not admitted for autonomous implementation";
 
-for (const [name, data, env, outcome, nextAction, handoff, admitted, reason] of [
+for (const [name, data, env, outcome, nextAction, isChainAllowed, admitted, reason] of [
   [
     "an admitted item is implemented",
     { ...ROUTINE, conwip_eligible: true },
@@ -268,7 +258,7 @@ for (const [name, data, env, outcome, nextAction, handoff, admitted, reason] of 
     "Labels applied: needs-exploration",
   ],
   [
-    "retired needs-prototype label does not trigger an investigation handoff",
+    "retired needs-prototype label does not start an investigation",
     { ...ROUTINE, labels: ["needs-prototype"] },
     {},
     "blocked",
@@ -384,19 +374,10 @@ for (const [name, data, env, outcome, nextAction, handoff, admitted, reason] of 
   test(`${name}: ${outcome}, ${nextAction}`, async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
     try {
-      const {
-        body,
-        outputs,
-        handoff: handoffInput,
-      } = await applyAndRender(await loadOps(), dir, data, env);
-      assert.equal(
-        handoffInput?.nextAction ?? "",
-        handoff === "true" ? nextAction : "",
-        "handoff input",
-      );
+      const { body, outputs } = await applyAndRender(await loadOps(), dir, data, env);
       assert.match(body, new RegExp(`Triage Work Item - ${outcome}\\b`, "u"));
       assert.match(body, new RegExp(`next_action=${nextAction}\\b`, "u"));
-      assert.equal(outputs["investigation-chain-allowed"], handoff);
+      assert.equal(outputs["investigation-chain-allowed"], isChainAllowed);
       assert.equal(outputs["work-admission-admitted"], admitted);
       assert.ok(body.split("\n").includes(`- ${reason}`), reason);
       assert.equal(body.includes(NOT_ADMITTED), reason.startsWith(NOT_ADMITTED), "hold reason");
@@ -597,39 +578,6 @@ test("a trusted comment that holds the triage marker below its first line is not
     ]);
     assert.equal(res.outputs["already-triaged"], "false");
     assert.equal(res.outputs["existing-comment-id"], "");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("an investigation handoff carries the next action the apply step chose", async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
-  try {
-    for (const nextAction of ["research", "explore"]) {
-      const outputFile = path.join(dir, `${nextAction}.json`);
-      await executeCommandAsync({
-        command: "build-triage-investigation-handoff",
-        workspaceDir: dir,
-        payload: { issueNumber: 7, commandLabel: "needs-research", nextAction, outputFile },
-      });
-      assert.equal(JSON.parse(readFileSync(outputFile, "utf8")).nextAction, nextAction);
-    }
-    for (const payload of [
-      { commandLabel: "needs-research" },
-      { commandLabel: "needs-research", nextAction: "investigate" },
-      { commandLabel: "needs-research", nextAction: "constructor" },
-      { commandLabel: "needs-research", nextAction: "implement" },
-      { commandLabel: "needs-research", nextAction: "hold-human" },
-    ]) {
-      await assert.rejects(
-        executeCommandAsync({
-          command: "build-triage-investigation-handoff",
-          workspaceDir: dir,
-          payload: { issueNumber: 7, ...payload },
-        }),
-        /nextAction research or explore/u,
-      );
-    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

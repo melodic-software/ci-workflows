@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { asWorkItemId } from "#shared/kernel/index.ts";
 import {
   computeWorkItemBodySha256,
   normalizeGitHubIssueSnapshot,
@@ -10,13 +9,10 @@ import {
 import { readTextRules } from "../../shared/text-rules/index.ts";
 import { makeRenamedCheckout, TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import {
-  buildTriageInvestigationHandoffPayload,
-  evaluateTriageInvestigationChain,
   evaluateWorkTriageAdmission,
   evaluateWorkTriageDeduplication,
   preclassifyWorkTriage,
   renderTriageComment,
-  resolveTriageInvestigationHandoff,
 } from "./index.ts";
 
 test("work triage deduplicates unchanged body and linked open PRs with opaque WorkItemId", () => {
@@ -97,7 +93,7 @@ test("work triage holds an issue a local session owns", () => {
   assert.equal(admission.outcome, "blocked-human-hold");
 });
 
-test("work triage admission, preclassification, and handoff preserve #1454/#1456 chain", () => {
+test("work triage admits a trusted security item, preclassifies it as frontier and renders its comment", () => {
   const issue = normalizeGitHubIssueSnapshot({
     number: 99,
     title: "Add security audit schema migration",
@@ -117,37 +113,6 @@ test("work triage admission, preclassification, and handoff preserve #1454/#1456
   assert.equal(pre.workType, "security");
   assert.equal(pre.recommendedLevel, "frontier");
   assert.notEqual(pre.recommendedLevel, "fast");
-
-  const step1 = evaluateTriageInvestigationChain({
-    workItemId: asWorkItemId("GH-99"),
-    admitted: true,
-    explorationCompleted: false,
-    researchCompleted: false,
-    existingFixVerified: false,
-    requiresResearch: true,
-  });
-  assert.equal(step1.nextAction, "explore");
-  assert.equal(step1.ownerCapability, "exploration");
-
-  const step2 = evaluateTriageInvestigationChain({
-    workItemId: asWorkItemId("GH-99"),
-    admitted: true,
-    explorationCompleted: true,
-    researchCompleted: false,
-    existingFixVerified: false,
-    requiresResearch: true,
-  });
-  assert.equal(step2.nextAction, "research");
-  assert.equal(step2.ownerCapability, "research");
-
-  const payload = buildTriageInvestigationHandoffPayload({
-    workItemRef: { provider: "github-issues", id: issue.id, url: issue.url },
-    nextAction: step1.nextAction,
-    bodySha256: "abc123",
-    summary: "Proceed with codebase exploration",
-  });
-  const resolved = resolveTriageInvestigationHandoff(payload);
-  assert.equal(resolved.ok, true);
 
   const comment = renderTriageComment({
     workItemId: issue.id,

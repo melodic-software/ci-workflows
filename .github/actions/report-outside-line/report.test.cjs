@@ -53,7 +53,10 @@ test("one issue per group names every release, its pin, the fix and what is no f
   assert.deepEqual(await report([row(), row(pin)]), [["create", TITLE]]);
   const [{ body, labels }] = issues;
   assert.deepEqual(labels, ["recurring"]);
-  assert.match(body, /^## Goal\n\nEach release of node outside its allowed line is reviewed/u);
+  assert.match(
+    body,
+    /^## Summary\n\nEach release of node outside its allowed line is reviewed\.\n\n## Motivation\n/u,
+  );
   assert.match(body, /- `node` 26\.15\.0, pinned in `\.node-version`/u);
   assert.match(body, /- `node-image` 26\.15\.0, pinned in `Dockerfile`/u);
   assert.match(body, /`line` in `bumps\/policy\.yaml` keeps/u);

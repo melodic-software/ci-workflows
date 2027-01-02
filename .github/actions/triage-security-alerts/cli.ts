@@ -1,7 +1,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { type IssueTextRules, readTextNames } from "#automation-core/text-rules";
+import { type IssueTextNames, readTextNames } from "#automation-core/text-rules";
 
 import { type Source, sources } from "./alerts.ts";
 import { BudgetStop, GitHub, RequestError } from "./github.ts";
@@ -13,7 +13,7 @@ const planFile = "security-triage.json";
 const positive = (value: string | undefined, fallback: number) =>
   value ? identifier(Number(value)) : fallback;
 
-function scope(env: NodeJS.ProcessEnv, issueRules: IssueTextRules) {
+function scope(env: NodeJS.ProcessEnv, issueRules: IssueTextNames) {
   const owner = env.GITHUB_REPOSITORY_OWNER ?? "";
   const central = repositoryName(env.GITHUB_REPOSITORY, owner);
   const selected = env.SOURCES
