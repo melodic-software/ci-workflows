@@ -116,6 +116,7 @@
         "components/shared-files/**",
         "components/trusted-actors/**",
         "components/vendor-module-purity/**",
+        "components/workflow-contracts/**",
         "distribution/**"
       ]
     }
