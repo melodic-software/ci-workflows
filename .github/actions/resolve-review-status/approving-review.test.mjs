@@ -58,6 +58,7 @@ async function report({
   statuses = [held],
   reviews = [],
   runs = [REVIEW_RUN],
+  firstSeen = at(0),
   ...params
 } = {}) {
   const pull = {
@@ -73,7 +74,14 @@ async function report({
     [/\/commits\/\w+\/statuses\?/u, () => statuses],
     [/\/pulls\/9\/reviews\?/u, () => reviews],
     [/\/pulls\/9$/u, () => pull],
-    [/\/workflows\/on-pull-request-review\.yml\/runs\?created=/u, () => ({ workflow_runs: runs })],
+    [/\/commits\/\w+\/check-suites\?/u, () => ({ check_suites: [{ created_at: firstSeen }] })],
+    [
+      /\/workflows\/on-pull-request-review\.yml\/runs\?created=([^&]+)/u,
+      (created) => {
+        const since = decodeURIComponent(created).slice(2);
+        return { workflow_runs: runs.filter(({ created_at }) => created_at >= since) };
+      },
+    ],
     [/\/actions\/runs\/(\d+)\/jobs\?/u, (id) => runs.find((one) => one.id === Number(id))],
     [/\/actions\/runs\/(\d+)$/u, (id) => runs.find((one) => one.id === Number(id))],
   ];
@@ -214,6 +222,14 @@ describe("an approving review", () => {
     ],
     ["a later AI review ended without a status", approval, { runs: [REVIEW_RUN, run(78, 7)] }],
     ["the AI review was started again in the same run", approval, { runs: [rerun] }],
+    [
+      "an earlier AI review that failed is started again",
+      approval,
+      {
+        statuses: [status("pending", WAITS_THEN_MERGES, { run: 78, minute: 7 })],
+        runs: [run(78, 6), { ...REVIEW_RUN, status: "in_progress", run_started_at: at(8) }],
+      },
+    ],
     ["the head commit moved", approval, { head: OLD }],
     ["the author is a person", approval, { author: OWNER }],
   ]) {

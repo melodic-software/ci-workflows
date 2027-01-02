@@ -100,6 +100,14 @@ async function hasStartedReview({ request, repository }, run) {
 /** @param {CommitStatus} status */
 const runIdOf = ({ target_url: url }) => /\/actions\/runs\/(\d+)$/u.exec(url ?? "")?.[1];
 
+/** @param {Reader} reader @param {string} headSha @returns {Promise<string[]>} when GitHub first saw the commit, before every review of it, also one that is started again */
+async function readCheckTimes({ request, repository }, headSha) {
+  const route = `/repos/${repository}/commits/${headSha}/check-suites?per_page=${PAGE_SIZE}`;
+  /** @type {{ check_suites: { created_at: string }[] }} */
+  const { check_suites: suites } = await (await request(route)).json();
+  return suites.map(({ created_at }) => created_at);
+}
+
 /** @param {NewestReviewRequest} params */
 async function isFromNewestReview({ statuses, result, headSha, number, ...reader }) {
   const written = statuses.filter(
@@ -113,9 +121,10 @@ async function isFromNewestReview({ statuses, result, headSha, number, ...reader
     const run = await (await request(`/repos/${repository}/actions/runs/${id}`)).json();
     runs.set(run.id, run);
   }
-  const [since] = [...runs.values()]
-    .map(({ created_at }) => created_at)
-    .sort((a, b) => a.localeCompare(b));
+  const starts = [...runs.values()].map(({ created_at }) => created_at);
+  const [since] = [...starts, ...(await readCheckTimes(reader, headSha))].sort((a, b) =>
+    a.localeCompare(b),
+  );
   const later = since && (await listRunsSince(reader, since));
   if (!later) return false;
   for (const run of later) {
