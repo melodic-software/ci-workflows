@@ -133,7 +133,7 @@
             "pre-commit": { "type": "integer", "minimum": 1 },
             "pre-push": { "type": "integer", "minimum": 1 }
           },
-          "description": "Longest time in milliseconds that all jobs of this Git hook may take together. A hook that is left out keeps the default, which is in `components/check-defaults/check-defaults.json` of `melodic-software/standards`. No workflow reads it: Git hooks and the command timing do."
+          "description": "Longest time in milliseconds that all jobs of this Git hook may take together. A hook that is left out keeps the default, which is in `components/check-defaults/check-defaults.json` of `melodic-software/standards`. No workflow reads it: Git hooks and the performance regression check do."
         },
         "ratchets": {
           "$ref": "./ratchet-overrides.schema.json",
@@ -857,7 +857,7 @@
         "policyRatchets": { "$ref": "#/$defs/checkSwitch" },
         "workflowPolicies": {
           "enum": ["advisory", "enforcing"],
-          "description": "Mode of the contract, concurrency and naming policies of melodic-software/standards, which run where the zizmor workflow audit runs. The default, `enforcing`, fails on any finding. `advisory` lists findings and never fails on them, except the workflow contracts policy in a private repository or one with `.github/workflow-contracts.json` or its former name `.github/runner-policy.json`."
+          "description": "Mode of the contract, concurrency and naming policies of melodic-software/standards, which run where the zizmor workflow audit runs. The default, `enforcing`, fails on any finding. `advisory` lists findings and never fails on them, except the workflow contracts policy in a private repository or one with `.github/workflow-contracts.json`."
         },
         "policyRatchetsMode": { "enum": ["auto", "enforcing", "advisory"] },
         "osvScanner": { "type": "boolean" },

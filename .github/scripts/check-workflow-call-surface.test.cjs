@@ -13,6 +13,7 @@ const SCRIPT = path.join(__dirname, "check-workflow-call-surface.cjs");
 const OWNER = "melodic-software";
 const REPOSITORY = `${OWNER}/ci-workflows`;
 const REUSABLE = ".github/workflows/pr-example.yml";
+const POLICY_PATH = "components/workflow-contracts/policy.json";
 const KEY = `${REPOSITORY}/${REUSABLE}`;
 
 const BASE_REUSABLE = `name: pr-example
@@ -73,24 +74,23 @@ function policy(contract, approvedActionContracts = {}) {
 
 const standardsRepositories = new Map();
 
-function standardsRepository(policyText, component) {
-  const key = `${component} ${policyText}`;
-  const known = standardsRepositories.get(key);
+function standardsRepository(policyText) {
+  const known = standardsRepositories.get(policyText);
   if (known) return known;
   const root = makeTemporaryDirectory("surface-standards-");
   git(root, "init", "-q", "-b", "main");
   git(root, "config", "uploadpack.allowAnySHA1InWant", "true");
   const sha = commitFiles(root, {
     "README.md": "standards\n",
-    ...(policyText !== null && { [`components/${component}/policy.json`]: policyText }),
+    ...(policyText !== null && { [POLICY_PATH]: policyText }),
   });
   const repository = { root, sha };
-  standardsRepositories.set(key, repository);
+  standardsRepositories.set(policyText, repository);
   return repository;
 }
 
-function standards(policyText, component) {
-  const { root, sha } = standardsRepository(policyText, component);
+function standards(policyText) {
+  const { root, sha } = standardsRepository(policyText);
   return {
     sha,
     env: {
@@ -134,15 +134,8 @@ function github(callers) {
   };
 }
 
-function check({
-  base,
-  head,
-  policyText = policy(),
-  component = "workflow-contracts",
-  callers = {},
-  env = {},
-}) {
-  const upstream = standards(policyText, component);
+function check({ base, head, policyText = policy(), callers = {}, env = {} }) {
+  const upstream = standards(policyText);
   const root = makeTemporaryDirectory("surface-");
   git(root, "init", "-q", "-b", "main");
   commitFiles(root, base);
@@ -458,49 +451,45 @@ test("a reusable with no contract entry is reported and passes", () => {
   assert.match(output, /::notice::.*pr-uncontracted\.yml: no workflow contract entry/u);
 });
 
-for (const component of ["workflow-contracts", "runner-policy"]) {
-  const file = `components/${component}/policy.json`;
-
-  test(`standards' contract in components/${component} is checked at the resolved commit`, () => {
-    const refused = check({
-      component,
-      base: { [REUSABLE]: BASE_REUSABLE },
-      head: { [REUSABLE]: WITHOUT_LABEL },
-    });
-    assert.equal(refused.status, 1, refused.output);
-    const [error] = errors(refused.output);
-    assert.match(error, /input 'label' was removed or renamed/u);
-    assert.ok(error.includes(`this path's contract in standards ${file}`), error);
-    assert.ok(error.includes(`standards components/${component}/README.md`), error);
-    const source = `against melodic-software/standards ${file} at ${refused.sha}`;
-    assert.ok(refused.output.includes(source), refused.output);
-    const passing = check({
-      component,
-      base: { [REUSABLE]: BASE_REUSABLE },
-      head: { [REUSABLE]: `${BASE_REUSABLE}# edited\n` },
-    });
-    assert.equal(passing.status, 0, passing.output);
+test("standards' contract is checked at the resolved commit", () => {
+  const refused = check({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: { [REUSABLE]: WITHOUT_LABEL },
   });
-
-  test(`an action call listed in components/${component} is a caller there`, () => {
-    const listed = { [`${REPOSITORY}/${path.dirname(ACTION)}`]: { allowedInputs: ["name"] } };
-    const change = (input) =>
-      check({
-        component,
-        policyText: policy({}, listed),
-        base: { [ACTION]: greet("name") },
-        head: { [ACTION]: greet(input).replace("description: d", "description: e") },
-      });
-    const refused = change("who");
-    assert.equal(refused.status, 1, refused.output);
-    assert.ok(errors(refused.output)[0].endsWith(`${OWNER}/standards ${file}`), refused.output);
-    const passing = change("name");
-    assert.equal(passing.status, 0, passing.output);
+  assert.equal(refused.status, 1, refused.output);
+  const [error] = errors(refused.output);
+  assert.match(error, /input 'label' was removed or renamed/u);
+  assert.ok(error.includes(`this path's contract in standards ${POLICY_PATH}`), error);
+  assert.ok(error.includes("standards components/workflow-contracts/README.md"), error);
+  const source = `against melodic-software/standards ${POLICY_PATH} at ${refused.sha}`;
+  assert.ok(refused.output.includes(source), refused.output);
+  const passing = check({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: { [REUSABLE]: `${BASE_REUSABLE}# edited\n` },
   });
-}
+  assert.equal(passing.status, 0, passing.output);
+});
+
+test("an action call listed in standards' contract is a caller there", () => {
+  const listed = { [`${REPOSITORY}/${path.dirname(ACTION)}`]: { allowedInputs: ["name"] } };
+  const change = (input) =>
+    check({
+      policyText: policy({}, listed),
+      base: { [ACTION]: greet("name") },
+      head: { [ACTION]: greet(input).replace("description: d", "description: e") },
+    });
+  const refused = change("who");
+  assert.equal(refused.status, 1, refused.output);
+  assert.ok(
+    errors(refused.output)[0].endsWith(`${OWNER}/standards ${POLICY_PATH}`),
+    refused.output,
+  );
+  const passing = change("name");
+  assert.equal(passing.status, 0, passing.output);
+});
 
 test("a leftover synced copy in the repository is ignored in favor of standards' contract", () => {
-  const leftover = ".github/standards/runner-policy-contract/policy.json";
+  const leftover = ".github/standards/workflow-contracts/policy.json";
   const { status, output, sha } = check({
     base: { [REUSABLE]: BASE_REUSABLE, [leftover]: policy({ allowedInputs: ["runner"] }) },
     head: { [REUSABLE]: WITHOUT_LABEL },
@@ -508,7 +497,7 @@ test("a leftover synced copy in the repository is ignored in favor of standards'
   assert.equal(status, 1);
   assert.match(errors(output)[0], /input 'label' was removed or renamed/u);
   assert.match(output, new RegExp(`policy\\.json at ${sha}`, "u"));
-  assert.doesNotMatch(output, /runner-policy-contract/u);
+  assert.doesNotMatch(output, /\.github\/standards/u);
 });
 
 test("with no contract in standards, the check fails with a named error", () => {

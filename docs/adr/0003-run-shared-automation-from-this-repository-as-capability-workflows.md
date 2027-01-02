@@ -10,6 +10,6 @@ Shared automation moved out of the now-retired `claude-code-plugins` marketplace
 ## Consequences
 
 - Callers depend on workflow paths and inputs here, so renames or removals require coordinated caller updates.
-- Because logs here are public, caller checks never read private repositories: [`check-workflow-call-surface.cjs`](../../.github/scripts/check-workflow-call-surface.cjs) checks public callers and validates private contracts against `approvedReusableWorkflowContracts` / `approvedActionContracts` in `melodic-software/standards` (`components/runner-policy/policy.json`); [`check-caller-settings.ts`](../../.github/scripts/check-caller-settings.ts) reads public settings only.
+- Because logs here are public, caller checks never read private repositories: [`check-workflow-call-surface.cjs`](../../.github/scripts/check-workflow-call-surface.cjs) checks public callers and validates private contracts against `approvedReusableWorkflowContracts` / `approvedActionContracts` in `melodic-software/standards` (`components/workflow-contracts/policy.json`); [`check-caller-settings.ts`](../../.github/scripts/check-caller-settings.ts) reads public settings only.
 - Uncovered gaps: private settings, `options-json` keys, behavior changes, and private-only breaks (optional input made required, removed output, or caller merged past a failed check).
 - The upload credential scanner lives locally in [`.github/actions/scan-upload/leak-scan.mjs`](../../.github/actions/scan-upload/leak-scan.mjs).

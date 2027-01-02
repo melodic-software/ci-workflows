@@ -84,7 +84,6 @@ test("the central job leaves what the sync writes into other repositories to a s
     "distribution/sync-manifest.yml",
     "distribution/dest-paths.json",
     "distribution/sync-manifest.mjs",
-    "components/runner-policy/policy.json",
     "components/workflow-contracts/policy.json",
     "components/pr-unblock/on-pull-request-unblock.yml",
     "components/shared-files/fetch-shared-files.mjs",
