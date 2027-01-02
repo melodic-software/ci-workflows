@@ -8,9 +8,8 @@ description: >-
   `source-control.yaml`), the link that makes the shared policy apply. A
   standards-sync PR is instead verified to hold exactly what sync-manifest
   apply produces at the standards commit named in the message of its
-  App-authored, GitHub-signed commit. The PR may also advance the locked
-  ci-workflows commit and official action tags, update recorded shared file
-  commits and refresh the matching starter. The standards commit must be on
+  App-authored, GitHub-signed commit. The PR may also update recorded shared
+  file commits and refresh the matching starter. The standards commit must be on
   standards main and not older than the one the last merged sync PR was
   made from, so a sync PR stays valid when standards main moves on while it
   waits. A repository of the standards owner that the manifest does not list
