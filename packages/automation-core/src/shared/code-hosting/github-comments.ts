@@ -67,13 +67,11 @@ export interface ListIssueCommentsParams {
   readonly github: GitHubApiClient;
   readonly repo: GitHubRepoRef;
   readonly issueNumber: number;
-  readonly maxPages?: number;
 }
 
 export interface FindLatestStickyCommentParams {
   readonly comments: readonly GitHubCommentRecord[];
   readonly markers: readonly string[];
-  readonly requireBotType?: boolean;
   readonly extraBaseLogins?: readonly string[];
 }
 
@@ -94,11 +92,9 @@ export interface UpsertStickyCommentParams {
   readonly body: string;
   readonly markers: readonly string[];
   readonly comments?: readonly GitHubCommentRecord[];
-  readonly requireBotType?: boolean;
   readonly extraBaseLogins?: readonly string[];
   readonly tolerateNotFound?: boolean;
   readonly tolerateForbidden?: boolean;
-  readonly maxPages?: number;
 }
 
 export interface UpsertCommentResult {
@@ -116,7 +112,7 @@ export interface EnsureOpenPullRequestParams {
   readonly retry?: <T>(fn: () => Promise<T>) => Promise<T>;
 }
 
-const DEFAULT_MAX_COMMENT_PAGES = 10;
+const MAX_COMMENT_PAGES = 10;
 
 function isHttpStatus(error: unknown, code: number): boolean {
   if (!error || typeof error !== "object") return false;
@@ -139,9 +135,8 @@ export async function listIssueComments(
     });
     return Array.isArray(paged) ? (paged as readonly GitHubCommentRecord[]) : [];
   }
-  const maxPages = params.maxPages ?? DEFAULT_MAX_COMMENT_PAGES;
   const collected: GitHubCommentRecord[] = [];
-  for (let page = 1; page <= maxPages; page += 1) {
+  for (let page = 1; page <= MAX_COMMENT_PAGES; page += 1) {
     const res = await github.rest.issues.listComments({
       ...repo,
       issue_number: issueNumber,

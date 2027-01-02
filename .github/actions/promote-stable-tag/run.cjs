@@ -12,6 +12,7 @@ const {
   planIssue,
 } = require("./policy.cjs");
 const {
+  issueGoal,
   issueMarker,
   issueTitle,
   issueWording,
@@ -126,7 +127,7 @@ async function settleIssue({ github, context, core, assessment }) {
   return { state: ISSUE_STATE.none };
 }
 
-async function report({ github, context, core, assessment }) {
+async function report({ github, context, core, assessment, env }) {
   const { tag } = assessment;
   const { state, issue, failures } = await settleIssue({ github, context, core, assessment });
   core.setOutput("issue-state", state);
@@ -144,7 +145,9 @@ async function report({ github, context, core, assessment }) {
       MARKER_ONLY: "true",
       LABELS: TRACKING_LABEL,
       FAILED: String(failed),
+      ISSUE_GOAL: issueGoal(assessment),
       BODY: failed ? renderFailure({ ...assessment, failures }) : "",
+      STANDARDS_DIR: env.STANDARDS_DIR,
     },
   });
 }
@@ -175,7 +178,7 @@ async function run({ github, context, core, env = process.env }) {
     }),
   );
   core.setOutput("decision", decision);
-  await act({ github, context, core, assessment });
+  await act({ github, context, core, assessment, env });
 }
 
 module.exports = { run };

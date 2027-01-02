@@ -8,11 +8,12 @@ The owner decided that cloud agents may reach what local agents reach, whatever 
 
 Unchanged: hidden logins, write limits, a read-only contents token, no `bypassPermissions`, hosted runners for Codex and Gemini, and no private or cloud metadata addresses. On Linux a firewall enforces that for the runner user, and a job that cannot set it fails. DNS and the machine's own addresses stay open, because Ubicloud serves DNS and the Actions cache from private addresses.
 
-Research differs in two ways: it fails without an opened page, and in a private repository it gets no checkout and only human-written text.
+Research differs in one way: it fails without an opened page. It gets the same checkout and the same text by trusted authors in every repository, private or public.
 
 ## Considered options
 
 - **Web for research alone.** Previous state; other agents could not read documentation or install packages.
+- **Research in private repositories without a checkout and with human-written text only.** Previous state; research answered without knowing the code and refused issues that a bot wrote or edited, while the other agents already read private code with web access.
 - **Allowlisted hosts.** Nobody can list them ahead, and GitHub itself accepts uploads.
 - **Claude Code's documented all-hosts rule, `WebFetch(domain:*)`.** It skips the check of each fetch. `allowedDomains: ["*"]` keeps it, but is measured with Claude Code 2.1.358, not documented: https://code.claude.com/docs/en/permissions#allow-or-deny-every-fetch
 - **Harness settings alone against private addresses.** Claude Code's sandbox takes no address ranges.
@@ -20,7 +21,7 @@ Research differs in two ways: it fails without an opened page, and in a private 
 
 ## Consequences
 
-- An agent tricked by a web page, an issue or a package can send out everything it can read, including the code of a private repository. Auto mode lowers this risk but is model judgment; Codex and Gemini have no such check.
+- An agent tricked by a web page, an issue or a package can send out everything it can read, including the code of a private repository. That now includes research runs in private repositories, which had no checkout before. Auto mode lowers this risk but is model judgment; Codex and Gemini have no such check.
 - Auto mode judges a command, not the connections of the program it starts. The specification check runs the code and packages of the pull request in its shell, so they can send out the checkout unchecked. The same holds for tests and installs of every agent with a shell.
 - A Linux runner that cannot set firewall rules, such as a container without that right, runs no agents.
 - An agent with a shell can read files outside the repository, except logins and settings that the driver names.

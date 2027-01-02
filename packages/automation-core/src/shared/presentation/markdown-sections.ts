@@ -1,16 +1,13 @@
 import { extractMarkdownHeading, parseMarkdownHeading } from "../runtime/string-scan.ts";
 import { sanitizeInlineText, textOutsideFences } from "./sanitizer.ts";
 
-export function parseMarkdownSections(
-  markdown: string,
-  maxLevel: number,
-): ReadonlyMap<string, string> {
+export function parseMarkdownSections(markdown: string): ReadonlyMap<string, string> {
   const sections = new Map<string, string>();
   let currentHeading: string | undefined;
   let buffer: string[] = [];
 
   for (const line of textOutsideFences(markdown).split(/\r?\n/)) {
-    const heading = extractMarkdownHeading(line.trim(), 2, maxLevel);
+    const heading = extractMarkdownHeading(line.trim(), 2, 3);
     if (heading !== null) {
       if (currentHeading !== undefined) {
         sections.set(currentHeading, buffer.join("\n").trim());
@@ -29,26 +26,9 @@ export function parseMarkdownSections(
   return sections;
 }
 
-export const ACCEPTANCE_CRITERIA_HEADINGS: readonly string[] = Object.freeze([
-  "Acceptance Criteria",
-  "Done when",
-]);
-
-export const BUG_REPRO_HEADING_GROUPS: readonly (readonly string[])[] = Object.freeze([
-  ["Steps to reproduce"],
-  ["Expected behavior"],
-  ["Actual behavior"],
-]);
-
 export function isNonEmptySectionText(text: string): boolean {
   const trimmed = text.trim();
   return trimmed.length > 0 && trimmed.toLowerCase() !== "_no response_";
-}
-
-export function hasCompleteBugReproSections(markdown: string): boolean {
-  return BUG_REPRO_HEADING_GROUPS.every((headings) =>
-    isNonEmptySectionText(extractMarkdownSectionByHeadings(markdown, headings)),
-  );
 }
 
 function normalizeSectionHeading(heading: string): string {
@@ -64,6 +44,10 @@ function headingMatchesCandidate(normalizedHeading: string, normalizedCandidate:
   }
   const boundaryChar = normalizedHeading.charAt(normalizedCandidate.length);
   return boundaryChar.length > 0 && !/[\p{L}\p{N}_]/u.test(boundaryChar);
+}
+
+export function startsWithName(text: string, name: string): boolean {
+  return headingMatchesCandidate(normalizeSectionHeading(text), normalizeSectionHeading(name));
 }
 
 function parseHeadingLine(

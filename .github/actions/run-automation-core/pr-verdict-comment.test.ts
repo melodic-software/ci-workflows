@@ -125,6 +125,11 @@ test("a hold with an approval environment names the waiting request instead of t
       /approves the waiting \[`merge-approval` request\]\(\S+\/acme\/app\/actions\/runs\/7\)/u,
     );
     assert.doesNotMatch(gated.comment, /label/u);
+    const reasoned = render({ holdReasons: ["loosens a rule"] }, "merge-approval");
+    assert.match(
+      reasoned.comment,
+      /<details open>\n<summary>Details<\/summary>\n\n- Hold: loosens a rule\n/u,
+    );
     const labeled = render({});
     assert.ok(labeled.isOffered);
     assert.match(labeled.comment, /removes the `needs-human` label/u);

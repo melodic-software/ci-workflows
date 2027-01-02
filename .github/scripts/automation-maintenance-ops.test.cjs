@@ -5,41 +5,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const {
-  now,
-  queueGithub,
-  readyIssue,
-  repoContext,
-  silentCore,
-} = require("./automation-maintenance-fixtures.cjs");
+const { now, repoContext, silentCore } = require("./automation-maintenance-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { requestedPermissions } = require("./workflow-permissions.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
-test("automation-admission-ops and automation-telemetry-ops collect bounded data", async () => {
-  const admissionOps = await import("./automation-admission-ops.mjs");
+test("automation-telemetry-ops collects bounded data", async () => {
   const telemetryOps = await import("./automation-telemetry-ops.mjs");
   const tmpDir = makeTemporaryDirectory("maintenance-ops-");
-
-  const admitPayload = path.join(tmpDir, "admit.json");
-  await admissionOps.fetchAdmissionState({
-    github: queueGithub([readyIssue(77, { labels: { nodes: [{ name: "priority:high" }] } })]),
-    context: repoContext({ runId: 10 }),
-    core: silentCore,
-    env: {
-      STANDARDS_DIR,
-      PAYLOAD_FILE: admitPayload,
-      RUN_ATTEMPT: "1",
-      TARGETS: "packages/automation-core",
-    },
-    now,
-  });
-  const parsedAdmit = JSON.parse(fs.readFileSync(admitPayload, "utf8"));
-  assert.equal(parsedAdmit.candidates[0].number, 77);
-  assert.deepEqual(parsedAdmit.targetsFilter, ["packages/automation-core"]);
 
   const telemetryPayload = path.join(tmpDir, "telemetry.json");
   await telemetryOps.collectTelemetryRuns({
@@ -156,13 +131,8 @@ test("automation-simplify-run and automation-tidy-ops prepare context and upsert
   assert.deepEqual(parsedTidy.targets, ["packages/automation-core"]);
 });
 
-test("admission, telemetry, and cleanup workflows match runner-policy surface, omit legacy tokens, and honor zero-LLM boundaries", () => {
+test("telemetry and cleanup workflows match their workflow contracts, omit legacy tokens, and honor zero-LLM boundaries", () => {
   const expectedSurface = {
-    "admit-work-items.yml": {
-      inputs: ["issue-number", "work-item-id", "options-json"],
-      secrets: [],
-      permissions: { contents: "read", "id-token": "write", issues: "read" },
-    },
     "analyze-telemetry.yml": {
       inputs: [
         "lookback-days",
@@ -205,44 +175,6 @@ test("admission, telemetry, and cleanup workflows match runner-policy surface, o
     assert.deepEqual(Object.keys(call.secrets || {}), spec.secrets, `${file} secrets`);
     assert.deepEqual(requestedPermissions(doc), spec.permissions, `${file} permissions`);
   }
-});
-
-test("queued admission preserves body and GraphQL blockedBy dependencies while unblocking closed blockers", async () => {
-  const admissionOps = await import("./automation-admission-ops.mjs");
-  const { WORK_READY_ISSUES_QUERY } = await import("./automation-work-queue.mjs");
-  assert.match(WORK_READY_ISSUES_QUERY, /\bbody\b/u);
-  assert.match(WORK_READY_ISSUES_QUERY, /\bblockedBy\(first:\s*20\)/u);
-
-  const tmpDir = makeTemporaryDirectory("admit-deps-");
-  const payloadFile = path.join(tmpDir, "admit-deps.json");
-  await admissionOps.fetchAdmissionState({
-    github: queueGithub([
-      {
-        number: 1,
-        body: "Prerequisite issue still open.",
-        labels: { nodes: [] },
-        issueFieldValues: { nodes: [] },
-        comments: { nodes: [] },
-      },
-      readyIssue(2, { body: "Depends on #1" }),
-      readyIssue(3, {
-        body: "Wait for #99 after #99 closed.",
-        blockedBy: { nodes: [{ number: 99, state: "CLOSED" }] },
-      }),
-    ]),
-    context: repoContext({ runId: 20 }),
-    core: silentCore,
-    env: { PAYLOAD_FILE: payloadFile, RUN_ATTEMPT: "1", STANDARDS_DIR },
-    now,
-  });
-
-  const parsed = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
-  const issue2 = parsed.candidates.find((c) => c.number === 2);
-  const issue3 = parsed.candidates.find((c) => c.number === 3);
-  assert.deepEqual(issue2.blockedByIds, ["1"]);
-  assert.equal(issue2.blockedByCount, 1);
-  assert.deepEqual(issue3.blockedByIds, ["99"]);
-  assert.equal(issue3.blockedByCount, 0);
 });
 
 test("batch simplify bootstraps first interval run and telemetry collects failure/rework/MTTR evidence", async () => {

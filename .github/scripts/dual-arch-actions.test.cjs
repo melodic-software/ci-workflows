@@ -8,6 +8,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
@@ -36,7 +37,7 @@ test("all 8 cached install-release composite actions pin verified Linux ARM64 UR
       inputCount <= 7,
       `${spec.name}: input count ${inputCount} exceeds maxActionInputs (7)`,
     );
-    const steps = doc.runs?.steps ?? [];
+    const steps = flattenSteps(doc.runs?.steps);
     const installs = steps.filter((s) => /_shared\/install-release\.sh/u.test(String(s.run ?? "")));
     assert.equal(installs.length, spec.expectedInstalls, spec.name);
     for (const step of installs) {
@@ -142,16 +143,14 @@ test("shell installers, setup-uv, and osv-scanner support Linux ARM64 with disti
 
   for (const rel of [
     "check-shfmt/run.sh",
-    "install-gh-extension/install.sh",
+    "publish-github-artifact/install-gh-extension.sh",
     "repin-actions-lock/relock.sh",
     "install-golangci-lint/install-linux.sh",
-    "run-automation-core/install-check-tools.sh",
     "check-static-analysis/install-golangci.sh",
     "check-static-analysis/install-hadolint.sh",
     "check-static-analysis/install-osv.sh",
     "check-static-analysis/install-sqruff.sh",
     "check-static-analysis/probe-tools.sh",
-    "osv-scanner/install.sh",
     "pr-require-checks/check-contract/install-gh-preflight.sh",
     "bump-versions/install-tools.sh",
   ]) {
@@ -173,10 +172,9 @@ function listYamlFiles(root) {
 }
 
 function collectCacheSteps(doc) {
-  const steps = [
-    ...Object.values(doc.jobs ?? {}).flatMap((j) => j.steps ?? []),
-    ...(doc.runs?.steps ?? []),
-  ].flatMap((s) => s?.parallel ?? [s]);
+  const steps = [...Object.values(doc.jobs ?? {}), doc.runs].flatMap((scope) =>
+    flattenSteps(scope?.steps),
+  );
   return steps.filter((s) => /^actions\/cache(?:\/\w+)?@/u.test(s?.uses ?? ""));
 }
 

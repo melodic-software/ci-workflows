@@ -1,18 +1,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import {
-  parseGitRawCachedDiff,
-  SYMLINK_MODE,
-  validateStagedEntries,
-} from "#automation-core/code-hosting";
+import { SYMLINK_MODE } from "#automation-core/code-hosting";
 
-import { findContentRejection } from "./content-scan.mjs";
+import { checkStagedChange, readStagedFile } from "./staged-entries.mjs";
 
 const GIT_SAFE_ENV = Object.freeze({ GIT_NO_REPLACE_OBJECTS: "1" });
-const SHA256_RE = /^[0-9a-f]{64}$/u;
 
 function resetWorkingTree(cwd) {
   const env = { ...process.env, ...GIT_SAFE_ENV };
@@ -20,37 +14,14 @@ function resetWorkingTree(cwd) {
   spawnSync("git", ["clean", "-fd"], { cwd, env, stdio: "ignore" });
 }
 
-function verifyExpectedPatchDigest(
-  patchFile,
-  expectedPatchSha256,
-  requireExpectedPatchSha256 = false,
-) {
-  const expected = String(expectedPatchSha256 || "")
-    .trim()
-    .toLowerCase();
-  if (expected === "") {
-    return requireExpectedPatchSha256 ? "missing expected-patch-sha256 digest" : "";
-  }
-  if (!SHA256_RE.test(expected)) {
-    return "invalid expected-patch-sha256 digest";
-  }
-  const actual = crypto.createHash("sha256").update(fs.readFileSync(patchFile)).digest("hex");
-  return actual === expected
-    ? ""
-    : `patch digest mismatch (expected ${expected.slice(0, 12)}, got ${actual.slice(0, 12)})`;
-}
-
 function createGit(cwd) {
   const options = { cwd, env: { ...process.env, ...GIT_SAFE_ENV } };
   return {
     run: (...args) => execFileSync("git", args, { ...options, stdio: "inherit" }),
-    read: (args, encoding) =>
-      execFileSync("git", args, { ...options, encoding, maxBuffer: 16 * 1024 * 1024 }),
     try: (args, how) => spawnSync("git", args, { ...options, ...how }),
   };
 }
 
-// Invariant: a refusal without a reason is an empty string, no refusal is undefined.
 function refuseStructuredOutput(file) {
   if (!fs.existsSync(file)) return "missing structured output file";
   const data = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -60,10 +31,8 @@ function refuseStructuredOutput(file) {
     : `unverified fix: structured output verification_passed=${JSON.stringify(data.verification_passed)}`;
 }
 
-function refusePatch(git, patchFile, expectedSha256, requireSha256) {
+function refusePatch(git, patchFile) {
   if (!fs.existsSync(patchFile) || fs.statSync(patchFile).size === 0) return "";
-  const digestError = verifyExpectedPatchDigest(patchFile, expectedSha256, requireSha256);
-  if (digestError) return digestError;
   const summary = git.try(["apply", "--summary", patchFile], { encoding: "utf8" });
   if (summary.status !== 0) return "patch failed git apply --summary";
   if (new RegExp(`(^|[^0-9])${SYMLINK_MODE}([^0-9]|$)`, "u").test(summary.stdout || "")) {
@@ -82,26 +51,25 @@ function stageFiles(git, stageDir, targetDir, stageSubdir) {
   git.run("add", stageSubdir);
 }
 
-function readFileChanges(git, entries) {
-  const isDeleted = ({ status }) => status === "D";
-  return {
-    additions: entries
-      .filter((entry) => !isDeleted(entry))
-      .map((entry) => ({
-        path: entry.path,
-        contents: git.read(["show", `:0:${entry.path}`]).toString("base64"),
-        mode: entry.newMode,
-      })),
-    deletions: entries.filter(isDeleted).map((entry) => ({ path: entry.path })),
-  };
+function readFileChanges(cwd, entries) {
+  const additions = [];
+  const deletions = [];
+  for (const { path: file, status, newMode } of entries) {
+    if (status === "D") {
+      deletions.push({ path: file });
+      continue;
+    }
+    const { contents, rejection } = readStagedFile(cwd, file);
+    if (rejection) return { rejection, additions: [], deletions: [] };
+    additions.push({ path: file, contents: contents.toString("base64"), mode: newMode });
+  }
+  return { rejection: "", additions, deletions };
 }
 
 export function prepareStagedChanges({
   cwd,
   structuredOutputFile,
   patchFile,
-  expectedPatchSha256 = "",
-  requireExpectedPatchSha256 = false,
   stageDir,
   stageSubdir,
   standardsDir,
@@ -117,9 +85,7 @@ export function prepareStagedChanges({
 
   const refusal =
     (structuredOutputFile ? refuseStructuredOutput(structuredOutputFile) : undefined) ??
-    (patchFile
-      ? refusePatch(git, patchFile, expectedPatchSha256, requireExpectedPatchSha256)
-      : undefined);
+    (patchFile ? refusePatch(git, patchFile) : undefined);
   if (refusal !== undefined) return skip(refusal);
   if (patchFile) {
     git.run("apply", patchFile);
@@ -129,21 +95,13 @@ export function prepareStagedChanges({
     stageFiles(git, stageDir, path.join(cwd, stageSubdir), stageSubdir);
   }
 
-  const rawDiff = git.read(["diff", "--cached", "--raw", "-z", "--no-renames"], "utf8");
-  if (!rawDiff) return skip("");
-  const entries = parseGitRawCachedDiff(rawDiff);
-  const validation = validateStagedEntries(entries);
-  const rejection = validation.ok
-    ? findContentRejection({ cwd, standardsDir })
-    : validation.reason.slice(0, 240);
-  if (!validation.ok || rejection) {
+  const { entries, hasExecutableModeChange, rejection } = checkStagedChange({ cwd, standardsDir });
+  if (entries.length === 0) return skip("");
+  const changes = rejection ? { rejection } : readFileChanges(cwd, entries);
+  if (changes.rejection) {
     resetWorkingTree(cwd);
-    return skip(rejection);
+    return skip(changes.rejection);
   }
-  return {
-    ready: true,
-    rejectedReason: "",
-    hasExecutableModeChange: validation.hasExecutableModeChange,
-    ...readFileChanges(git, entries),
-  };
+  const { additions, deletions } = changes;
+  return { ready: true, rejectedReason: "", hasExecutableModeChange, additions, deletions };
 }

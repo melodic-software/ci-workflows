@@ -1,8 +1,6 @@
-import {
-  hasNonQuotaLegFailure,
-  isQuotaOnlyLegFailure,
-  resolveStageDegradation,
-} from "./degradation.ts";
+import { type LimitRefusal, limitRefusal } from "#shared/kernel/index.ts";
+
+import { hasOtherLegFailure, resolveStageDegradation } from "./degradation.ts";
 import { assertSoundSpecVerifyArtifact } from "./soundness-guards.ts";
 import type { DegradationContextInput, SpecArtifactPayload } from "./verdict-types.ts";
 
@@ -42,7 +40,12 @@ export function reduceSpecVerifyStage(params: {
   readonly degradation?: DegradationContextInput | undefined;
   readonly failureReasons: string[];
   readonly degradedReasons: string[];
-}): { readonly specStatus: string; readonly specProvenance: string; readonly verifyHold: boolean } {
+}): {
+  readonly specStatus: string;
+  readonly specProvenance: string;
+  readonly verifyHold: boolean;
+  readonly refusal?: LimitRefusal | undefined;
+} {
   if (params.specSkip && !params.runSpecVerify) {
     return { specStatus: "skip", specProvenance: "", verifyHold: false };
   }
@@ -53,20 +56,26 @@ export function reduceSpecVerifyStage(params: {
       params.failureReasons,
     );
   }
-  if (params.specArtifactData === null) {
+  const refusal = limitRefusal(params.degradation?.specLegOutcomes);
+  const isUnfinishedPass =
+    refusal !== undefined &&
+    params.specArtifactData !== null &&
+    reduceCompletedSpecArtifact(params.headSha, params.specArtifactData, []).specStatus === "pass";
+  if (params.specArtifactData === null || isUnfinishedPass) {
     const specTier3 = resolveStageDegradation({
       lane: "spec-verify",
       isSameRepo: params.isSameRepo,
       automationDisabled: Boolean(params.degradation?.automationDisabled),
       stageReviewDisabled: false,
       providerDisabled: Boolean(params.degradation?.specProviderDisabled),
-      quotaExhausted: isQuotaOnlyLegFailure(params.degradation?.specLegOutcomes),
+      refusal,
       codexHasUnresolvedFindings: false,
-      hasNonMissingFailure: hasNonQuotaLegFailure(params.degradation?.specLegOutcomes),
+      hasNonMissingFailure: hasOtherLegFailure(params.degradation?.specLegOutcomes),
     });
-    if (specTier3.degraded) {
-      if (specTier3.reason) params.degradedReasons.push(specTier3.reason);
-      return { specStatus: "skip", specProvenance: specTier3.provenance, verifyHold: false };
+    const { verdict: specStatus, provenance: specProvenance, reason } = specTier3;
+    if (specStatus) {
+      params.degradedReasons.push(reason);
+      return { specStatus, specProvenance, verifyHold: false, refusal };
     }
   }
   return { specStatus: "hold", specProvenance: "", verifyHold: true };

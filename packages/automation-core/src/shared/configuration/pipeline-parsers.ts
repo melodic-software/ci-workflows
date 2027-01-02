@@ -1,11 +1,6 @@
-import { AGENT_TOOLS, LANGUAGES, toolsForLanguages } from "./agent-tools.ts";
-import {
-  parseCodeqlChecksConfig,
-  parsePrContractChecksConfig,
-} from "./codeql-pr-contract-parsers.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
-import { MUTATION_KEYS, parseMutationTestingConfig } from "./extension-stage-parsers.ts";
 import { acceptsList, readEnumList, readOptionalStringArray } from "./list-readers.ts";
+import { parsePrContractChecksConfig } from "./pr-contract-parsers.ts";
 import { parseRunChecksConfig } from "./run-checks-parsers.ts";
 import { parseStaticAnalysisChecksConfig } from "./static-analysis-parsers.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
@@ -13,7 +8,6 @@ import {
   acceptsObject,
   DEFAULT_THEN_APPLIES,
   type FieldReaders,
-  isPlainObject,
   KEBAB_CASE,
   NON_EMPTY_TEXT,
   parseSection,
@@ -30,33 +24,39 @@ import {
 
 const CHECKS_KEYS: ReadonlySet<string> = new Set([
   "languages",
-  "tools",
   "staticAnalysis",
   "runChecks",
-  "codeql",
   "prContract",
   "affectedTestCommand",
   "prePrCommand",
-  "mutation",
-  "mutationTesting",
+  "gitHookBudgetMs",
   "ratchets",
   "customChecks",
   "statefulVerification",
 ]);
 const LANGUAGE_SPEC = {
-  allowed: LANGUAGES,
+  allowed: [
+    "shell",
+    "javascript",
+    "typescript",
+    "python",
+    "dotnet",
+    "go",
+    "powershell",
+    "markdown",
+    "yaml",
+    "rust",
+    "dockerfile",
+    "toml",
+  ] as const,
   label: "language",
   notAFix: DEFAULT_THEN_APPLIES,
 };
-const AGENT_TOOL_SPEC = {
-  allowed: AGENT_TOOLS,
-  label: "tool for agent runs",
-  otherFix: "delete the entry if agent runs do not need it",
-  notAFix: "switching a check on or off here, because this list only names what agent runs install",
-};
-const MUTATION_CHECK_KEYS: ReadonlySet<string> = new Set(MUTATION_KEYS);
 const CUSTOM_CHECK_KEYS: ReadonlySet<string> = new Set(["id", "command", "mode", "paths"]);
 const STATEFUL_VERIFICATION_KEYS: ReadonlySet<string> = new Set(["command", "mode", "seedFlag"]);
+const GIT_HOOK_BUDGET_READERS: FieldReaders<
+  NonNullable<ResolvedAutomationConfig["checks"]["gitHookBudgetMs"]>
+> = { "pre-commit": readInteger({ min: 1 }), "pre-push": readInteger({ min: 1 }) };
 const REVIEWERS_KEYS: ReadonlySet<string> = new Set(["trustedBots"]);
 const TELEMETRY_KEYS: ReadonlySet<string> = new Set([
   "otel",
@@ -178,35 +178,6 @@ function parseStatefulVerification(
   return { command: command.trim(), mode, ...(seedFlag === undefined ? {} : { seedFlag }) };
 }
 
-function parseChecksMutationSections(
-  raw: Readonly<Record<string, unknown>>,
-  rejections: Rejection[],
-): Pick<ResolvedAutomationConfig["checks"], "mutation" | "mutationTesting"> {
-  for (const section of ["mutation", "mutationTesting"] as const) {
-    const settings = raw[section];
-    if (isPlainObject(settings)) {
-      rejectUnknownKeys(
-        settings,
-        MUTATION_CHECK_KEYS,
-        `checks.${section}`,
-        rejections,
-        "mutation property",
-      );
-    }
-  }
-  const mutation = parseMutationTestingConfig(raw.mutation, "checks.mutation", rejections);
-  const mutationTesting = parseMutationTestingConfig(
-    raw.mutationTesting,
-    "checks.mutationTesting",
-    rejections,
-    mutation,
-  );
-  return {
-    ...(mutation === undefined ? {} : { mutation }),
-    ...(mutationTesting === undefined ? {} : { mutationTesting }),
-  };
-}
-
 export function parseChecksConfig(
   raw: unknown,
   rejections: Rejection[],
@@ -220,29 +191,29 @@ export function parseChecksConfig(
   const languages =
     readEnumList(raw.languages, "checks.languages", LANGUAGE_SPEC, rejections) ??
     defaults.languages;
-  const tools =
-    readEnumList(raw.tools, "checks.tools", AGENT_TOOL_SPEC, rejections) ??
-    toolsForLanguages(languages);
   const staticAnalysis = parseStaticAnalysisChecksConfig(raw.staticAnalysis, rejections);
   const runChecks = parseRunChecksConfig(raw.runChecks, rejections);
-  const codeql = parseCodeqlChecksConfig(raw.codeql, rejections);
   const prContract = parsePrContractChecksConfig(raw.prContract, rejections);
   const affectedTestCommand = readOptionalString(raw, "affectedTestCommand", "checks", rejections);
   const prePrCommand = readOptionalString(raw, "prePrCommand", "checks", rejections);
-  const mutations = parseChecksMutationSections(raw, rejections);
+  const gitHookBudgetMs = parseSection(
+    raw.gitHookBudgetMs,
+    "checks.gitHookBudgetMs",
+    GIT_HOOK_BUDGET_READERS,
+    (key) => unknownKeyMessage("Git hook", key),
+    rejections,
+  );
   const customChecks = parseCustomChecks(raw.customChecks, rejections);
   const statefulVerification = parseStatefulVerification(raw.statefulVerification, rejections);
 
   return {
     languages,
-    tools,
     ...(staticAnalysis === undefined ? {} : { staticAnalysis }),
     ...(runChecks === undefined ? {} : { runChecks }),
-    ...(codeql === undefined ? {} : { codeql }),
     ...(prContract === undefined ? {} : { prContract }),
     ...(affectedTestCommand === undefined ? {} : { affectedTestCommand }),
     ...(prePrCommand === undefined ? {} : { prePrCommand }),
-    ...mutations,
+    ...(gitHookBudgetMs === undefined ? {} : { gitHookBudgetMs }),
     customChecks,
     ...(statefulVerification === undefined ? {} : { statefulVerification }),
   };

@@ -133,7 +133,7 @@ run_case 0
 expect_output 'linkage=fail'
 
 echo 'case: each missing contract section is reported by name'
-required_sections=(Summary Fix Verification)
+required_sections=(Summary Verification)
 for section in "${required_sections[@]}"; do
   body='Closes #12'$'\n'
   for present in "${required_sections[@]}"; do
@@ -145,11 +145,7 @@ for section in "${required_sections[@]}"; do
   set_pull 'feat: add check-contract' "$body" someone ''
   run_case 0
   expect_output 'linkage=fail'
-  if [[ "$section" == Fix ]]; then
-    expect_log 'Missing a "## Fix" section (accepted aliases: "## Changes").'
-  else
-    expect_log "Missing a \"## ${section}\" section."
-  fi
+  expect_log "Missing a \"## ${section}\" section."
 done
 
 echo 'case: an empty contract section is reported as empty, not missing'
@@ -222,6 +218,11 @@ echo 'case: linkage-mode enforce fails the step on a linkage failure'
 set_comments '[]'
 set_pull 'feat: add check-contract' 'nothing here' someone ''
 run_case 1 LINKAGE_MODE=enforce
+expect_output 'linkage=fail'
+expect_log '::error::check-contract: Missing a native closing keyword'
+
+echo 'case: without a linkage mode, a linkage failure fails the step'
+run_case 1 LINKAGE_MODE=
 expect_output 'linkage=fail'
 expect_log '::error::check-contract: Missing a native closing keyword'
 

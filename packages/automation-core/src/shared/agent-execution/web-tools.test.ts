@@ -87,7 +87,7 @@ test("an agent opens pages itself, and the settings deny its fetches local and p
     "192.168.*.*",
   ];
   assert.deepEqual(
-    new Set(permissions.deny.filter((rule: string) => /^(?:Agent|WebFetch)\b/u.test(rule))),
+    new Set(permissions.deny.filter((rule: string) => /^(?:Agent\(web|WebFetch)/u.test(rule))),
     new Set(["Agent(web-fetch)", ...hosts.map((host) => `WebFetch(domain:${host})`)]),
   );
   assert.deepEqual(sandbox.network, { allowedDomains: ["*"] });

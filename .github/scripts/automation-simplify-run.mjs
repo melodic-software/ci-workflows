@@ -201,11 +201,11 @@ export async function prepareSimplifyContext({
   core.setOutput("artifact-name", artifactName);
 }
 
-const SIMPLIFY_LANE = {
+export const SIMPLIFY_LANE = {
   publication: "PR branch creation",
   branch: "",
   title: "chore(simplify): simplify recent changes",
-  emptyBody: "No related issue: periodic code simplification.",
+  emptySummary: "Simplifies recent changes. The run wrote no description.",
   marker: SIMPLIFY_STICKY_MARKER,
 };
 

@@ -7,6 +7,7 @@ import {
   parseJsonLinesStream,
   type StreamEventHandler,
 } from "./stream-state.ts";
+import type { TransportResponse } from "./transport.ts";
 
 export type { ParsedStreamResult };
 
@@ -15,6 +16,7 @@ export interface ParseAgentStreamOptions {
   readonly driver?: HarnessDriver | undefined;
   readonly registry?: HarnessRegistry | undefined;
   readonly handleEvent?: StreamEventHandler | undefined;
+  readonly lastResult?: TransportResponse["lastResult"];
 }
 
 export function parseAgentStream(
@@ -30,5 +32,8 @@ export function parseAgentStream(
     return parseJsonLinesStream(stdout, stdoutCut, { harness, handleEvent: options.handleEvent });
   }
   const driver = options.driver ?? registry.getDriver(options.harness ?? registry.defaultHarnessId);
-  return driver.parseStream(stdout, stdoutCut);
+  const parsed = driver.parseStream(stdout, stdoutCut, options.lastResult === "kept");
+  return options.lastResult === "lost"
+    ? Object.freeze({ ...parsed, structuredOutput: undefined })
+    : parsed;
 }

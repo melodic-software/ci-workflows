@@ -11,10 +11,13 @@ import {
   extractRedMainRevertCulprit,
   GITHUB_MAX_PAGE_SIZE,
   isFailedRunConclusion,
+  isTrustedAutomationBotComment,
   POST_MERGE_REVERTED_LABEL,
   planSignedRevert,
+  renderIssueBody,
   resolveRedMainRecoveryConfig,
 } from "#automation-core";
+import { readTextNames } from "#automation-core/text-rules";
 
 import { loadWorkspaceConfig } from "../actions/run-automation-core/commands/shared.ts";
 import {
@@ -167,15 +170,14 @@ async function ensureDemotionIssue({
   culpritSha,
   decision,
   reasons,
+  textRules,
 }) {
   const existing = await listOpenDemotionIssues(github, repo);
   const match = existing.find((issue) => parseDemotionSha(issue.body) === headSha.toLowerCase());
   if (match) return match.number;
 
   const outcome = failed ? "failed" : "has unknown status";
-  const body = [
-    `${DEMOTION_MARKER_PREFIX}${headSha} -->`,
-    "",
+  const text = [
     `Default branch check \`${workflowName}\` ${outcome} on \`${headSha.slice(0, 12)}\`.`,
     "",
     `- Evidence: ${evidence}`,
@@ -184,11 +186,18 @@ async function ensureDemotionIssue({
     `- Attributed culprit: ${culpritSha ? `\`${culpritSha.slice(0, 12)}\`` : "unattributed"}`,
     `- Recovery decision: \`${decision}\`${reasons.length > 0 ? ` (${reasons.join("; ")})` : ""}`,
   ].join("\n");
+  const body = renderIssueBody(
+    {
+      goal: `The default branch passes \`${workflowName}\` again, so that changes can merge onto a working state.`,
+      text,
+    },
+    textRules.issue,
+  );
 
   const created = await github.rest.issues.create({
     ...repo,
-    title: `chore(red-main): ${workflowName} ${outcome} on ${headSha.slice(0, 12)}`,
-    body,
+    title: `Fix the default branch: ${workflowName} ${outcome} on ${headSha.slice(0, 12)}`,
+    body: `${DEMOTION_MARKER_PREFIX}${headSha} -->\n\n${body}`,
   });
   return created.data.number;
 }
@@ -229,6 +238,11 @@ function listPullsCreatedSince(github, repo, sinceMs) {
   );
 }
 
+const isOwnRevert = (pr, { owner, repo }) =>
+  isTrustedAutomationBotComment(pr) &&
+  pr.head?.repo?.full_name === `${owner}/${repo}` &&
+  REVERT_BRANCH_RE.test(pr.head.ref);
+
 async function evaluateCulpritPlan({
   github,
   repo,
@@ -240,6 +254,7 @@ async function evaluateCulpritPlan({
   canPushRevert,
   targetRun,
   headChecks,
+  textRules,
 }) {
   const culpritCommit = commits.find((c) => c.sha === culpritSha);
   const prMatch = /\(#(\d+)\)$/u.exec(culpritCommit?.subject || "");
@@ -251,11 +266,12 @@ async function evaluateCulpritPlan({
     repo,
     Math.min(cutoffMs, Date.parse(culpritCommit?.committedAt) || cutoffMs),
   );
-  const revertsInLast24h = pulls.filter(
+  const ownReverts = pulls.filter((pr) => isOwnRevert(pr, repo));
+  const revertsInLast24h = ownReverts.filter(
     (pr) =>
       Date.parse(pr.created_at) > cutoffMs && Boolean(extractRedMainRevertCulprit(pr.body || "")),
   ).length;
-  const alreadyDecided = pulls.some(
+  const alreadyDecided = ownReverts.some(
     (pr) => extractRedMainRevertCulprit(pr.body || "") === culpritSha,
   );
   const culprit = {
@@ -281,6 +297,7 @@ async function evaluateCulpritPlan({
           failingRunUrl: String(targetRun?.html_url || ""),
           failingChecks: headChecks,
           baseBranch: branch,
+          textRules,
         })
       : null;
   return { decisionResult, plan, culpritPrNumber };
@@ -413,6 +430,7 @@ export async function assessRedMainRecovery({ github, context, core, env = proce
     core.setOutput("reason", reason);
     return;
   }
+  const textRules = readTextNames(env.STANDARDS_DIR);
   const headSha = targetRun?.head_sha ?? inputs.headSha;
   const gate = { ...scope, workflowId: targetRun?.workflow_id };
   const targetEvidence = await attemptEvidence(gate, targetRun);
@@ -446,6 +464,7 @@ export async function assessRedMainRecovery({ github, context, core, env = proce
           canPushRevert,
           targetRun,
           headChecks,
+          textRules,
         })
       : {
           decisionResult: {
@@ -471,6 +490,7 @@ export async function assessRedMainRecovery({ github, context, core, env = proce
     culpritSha: attribution.culpritSha,
     decision: decisionResult.decision,
     reasons: decisionResult.reasons,
+    textRules,
   });
 
   writeAssessmentOutputs({

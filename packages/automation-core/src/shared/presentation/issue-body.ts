@@ -1,12 +1,12 @@
 import { redactSensitiveTokens } from "../runtime/token-redaction.ts";
+import type { IssueTextRules } from "../text-rules/text-rules.ts";
 import { hasHidingFormula } from "./formulas.ts";
-import { parseMarkdownSections } from "./markdown-sections.ts";
 import {
-  normalizeEmDashes,
-  sanitizeInlineText,
-  sanitizeMultilineText,
-  stripBiDiControlChars,
-} from "./sanitizer.ts";
+  extractMarkdownSectionByHeadings,
+  isNonEmptySectionText,
+  parseMarkdownSections,
+} from "./markdown-sections.ts";
+import { normalizeEmDashes, stripBiDiControlChars } from "./sanitizer.ts";
 
 const DEFAULT_COMMENT_CHAR_LIMIT = 12_000;
 const REMOVED_COMMENT = "[HTML comment removed]";
@@ -16,62 +16,41 @@ const FORMULA_NOTE = "[formulas below may hide text from readers; nothing was re
 const REMOVED_FORMATTING = "[formatting and any hidden text removed]";
 const REMOVED_END = "\n[text after this point removed]";
 
-export type IssueFormKind = "bug" | "feature" | "task" | "agent-ready" | "decomposed";
-
-export interface StructuredIssueFormInput {
-  readonly kind?: IssueFormKind;
-  readonly summary: string;
-  readonly context?: string;
-  readonly acceptanceCriteria: readonly string[];
-  readonly verificationPlan: readonly string[];
-  readonly outOfScope?: readonly string[];
-  readonly filesLikelyAffected?: readonly string[];
-  readonly constraints?: readonly string[];
-  readonly parentWorkItemId?: string;
+export interface IssueBodyInput {
+  readonly goal: string;
+  readonly acceptanceCriteria?: string;
+  readonly constraints?: string;
+  readonly outOfScope?: string;
+  readonly text: string;
+  readonly source?: string;
 }
 
-function appendBulletSection(
-  sections: string[],
-  heading: string,
-  items: readonly string[] | undefined,
-  checklist = false,
-): void {
-  if (items === undefined || items.length === 0) {
-    return;
-  }
-  const prefix = checklist ? "- [ ] " : "- ";
-  const lines = items
-    .map((item) => sanitizeInlineText(item))
-    .filter((item) => item.length > 0)
-    .map((item) => `${prefix}${item}`);
-  if (lines.length > 0) {
-    sections.push(`## ${heading}\n${lines.join("\n")}`);
-  }
-}
-
-export function renderStructuredIssueBody(input: StructuredIssueFormInput): string {
-  const sections: string[] = [`## Summary\n${sanitizeMultilineText(input.summary).trim()}`];
-  const contextParts: string[] = [];
-  if (input.parentWorkItemId !== undefined && input.parentWorkItemId.trim().length > 0) {
-    contextParts.push(`Parent work item: ${sanitizeInlineText(input.parentWorkItemId)}`);
-  }
-  if (input.context !== undefined && input.context.trim().length > 0) {
-    contextParts.push(sanitizeMultilineText(input.context).trim());
-  }
-  if (contextParts.length > 0) {
-    sections.push(`## Context\n${contextParts.join("\n\n")}`);
-  }
-  appendBulletSection(sections, "Acceptance Criteria", input.acceptanceCriteria, true);
-  appendBulletSection(sections, "Verification Plan", input.verificationPlan, true);
-  appendBulletSection(sections, "Out of Scope", input.outOfScope);
-  appendBulletSection(sections, "Files Likely Affected", input.filesLikelyAffected);
-  appendBulletSection(sections, "Constraints", input.constraints);
-  return normalizeEmDashes(sections.join("\n\n"));
+export function renderIssueBody(input: IssueBodyInput, { headings }: IssueTextRules): string {
+  const { goal, acceptanceCriteria, constraints, outOfScope, source } = input;
+  const text = input.text.trim();
+  const has = (heading: string): boolean =>
+    isNonEmptySectionText(extractMarkdownSectionByHeadings(text, [heading], 3));
+  const hasGoal = has(headings.goal);
+  const isSectioned = hasGoal || /^#{2,3}\s/u.test(text);
+  const join = (...parts: readonly (string | undefined)[]): string =>
+    parts.filter((part) => part !== undefined && part !== "").join("\n\n");
+  const section = (heading: string, content = ""): string =>
+    content === "" ? "" : `## ${heading}\n\n${content}`;
+  return join(
+    hasGoal ? "" : section(headings.goal, goal),
+    section(headings["acceptance-criteria"], acceptanceCriteria),
+    section(headings.constraints, constraints),
+    section(headings["out-of-scope"], outOfScope),
+    isSectioned ? text : "",
+    isSectioned && has(headings.context)
+      ? source
+      : section(headings.context, isSectioned ? source : join(text, source)),
+  );
 }
 
 export function parseIssueBodySections(markdown: string): Readonly<Record<string, string>> {
   const result: Record<string, string> = {};
-  for (const [heading, text] of parseMarkdownSections(markdown, 3)) {
+  for (const [heading, text] of parseMarkdownSections(markdown)) {
     result[heading] = text;
   }
   return result;

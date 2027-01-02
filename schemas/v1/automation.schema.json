@@ -88,40 +88,6 @@
             ]
           }
         },
-        "tools": {
-          "description": "The tools that agent lanes install. Without a list, they follow from `languages`. A list does not switch a check on; `runChecks` does.",
-          "type": "array",
-          "uniqueItems": true,
-          "items": {
-            "enum": [
-              "shfmt",
-              "typos",
-              "ruff",
-              "shellcheck",
-              "zip",
-              "markdownlint-cli2",
-              "pyright",
-              "pytest",
-              "biome",
-              "ast-grep",
-              "golangci-lint",
-              "osv-scanner",
-              "knip",
-              "actionlint",
-              "zizmor",
-              "gitleaks",
-              "ty",
-              "hadolint",
-              "yamllint",
-              "tombi",
-              "gdtoolkit",
-              "sqruff",
-              "complexipy",
-              "check-jsonschema",
-              "editorconfig-checker"
-            ]
-          }
-        },
         "staticAnalysis": {
           "type": "object",
           "additionalProperties": false,
@@ -153,16 +119,22 @@
           }
         },
         "runChecks": { "$ref": "#/$defs/runChecksConfig" },
-        "codeql": { "$ref": "#/$defs/codeqlConfig" },
         "prContract": { "$ref": "./pr-contract.schema.json" },
         "affectedTestCommand": { "type": "string", "pattern": "\\S" },
         "prePrCommand": {
           "type": "string",
           "pattern": "\\S",
-          "description": "Local pre-PR parity check command so local sessions and the credential-free unblock verification job run the same deterministic validation before pushing. Runs on a bare checkout with an allowlisted environment within the pre-push gate timeout (default 180s), so it should only depend on repo-tracked tools/scripts or self-contained checks."
+          "description": "Local pre-PR check command. No workflow runs it."
         },
-        "mutation": { "$ref": "./mutation-testing.schema.json" },
-        "mutationTesting": { "$ref": "./mutation-testing.schema.json" },
+        "gitHookBudgetMs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pre-commit": { "type": "integer", "minimum": 1 },
+            "pre-push": { "type": "integer", "minimum": 1 }
+          },
+          "description": "Longest time in milliseconds that all jobs of this Git hook may take together. A hook that is left out keeps the default, which is in `components/check-defaults/check-defaults.json` of `melodic-software/standards`. No workflow reads it: Git hooks and the command timing do."
+        },
         "ratchets": {
           "$ref": "./ratchet-overrides.schema.json",
           "description": "Overrides for `components/policy-ratchets/policy.json` in `melodic-software/standards`; list only values that differ. In mode `auto` a finding blocks only when it is worse than on the base branch, in `enforcing` also when it is not, and in `advisory` never."
@@ -207,6 +179,39 @@
           "uniqueItems": true,
           "items": { "$ref": "#/$defs/harnessId" }
         },
+        "harnessSettings": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "claude-code": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Lets agents start subagents and workflows. Holds the allowed part of Claude Code's own settings, merged over the defaults; an empty object uses the defaults. Without it, runs load no workflow tool.",
+              "properties": {
+                "env": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]*$",
+                      "description": "How many subagents may work at the same time. Default: the one of Claude Code."
+                    },
+                    "CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS": {
+                      "type": "string",
+                      "pattern": "^(?:[1-9][0-9]?|1[0-9]{2}|2[0-4][0-9]|25[0-6])$",
+                      "description": "How many agents of one workflow may work at the same time, from 1 to 256. Default: 12."
+                    }
+                  }
+                },
+                "workflowSizeGuideline": {
+                  "enum": ["unrestricted", "small", "medium", "large"],
+                  "description": "The number of agents that Claude Code aims for in a workflow. It is advice, not a limit. Default: medium."
+                }
+              }
+            }
+          }
+        },
         "mcpServers": {
           "type": "array",
           "items": {
@@ -228,11 +233,20 @@
                   "description": "the name of a secret in capital letters, such as API_TOKEN"
                 }
               },
+              "headers": {
+                "type": "object",
+                "description": "HTTP headers of a hosted (http or sse) server. A value may contain ${NAME} for a name listed in envSecretRefs.",
+                "propertyNames": { "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" },
+                "additionalProperties": { "type": "string", "pattern": "^[^\\r\\n]*$" }
+              },
               "allowedStages": {
                 "type": "array",
                 "uniqueItems": true,
                 "items": { "type": "string", "pattern": "\\S" }
               }
+            },
+            "dependentSchemas": {
+              "headers": { "properties": { "transport": { "enum": ["http", "sse"] } } }
             }
           }
         },
@@ -246,8 +260,6 @@
       "properties": {
         "specVerify": { "$ref": "#/$defs/specVerifyStage" },
         "spec-verify": { "$ref": "#/$defs/specVerifyStage" },
-        "mutationTesting": { "$ref": "#/$defs/mutationTestingStage" },
-        "mutation-testing": { "$ref": "#/$defs/mutationTestingStage" },
         "scanArchitecture": { "$ref": "#/$defs/scanArchitectureStage" },
         "architecture-scanning": { "$ref": "#/$defs/scanArchitectureStage" },
         "mergeRisk": { "$ref": "#/$defs/stagePolicy" },
@@ -326,7 +338,7 @@
           "maximum": 90,
           "description": "Days that the files are kept. GitHub can shorten this to the limit of the repository."
         },
-        "gracePeriodDays": {
+        "retentionDaysAfterClose": {
           "type": "integer",
           "minimum": 0,
           "maximum": 90,
@@ -398,7 +410,53 @@
         }
       }
     },
-    "policyCascade": { "$ref": "./policy-cascade.schema.json" },
+    "reviewPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Limits of AI review and repair that differ here from the defaults in `packages/automation-core/src/shared/configuration/review-policy.json` of melodic-software/ci-workflows. Name only the values that differ.",
+      "properties": {
+        "maxRepairRounds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "Rounds of automatic repair per pull request. 0 switches automatic repair off."
+        },
+        "authorCooldownMinutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440,
+          "description": "Minutes after a commit of a person during which no automatic repair starts. A start by hand does not wait. 0 switches the wait off."
+        },
+        "maxPushFailuresPerCommit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "Failed repairs of one commit after which the pull request waits for a session."
+        },
+        "riskConfidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Confidence from which a finding of the merge risk classifier holds a pull request. A change of the review rules themselves always needs at least 0.7."
+        },
+        "dependabotReviewsPerDay": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Dependabot commits that get an AI review in 24 hours. The variable DEPENDABOT_REVIEW_ENABLED switches these reviews off."
+        },
+        "convergeAfterRound": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "Review round from which a follow-up review reports blocking findings only, unless `followUpMode` of the stage is `full`."
+        }
+      }
+    },
+    "policyCascade": {
+      "deprecated": true,
+      "description": "Has no effect. Delete it: from 2027-04-01 a file with this section is refused."
+    },
     "conventions": { "$ref": "./conventions.schema.json" }
   },
   "$defs": {
@@ -429,7 +487,6 @@
         "exploration",
         "research",
         "architecture",
-        "mutation-testing",
         "simplification",
         "tidying",
         "telemetry",
@@ -477,12 +534,6 @@
           "type": "string",
           "enum": ["full", "delta-focused", "blocking-only"],
           "default": "delta-focused"
-        },
-        "convergeAfterRound": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 20,
-          "default": 2
         }
       }
     },
@@ -495,12 +546,6 @@
           "type": "string",
           "enum": ["off", "advisory", "enforcing"],
           "default": "enforcing"
-        },
-        "confidenceThreshold": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1,
-          "default": 0.7
         },
         "allowScopeDeltaCarryForward": { "type": "boolean", "default": true }
       }
@@ -533,8 +578,6 @@
         "merge-risk-classifier",
         "mergeRisk",
         "mergeRiskClassifier",
-        "mutation-testing",
-        "mutationTesting",
         "pull-request-merging",
         "pull-request-review",
         "pull-request-unblocking",
@@ -561,19 +604,12 @@
         "escalateOn": { "$ref": "#/$defs/escalateOn" },
         "skipPaths": { "$ref": "#/$defs/skipPaths" },
         "incremental": { "$ref": "#/$defs/stageIncrementalConfig" },
-        "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" },
-        "activeAuthorCooldownMinutes": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1440,
-          "default": 20,
-          "description": "Minutes after a non-bot head commit during which automatic pull-request-unblocking runs skip with active-session-cooldown (bypassed on explicit workflow_dispatch). Set to 0 to disable."
-        }
+        "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" }
       }
     },
     "specVerifyMode": {
       "enum": ["off", "advisory", "enforcing"],
-      "description": "`enforcing` fails or holds the verdict on a spec-verify fail or hold; `advisory` (the default) reports it in the verdict comment without failing the verdict; `off` disables the stage."
+      "description": "`enforcing` (the default) fails or holds the verdict on a spec-verify fail or hold; `advisory` reports it in the verdict comment without failing the verdict; `off` disables the stage."
     },
     "specVerifyStage": {
       "type": "object",
@@ -636,13 +672,6 @@
         "skipPaths": { "$ref": "#/$defs/skipPaths" },
         "incremental": { "$ref": "#/$defs/stageIncrementalConfig" },
         "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" },
-        "activeAuthorCooldownMinutes": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 1440,
-          "default": 20,
-          "description": "Minutes after a non-bot head commit during which automatic pull-request-unblocking runs skip with active-session-cooldown (bypassed on explicit workflow_dispatch). Set to 0 to disable."
-        },
         "prePushSimplify": { "type": "boolean" }
       }
     },
@@ -650,53 +679,6 @@
       "type": "object",
       "$ref": "#/$defs/stageExecutionConfigBase",
       "unevaluatedProperties": false
-    },
-    "mutationTestingStage": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": { "type": "boolean" },
-        "harness": { "$ref": "#/$defs/harnessId" },
-        "provider": { "$ref": "#/$defs/kebabCase" },
-        "profile": { "$ref": "#/$defs/stageProfile" },
-        "command": {
-          "type": "array",
-          "minItems": 1,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "model": {
-          "type": "string",
-          "pattern": "\\S",
-          "description": "Explicit model ID replacing the stage's model level."
-        },
-        "effort": { "$ref": "#/$defs/effort" },
-        "escalationEffort": { "$ref": "#/$defs/escalationEffort" },
-        "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
-        "timeoutMinutes": { "type": "integer", "minimum": 1, "maximum": 75 },
-        "prompt": { "type": "string", "pattern": "\\S" },
-        "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
-        "escalateOn": { "$ref": "#/$defs/escalateOn" },
-        "skipPaths": { "$ref": "#/$defs/skipPaths" },
-        "setupCommand": { "type": "string", "pattern": "\\S" },
-        "coveringTestCommand": { "type": "string", "pattern": "\\S" },
-        "mutateGlobs": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "excludePaths": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "pattern": "\\S" }
-        },
-        "partitionRules": {
-          "type": "array",
-          "items": { "$ref": "./mutation-testing.schema.json#/$defs/mutationPartitionRule" }
-        },
-        "maxMutants": { "type": "integer", "minimum": 1, "maximum": 500 },
-        "maxMutantsPerPartition": { "type": "integer", "minimum": 1, "maximum": 100 },
-        "timeoutMs": { "type": "integer", "minimum": 1000, "maximum": 1800000 }
-      }
     },
     "scanArchitectureStage": {
       "type": "object",
@@ -896,7 +878,7 @@
         "policyRatchets": { "$ref": "#/$defs/checkSwitch" },
         "workflowPolicies": {
           "enum": ["advisory", "enforcing"],
-          "description": "Mode of the runner, concurrency and naming policies of melodic-software/standards, which run where the zizmor workflow audit runs. The default, `enforcing`, fails on any finding. `advisory` lists findings and never fails on them, except the runner policy in a private repository or one with `.github/runner-policy.json`."
+          "description": "Mode of the contract, concurrency and naming policies of melodic-software/standards, which run where the zizmor workflow audit runs. The default, `enforcing`, fails on any finding. `advisory` lists findings and never fails on them, except the workflow contracts policy in a private repository or one with `.github/workflow-contracts.json` or its former name `.github/runner-policy.json`."
         },
         "policyRatchetsMode": { "enum": ["auto", "enforcing", "advisory"] },
         "osvScanner": { "type": "boolean" },
@@ -934,35 +916,12 @@
         "gltf": { "type": "boolean" },
         "gltfMode": { "enum": ["auto", "enforcing", "advisory"] },
         "tsc": { "$ref": "#/$defs/checkSwitch" },
-        "pyright": { "$ref": "#/$defs/checkSwitch" },
         "shfmt": { "$ref": "#/$defs/checkSwitch" },
         "psscriptanalyzer": { "$ref": "#/$defs/checkSwitch" },
         "dotnetFormat": { "$ref": "#/$defs/checkSwitch" },
         "goTest": {
           "$ref": "#/$defs/checkSwitch",
           "description": "Tests of the changed Go packages that `gh preflight` runs at a push, as the check `go-test` in `melodic-software/standards`. `run-checks` runs no Go tests, so CI does not read this setting."
-        }
-      }
-    },
-    "codeqlConfig": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "languages": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "enum": ["actions", "csharp", "go", "javascript-typescript", "python"]
-          }
-        },
-        "minRateLimitRemaining": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "maxAgeDays": {
-          "type": "number",
-          "exclusiveMinimum": 0
         }
       }
     }

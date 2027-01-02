@@ -1,4 +1,5 @@
-import { sanitizeInlineText } from "#shared/presentation/index.ts";
+import { renderIssueBody, sanitizeInlineText } from "#shared/presentation/index.ts";
+import type { IssueTextRules } from "#shared/text-rules/index.ts";
 
 import {
   FEEDBACK_MARKER_PREFIX,
@@ -38,13 +39,34 @@ export function feedbackMarkerStart(id: string): string {
   return `${FEEDBACK_MARKER_PREFIX} id=${sanitizeMarkerValue(id) || "unknown"} `;
 }
 
+function feedbackMarker(record: SanitizedFeedbackRecord): string {
+  return `${feedbackMarkerStart(record.id)}category=${record.category} auth=${record.authMethod} -->`;
+}
+
+export function renderFeedbackIssueBody(
+  record: SanitizedFeedbackRecord,
+  issueRules: IssueTextRules,
+): string {
+  const body = renderIssueBody(
+    {
+      goal: "This reviewer feedback has a decision, so that no reported problem or idea is lost.",
+      text: renderFeedbackContent(record),
+    },
+    issueRules,
+  );
+  return `${feedbackMarker(record)}\n\n${body}\n`;
+}
+
 export function renderUntrustedFeedbackMarkdown(record: SanitizedFeedbackRecord): string {
+  return `${feedbackMarker(record)}\n${renderFeedbackContent(record)}\n`;
+}
+
+function renderFeedbackContent(record: SanitizedFeedbackRecord): string {
   const safeActor = sanitizePublicActor(record.actor);
   const safePath = sanitizeCodeToken(record.pagePath);
   const safeViewport = sanitizeCodeToken(record.viewport);
   const fence = computeSafeTildeFence(record.message);
   const lines = [
-    `${feedbackMarkerStart(record.id)}category=${record.category} auth=${record.authMethod} -->`,
     "> [!CAUTION]",
     `> ${FEEDBACK_UNTRUSTED_DATA_BANNER}`,
     "",
@@ -85,5 +107,5 @@ export function renderUntrustedFeedbackMarkdown(record: SanitizedFeedbackRecord)
       );
     }
   }
-  return `${lines.join("\n")}\n`;
+  return lines.join("\n");
 }

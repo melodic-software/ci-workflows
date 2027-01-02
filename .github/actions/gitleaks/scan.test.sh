@@ -254,14 +254,26 @@ assert_missing_blobs() {
 run_slow_case 'slow directory scan names its cause' dir "$temporary_directory" 'take large generated files'
 run_slow_case 'slow scan of a complete clone names its cause' git "$full_repository" 'take large generated files'
 
-git -C "$full_repository" config uploadpack.allowFilter true
+mixed_repository="$temporary_directory/mixed repository"
+git init -q "$mixed_repository"
+git -C "$mixed_repository" config uploadpack.allowFilter true
+for round in old new; do
+  echo "$round" >"$mixed_repository/small.txt"
+  { echo "$round" && head -c 102400 /dev/zero; } >"$mixed_repository/large.bin"
+  git -C "$mixed_repository" add small.txt large.bin
+  git -C "$mixed_repository" -c user.name='CI Test' -c user.email='ci-test@example.invalid' commit -qm "$round"
+done
 for visibility in private ''; do
   clone="$temporary_directory/clone-${visibility:-default}"
-  git clone -q --depth 1 "file://$full_repository" "$clone"
+  git clone -q --depth 1 "file://$mixed_repository" "$clone"
   deepen_clone "$clone" false "$visibility"
-  assert_missing_blobs "$clone" 0
-  echo "ok: ${visibility:-default} visibility keeps every blob when deepening"
+  assert_missing_blobs "$clone" 1
+  git -C "$clone" remote set-url origin "file://$temporary_directory/unreachable"
+  [[ "$(git -C "$clone" show HEAD~1:small.txt)" == old ]]
+  echo "ok: ${visibility:-default} visibility leaves out only old large files when deepening"
 done
+
+git -C "$full_repository" config uploadpack.allowFilter true
 
 partial_clone="$temporary_directory/partial-clone"
 git clone -q --depth 1 "file://$full_repository" "$partial_clone"

@@ -8,7 +8,7 @@ import test from "node:test";
 
 import { findOutsideReads, invokeAdapter } from "./invoke.mjs";
 import { createJudgeWorkspace, judgeFindings } from "./judge.mjs";
-import { LANES, laneSettings } from "./lanes.mjs";
+import { ALL_LANES, laneSettings } from "./lanes.mjs";
 
 const FAKE_ADAPTER = path.join(import.meta.dirname, "fake-adapter.mjs");
 const SETTINGS = laneSettings("code-review", "ci-workflows");
@@ -19,7 +19,7 @@ function tempDir(t) {
   return dir;
 }
 
-function invokeFake(t, reply, options = {}) {
+function invokeFake(t, reply, { pathWith, seen, ...options } = {}) {
   const dir = tempDir(t);
   const planFile = path.join(dir, "plan.json");
   fs.writeFileSync(planFile, JSON.stringify({ "code-review": [reply] }));
@@ -27,7 +27,10 @@ function invokeFake(t, reply, options = {}) {
     settings: SETTINGS,
     partition: { workingDir: dir },
     outputDir: path.join(dir, "out"),
-    env: { FAKE_ADAPTER_PLAN: planFile },
+    env: {
+      FAKE_ADAPTER_PLAN: planFile,
+      ...(pathWith && { PATH: `${pathWith}:${process.env.PATH}`, SEEN: seen }),
+    },
     cliPath: FAKE_ADAPTER,
     ...options,
   });
@@ -61,8 +64,32 @@ test("failure classes come from both the class and the stop reason", async (t) =
   }
 });
 
+test("an agent that runs commands gets its own /tmp, so it sees no file of another agent", async (t) => {
+  const dir = tempDir(t);
+  const [bin, seen, caseDir] = ["bin", "seen", "case"].map((name) => path.join(dir, name));
+  fs.mkdirSync(bin);
+  const program = `#!/bin/bash\nprintf '%s\\n' "$@" >"$SEEN"\nwhile [[ $1 != -- ]]; do shift; done\nshift\nexec "$@"\n`;
+  fs.writeFileSync(path.join(bin, "bwrap"), program, { mode: 0o755 });
+  const result = await invokeFake(
+    t,
+    { output: {} },
+    {
+      partition: {
+        workingDir: path.join(caseDir, "01"),
+        env: { RUNNER_TEMP: path.join(caseDir, "temp") },
+      },
+      pathWith: bin,
+      seen,
+    },
+  );
+  assert.equal(result.outcome, "success");
+  const args = fs.readFileSync(seen, "utf8").split("\n");
+  assert.equal(args[args.indexOf("/tmp") - 1], path.join(caseDir, "temp/tmp"));
+  assert.equal(args.includes(caseDir), caseDir.startsWith("/tmp/"));
+});
+
 test("a run without a turn names no model", async (t) => {
-  const result = await invokeFake(t, { failureClass: "auth", turns: 0, models: "best" });
+  const result = await invokeFake(t, { failureClass: "no-credential", turns: 0, models: "best" });
   assert.deepEqual(result.modelsUsed, []);
 });
 
@@ -183,7 +210,7 @@ for (const event of ${JSON.stringify(events)}) console.log(JSON.stringify(event)
 
 test("the production adapter stops at the credential when there is none", async (t) => {
   const { judge } = adapterWithFakeClaude(t);
-  assert.equal((await judge({})).failureClass, "auth");
+  assert.equal((await judge({})).failureClass, "no-credential");
 });
 
 test("the production adapter accepts the judge's stage, prompt and schema", async (t) => {
@@ -211,7 +238,7 @@ test("the production adapter refuses an answer that breaks the judge's schema", 
 test("the production adapter takes each lane's settings up to the credential", async (t) => {
   const dir = tempDir(t);
   execFileSync("git", ["init", "--quiet", dir]);
-  for (const lane of LANES) {
+  for (const lane of ALL_LANES) {
     const settings = laneSettings(lane, "ci-workflows");
     const { failureClass } = await invokeAdapter({
       settings,
@@ -219,6 +246,6 @@ test("the production adapter takes each lane's settings up to the credential", a
       outputDir: path.join(dir, lane),
       env: { PATH: process.env.PATH },
     });
-    assert.equal(failureClass, "auth", lane);
+    assert.equal(failureClass, "no-credential", lane);
   }
 });

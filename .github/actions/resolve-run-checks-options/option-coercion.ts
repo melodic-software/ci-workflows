@@ -16,7 +16,7 @@ const VALID_MODES = new Set<CheckMode>(MODES_BY_STRICTNESS);
 const FORBIDDEN_KEYS = new Set(["token", "github-token", "gh-token"]);
 const VALID_COMMENT_LINT_SCOPES = new Set(["diff", "repo"]);
 
-export const BASE_MARKDOWN_GLOB = "**/*.md";
+export const BASE_MARKDOWN_GLOB = "**/*.md **/*.markdown";
 export const DEFAULT_TYPOS_PATHS = ".";
 
 function camelToKebab(name: string): string {

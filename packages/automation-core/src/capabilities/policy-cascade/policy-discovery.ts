@@ -1,4 +1,4 @@
-import { compareCodeUnits, type PolicyCascadeConfig } from "#shared/kernel/index.ts";
+import { compareCodeUnits } from "#shared/kernel/index.ts";
 
 export interface PolicySelfEditResult {
   readonly policySelfEdit: boolean;
@@ -15,26 +15,10 @@ export interface PolicyDiscoveryPlan {
   readonly selfEdit: PolicySelfEditResult;
 }
 
-export interface BreakGlassEvaluationInput {
-  readonly labels: readonly string[];
-  readonly headRef?: string | undefined;
-  readonly baseBranchHealth?: "green" | "red" | "unknown" | undefined;
-  readonly policySelfEdit: boolean;
-  readonly trustedBreakGlassLabels?: readonly string[] | undefined;
-  readonly authorIsTrusted?: boolean | undefined;
-}
-
-export interface BreakGlassEvaluationResult {
-  readonly eligible: boolean;
-  readonly reason: string;
-  readonly matchedSignals: readonly string[];
-}
-
-const DEFAULT_ORG_DEFAULTS_PATH = "standards/review/policy-defaults.md";
-const DEFAULT_REPO_POLICY_PATH = "docs/review/policy.md";
-const DEFAULT_FALLBACK_THREAT_MODEL_PATH = "docs/review/owner-threat-model.md";
-const DEFAULT_NESTED_FILENAME = "REVIEW-POLICY.md";
-const DEFAULT_BREAK_GLASS_LABELS: readonly string[] = Object.freeze(["break-glass"]);
+const ORG_DEFAULTS_PATH = "standards/review/policy-defaults.md";
+const REPO_POLICY_PATH = "docs/review/policy.md";
+const FALLBACK_THREAT_MODEL_PATH = "docs/review/owner-threat-model.md";
+const NESTED_POLICY_FILENAME = "REVIEW-POLICY.md";
 
 const POLICY_SELF_EDIT_PATTERNS: readonly RegExp[] = Object.freeze([
   /^docs\/review\//iu,
@@ -45,8 +29,6 @@ const POLICY_SELF_EDIT_PATTERNS: readonly RegExp[] = Object.freeze([
   /^(?:\.github\/|docs\/)?CODEOWNERS$/iu,
   /^docs\/conventions\/source-control\.yaml$/iu,
 ]);
-
-const RED_MAIN_REVERT_BRANCH_RE = /^red-main-revert\/[0-9a-f]{7,40}$/u;
 
 export function normalizePolicyPath(rawPath: string): string {
   const cleaned = rawPath
@@ -111,106 +93,21 @@ export function detectPolicySelfEdit(changedFiles: readonly string[]): PolicySel
   });
 }
 
-function policyPathOrDefault(raw: string | undefined, fallback: string): string {
-  return normalizePolicyPath(raw ?? "") || fallback;
-}
-
 export function buildPolicyDiscoveryPlan(params: {
   readonly changedFiles: readonly string[];
-  readonly config?: Partial<PolicyCascadeConfig> | undefined;
 }): PolicyDiscoveryPlan {
-  const orgDefaultsPath = policyPathOrDefault(
-    params.config?.orgDefaultsPath,
-    DEFAULT_ORG_DEFAULTS_PATH,
-  );
-  const repoPolicyPath = policyPathOrDefault(
-    params.config?.repoPolicyPath,
-    DEFAULT_REPO_POLICY_PATH,
-  );
-  const fallbackThreatModelPath = policyPathOrDefault(
-    params.config?.fallbackThreatModelPath,
-    DEFAULT_FALLBACK_THREAT_MODEL_PATH,
-  );
-  const rawNested = (params.config?.nestedFilename ?? DEFAULT_NESTED_FILENAME).trim();
-  const nestedFilename =
-    rawNested !== "" &&
-    !rawNested.includes("/") &&
-    !rawNested.includes("\\") &&
-    rawNested !== "." &&
-    rawNested !== ".."
-      ? rawNested
-      : DEFAULT_NESTED_FILENAME;
-
   const touchedDirectories = extractTouchedDirectories(params.changedFiles);
   const nestedCandidatePaths = Object.freeze(
-    touchedDirectories.map((dir) => `${dir}/${nestedFilename}`),
+    touchedDirectories.map((dir) => `${dir}/${NESTED_POLICY_FILENAME}`),
   );
   const selfEdit = detectPolicySelfEdit(params.changedFiles);
 
   return Object.freeze({
-    orgDefaultsPath,
-    repoPolicyPath,
-    fallbackThreatModelPath,
+    orgDefaultsPath: ORG_DEFAULTS_PATH,
+    repoPolicyPath: REPO_POLICY_PATH,
+    fallbackThreatModelPath: FALLBACK_THREAT_MODEL_PATH,
     touchedDirectories,
     nestedCandidatePaths,
     selfEdit,
-  });
-}
-
-export function evaluateBreakGlassEligibility(
-  input: BreakGlassEvaluationInput,
-): BreakGlassEvaluationResult {
-  if (input.policySelfEdit) {
-    return Object.freeze({
-      eligible: false,
-      reason: "Break-glass is forbidden on PRs that edit review policy files",
-      matchedSignals: Object.freeze([]),
-    });
-  }
-
-  const trustedLabels = new Set(
-    (input.trustedBreakGlassLabels ?? DEFAULT_BREAK_GLASS_LABELS).map((l) =>
-      l.trim().toLowerCase(),
-    ),
-  );
-  const matchedSignals: string[] = [];
-  for (const label of input.labels) {
-    const normalized = label.trim().toLowerCase();
-    if (normalized !== "" && trustedLabels.has(normalized)) {
-      matchedSignals.push(`label:${normalized}`);
-    }
-  }
-
-  const headRef = (input.headRef ?? "").trim();
-  const isRevertBranch = RED_MAIN_REVERT_BRANCH_RE.test(headRef);
-  if (isRevertBranch && input.baseBranchHealth === "red") {
-    matchedSignals.push(`branch:${headRef}`);
-  }
-
-  if (matchedSignals.length === 0) {
-    return Object.freeze({
-      eligible: false,
-      reason: "No trusted break-glass label or active red-main revert signal",
-      matchedSignals: Object.freeze([]),
-    });
-  }
-
-  if (typeof input.authorIsTrusted === "boolean" && !input.authorIsTrusted) {
-    return Object.freeze({
-      eligible: false,
-      reason: "Untrusted author cannot invoke break-glass relaxation",
-      matchedSignals: Object.freeze([]),
-    });
-  }
-
-  const healthContext =
-    input.baseBranchHealth === "red"
-      ? "during active red-main incident"
-      : "via trusted base-branch break-glass rule";
-
-  return Object.freeze({
-    eligible: true,
-    reason: `Break-glass eligible ${healthContext} (${matchedSignals.join(", ")})`,
-    matchedSignals: Object.freeze(matchedSignals),
   });
 }

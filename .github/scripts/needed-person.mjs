@@ -1,3 +1,22 @@
+export async function assignPerson({ github, context, core, issueNumber, login }) {
+  try {
+    const { data } = await github.rest.issues.addAssignees({
+      ...context.repo,
+      issue_number: issueNumber,
+      assignees: [login],
+    });
+    if (data.assignees.some((assignee) => assignee.login.toLowerCase() === login.toLowerCase())) {
+      return true;
+    }
+    core?.warning?.(`GitHub did not assign ${login} to issue #${issueNumber}.`);
+  } catch (error) {
+    core?.warning?.(
+      `Could not assign ${login} to issue #${issueNumber}: ${error?.message || error}`,
+    );
+  }
+  return false;
+}
+
 /**
  * The login to assign when a person is needed: the account itself if it is a listed person,
  * otherwise the only listed person, otherwise none.

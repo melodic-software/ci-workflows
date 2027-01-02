@@ -7,7 +7,6 @@ here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 case "$AUTOMATION_SCRIPT" in
   agent-stage-apply-prior-patch.sh | \
     agent-stage-describe-shared-files.sh | \
-    agent-stage-empty-workspace.sh | \
     agent-stage-exclude-context.sh | \
     agent-stage-export-patch.sh | \
     agent-stage-normalize-outputs.sh | \
@@ -33,12 +32,7 @@ case "$AUTOMATION_SCRIPT" in
     stage-workflow-payload:pr-reduce-payload | \
     stage-workflow-payload:pr-verdict-comment-payload | \
     stage-workflow-payload:arch-context-payload | \
-    stage-workflow-payload:arch-filter-payload | \
-    stage-workflow-payload:mutation-resolve-payload | \
-    stage-workflow-payload:mutation-partition-payload | \
-    stage-workflow-payload:mutation-exec-payload | \
-    stage-workflow-payload:mutation-triage-payload | \
-    stage-workflow-payload:mutation-merge-payload)
+    stage-workflow-payload:arch-filter-payload)
     exec node "$here/../../scripts/stage-workflow-payload.mjs" "${AUTOMATION_SCRIPT#stage-workflow-payload:}"
     ;;
   *)

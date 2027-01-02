@@ -19,7 +19,7 @@ on:
         required: false
         default: false
       options-json:
-        description: Optional JSON object carrying kebab-case trigger and switch options.
+        description: Optional JSON object carrying kebab-case trigger and switch options. An unknown option refuses the start.
         type: string
         required: false
         default: "{}"

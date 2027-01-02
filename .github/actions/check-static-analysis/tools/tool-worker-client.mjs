@@ -1,7 +1,7 @@
 import { fork } from "node:child_process";
 import os from "node:os";
 
-import { DEFERRED_SIGNALS } from "./termination-signals.mjs";
+const DEFERRED_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
 
 export async function withDeferredWorkerSignals(run) {
   let receivedSignal = null;

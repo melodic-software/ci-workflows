@@ -41,7 +41,6 @@ test("reducePrPipelineVerdicts treats advisory semantic classifier as non-blocki
       confidence: 0.85,
       scopeDeltaChanged: true,
       policySelfEdit: false,
-      breakGlassApplied: false,
       reason: "Changes public capability contract",
     },
   });
@@ -71,7 +70,6 @@ test("reducePrPipelineVerdicts treats advisory semantic classifier as non-blocki
       confidence: 0.92,
       scopeDeltaChanged: true,
       policySelfEdit: true,
-      breakGlassApplied: false,
       reason:
         "semantic classifier flagged security-critical (confidence=0.92): drops a review rule",
     },
@@ -91,37 +89,22 @@ test("reducePrPipelineVerdicts treats advisory semantic classifier as non-blocki
   const released = release(HEAD_SHA);
   assert.equal(released.pipelineOutcome, "pass");
   assert.match(released.advisoryReasons[0] ?? "", /drops a review rule/u);
-});
 
-test("a break-glass note from the semantic classifier stays visible and doesn't hold", () => {
-  const reduced = reducePrPipelineVerdicts({
-    headSha: HEAD_SHA,
-    ctxResult: "success",
-    stage: "all",
-    runCodeReview: true,
-    runSecurityReview: true,
-    runSpecVerify: false,
-    specEnabled: false,
-    specSkip: true,
-    partitions: PARTITIONS,
-    expectedCoverageMode: "full",
-    codeVerdictsByPartition: PASS_VERDICT,
-    securityVerdictsByPartition: PASS_VERDICT,
+  const refused = {
+    ...enforcingParams,
     semanticClassifierOutcome: {
-      mode: "enforcing",
-      status: "pass",
-      humanReviewRequired: true,
-      axis: "security-critical",
-      confidence: 0.92,
-      scopeDeltaChanged: true,
-      policySelfEdit: false,
-      breakGlassApplied: true,
-      reason: "restores a broken gate",
+      ...enforcingParams.semanticClassifierOutcome,
+      status: "waiting",
+      reason: "the merge risk check stopped at a limit",
+      refusal: { resetsAt: null, failureClasses: ["rate-limit"] },
     },
+  } as const;
+  assert.equal(reducePrPipelineVerdicts(refused).pipelineOutcome, "waiting");
+  const releasedRefusal = reducePrPipelineVerdicts({
+    ...refused,
+    ownerRelease: { valid: true, matchedSha: HEAD_SHA, reason: "released by owner" },
   });
-  assert.equal(reduced.pipelineOutcome, "pass");
-  assert.equal(reduced.mergeRiskHold, false);
-  assert.deepEqual(reduced.advisoryReasons, [
-    "[break-glass semantic-classifier] restores a broken gate",
-  ]);
+  assert.equal(releasedRefusal.pipelineOutcome, "pass");
+  assert.equal(releasedRefusal.waiting, undefined);
+  assert.match(releasedRefusal.advisoryReasons[0] ?? "", /stopped at a limit/u);
 });

@@ -1,85 +1,43 @@
-import { boundPrBody, sanitizeInlineText, sanitizeProseLine } from "#shared/presentation/index.ts";
+import { escapeTags, renderPrText } from "#shared/presentation/index.ts";
+import type { TextNames } from "#shared/text-rules/index.ts";
 
 import type { AdHocCapability, AdHocMode } from "./ad-hoc-context.ts";
-
-export interface AdHocFinding {
-  readonly severity: "high" | "medium" | "low" | "info";
-  readonly path?: string | undefined;
-  readonly title: string;
-  readonly detail: string;
-}
-
-export interface PerfBenchmarkMetrics {
-  readonly command: string;
-  readonly samples: number;
-  readonly baseline_median_ms: number;
-  readonly candidate_median_ms: number;
-  readonly baseline_p95_ms?: number | undefined;
-  readonly candidate_p95_ms?: number | undefined;
-  readonly improvement_pct: number;
-  readonly sigma_separation: number;
-}
-
-export interface AdHocStructuredOutput {
-  readonly status: "changes-proposed" | "clean" | "findings-reported" | "skipped";
-  readonly capability: AdHocCapability;
-  readonly mode: AdHocMode;
-  readonly summary: string;
-  readonly findings: readonly AdHocFinding[];
-  readonly files_changed: readonly string[];
-  readonly verification_command: string;
-  readonly verification_passed: boolean;
-  readonly benchmark?: PerfBenchmarkMetrics | undefined;
-  readonly harness_problems: readonly string[];
-}
-
-export interface BenchmarkGateEvaluation {
-  readonly required: boolean;
-  readonly passed: boolean;
-  readonly computedImprovementPct: number | null;
-  readonly reason: string;
-}
+import type { AdHocGaps } from "./ad-hoc-gaps.ts";
+import type {
+  AdHocCheck,
+  AdHocFinding,
+  AdHocStructuredOutput,
+  BenchmarkGateEvaluation,
+  PerfBenchmarkMetrics,
+} from "./ad-hoc-output.ts";
+import { safeCodeSpan, safeProse, safeProseBlock, shortenText } from "./ad-hoc-prose.ts";
 
 export interface RenderAdHocReportInput {
+  readonly textRules: TextNames;
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
   readonly hold?: boolean | undefined;
   readonly outcome: string;
   readonly shouldPublishPr: boolean;
   readonly publishBlockedReason: string;
+  readonly gaps: AdHocGaps;
   readonly output: AdHocStructuredOutput | null;
   readonly benchmarkGate: BenchmarkGateEvaluation;
   readonly harnessProblems: readonly string[];
 }
 
 export interface RenderAdHocPrBodyInput {
+  readonly textRules: TextNames;
   readonly capability: AdHocCapability;
   readonly mode: AdHocMode;
-  readonly runId?: string | undefined;
+  readonly runUrl?: string | undefined;
   readonly hold?: boolean | undefined;
+  readonly gaps: AdHocGaps;
   readonly output: AdHocStructuredOutput | null;
   readonly benchmarkGate?: BenchmarkGateEvaluation | undefined;
-  readonly relatedIssueNumber?: number | undefined;
   readonly relatedIssueRef?: string | undefined;
   /** The one issue that the merge closes. Only the run's starter names it, never the agent. */
   readonly closesIssueNumber?: number | undefined;
-}
-
-const CLOSING_KEYWORD_RE =
-  /\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*(?:https?:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:issues|pull)\/(\d+)|(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?(?:#|gh-)(\d+))\b/giu;
-
-function safeProse(text: string): string {
-  return sanitizeProseLine(
-    sanitizeInlineText(text).replace(
-      CLOSING_KEYWORD_RE,
-      (_m, verb: string, urlNum: string | undefined, refNum: string | undefined) =>
-        `${verb} (ref ${urlNum ?? refNum ?? ""})`,
-    ),
-  );
-}
-
-function safeCodeSpan(text: string): string {
-  return safeProse(text).replaceAll("`", "'");
 }
 
 function formatP95(value: number | undefined): string {
@@ -104,47 +62,62 @@ function formatBenchmarkSection(
   ];
 }
 
-function formatFindingsSection(findings: readonly AdHocFinding[]): string[] {
-  if (findings.length === 0) return [];
+function formatFinding({ severity, title, path, detail }: AdHocFinding): string {
+  const loc = path ? ` (\`${safeCodeSpan(path)}\`)` : "";
+  return escapeTags(`**[${severity}]** ${safeProse(title)}${loc}: ${safeProse(detail)}`);
+}
+
+function formatSection(heading: string, lines: readonly string[]): string[] {
+  return lines.length === 0 ? [] : ["", `## ${heading}`, "", ...lines];
+}
+
+function toBullets(lines: readonly string[]): string[] {
+  return lines.map((line) => `- ${line}`);
+}
+
+function formatGaps({ unfinished, failed, unverified }: AdHocGaps): string[] {
+  const unproven = [...failed, ...unverified];
   return [
-    "",
-    "## Findings",
-    "",
-    ...findings.map((finding) => {
-      const loc = finding.path ? ` (\`${safeCodeSpan(finding.path)}\`)` : "";
-      return `- **[${finding.severity}]** ${safeProse(finding.title)}${loc}: ${safeProse(finding.detail)}`;
-    }),
+    ...(unproven.length === 0 ? ["", "Checks: passed"] : []),
+    ...formatSection("Not finished", toBullets(unfinished)),
+    ...formatSection("Not proven", toBullets(unproven)),
   ];
 }
 
-function formatFilesSection(files: readonly string[]): string[] {
-  if (files.length === 0) return [];
-  return ["", "## Files Changed", "", ...files.map((file) => `- \`${safeCodeSpan(file)}\``)];
-}
+const CHECK_RESULT_TEXT: Readonly<Record<AdHocCheck["result"], string>> = Object.freeze({
+  passed: "passed",
+  failed: "failed",
+  "not-run": "not run",
+});
 
-function formatVerification(output: AdHocStructuredOutput | null): string {
-  if (!output?.verification_command) return "`not run`";
-  const status = output.verification_passed ? "pass" : "fail";
-  return `\`${safeCodeSpan(output.verification_command)}\` (\`${status}\`)`;
+function formatChecks(output: AdHocStructuredOutput | null, gapsAreShown: boolean): string[] {
+  if (!output || output.checks.length === 0) return ["- No check was reported."];
+  return output.checks.map(({ command, result, detail }) => {
+    const note = detail && (result === "passed" || !gapsAreShown) ? ` (${safeProse(detail)})` : "";
+    return `- \`${safeCodeSpan(command)}\`: ${CHECK_RESULT_TEXT[result]}${note}`;
+  });
 }
 
 function formatOutputSections(
   output: AdHocStructuredOutput,
   gate: BenchmarkGateEvaluation,
+  gapsAreShown: boolean,
+  { pullRequest: { headings } }: TextNames,
 ): string[] {
+  const remaining = gapsAreShown ? [] : output.remaining_work;
   return [
-    `- **Verification:** ${formatVerification(output)}`,
-    "",
-    "## Summary",
-    "",
-    safeProse(output.summary),
+    ...formatSection("Not finished", toBullets(remaining.map(safeProse))),
+    ...formatSection(headings.summary, [safeProseBlock(output.summary)]),
+    ...formatSection("Changes", toBullets(output.changes.map(safeProse))),
+    ...formatSection(headings.verification, formatChecks(output, gapsAreShown)),
     ...(output.benchmark ? formatBenchmarkSection(output.benchmark, gate) : []),
-    ...formatFindingsSection(output.findings),
-    ...formatFilesSection(output.files_changed),
+    ...formatSection("Findings", toBullets(output.findings.map(formatFinding))),
+    ...formatSection(
+      "Files Changed",
+      toBullets(output.files_changed.map((file) => `\`${safeCodeSpan(file)}\``)),
+    ),
   ];
 }
-
-const MAX_PR_FIX_FILES = 12;
 
 export function renderAdHocReportMarkdown(params: RenderAdHocReportInput): string {
   const publishLabel = params.mode === "pr" ? "Publish PR" : "Publish Draft PR";
@@ -165,50 +138,48 @@ export function renderAdHocReportMarkdown(params: RenderAdHocReportInput): strin
     ...(params.publishBlockedReason
       ? [`- **Publish Gate Note:** ${safeProse(params.publishBlockedReason)}`]
       : []),
+    ...(params.shouldPublishPr ? formatGaps(params.gaps) : []),
     ...(params.output
-      ? formatOutputSections(params.output, params.benchmarkGate)
+      ? formatOutputSections(
+          params.output,
+          params.benchmarkGate,
+          params.shouldPublishPr,
+          params.textRules,
+        )
       : ["", "No valid structured agent output was produced."]),
-    "",
-    "## Harness Problems",
-    "",
     ...(params.harnessProblems.length === 0
-      ? ["None reported."]
-      : params.harnessProblems.map((problem) => `- ${safeProse(problem)}`)),
+      ? []
+      : ["", "## Environment Problems", "", ...toBullets(params.harnessProblems.map(safeProse))]),
     "",
   ];
   return lines.join("\n");
 }
 
-function buildAdHocPrFixLines(
-  capability: AdHocCapability,
-  output: AdHocStructuredOutput | null,
-): string[] {
-  const files = output?.files_changed ?? [];
-  if (files.length > 0) {
-    const shown = files
-      .slice(0, MAX_PR_FIX_FILES)
-      .map((file) => `- Updated \`${safeCodeSpan(file)}\``);
-    const remaining = files.length - shown.length;
-    if (remaining > 0) {
-      shown.push(`- ... and ${remaining} more file(s)`);
-    }
-    return shown;
-  }
-  const findings = (output?.findings ?? []).slice(0, 5);
-  if (findings.length > 0) {
-    return findings.map((finding) => {
-      const loc = finding.path ? ` (\`${safeCodeSpan(finding.path)}\`)` : "";
-      return `- ${safeProse(finding.title)}${loc}`;
-    });
-  }
-  return [`- Applied verified \`${capability}\` edits.`];
+function buildAdHocPrSummary(params: RenderAdHocPrBodyInput): string {
+  const { capability, mode, hold, gaps, output, relatedIssueRef = "", closesIssueNumber } = params;
+  const source = relatedIssueRef.trim();
+  const isSourceOpen = source !== "" && source !== `#${closesIssueNumber}`;
+  return [
+    ...(gaps.unfinished.length > 0
+      ? ["This change is not finished:", toBullets(gaps.unfinished).join("\n")]
+      : []),
+    output
+      ? safeProseBlock(output.summary)
+      : `The agent wrote no summary of this \`${capability}\` change. Compare the change with the task.`,
+    toBullets((output?.changes ?? []).map(safeProse)).join("\n"),
+    ...(isSourceOpen ? [`The task comes from ${source}, which stays open.`] : []),
+    ...(mode === "pr" && hold
+      ? ["The label `needs-human` holds this pull request until a person has reviewed it."]
+      : []),
+  ]
+    .filter((block) => block !== "")
+    .join("\n\n");
 }
 
-function buildAdHocPrVerifyLines(
-  output: AdHocStructuredOutput | null,
-  benchmarkGate: BenchmarkGateEvaluation | undefined,
-): string[] {
-  const lines = [`- ${formatVerification(output)}`];
+function buildAdHocPrChecks(params: RenderAdHocPrBodyInput): string {
+  const { output, benchmarkGate, runUrl } = params;
+  const ran = output?.checks.filter(({ result }) => result !== "not-run") ?? [];
+  const lines = output && ran.length > 0 ? formatChecks({ ...output, checks: ran }, false) : [];
   if (output?.benchmark) {
     const b = output.benchmark;
     const speedup = benchmarkGate?.computedImprovementPct ?? b.improvement_pct;
@@ -216,49 +187,29 @@ function buildAdHocPrVerifyLines(
       `- Benchmark: \`${safeCodeSpan(b.command)}\` (${b.samples} samples, \`${b.baseline_median_ms} ms\` -> \`${b.candidate_median_ms} ms\`, \`${speedup}%\`, \`${b.sigma_separation}σ\`)`,
     );
   }
-  return lines;
+  return [lines.join("\n"), ...(runUrl ? [`${linkRun(runUrl)} has the full report.`] : [])]
+    .filter((block) => block !== "")
+    .join("\n\n");
 }
 
-function buildAdHocPrRelatedLines(params: RenderAdHocPrBodyInput): string[] {
-  const explicitRef = params.relatedIssueRef?.trim() ?? "";
-  const hasIssue =
-    typeof params.relatedIssueNumber === "number" &&
-    Number.isInteger(params.relatedIssueNumber) &&
-    params.relatedIssueNumber > 0;
-  const source = explicitRef || (hasIssue ? `#${params.relatedIssueNumber}` : "");
-  const closed = params.closesIssueNumber === undefined ? "" : `#${params.closesIssueNumber}`;
-  const issueLines = [
-    ...(closed ? [`Closes ${closed}`] : []),
-    ...(source && source !== closed ? [`Refs: ${source}`] : []),
-  ];
-  if (issueLines.length === 0) {
-    issueLines.push(`No related issue: ad-hoc dispatch (${params.capability})`);
-  }
-  return [
-    ...issueLines,
-    ...(params.runId ? [`- Ad-hoc run: \`${safeCodeSpan(params.runId)}\``] : []),
-    ...(params.mode === "pr" && params.hold
-      ? ["- Hold: `needs-human` applied for operator review."]
-      : []),
-  ];
+function linkRun(runUrl: string): string {
+  return `[Run ${runUrl.split("/").at(-1)}](${runUrl})`;
 }
 
 export function renderAdHocPrBody(params: RenderAdHocPrBodyInput): string {
-  const summary = params.output?.summary
-    ? safeProse(params.output.summary)
-    : `Ad-hoc \`${params.capability}\` changes (${params.mode}).`;
-  const raw = [
-    "## Summary",
-    `- ${summary}`,
-    "",
-    "## Fix",
-    ...buildAdHocPrFixLines(params.capability, params.output),
-    "",
-    "## Verification",
-    ...buildAdHocPrVerifyLines(params.output, params.benchmarkGate),
-    "",
-    "## Related",
-    ...buildAdHocPrRelatedLines(params),
-  ].join("\n");
-  return boundPrBody(raw);
+  const { gaps, output, runUrl, closesIssueNumber } = params;
+  const source = runUrl ? `${linkRun(runUrl)} has the full report` : "the run has the full report";
+  const notice = `\n\nThis text is shortened; ${source}.`;
+  return renderPrText(
+    {
+      summary: buildAdHocPrSummary(params),
+      verification: buildAdHocPrChecks(params),
+      unverified: gaps.unverified,
+      risk: output?.risk,
+      cleanRiskText: safeProse,
+      closingRefs: closesIssueNumber === undefined ? [] : [`#${closesIssueNumber}`],
+      shorten: (text, maxLength) => shortenText(text, maxLength, notice),
+    },
+    params.textRules,
+  );
 }

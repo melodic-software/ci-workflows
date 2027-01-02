@@ -28,7 +28,7 @@ _spec.loader.exec_module(bump)
 POLICY = {"cooldownDays": {"own": 0, "patch": 3, "minor": 3, "major": 7}}
 THIRD = {"class": "third-party"}
 NOW = dt.datetime(2026, 11, 2, 12, tzinfo=dt.UTC)
-DISARMED = mock.Mock(returncode=0, stderr="")
+DISARMED = mock.Mock(returncode=0, stdout="", stderr="")
 
 
 def release(version: str, days_old: float) -> sources.Release:
@@ -388,10 +388,8 @@ class LineAndFormatTest(unittest.TestCase):
         self.assertEqual(_require(free.chosen).version, "7.0.0")
 
     def test_pinned_version_reads_the_format(self) -> None:
-        tool = {"format": "pyright[nodejs]=={version}"}
-        self.assertEqual(
-            bump.pinned_version(tool, "pyright[nodejs]==1.1.411"), "1.1.411"
-        )
+        tool = {"format": "coverage[toml]=={version}"}
+        self.assertEqual(bump.pinned_version(tool, "coverage[toml]==7.10.1"), "7.10.1")
         npm_tool = {"format": "@upstash/context7-mcp@{version}"}
         self.assertEqual(
             bump.pinned_version(npm_tool, "@upstash/context7-mcp@4.1.1"), "4.1.1"
@@ -756,9 +754,18 @@ class MajorSplitTest(unittest.TestCase):
 class HookTest(unittest.TestCase):
     def test_after_bump_receives_the_ready_tools(self) -> None:
         ready = [({"tool": "a", "target": "1.1"}, {"file": "f"}, [])]
+        policy = {
+            "afterBump": [["bash", "hook.sh"]],
+            "cooldownDays": {"own": 0, "patch": 3, "minor": 7, "major": 14},
+        }
+        now = dt.datetime(2026, 1, 15, 12, tzinfo=dt.UTC)
         with mock.patch.object(runtime, "run") as run:
-            bump.run_hooks({"afterBump": [["bash", "hook.sh"]]}, ready)
+            bump.run_hooks(policy, ready, now)
         args = run.call_args
+        self.assertEqual(
+            args.kwargs["env"]["VERSION_BUMP_DEPENDENCIES_BEFORE"],
+            "2026-01-01T12:00:00+00:00",
+        )
         self.assertEqual(args.args[0], ["bash", "hook.sh"])
         self.assertEqual(
             json.loads(args.kwargs["env"]["VERSION_BUMP_READY"]),
@@ -772,7 +779,7 @@ class HookTest(unittest.TestCase):
         with mock.patch.object(
             runtime, "run", side_effect=lambda argv, **_: executed.append(argv)
         ):
-            result = bump.run_hooks({}, ready)
+            result = bump.run_hooks({}, ready, dt.datetime.now(dt.UTC))
         self.assertIsNone(result)
         self.assertEqual(executed, [])
         self.assertEqual(json.dumps(ready), snapshot)

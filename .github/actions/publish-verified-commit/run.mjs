@@ -156,8 +156,6 @@ export async function createVerifiedCommit(opts) {
     cwd,
     structuredOutputFile: opts.structuredOutputFile,
     patchFile: opts.patchFile,
-    expectedPatchSha256: opts.expectedPatchSha256 || "",
-    requireExpectedPatchSha256: Boolean(opts.requireExpectedPatchSha256),
     stageDir: opts.stageDir,
     stageSubdir: opts.stageSubdir,
     standardsDir: opts.standardsDir,
@@ -207,7 +205,11 @@ export function formatCommitSummary(result) {
   ].join("\n");
 }
 
-function writeCommitSummary(result, summaryPath) {
+export function reportCommit(result, summaryPath) {
+  if (result.pushed) {
+    process.stdout.write(formatCommitSummary(result));
+    return;
+  }
   if (!summaryPath) return;
   try {
     if (statSync(summaryPath, { throwIfNoEntry: false })?.isDirectory()) return;
@@ -228,7 +230,6 @@ const PUBLISH_COMMIT_OPTION_SPECS = [
   { key: "structured-output-file", envVar: "STRUCTURED_OUTPUT_FILE", defaultValue: "" },
   { key: "stage-dir", envVar: "STAGE_DIR", defaultValue: "" },
   { key: "stage-subdir", envVar: "STAGE_SUBDIR", defaultValue: "" },
-  { key: "expected-patch-sha256", envVar: "EXPECTED_PATCH_SHA256", defaultValue: "" },
 ];
 
 export function resolvePublishCommitEnv(rawEnv = process.env) {
@@ -239,23 +240,9 @@ export function resolvePublishCommitEnv(rawEnv = process.env) {
   });
 }
 
-function hasExplicitOptionKey(optionsJson, key) {
-  if (!optionsJson) return false;
-  try {
-    const parsed = JSON.parse(optionsJson);
-    return parsed !== null && typeof parsed === "object" && Object.hasOwn(parsed, key);
-  } catch {
-    return false;
-  }
-}
-
 async function main() {
   const env = resolvePublishCommitEnv(process.env);
   const text = (name, fallback = "") => (env[name] || fallback).trim();
-  const requireExpectedPatchSha256 = hasExplicitOptionKey(
-    process.env.OPTIONS_JSON || "",
-    "expected-patch-sha256",
-  );
   const result = await createVerifiedCommit({
     cwd: process.cwd(),
     token: text("GH_TOKEN"),
@@ -274,8 +261,6 @@ async function main() {
     structuredOutputFile: text("STRUCTURED_OUTPUT_FILE"),
     stageDir: text("STAGE_DIR"),
     stageSubdir: text("STAGE_SUBDIR"),
-    expectedPatchSha256: text("EXPECTED_PATCH_SHA256"),
-    requireExpectedPatchSha256,
     standardsDir: text("STANDARDS_DIR"),
   });
   writeGithubOutputs({
@@ -284,7 +269,7 @@ async function main() {
     "head-sha": result.headSha,
     ...(result.rejectedReason ? { "rejected-reason": result.rejectedReason } : {}),
   });
-  writeCommitSummary(result, env.GITHUB_STEP_SUMMARY || "");
+  reportCommit(result, env.GITHUB_STEP_SUMMARY || "");
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

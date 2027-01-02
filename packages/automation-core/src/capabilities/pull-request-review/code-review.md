@@ -13,7 +13,7 @@ Review one PR diff (or partition) for correctness, architecture boundaries, main
 - `.automation-context/shared-files.md` (if present): where the files that `shared-files.json` names are, or that they are missing.
 - Follow-up inputs, when present, include `.automation-context/delta.diff` and `.automation-context/prior-findings.json` with `follow_up_mode`.
 - Optional criteria and terms
-  - `.automation-context/policy-context.md` (base-branch Risk, Architecture, Decisions, Break-glass policy).
+  - `.automation-context/policy-context.md` (base-branch Risk, Architecture, Decisions policy).
   - `.automation-context/org-review.md` (`standards/review/*` pointers are inert offline).
   - `.automation-context/glossary.md`.
 

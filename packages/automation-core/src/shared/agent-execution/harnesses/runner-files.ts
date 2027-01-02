@@ -68,7 +68,6 @@ export function findRunnerInstallRoot(
   return undefined;
 }
 
-// Why: Ubicloud writes a machine token and the address of its cache there.
 export const MACHINE_ENVIRONMENT_FILE = "/etc/environment";
 
 // Denying an absent entry mounts nothing (readDenyTargetOf): https://github.com/anthropic-experimental/sandbox-runtime/blob/main/src/sandbox/linux-sandbox-utils.ts

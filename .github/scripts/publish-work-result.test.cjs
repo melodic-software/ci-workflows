@@ -109,7 +109,7 @@ test("a comment about a label that stays says how to start the issue", async () 
   const [stop] = await publishHeld("needs-human", refuse(502));
   assert.match(
     stop,
-    /Could not remove the label `run:implement`\. This issue is not built again by itself\. To start it, run the workflow `On Automation Event` by hand with `work-implement`/u,
+    /Could not remove the label `run:implement`\. This issue is not built again by itself\. To start it, remove the label `run:implement` and add it again\./u,
   );
 });
 
@@ -134,7 +134,7 @@ test("a result that needs a person takes the label back", async () => {
 });
 
 for (const failureClass of ["max-turns", "infrastructure"]) {
-  test(`a final failure (${failureClass}) takes the label back and names the manual start`, async () => {
+  test(`a final failure (${failureClass}) takes the label back and names it as the way to retry`, async () => {
     const removed = [];
     const posted = [];
     await failedWorkAction(failureClass, {
@@ -142,10 +142,7 @@ for (const failureClass of ["max-turns", "infrastructure"]) {
       removeLabel: async ({ name }) => removed.push(name),
     });
     assert.deepEqual(removed, ["run:implement"]);
-    assert.match(
-      posted[0],
-      /does not start this issue again\. To try once more, run the workflow/u,
-    );
+    assert.match(posted[0], /To try once more, add the label `run:implement` again\./u);
     assert.doesNotMatch(posted[0], /until somebody adds the label/u);
   });
 }
@@ -159,10 +156,7 @@ for (const [failureClass, env, expected] of [
     const { publishWork } = await loadPublish();
     const removed = [];
     const { issueAction } = await publishWork({
-      github: issueClient({
-        comments: [],
-        removeLabel: async (request) => removed.push(request),
-      }),
+      github: issueClient({ comments: [], removeLabel: async (request) => removed.push(request) }),
       context,
       core,
       env: { SELECTED_ISSUE: "7", RESOLVE_FAILURE_CLASS: failureClass, ...env },
@@ -270,7 +264,7 @@ test("attempt-1 max-turns with a pushed WIP checkpoint cools down for continuati
   const { evaluateWorkEligibility } = await import(
     path.join(
       repoRoot,
-      "packages/automation-core/src/capabilities/work-admission/work-eligibility.ts",
+      "packages/automation-core/src/capabilities/work-implementation/work-eligibility.ts",
     )
   );
   const postedComment = posted.find((body) => body.includes("automation-work-failure"));
@@ -300,14 +294,8 @@ test("attempt-1 max-turns with a pushed WIP checkpoint cools down for continuati
     "",
   );
   const admitted = evaluateWorkEligibility(
-    {
-      workItemId: "7",
-      state: "open",
-      workStatus: "agent-ready",
-      size: "small",
-      latestFailure: parsedMarker,
-    },
-    { policy: { enabled: true, maxFailureAttempts: 3 }, nowMs: nextAfterMs + 1000 },
+    { workItemId: "7", state: "open", size: "small", latestFailure: parsedMarker },
+    { maxFailureAttempts: 3, nowMs: nextAfterMs + 1000 },
   );
   assert.equal(admitted.eligible, true, admitted.reason);
 });
@@ -375,10 +363,9 @@ for (const [name, upstream, count, problems, reported = ["p2", "artifact only"]]
   });
 }
 
-for (const [name, upstream, incoming, verifier, expected] of [
-  ["a formatted upstream entry", ["[tool-error/Read] X"], ["X"], false, 1],
-  ["a formatted verifier entry", ["X"], ["[tool-error/Read] X"], true, 1],
-  ["a new verifier entry", ["X"], ["Y"], true, 2],
+for (const [name, upstream, incoming, expected] of [
+  ["a formatted upstream entry", ["[tool-error/Read] X"], ["X"], 1],
+  ["a new entry", ["X"], ["Y"], 2],
 ]) {
   test(`mergeHarnessProblems counts ${name} against its plain copy`, async () => {
     const { mergeHarnessProblems } = await import("./automation-harness-problems.mjs");
@@ -386,7 +373,7 @@ for (const [name, upstream, incoming, verifier, expected] of [
       HARNESS_PROBLEMS: String(upstream.length),
       HARNESS_PROBLEMS_JSON: JSON.stringify(upstream),
     };
-    const merged = mergeHarnessProblems(env, incoming, { verifier });
+    const merged = mergeHarnessProblems(env, incoming);
     assert.equal(merged.count, expected);
     assert.equal(merged.problems.length, expected);
   });

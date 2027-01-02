@@ -4,7 +4,7 @@ import { PR_LABELS } from "#automation-core/work-tracking";
 
 import { findLabel } from "./automation-pr-review-label-state.mjs";
 
-const { context: REVIEW_STATUS } = JSON.parse(
+export const { context: REVIEW_STATUS } = JSON.parse(
   readFileSync(new URL("../actions/resolve-review-status/policy.json", import.meta.url), "utf8"),
 );
 
@@ -51,9 +51,7 @@ export async function findApprovalEnvironment(runtime) {
     ...context.repo,
     pull_number: Number(env.PR_NUMBER),
   });
-  // Why: a label that is already there keeps its own release, or one hold would need two answers.
   if (findLabel(pr, PR_LABELS.NEEDS_HUMAN)) return;
-  // Why: an earlier success stays in force if the pending status cannot be written.
   if (await hasPassed(runtime)) return;
   core.setOutput("approval-environment", environment);
 }

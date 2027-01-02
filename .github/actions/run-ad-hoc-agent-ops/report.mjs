@@ -13,9 +13,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { evaluateAdHocResult, isAdHocPrMode } from "#automation-core/capabilities/ad-hoc";
-import { sanitizePlainTitle } from "#automation-core/presentation";
+import { escapeTags, sanitizePlainTitle, sanitizeProseLine } from "#automation-core/presentation";
 import { writeGithubOutputs } from "#automation-core/runtime";
 import { sanitizeTelemetryHarnessProblems } from "#automation-core/telemetry";
+import { readTextNames } from "#automation-core/text-rules";
 
 const RESULT_FILE = "result.json";
 const REPORT_FILE = "report.md";
@@ -80,7 +81,7 @@ function parseExcludePathsJson(raw) {
 }
 
 function resolvePushStatus(env, mode) {
-  if (!isAdHocPrMode(mode) || env.FINAL_REPORT !== "true") return "not-applicable";
+  if (!isAdHocPrMode(mode) || !env.PUSHED) return "not-applicable";
   if (env.PUSHED === "true") {
     const operation = (env.AD_HOC_OPERATION ?? "evaluate").trim();
     const mintSkipped = (env.MINT_SKIP_STATUS ?? "").trim() !== "";
@@ -101,18 +102,12 @@ function writeReportArtifacts({ reportDir, evaluation, patchFile, env }) {
   if (patchFile !== "" && env.PUSHED === "true") {
     copyFileSync(patchFile, path.join(reportDir, "changes.patch"));
   }
-  if (env.WRITE_SUMMARY === "true" && env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(env.GITHUB_STEP_SUMMARY, `${evaluation.reportMarkdown}\n`);
-  }
 }
 
+const TASK_RESULTS = { failed: "failure", "changes-unfinished": "failure", skipped: "skipped" };
+
 function buildBaseOutputs(evaluation, reportDir, title) {
-  const taskResult =
-    evaluation.outcome === "failed"
-      ? "failure"
-      : evaluation.outcome === "skipped"
-        ? "skipped"
-        : "success";
+  const taskResult = TASK_RESULTS[evaluation.outcome] ?? "success";
   const sanitizedProblems = sanitizeTelemetryHarnessProblems(evaluation.harnessProblems) ?? [];
   return {
     outcome: evaluation.outcome,
@@ -148,7 +143,10 @@ export function recordPublishFailure({ reportDir, evaluation, env, error }) {
     ...partialFields,
   };
   writeFileSync(path.join(reportDir, RESULT_FILE), `${JSON.stringify(failedResult, null, 2)}\n`);
-  appendFileSync(path.join(reportDir, REPORT_FILE), `\n> **Publish Error:** ${failedReason}\n`);
+  appendFileSync(
+    path.join(reportDir, REPORT_FILE),
+    `\n> **Publish Error:** ${escapeTags(sanitizeProseLine(failedReason))}\n`,
+  );
   if (env.GITHUB_OUTPUT) {
     writeGithubOutputs(
       {
@@ -164,14 +162,20 @@ export function recordPublishFailure({ reportDir, evaluation, env, error }) {
 }
 
 export function evaluateReport({ env, capability, mode, hold }) {
-  const patchFile = findArtifact(env.PATCH_PATH, (file) => statSync(file).size > 0);
+  const stagingDir = (name) => path.join(env.RUNNER_TEMP ?? tmpdir(), name);
+  const patchFile = findArtifact(
+    env.PATCH_PATH ?? stagingDir("ad-hoc-patch"),
+    (file) => statSync(file).size > 0,
+  );
   const patchText = patchFile ? readFileSync(patchFile, "utf8") : "";
-  const reportDir = (
-    env.REPORT_DIR ?? path.join(env.RUNNER_TEMP ?? tmpdir(), "ad-hoc-report")
-  ).trim();
+  const reportDir = (env.REPORT_DIR ?? stagingDir("ad-hoc-report")).trim();
 
-  const rawOutput = readStructuredOutput(env.STRUCTURED_OUTPUT_PATH ?? "");
+  const rawOutput = readStructuredOutput(
+    env.STRUCTURED_OUTPUT_PATH ?? stagingDir("ad-hoc-structured"),
+  );
+  const textRules = readTextNames(env.STANDARDS_DIR);
   const result = evaluateAdHocResult({
+    textRules,
     capability,
     mode,
     hold,
@@ -180,18 +184,22 @@ export function evaluateReport({ env, capability, mode, hold }) {
     patchText,
     excludePaths: parseExcludePathsJson(env.EXCLUDE_PATHS_JSON),
     agentOutcome: (env.AGENT_OUTCOME ?? "failure").trim(),
-    openPrLimitReached: env.OPEN_PR_LIMIT_REACHED === "true",
+    failureClass: (env.AGENT_FAILURE_CLASS ?? "").trim(),
+    maxTurns: (env.AGENT_MAX_TURNS ?? "").trim(),
     pushStatus: resolvePushStatus(env, mode),
+    ...(patchFile && env.PUSH_RESULT !== "failure"
+      ? { omission: env.PUSH_REJECTED_REASON }
+      : { rejectedReason: env.PUSH_REJECTED_REASON }),
   });
 
   const branch = env.PUSHED === "true" ? (env.TARGET_BRANCH ?? "") : "";
-  const evaluation = { ...result, resultJson: { ...result.resultJson, branch } };
+  const title = result.shouldPublishPr ? validatedPrTitle(rawOutput?.pr_title, env) : "";
+  const evaluation = { ...result, resultJson: { ...result.resultJson, branch, title } };
   writeReportArtifacts({ reportDir, evaluation, patchFile, env });
-  const title = evaluation.shouldPublishPr ? validatedPrTitle(rawOutput.pr_title, env) : "";
   const baseOutputs = buildBaseOutputs(evaluation, reportDir, title);
   if (env.GITHUB_OUTPUT) {
     writeGithubOutputs(baseOutputs, env.GITHUB_OUTPUT);
   }
 
-  return { evaluation, baseOutputs, reportDir };
+  return { evaluation, baseOutputs, reportDir, textRules };
 }

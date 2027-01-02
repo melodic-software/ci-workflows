@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { writeBiomeStandards } from "./biome-fixture.mjs";
-import { changeFixtureRepo, writeFiles, writePinnedTool } from "./git-fixture.mjs";
+import { changeFixtureRepo, withTool, writeFiles, writePinnedTool } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
 const RUN_PATH = path.join(import.meta.dirname, "run.mjs");
@@ -197,13 +197,17 @@ for (const [label, files] of [
   });
 }
 
-test("enforcing mode checks every file when the change edits the configuration of the tool", (t) => {
-  const { enforce } = change(t, {
-    base: { "old.py": UNUSED_IMPORT, "ruff.toml": '[lint]\nselect = ["E"]\n' },
-    edit: { "ruff.toml": '[lint]\nselect = ["F"]\n' },
-  });
-  assert.deepEqual(blockedFiles(enforce("ruff")), ["old.py"]);
-});
+test(
+  "enforcing mode checks every file when the change edits the configuration of the tool",
+  withTool("ruff"),
+  (t) => {
+    const { enforce } = change(t, {
+      base: { "old.py": UNUSED_IMPORT, "ruff.toml": '[lint]\nselect = ["E"]\n' },
+      edit: { "ruff.toml": '[lint]\nselect = ["F"]\n' },
+    });
+    assert.deepEqual(blockedFiles(enforce("ruff")), ["old.py"]);
+  },
+);
 
 test("enforcing mode checks only changed files with a ceiling of 0, and every file with a higher one", (t) => {
   for (const [maxFindings, blocked] of [
@@ -301,7 +305,7 @@ test("biome checks every file when a change is too large to name each file", (t)
   assert.match(result.scanScope, /more than 1000 files/u);
 });
 
-test("ty blocks a type error that a change causes in an unchanged file", (t) => {
+test("ty blocks a type error that a change causes in an unchanged file", withTool("ty"), (t) => {
   const { enforce } = change(t, {
     base: {
       "names.py": "def size() -> int:\n    return 1\n",

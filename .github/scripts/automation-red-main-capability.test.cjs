@@ -8,7 +8,10 @@ const { pathToFileURL } = require("node:url");
 
 const { git, writeFiles } = require("./git-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+require("./use-text-rules-fixture.cjs");
 
 const CAPABILITY = "recover-red-main";
 const CONTEXT = { repo: { owner: "melodic-software", repo: "demo" } };
@@ -76,6 +79,7 @@ function makeRuntime(
         },
       },
       env: {
+        STANDARDS_DIR: process.env.STANDARDS_DIR,
         REPO_DIR: directory,
         AUTOMATION_CONFIG_PATH: "automation.json",
         BASE_BRANCH: "main",
@@ -141,6 +145,7 @@ for (const [event, configPath] of RUN_EVENTS.flatMap((event) =>
     const ops = await loadOps();
     const repository = makeRepository(DISABLED, configPath);
     const env = {
+      STANDARDS_DIR: process.env.STANDARDS_DIR,
       AUTOMATION_CONFIG_PATH: configPath.startsWith("ci/") ? configPath : "automation.json",
     };
     const notice = `Red-main recovery skipped: capabilities.recover-red-main.enabled is false in ${configPath} on the default branch.`;
@@ -264,6 +269,13 @@ test("recovery reverts a confirmed culprit when it has a broker", async () => {
   assert.match(confirmed.issue, /Recovery decision: `auto-revert`$/u);
 });
 
+test("recovery records the issue and reverts a confirmed culprit when the rules could not be downloaded", async () => {
+  const { outputs, issue } = await assessRevertibleCulprit(2, { ...BROKER, STANDARDS_DIR: "" });
+  assert.equal(outputs["should-revert"], "true");
+  assert.match(issue, /^## Goal\n/mu);
+  assert.match(JSON.parse(outputs["revert-plan-json"]).prBody, /^## Summary\n/mu);
+});
+
 test("evaluate-red-main-recovery reverts only when the payload says it can push", async () => {
   const { executeCommandAsync } = await import(
     pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts")).href
@@ -377,7 +389,9 @@ test("recover-red-main.yml reads the capability from the default branch checkout
     fs.readFileSync(path.join(__dirname, "../workflows/recover-red-main.yml"), "utf8"),
   );
   const { steps } = workflow.jobs["assess-red-main"];
-  const checkouts = steps.filter((step) => step.uses?.startsWith("actions/checkout@"));
+  const checkouts = flattenSteps(steps).filter((step) =>
+    step.uses?.startsWith("actions/checkout@"),
+  );
   assert.equal(checkouts.length, 1);
   assert.equal(steps[0], checkouts[0]);
   assert.match(checkouts[0].with.ref, /^\$\{\{ github\.event\.repository\.default_branch \}\}$/u);

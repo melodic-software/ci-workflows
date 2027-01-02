@@ -32,7 +32,7 @@ export interface TrustedList {
   logins: Map<string, number>;
 }
 
-type Repository = { id?: number; full_name: string; default_branch?: string };
+type Repository = { id?: number; full_name: string; default_branch?: string; private?: boolean };
 type Branch = { ref: string; sha: string };
 export interface TriggerPull {
   number: number;
@@ -64,8 +64,6 @@ export interface TriggerEvent {
   sender?: Account;
   issue?: { number?: number; user?: Account };
   label?: { name: string };
-  issue_field?: { id?: unknown };
-  issue_field_value?: { option?: { id?: unknown } };
   repository?: Partial<Repository>;
   workflow_run?: WorkflowRun;
   pull_request?: TriggerPull;
@@ -75,19 +73,10 @@ export interface TriggerEvent {
 export type Job = Pick<PriorCheckRunRecord, "name" | "status" | "conclusion">;
 export type Jobs = { jobs: Job[]; total_count?: number };
 export type Runs = { workflow_runs: WorkflowRun[]; total_count: number };
-interface FieldOption {
-  name?: string;
-  fullDatabaseId?: string | number;
-}
-type IssueField = FieldOption & { __typename?: string; options?: FieldOption[] };
 export type PullDetails = Partial<Pick<TriggerPull, "head" | "base" | "number" | "user" | "stack">>;
 type GitHubResponse = PullDetails &
   Partial<WorkflowRun & Jobs> &
-  AutomationConfig & {
-    ref?: string;
-    object?: { sha?: string };
-    data?: { repository?: { issueFields?: { nodes?: IssueField[] } } };
-  };
+  AutomationConfig & { ref?: string; object?: { sha?: string } };
 type RawContent = string & Partial<Record<keyof GitHubResponse, never>>;
 export type GitHub = (
   method: "GET" | "POST",
@@ -96,19 +85,8 @@ export type GitHub = (
   headers?: Record<string, string>,
 ) => Promise<GitHubResponse | RawContent>;
 
-export interface FieldName {
-  name: string;
-  option: string;
-}
-export interface FieldId {
-  id: string;
-  option: string;
-}
-export interface IssueFilter {
+interface IssueFilter {
   appLabel: string;
-  appField: FieldId | null;
-  appFieldName: FieldName | null;
-  appFieldConfig: string;
 }
 interface RunRequest {
   github: GitHub;
@@ -179,12 +157,6 @@ export type AutomationConfig = {
 };
 
 export type Options = Record<string, unknown>;
-export type ReadPublicOption = (
-  explicitValue: string | undefined,
-  key: string,
-  overlay: Options,
-  fallback: Options | undefined,
-) => string;
 export interface Dependencies {
   env?: NodeJS.ProcessEnv;
   github?: GitHub;
@@ -229,7 +201,3 @@ export type RequireOnDefaultBranch = (
   headSha: string | undefined,
   reason: string,
 ) => Promise<void>;
-
-export type FieldConfig = { "field-id"?: unknown; options?: unknown };
-type Fields = Record<string, FieldConfig>;
-export type FieldDocument = { issueFields?: Fields; fields?: Fields; issueStatus?: FieldConfig };

@@ -3,6 +3,7 @@ import {
   isStandardsSyncPullRequest,
   normalizeBotBaseLogin,
 } from "#shared/code-hosting/index.ts";
+import { DEFAULT_REVIEW_POLICY, REVIEW_POLICY_RANGES } from "#shared/configuration/index.ts";
 import type { PrSnapshotIR } from "#shared/kernel/index.ts";
 import {
   findBlockingPrLabel,
@@ -10,12 +11,12 @@ import {
   PR_STOP_REASONS,
 } from "#shared/work-tracking/index.ts";
 
-export type UnblockTargetMode = "fix-checks" | "resolve-threads" | "rebase" | "none";
+export type UnblockTargetMode =
+  "fix-checks" | "resolve-rejection" | "resolve-threads" | "rebase" | "none";
 
 export type BaseBranchHealth = "green" | "red" | "unknown";
 
-export const DEFAULT_ACTIVE_AUTHOR_COOLDOWN_MINUTES = 20;
-export const MAX_ACTIVE_AUTHOR_COOLDOWN_MINUTES = 1440;
+export const MAX_ACTIVE_AUTHOR_COOLDOWN_MINUTES = REVIEW_POLICY_RANGES.authorCooldownMinutes.max;
 export const ACTIVE_SESSION_COOLDOWN_REASON = "active-session-cooldown";
 const MILLIS_PER_MINUTE = 60_000;
 
@@ -30,6 +31,7 @@ export interface AttemptKeyInput {
   readonly headSha: string;
   readonly failedHeadSha?: string | undefined;
   readonly triggerEvent?: string | undefined;
+  readonly rejectedRunId?: string | undefined;
 }
 
 export interface ActiveAuthorCooldownInput {
@@ -71,6 +73,7 @@ export interface UnblockEligibilityInput {
   readonly headCommitAuthorIsBot?: boolean | undefined;
   readonly activeAuthorCooldownMinutes?: number | undefined;
   readonly triggerEvent?: string | undefined;
+  readonly isMergeRejected?: boolean | undefined;
   readonly nowIso?: string | undefined;
 }
 
@@ -82,7 +85,6 @@ export interface UnblockEligibilityDecision {
   readonly cooldown?: ActiveAuthorCooldownDecision | undefined;
 }
 
-export const DEFAULT_MAX_UNBLOCK_ATTEMPTS = 2;
 const SAFE_ATTEMPT_KEY_CHARS_RE = /[^a-z0-9._-]/gu;
 const BOT_SUFFIX_RE = /\[bot\]$/iu;
 
@@ -108,7 +110,7 @@ function isBotCommitAuthor(params: {
 
 export function normalizeActiveAuthorCooldownMinutes(raw: number | undefined): number {
   if (typeof raw !== "number" || !Number.isFinite(raw)) {
-    return DEFAULT_ACTIVE_AUTHOR_COOLDOWN_MINUTES;
+    return DEFAULT_REVIEW_POLICY.authorCooldownMinutes;
   }
   const truncated = Math.trunc(raw);
   if (truncated <= 0) return 0;
@@ -123,7 +125,7 @@ export function evaluateActiveAuthorCooldown(
     return Object.freeze({
       active: false,
       cooldownMinutes: 0,
-      detail: "active-author cooldown disabled (activeAuthorCooldownMinutes=0)",
+      detail: "active-author cooldown disabled (authorCooldownMinutes=0)",
     });
   }
 
@@ -200,6 +202,9 @@ export function computeAttemptKey(input: AttemptKeyInput): string {
   if (head === "") {
     return "";
   }
+  if (input.rejectedRunId !== undefined) {
+    return `${head}:rejected:${normalizeAttemptKeySegment(input.rejectedRunId)}`;
+  }
   const failed = normalizeAttemptKeySegment(input.failedHeadSha);
   const trigger = normalizeAttemptKeySegment(input.triggerEvent);
   if (trigger === "merge_group") {
@@ -263,7 +268,7 @@ function checkPreconditionBlockers(
       "Base branch is red; pausing non-break-glass PR unblock until main recovers",
     );
   }
-  if (!isStartedByHand(input.triggerEvent)) {
+  if (!isStartedByHand(input.triggerEvent) && !input.isMergeRejected) {
     const cooldown = evaluateActiveAuthorCooldown({
       headCommitTimestamp: input.headCommitTimestamp,
       headCommitAuthorLogin: input.headCommitAuthorLogin,
@@ -316,7 +321,8 @@ export function evaluateUnblockEligibility(
     return blocker;
   }
 
-  const maxAttempts = Math.max(1, Math.trunc(input.maxAttempts ?? DEFAULT_MAX_UNBLOCK_ATTEMPTS));
+  const maxAttempts = Math.trunc(input.maxAttempts ?? DEFAULT_REVIEW_POLICY.maxRepairRounds);
+  if (maxAttempts < 1) return rejectUnblock("Automatic repair is off: maxRepairRounds is 0");
   const hasFailingCheck = input.snapshot.checks.some((check) => check.state === "FAILURE");
   const mergeStateUpper = (input.mergeStateStatus ?? "").trim().toUpperCase();
   const isConflicting = input.snapshot.mergeable === "CONFLICTING" || mergeStateUpper === "DIRTY";
@@ -333,6 +339,13 @@ export function evaluateUnblockEligibility(
   }
   if (input.attemptCount >= maxAttempts) {
     return rejectUnblock(`Unblock attempt cap (${maxAttempts}) reached`);
+  }
+  if (input.isMergeRejected) {
+    return {
+      eligible: true,
+      targetMode: "resolve-rejection",
+      reason: "A maintainer rejected the merge with a comment",
+    };
   }
   if (hasFailingCheck) {
     return { eligible: true, targetMode: "fix-checks", reason: "Failing check run detected on PR" };

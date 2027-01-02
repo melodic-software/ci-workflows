@@ -2,15 +2,12 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 
 import {
   allocateWipSlots,
-  boundPrBody,
-  containsNegatedClosingKeyword,
-  extractClosingIssueNumbers,
-  normalizePrBody,
-  parsePrTemplateSections,
+  completePrText,
+  parsePrRisk,
   renderStageStepSummary,
-  resolvePrTemplateMarkdown,
   triageBotThreads,
 } from "#automation-core";
+import { readTextNames, readTextRules } from "#automation-core/text-rules";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
@@ -55,9 +52,6 @@ function handleAllocateWipSlots(ctx: CommandExecutionContext): CommandResult {
     ...(Array.isArray(payload.availableSlotIds)
       ? { availableSlotIds: toNonEmptyStrings(payload.availableSlotIds) }
       : {}),
-    ...(Array.isArray(payload.readyLabels)
-      ? { readyLabels: toNonEmptyStrings(payload.readyLabels) }
-      : {}),
     ...(Array.isArray(payload.holdLabels)
       ? { holdLabels: toNonEmptyStrings(payload.holdLabels) }
       : {}),
@@ -68,7 +62,7 @@ function handleAllocateWipSlots(ctx: CommandExecutionContext): CommandResult {
   const first = allocation.allocations[0];
   const occupiedCount = allocation.finalOccupiedSlotIds.size;
   const saturated = occupiedCount >= maxOpenWorkPullRequests;
-  const workAdmissionState = first ? "admitted" : saturated ? "saturated" : "idle";
+  const state = first ? "admitted" : saturated ? "saturated" : "idle";
   return {
     outputs: {
       "result-json": JSON.stringify({
@@ -77,7 +71,6 @@ function handleAllocateWipSlots(ctx: CommandExecutionContext): CommandResult {
       }),
       "selected-issue": first ? String(first.workItemId) : "",
       "slot-id": first ? first.slotId : "",
-      "work-admission-state": workAdmissionState,
     },
     summaryMarkdown: renderStageStepSummary({
       stageId: "wip-slot-allocation",
@@ -85,7 +78,7 @@ function handleAllocateWipSlots(ctx: CommandExecutionContext): CommandResult {
       summary: first
         ? `Allocated ${first.slotId} to work item #${first.workItemId}`
         : "No eligible work item allocated",
-      detailsBody: `occupied=${occupiedCount}/${maxOpenWorkPullRequests}, state=${workAdmissionState}`,
+      detailsBody: `occupied=${occupiedCount}/${maxOpenWorkPullRequests}, state=${state}`,
     }),
   };
 }
@@ -128,6 +121,11 @@ function readLocalPrTemplate(workspaceDir: string, explicitPath = ""): string | 
   return null;
 }
 
+function renderDefaultTemplate(): string {
+  const { requiredPrSections } = readTextRules(process.env.STANDARDS_DIR);
+  return requiredPrSections.map((heading) => `## ${heading}\n`).join("\n");
+}
+
 function handleResolvePrTemplate(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
   const explicitPath = typeof payload.templatePath === "string" ? payload.templatePath.trim() : "";
@@ -137,84 +135,42 @@ function handleResolvePrTemplate(ctx: CommandExecutionContext): CommandResult {
       : readLocalPrTemplate(ctx.workspaceDir, explicitPath);
   const orgTemplate = typeof payload.orgTemplate === "string" ? payload.orgTemplate : null;
   let source = "default";
-  let rawTemplate = "";
+  let markdown = "";
   if (repoTemplate?.trim()) {
     source = "repo";
-    rawTemplate = repoTemplate;
+    markdown = repoTemplate;
   } else if (orgTemplate?.trim()) {
     source = "org";
-    rawTemplate = orgTemplate;
+    markdown = orgTemplate;
+  } else {
+    markdown = renderDefaultTemplate();
   }
-  const markdown = rawTemplate
-    ? rawTemplate
-    : resolvePrTemplateMarkdown(undefined, {
-        summaryLines: [String(payload.summary ?? "Summary pending")],
-        fixLines: ["Change details pending"],
-        verificationLines: ["Checks pending"],
-      });
-  const requiredSections = rawTemplate
-    ? [...parsePrTemplateSections(rawTemplate).keys()]
-    : ["Summary", "Changes", "Verification"];
   return {
     outputs: {
-      "result-json": JSON.stringify({ source, markdown, requiredSections }),
+      "result-json": JSON.stringify({ source, markdown }),
       "pr-template-source": source,
       "pr-template-markdown": markdown,
-      "required-sections": JSON.stringify(requiredSections),
     },
     summaryMarkdown: "",
   };
 }
 
-function mergeVerificationNote(raw: string, note: string): string {
-  const verificationHeading = /^##\s+Verification\b[^\n]*$/im;
-  if (verificationHeading.test(raw)) {
-    return raw.replace(verificationHeading, (heading) => `${heading}\n\n- ${note}`);
-  }
-  return `${raw}\n\n## Verification\n- ${note}`;
-}
-
-function composePrBody(payload: Readonly<Record<string, unknown>>, summary: string): string {
-  const body = resolvePrTemplateMarkdown(undefined, {
-    summaryLines: [summary],
-    fixLines: toNonEmptyStrings(payload.fixLines),
-    verificationLines: [String(payload.verificationNote ?? "Verified in CI prior to merge")],
-    maxLines: Number.POSITIVE_INFINITY,
-  });
-  return boundPrBody(body);
-}
-
-function completePrBody(payload: Readonly<Record<string, unknown>>, written: string): string {
-  const note = readTrimmedString(payload.verificationNote);
-  const isNoted = note === "" || written.includes(note);
-  return normalizePrBody(isNoted ? written : mergeVerificationNote(written, note));
-}
-
-function linkIssue(
-  payload: Readonly<Record<string, unknown>>,
-  written: string,
-  body: string,
-): string {
+function handleNormalizePrBody(ctx: CommandExecutionContext): CommandResult {
+  const payload = readPayload(ctx.payloadFile, ctx.payload);
   const issue = String(payload.issueNumber ?? "")
     .replace(/^#/, "")
     .trim();
-  const lacksIssue =
-    issue !== "" &&
-    !containsNegatedClosingKeyword(written) &&
-    [written, body].some((text) => extractClosingIssueNumbers(text).length === 0);
-  return lacksIssue ? boundPrBody(`Closes #${issue}\n\n${body}`.trim()) : body;
-}
-
-function handleNormalizePrBody(ctx: CommandExecutionContext): CommandResult {
-  const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const written = String(payload.body ?? "").trim();
-  const summary = readTrimmedString(payload.summary);
-  // Invariant: a composed body is not sanitized again, which would let its summary close an issue.
-  const text =
-    written === "" && summary !== ""
-      ? composePrBody(payload, summary)
-      : completePrBody(payload, written);
-  const body = linkIssue(payload, written, text);
+  const body = completePrText(
+    String(payload.body ?? ""),
+    {
+      summary: readTrimmedString(payload.summary),
+      verificationNote: readTrimmedString(payload.verificationNote),
+      unverified: toNonEmptyStrings(payload.unverified),
+      risk: parsePrRisk(payload.risk),
+      issueRef: issue === "" ? undefined : `#${issue}`,
+    },
+    readTextNames(process.env.STANDARDS_DIR),
+  );
   writeRequestedOutputFile(payload, body);
   return {
     outputs: { "result-json": JSON.stringify({ body }), "pr-body": body },

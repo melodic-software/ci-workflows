@@ -68,6 +68,7 @@ jobs:
         with:
           filters: ${{ inputs.filters }}
           defaults: run-checks
+          merge-queue-selective-ci: ${{ vars.MERGE_QUEUE_SELECTIVE_CI_ENABLED }}
       - parallel:
           - name: Resolve check options
             id: opts
@@ -122,12 +123,6 @@ jobs:
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/check-tsc
-          - name: Type-check Python with Pyright
-            id: pyright
-            if: ${{ steps.opts.outputs.pyright == 'true' && !contains(steps.detect.outputs.skipped, ',pyright,') }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/pyright
           - name: Check shell formatting with shfmt
             id: shfmt
             if: ${{ steps.opts.outputs.shfmt == 'true' && !contains(steps.detect.outputs.skipped, ',shfmt,') }}

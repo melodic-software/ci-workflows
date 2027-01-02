@@ -73,13 +73,13 @@ jobs:
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
       allowed-harnesses: ${{ steps.config.outputs.allowed-harnesses }}
+      harness-settings: ${{ steps.config.outputs.harness-settings }}
       model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
       timeout-minutes: ${{ steps.config.outputs.timeout-minutes }}
       model-level: ${{ steps.config.outputs.model-level }}
       prompt-file: ${{ steps.config.outputs.prompt }}
-      check-tools: ${{ steps.config.outputs.check-tools }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
@@ -146,7 +146,7 @@ jobs:
       - name: Collect periodic tidying targets and open PR state
         id: prepare
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           BASE_BRANCH: ${{ inputs.base-branch }}
           HAS_READ_TOKEN: ${{ steps.mint.outputs.token != '' }}
@@ -160,7 +160,7 @@ jobs:
           PLAN_PAYLOAD_FILE: ${{ runner.temp }}/tidy-plan-input.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: tidy:prepare-context
+          operation: tidy:prepare-context
 
       - name: Plan periodic tidying targets and run advisory clone sensor
         id: plan
@@ -210,7 +210,7 @@ jobs:
   push-tidying:
     name: Push Tidying
     needs: [select-tidy-targets, tidy-code]
-    if: ${{ always() && !cancelled() && needs.select-tidy-targets.outputs.can-publish == 'true' && needs.tidy-code.outputs.patch-artifact != '' }}
+    if: ${{ always() && !cancelled() && needs.select-tidy-targets.outputs.can-publish == 'true' && (needs.tidy-code.outputs.patch-artifact != '' || needs.tidy-code.outputs.patch-rejected-reason != '') }}
     runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -220,9 +220,17 @@ jobs:
     outputs:
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
       branch: ${{ steps.push.outputs.branch }}
-      rejected-reason: ${{ steps.push.outputs.rejected-reason }}
+      rejected-reason: ${{ steps.push.outputs.rejected-reason || needs.tidy-code.outputs.patch-rejected-reason }}
       skip-status: ${{ steps.mint.outputs.skip-status }}
     steps:
+      - name: Stop when the change was not stored
+        if: ${{ needs.tidy-code.outputs.patch-rejected-reason != '' }}
+        env:
+          REJECTED_REASON: ${{ needs.tidy-code.outputs.patch-rejected-reason }}
+        run: |
+          echo "::error::Nothing was pushed: $REJECTED_REASON"
+          exit 1
+
       - name: Check out target revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -235,10 +243,16 @@ jobs:
           name: ${{ needs.tidy-code.outputs.patch-artifact }}
           path: ${{ runner.temp }}/tidy-patch
 
+      - name: Download standards
+        id: standards
+        continue-on-error: true
+        uses: $/.github/actions/download-standards
+
       - name: Analyze tidying output and render briefing
         id: evaluate
         uses: $/.github/actions/analyze-cleanup-output
         with:
+          standards-path: ${{ steps.standards.outputs.path }}
           mode: tidy
           config-path: ${{ needs.select-tidy-targets.outputs.config-path }}
           output-artifact: ${{ needs.tidy-code.outputs.structured-output-artifact }}
@@ -305,10 +319,16 @@ jobs:
           ref: ${{ needs.select-tidy-targets.outputs.head-sha || github.sha }}
           persist-credentials: false
 
+      - name: Download standards
+        id: standards
+        continue-on-error: true
+        uses: $/.github/actions/download-standards
+
       - name: Analyze tidying output and render briefing
         id: evaluate
         uses: $/.github/actions/analyze-cleanup-output
         with:
+          standards-path: ${{ steps.standards.outputs.path }}
           mode: tidy
           config-path: ${{ needs.select-tidy-targets.outputs.config-path }}
           output-artifact: ${{ needs.tidy-code.outputs.structured-output-artifact }}
@@ -330,7 +350,7 @@ jobs:
       - name: Publish tidying PR and sticky comment
         id: publish
         if: ${{ (needs.push-tidying.result == 'success' || needs.push-tidying.result == 'skipped' || needs.push-tidying.outputs.rejected-reason != '') && needs.push-tidying.outputs.skip-status != 'skipped-kill-switch' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
-        uses: $/.github/actions/run-automation-script
+        uses: $/.github/actions/run-github-operation
         env:
           PUSHED: ${{ needs.push-tidying.outputs.pushed || 'false' }}
           HAS_WRITE_TOKEN: ${{ steps.mint.outputs.token != '' }}
@@ -343,9 +363,10 @@ jobs:
           TIDY_OUTCOME: ${{ steps.evaluate.outputs.outcome }}
           TIDY_SHOULD_PUBLISH: ${{ steps.evaluate.outputs.tidy-should-publish }}
           WATERMARKS_FILE: ${{ runner.temp }}/tidy-watermarks.json
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: tidy:publish-result
+          operation: tidy:publish-result
 
       - name: Upload tidying watermarks artifact
         if: ${{ !cancelled() && steps.publish.outputs.watermarks-path != '' }}
@@ -367,6 +388,15 @@ jobs:
           entity-kind: ${{ steps.publish.outputs.pr-number != '' && 'pr' || 'repo' }}
           entity-id: ${{ steps.publish.outputs.pr-number || github.run_id }}
           options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"tidy-code","task-name":"code-tidying","stage":"code-tidying","capability":"code-tidying","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"retention-days":"7","push-result":{3}}}', toJSON(needs.select-tidy-targets.outputs.traceparent), toJSON(format('automation-otel-tidy-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('tidy-{0}-{1}', github.run_id, github.run_attempt)), toJSON(needs.push-tidying.result)) }}
+
+      - name: Report environment problems and an unpushed change
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/report-agent-leftovers
+        with:
+          environment-problems: ${{ needs.tidy-code.outputs.environment-problems }}
+          patch-artifact: ${{ needs.tidy-code.outputs.patch-artifact }}
+          pushed: ${{ needs.push-tidying.outputs.pushed }}
 
       - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

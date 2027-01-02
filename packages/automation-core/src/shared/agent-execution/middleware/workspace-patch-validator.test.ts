@@ -89,6 +89,20 @@ for (const [plant, leave] of Object.entries(PLANTS)) {
   }
 }
 
+test("a commit of the fixture starts no maintenance, which could change the repository during a copy", (t) => {
+  const repo = path.join(makeRootWithCheckout(t), "repo");
+  for (const [name, value] of [
+    ["maintenance.autoDetach", "false"],
+    ["maintenance.commit-graph.enabled", "true"],
+    ["maintenance.commit-graph.auto", "-1"],
+  ] as const) {
+    git(repo, "config", name, value);
+  }
+  write(repo, "edited.txt", "after\n");
+  commitAll(repo);
+  assert.equal(fs.existsSync(path.join(repo, ".git/objects/info/commit-graphs")), false);
+});
+
 test("git gets no credential from the environment", async (t) => {
   const root = makeRootWithCheckout(t);
   const log = path.join(root, "git-env");

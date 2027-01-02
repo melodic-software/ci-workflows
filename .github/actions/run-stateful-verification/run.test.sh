@@ -63,6 +63,21 @@ manifest2="$(awk -F= '$1 == "manifest-path" { print $2 }' "$out2")"
 [[ "$(jq -r '.outcome' "$manifest2")" == "success" ]]
 grep -Fxq "web:--seed=42" "$work/tmp2/stateful-verification-evidence/meta.txt"
 
+failing_find="$work/failing-find"
+mkdir -p "$failing_find"
+printf '#!/bin/sh\nexit 1\n' >"$failing_find/find"
+chmod +x "$failing_find/find"
+out_find="$work/out-find"
+: >"$out_find"
+if (
+  cd "$repo2"
+  PATH="$failing_find:$fake_bin:$PATH" RUNNER_TEMP="$work/tmp-find" GITHUB_OUTPUT="$out_find" bash "$run_script"
+) >"$work/find-log"; then
+  echo "expected a failed listing of the recordings to fail" >&2
+  exit 1
+fi
+grep -Fq "::error::run-stateful-verification: find could not list the recordings" "$work/find-log"
+
 summary2="$work/summary2.md"
 node "$here/stateful-io.mjs" write-summary "$manifest2" "$summary2"
 grep -Fq "Mode: \`web\` | Outcome: \`success\`" "$summary2"

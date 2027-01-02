@@ -9,6 +9,7 @@ import { resolveTriageInvestigationHandoff } from "#automation-core";
 import { writeGithubOutputs } from "#automation-core/runtime";
 
 import { executeCommandAsync } from "./cli.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -352,6 +353,10 @@ test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_gro
     assert.equal(plan.conflictAction, "escalate");
     assert.match(mgFirst.outputs["unblock-prompt"] ?? "", /Queue Check \(source: merge_group\)/u);
     assert.match(mgFirst.outputs["unblock-prompt"] ?? "", /run=50079927212/u);
+    assert.match(
+      mgFirst.outputs["unblock-prompt"] ?? "",
+      /test merge of this pull request with the newest base branch and any pull requests ahead of it/u,
+    );
     const persisted = JSON.parse(readFileSync(payloadFile, "utf8"));
     assert.equal(persisted.failingChecks[0].source, "merge_group");
 
@@ -640,13 +645,12 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
           },
         ],
         candidates: [
-          { number: 12, labels: [], workStatus: "agent-ready", ready: true },
-          { number: 15, labels: [], workStatus: "agent-ready", ready: true },
+          { number: 12, labels: [], ready: true },
+          { number: 15, labels: [], ready: true },
         ],
       },
     });
     assert.equal(fieldQueueRes.outputs["selected-issue"], "");
-    assert.equal(fieldQueueRes.outputs["work-admission-state"], "saturated");
 
     const fieldSingleFreeRes = await executeCommandAsync({
       command: "allocate-wip-slots",
@@ -665,14 +669,13 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
           },
         ],
         candidates: [
-          { number: 12, labels: [], workStatus: "agent-ready", ready: true },
+          { number: 12, labels: [], ready: true },
           { number: 15, labels: ["enhancement"], explicitManualDispatch: true, ready: true },
         ],
       },
     });
     assert.equal(fieldSingleFreeRes.outputs["selected-issue"], "15");
     assert.equal(fieldSingleFreeRes.outputs["slot-id"], "slot-2");
-    assert.equal(fieldSingleFreeRes.outputs["work-admission-state"], "admitted");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

@@ -1,6 +1,4 @@
 import type {
-  CodeqlChecksConfig,
-  CodeqlLanguage,
   PrContractChecksConfig,
   PrContractDraftPolicy,
   PrContractLinkageMode,
@@ -24,8 +22,6 @@ import type {
 } from "./domain-values.ts";
 
 export type {
-  CodeqlChecksConfig,
-  CodeqlLanguage,
   PrContractChecksConfig,
   PrContractDraftPolicy,
   PrContractLinkageMode,
@@ -50,6 +46,8 @@ export interface McpServerConfig {
   readonly args?: readonly string[] | undefined;
   readonly url?: string | undefined;
   readonly envSecretRefs?: readonly string[] | undefined;
+  /** Hosted servers only. A value may name a secret of `envSecretRefs` as `${NAME}`. */
+  readonly headers?: Readonly<Record<string, string>> | undefined;
   readonly allowedStages?: readonly string[] | undefined;
 }
 
@@ -66,26 +64,6 @@ export interface StatefulVerificationConfig {
   readonly seedFlag?: string | undefined;
 }
 
-export interface MutationPartitionRule {
-  readonly name?: string | undefined;
-  readonly paths: readonly string[];
-  readonly excludePaths?: readonly string[] | undefined;
-  readonly setupCommand?: string | undefined;
-  readonly coveringTestCommand?: string | undefined;
-  readonly maxMutants?: number | undefined;
-}
-
-export interface MutationTestingConfig {
-  readonly setupCommand?: string | undefined;
-  readonly coveringTestCommand?: string | undefined;
-  readonly mutateGlobs?: readonly string[] | undefined;
-  readonly excludePaths?: readonly string[] | undefined;
-  readonly partitionRules?: readonly MutationPartitionRule[] | undefined;
-  readonly maxMutants?: number | undefined;
-  readonly maxMutantsPerPartition?: number | undefined;
-  readonly timeoutMs?: number | undefined;
-}
-
 export interface ArchitectureScanningConfig {
   readonly maxOpenIssues?: number | undefined;
   readonly maxProposalsPerRun?: number | undefined;
@@ -98,15 +76,14 @@ export interface ArchitectureScanningConfig {
 
 export interface ChecksConfig {
   readonly languages: readonly string[];
-  readonly tools: readonly string[];
   readonly staticAnalysis?: StaticAnalysisChecksConfig | undefined;
   readonly runChecks?: RunChecksConfig | undefined;
-  readonly codeql?: CodeqlChecksConfig | undefined;
   readonly prContract?: PrContractChecksConfig | undefined;
   readonly affectedTestCommand?: string | undefined;
   readonly prePrCommand?: string | undefined;
-  readonly mutation?: MutationTestingConfig | undefined;
-  readonly mutationTesting?: MutationTestingConfig | undefined;
+  readonly gitHookBudgetMs?:
+    | { readonly "pre-commit"?: number | undefined; readonly "pre-push"?: number | undefined }
+    | undefined;
   readonly customChecks: readonly CustomCheckConfig[];
   readonly statefulVerification?: StatefulVerificationConfig | undefined;
 }
@@ -144,26 +121,26 @@ export interface StageIncrementalConfig {
   readonly carryForwardSecurityOnNonSensitiveDelta: boolean;
   readonly allowTestOnlyDelta: boolean;
   readonly followUpMode: IncrementalFollowUpMode;
+}
+
+export interface ReviewPolicy {
+  readonly maxRepairRounds: number;
+  readonly authorCooldownMinutes: number;
+  readonly maxPushFailuresPerCommit: number;
+  readonly riskConfidence: number;
+  readonly dependabotReviewsPerDay: number;
   readonly convergeAfterRound: number;
 }
+
+export type ResolvedIncrementalConfig = StageIncrementalConfig &
+  Pick<ReviewPolicy, "convergeAfterRound">;
 
 export type SemanticClassifierMode = "off" | "advisory" | "enforcing";
 
 export interface SemanticClassifierConfig {
   readonly enabled: boolean;
   readonly mode: SemanticClassifierMode;
-  readonly confidenceThreshold: number;
   readonly allowScopeDeltaCarryForward: boolean;
-}
-
-export interface PolicyCascadeConfig {
-  readonly enabled: boolean;
-  readonly orgDefaultsPath: string;
-  readonly repoPolicyPath: string;
-  readonly fallbackThreatModelPath: string;
-  readonly nestedFilename: string;
-  readonly failClosedOnSelfEdit: boolean;
-  readonly breakGlassLabels: readonly string[];
 }
 
 export type CommentPolicyPosture = "explanatory" | "necessary" | "none";
@@ -205,7 +182,7 @@ export interface StageProfileConfig {
 
 type StageMode = "off" | "advisory" | "enforcing" | "deterministic" | "tiered" | "llm";
 
-export interface StageExecutionConfig extends MutationTestingConfig, ArchitectureScanningConfig {
+export interface StageExecutionConfig extends ArchitectureScanningConfig {
   readonly enabled?: boolean | undefined;
   readonly harness?: HarnessId | undefined;
   readonly provider?: ProviderId | string | undefined;
@@ -223,25 +200,38 @@ export interface StageExecutionConfig extends MutationTestingConfig, Architectur
   readonly skipPaths?: readonly string[] | undefined;
   readonly incremental?: StageIncrementalConfig | undefined;
   readonly semanticClassifier?: SemanticClassifierConfig | undefined;
-  readonly activeAuthorCooldownMinutes?: number | undefined;
   readonly prePushSimplify?: boolean | undefined;
+}
+
+export interface ClaudeCodeEnvironment {
+  readonly CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS?: string | undefined;
+  readonly CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS?: string | undefined;
+}
+
+export interface ClaudeCodeSettings {
+  readonly env?: ClaudeCodeEnvironment | undefined;
+  readonly workflowSizeGuideline?: "unrestricted" | "small" | "medium" | "large" | undefined;
+}
+
+export interface HarnessSettings {
+  readonly "claude-code"?: ClaudeCodeSettings | undefined;
 }
 
 export interface ExecutionConfig {
   readonly defaultHarness: HarnessId;
   readonly harnesses: readonly HarnessId[];
+  readonly harnessSettings: HarnessSettings;
   readonly mcpServers: readonly McpServerConfig[];
   readonly stages: Readonly<Record<string, StageExecutionConfig>>;
 }
 
-export interface StagePolicyEntry extends MutationTestingConfig, ArchitectureScanningConfig {
+export interface StagePolicyEntry extends ArchitectureScanningConfig {
   readonly enabled: boolean;
   readonly mode?: StageMode | undefined;
   readonly escalateOn?: readonly string[] | undefined;
   readonly skipPaths?: readonly string[] | undefined;
   readonly incremental?: StageIncrementalConfig | undefined;
   readonly semanticClassifier?: SemanticClassifierConfig | undefined;
-  readonly activeAuthorCooldownMinutes?: number | undefined;
 }
 
 export interface CapabilityActivityPolicy {
@@ -281,10 +271,9 @@ export interface GardeningConfig {
 }
 
 export interface EvidenceConfig {
-  /** Days that the recordings of a pull request are kept. */
+  /** Days that the evidence of a pull request is kept. */
   readonly retentionDays: number;
-  /** Days after a pull request closes before its recordings are deleted. */
-  readonly gracePeriodDays: number;
+  readonly retentionDaysAfterClose: number;
 }
 
 export interface ImplementationConfig {
@@ -346,7 +335,7 @@ export interface ResolvedAutomationConfig {
   readonly telemetry: TelemetryConfig;
   readonly dependabot: DependabotConfig;
   readonly reviewers: ReviewersConfig;
-  readonly policyCascade?: PolicyCascadeConfig | undefined;
+  readonly reviewPolicy: ReviewPolicy;
   readonly conventions?: ConventionsConfig | undefined;
   readonly extensions: Readonly<Record<string, unknown>>;
 }

@@ -12,6 +12,7 @@ import {
 } from "#automation-core";
 
 import { executeCommandAsync } from "./cli.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const HEAD = "a".repeat(40);
@@ -60,6 +61,9 @@ interface Setup {
   readonly sameRepo?: boolean;
   readonly switches?: object;
   readonly sensitive?: string;
+  readonly statusRequired?: boolean;
+  readonly approvalEnvironment?: string;
+  readonly commentOut?: string;
 }
 
 async function verdict(file: string, setup: Setup = {}) {
@@ -98,6 +102,11 @@ async function verdict(file: string, setup: Setup = {}) {
     IS_SAME_REPO: String(setup.sameRepo ?? true),
     SWITCH_FLAGS: JSON.stringify(setup.switches ?? {}),
     REDUCE_PAYLOAD: payloadFile,
+    PR_NUMBER: "42",
+    REPOSITORY: "acme/demo",
+    RUN_ID: "77",
+    APPROVAL_ENVIRONMENT: setup.approvalEnvironment,
+    COMMENT_OUT: setup.commentOut,
   });
   const staged = JSON.parse(readFileSync(payloadFile, "utf8"));
   staged.codexFallback = { ...staged.codexFallback, securityFindingOnHead: false };
@@ -112,48 +121,50 @@ async function verdict(file: string, setup: Setup = {}) {
 
 const CREDIT = STOPPED.replaceAll("rate-limit", "credit-stop");
 const FIRST_ONLY = `primary,${LIMIT},true;fallback,skipped,,,`;
+const CRASHED = `primary,${LIMIT},true;fallback,failure,shell-failed,shell-failed,`;
 const SIGN_IN = `primary,${LIMIT},true;fallback,failure,auth,auth,`;
 const CASES: readonly [string, Setup, string, string][] = [
   ["clean Codex review", { comments: codex(completed(false)) }, "pass", "pass"],
   ["open Codex findings", { comments: codex(completed(true)) }, "fail", "fail"],
-  ["unknown Codex findings", { comments: codex(completed(null)) }, "hold", "pass"],
+  ["unknown Codex findings", { comments: codex(completed(null)) }, "waiting", "waiting"],
   [
     "running Codex review",
     { comments: codex(completed(null, { status: "running" })) },
-    "hold",
-    "pass",
+    "waiting",
+    "waiting",
   ],
   [
     "Codex review of another commit",
     { comments: codex(completed(false, { commit_sha: "b".repeat(40) })) },
-    "hold",
-    "pass",
+    "waiting",
+    "waiting",
   ],
   [
     "resolved Codex findings",
     { comments: codex(completed(true, { has_unresolved_findings: false })) },
-    "hold",
+    "waiting",
     "pass",
   ],
   [
     "Codex findings known only to be resolved",
     { comments: codex(completed(null, { has_unresolved_findings: false })) },
-    "hold",
+    "waiting",
     "pass",
   ],
   ["clean Codex receipt", { comments: [...codex(completed(null)), receipt(HEAD)] }, "pass", "pass"],
   [
     "clean Codex receipt of another commit",
     { comments: [...codex(completed(null)), receipt("b".repeat(40))] },
-    "hold",
-    "pass",
+    "waiting",
+    "waiting",
   ],
-  ["Codex switched off", { switches: { codexProviderDisabled: true } }, "hold", "pass"],
-  ["no Codex security review", { comments: codex(null) }, "hold", "pass"],
-  ["no Codex comment", {}, "hold", "pass"],
-  ["credit stop without a Codex comment", { rows: CREDIT }, "hold", "pass"],
-  ["first leg only", { rows: FIRST_ONLY }, "hold", "pass"],
-  ["then a sign-in failure", { rows: SIGN_IN }, "fail", "fail"],
+  ["Codex switched off", { switches: { codexProviderDisabled: true } }, "waiting", "waiting"],
+  ["no Codex security review", { comments: codex(null) }, "waiting", "waiting"],
+  ["no Codex comment", {}, "waiting", "waiting"],
+  ["credit stop without a Codex comment", { rows: CREDIT }, "waiting", "waiting"],
+  ["first leg only", { rows: FIRST_ONLY }, "waiting", "waiting"],
+  ["then a sign-in failure", { rows: SIGN_IN }, "waiting", "waiting"],
+  ["then a crash", { rows: CRASHED }, "fail", "fail"],
   ["fork without a Codex comment", { sameRepo: false }, "fail", "fail"],
   [
     "fork with a clean Codex review",
@@ -164,7 +175,7 @@ const CASES: readonly [string, Setup, string, string][] = [
   [
     "fork with resolved Codex findings",
     { sameRepo: false, comments: codex(completed(true, { has_unresolved_findings: false })) },
-    "hold",
+    "waiting",
     "pass",
   ],
   [
@@ -195,19 +206,23 @@ for (const [name, setup, sensitive, ordinary] of CASES) {
     test(`limit stop, ${name}, ${kind} change`, async () => {
       const reduced = await verdict(file, setup);
       assert.equal(reduced.pipelineOutcome, expected);
-      assert.equal(reduced.shouldSetFailed, expected !== "pass");
+      assert.equal(reduced.shouldSetFailed, expected === "fail" || expected === "hold");
     });
   }
 }
 
-test("a held security review says why and how to continue", async () => {
+test("a sensitive change whose security review a limit refused needs approval and records no hold", async () => {
   const reduced = await verdict(WORKFLOW_FILE);
-  assert.equal(reduced.securityVerdict, "hold");
-  assert.equal(reduced.securityProvenance, "");
-  assert.equal(reduced.holdReasons.length, 1);
-  assert.match(reduced.holdReasons[0], /usage or credit limit.*Re-run all jobs/u);
+  assert.equal(reduced.securityVerdict, "waiting");
+  assert.deepEqual(reduced.waiting, {
+    resetsAt: null,
+    failureClasses: ["rate-limit"],
+    stages: ["security-review"],
+    needsApproval: true,
+  });
+  assert.equal(reduced.degradedReasons.length, 1);
   assert.deepEqual(reduced.failureReasons, []);
-  assert.deepEqual(reduced.degradedReasons, []);
+  assert.deepEqual(reduced.holdReasons, []);
 });
 
 test("a security review that is switched off says why it holds", async () => {
@@ -218,8 +233,9 @@ test("a security review that is switched off says why it holds", async () => {
 });
 
 for (const file of ["infra/runner.tf", "tailscale/policy.hujson", "docs/review/policy.md"]) {
-  test(`a limit stop holds a change to ${file}`, async () => {
-    assert.equal((await verdict(file)).pipelineOutcome, "hold");
+  test(`a change to ${file} without a security review is held`, async () => {
+    const switches = { securityReviewDisabled: true };
+    assert.equal((await verdict(file, { switches })).pipelineOutcome, "hold");
   });
 }
 
@@ -321,20 +337,23 @@ test("a review policy is never skipped as documentation", async () => {
 
 test("the code review keeps its own rules", async () => {
   const reduced = await verdict(ORDINARY_FILE, { stage: "code-review" });
-  assert.equal(reduced.codeVerdict, "skip");
-  assert.equal(reduced.pipelineOutcome, "pass");
+  assert.equal(reduced.codeVerdict, "waiting");
+  assert.equal(reduced.pipelineOutcome, "waiting");
   assert.equal(reduced.degradedReasons.length, 1);
 });
 
 test("only a held change gets a hold reason", async () => {
   const reduced = await verdict(ORDINARY_FILE);
-  assert.equal(reduced.securityVerdict, "skip");
+  assert.equal(reduced.securityVerdict, "waiting");
   assert.equal(reduced.degradedReasons.length, 1);
   assert.deepEqual(reduced.holdReasons, []);
 });
 
 test("a change nobody classified counts as sensitive", async () => {
-  const unset = await verdict(ORDINARY_FILE, { sensitive: "" });
+  const unset = await verdict(ORDINARY_FILE, {
+    sensitive: "",
+    switches: { securityReviewDisabled: true },
+  });
   assert.equal(unset.pipelineOutcome, "hold");
   const payload = {
     headSha: HEAD,
@@ -364,6 +383,7 @@ test("a change nobody classified counts as sensitive", async () => {
     partitions: payload.partitionSummary.partitions,
     expectedCoverageMode: "full",
     codexFallback: payload,
+    degradation: { isSameRepo: true, securityReviewDisabled: true },
   });
   assert.equal(direct.pipelineOutcome, "hold");
 });
@@ -449,14 +469,22 @@ test("the workflow passes the classification from the scoring step to the verdic
   assert.equal(reduce.env.SEC_SENSITIVE, `\${{ steps.opts.outputs.security-sensitive }}`);
 });
 
-test("a held review reaches the comment, the job result and the merge decision", async () => {
-  const reduced = await verdict(WORKFLOW_FILE);
+async function commentOf(file: string) {
+  const commentOut = path.join(makeTemporaryDirectory("security-verdict-comment-"), "comment.md");
+  await verdict(file, { approvalEnvironment: "merge-approval", commentOut });
+  return readFileSync(commentOut, "utf8");
+}
+
+async function publishAndDecide(setup: Setup, file = WORKFLOW_FILE) {
+  const reduced = await verdict(file, setup);
   const tmp: string = makeTemporaryDirectory("security-verdict-hold-");
   const env = {
     REDUCED_JSON: JSON.stringify(reduced),
     CTX_RESULT: "success",
     HEAD_SHA: HEAD,
     PR_NUMBER: "42",
+    APPROVAL_ENVIRONMENT: setup.approvalEnvironment,
+    REVIEW_STATUS_REQUIRED: String(setup.statusRequired ?? true),
     COMMENT_PAYLOAD: path.join(tmp, "comment.json"),
     COMMENT_OUT: path.join(tmp, "comment.md"),
   };
@@ -475,6 +503,7 @@ test("a held review reaches the comment, the job result and the merge decision",
   );
   const outputs: Record<string, string> = {};
   const failures: string[] = [];
+  const notices: string[] = [];
   const posted: string[] = [];
   await publishPrVerdict({
     github: {
@@ -494,17 +523,11 @@ test("a held review reaches the comment, the job result and the merge decision",
       },
       setFailed: (message: string) => failures.push(message),
       info: () => {},
+      notice: (message: string) => notices.push(message),
       warning: (message: string) => failures.push(message),
     },
     env,
   });
-  assert.equal(posted.length, 1);
-  assert.match(posted[0] ?? "", /Pull Request Review On Hold/u);
-  assert.match(posted[0] ?? "", /Re-run all jobs of this run/u);
-  assert.match(posted[0] ?? "", /security=hold security_findings=unknown/u);
-  assert.equal(failures.length, 1);
-  assert.match(failures[0] ?? "", /stopped \(hold\): security-review held/u);
-  assert.equal(outputs["security-review-verdict"], "hold");
 
   const repository = { nameWithOwner: "acme/demo" };
   const decide = async (pipelineOutcome: string | undefined) => {
@@ -540,8 +563,89 @@ test("a held review reaches the comment, the job result and the merge decision",
     });
     return [decided.outputs["should-merge"], decided.outputs["should-disable"]];
   };
+  assert.equal(posted.length, 1);
   assert.deepEqual(await decide(outputs["pipeline-outcome"]), ["false", "true"]);
   assert.deepEqual(await decide("pass"), ["true", "false"]);
+  return { comment: posted[0] ?? "", outputs, failures, notices };
+}
+
+test("a held review reaches the comment, the job result and the merge decision", async () => {
+  const switches = { securityReviewDisabled: true };
+  const { comment, outputs, failures } = await publishAndDecide({ switches });
+  assert.match(comment, /Pull Request Review On Hold/u);
+  assert.match(comment, /security=hold security_findings=unknown/u);
+  assert.equal(failures.length, 1);
+  assert.match(failures[0] ?? "", /stopped \(hold\): .*switched off/u);
+  assert.equal(outputs["security-review-verdict"], "hold");
+});
+
+test("a sensitive change without its security review fails the job where the review status is not required", async () => {
+  const { failures, outputs } = await publishAndDecide({ statusRequired: false });
+  assert.equal(failures.length, 1);
+  assert.match(failures[0] ?? "", /NOT reviewed, AI review is down.*security-sensitive/u);
+  assert.equal(outputs["pipeline-outcome"], "waiting");
+
+  const ordinary = await publishAndDecide({ statusRequired: false }, "docs/a.txt");
+  assert.deepEqual(ordinary.failures, []);
+  assert.equal(ordinary.outputs["pipeline-outcome"], "waiting");
+});
+
+test("a review that is down tells the author what to do, merges nothing and does not fail the job", async () => {
+  const resetsAt = "2026-12-11T08:00:00Z";
+  for (const [rows, outage, cause, meta] of [
+    [STOPPED, "AI review is down", "usage limit", /^(?!.*resets_at=)/u],
+    [SIGN_IN, "AI review is down", "refused login, usage limit", /^(?!.*resets_at=)/u],
+    [
+      STOPPED.replace(/,$/u, `,,${resetsAt}`),
+      `AI review is down until ${resetsAt}`,
+      "usage limit",
+      new RegExp(`resets_at=${resetsAt.replace("Z", "")}`, "u"),
+    ],
+  ] as const) {
+    const run = await publishAndDecide({ rows }, "docs/a.txt");
+    const { comment, outputs, failures, notices } = run;
+    assert.match(comment, /^### Pull Request NOT Reviewed: AI Review Is Down/mu);
+    const visible = comment.split("<details")[0] ?? "";
+    assert.ok(
+      visible.includes(`**NOT reviewed: ${outage}** (${cause}). Not finished: security-review.`),
+      comment,
+    );
+    assert.match(visible, /one code review and one security review, in parallel/u);
+    assert.match(
+      visible,
+      /start the merge yourself\. If the status asks you to turn off auto-merge/u,
+    );
+    assert.match(visible, /still open when the reviewers are back is reviewed automatically/u);
+    assert.doesNotMatch(comment, /Do not merge/iu);
+    assert.match(comment.split("\n")[1] ?? "", /outcome=waiting/u);
+    assert.match(comment.split("\n")[1] ?? "", meta);
+    assert.deepEqual(failures, []);
+    assert.equal(notices.length, 1);
+    assert.ok(notices[0]?.includes(outage), notices[0]);
+    assert.equal(outputs["pipeline-outcome"], "waiting");
+    assert.equal(outputs["approval-environment"], undefined);
+    assert.equal(outputs["needs-approval"], "false");
+  }
+});
+
+test("a sensitive change whose security review is down asks the owner and keeps its restart", async () => {
+  const { outputs, failures } = await publishAndDecide({ approvalEnvironment: "merge-approval" });
+  assert.equal(outputs["approval-environment"], "merge-approval");
+  assert.equal(outputs["needs-approval"], "true");
+  assert.equal(outputs["pipeline-outcome"], "waiting");
+  assert.deepEqual(failures, []);
+
+  const comment = await commentOf(WORKFLOW_FILE);
+  assert.match(comment.split("\n")[1] ?? "", /outcome=waiting/u);
+  const visible = comment.split("<details")[0] ?? "";
+  assert.match(
+    visible,
+    /only after the owner approves the waiting \[`merge-approval` request\]\(.*\/actions\/runs\/77\), or the security review passes/u,
+  );
+  assert.doesNotMatch(visible, /start the merge yourself/u);
+  const ordinary = await commentOf("docs/a.txt");
+  assert.match(ordinary.split("\n")[1] ?? "", /outcome=waiting/u);
+  assert.match(ordinary.split("<details")[0] ?? "", /start the merge yourself/u);
 });
 
 test("a file copied or renamed from a sensitive one is sensitive", async () => {

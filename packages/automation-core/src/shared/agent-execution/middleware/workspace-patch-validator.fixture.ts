@@ -15,7 +15,6 @@ const WRITE_STAGE: readonly AllowedEffect[] = ["read-only", "branch-push"];
 const READ_STAGE: readonly AllowedEffect[] = ["read-only"];
 
 function git(cwd: string, ...args: readonly string[]): string {
-  // Why: the commit's own maintenance runs on in the background and deletes its lock while a test copies the repository.
   return execFileSync("git", ["-c", "maintenance.auto=false", ...args], {
     cwd,
     encoding: "utf8",

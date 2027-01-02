@@ -12,6 +12,8 @@ const { listAttemptJobs, reviewFileOf, stageReviewContext } = require("./review-
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { zipOf } = require("./zip-fixtures.cjs");
 
+require("./use-text-rules-fixture.cjs");
+
 const ROOT = path.resolve(__dirname, "../..");
 const REPOSITORY = "melodic-software/demo";
 const REVIEW_WORKFLOW = ".github/workflows/on-pull-request-review.yml";
@@ -273,7 +275,7 @@ async function refusalOfText(text, { number, head }) {
 
 async function refusalOf(
   { outputs, contextDir, coverage, partitions, number, head, base },
-  { missing = [], ...settings } = {},
+  { missing = [], securityRefused = false, ...settings } = {},
 ) {
   const { executeCommandAsync } = await import("../actions/run-automation-core/cli.ts");
   const results = path.join(contextDir, "results");
@@ -284,7 +286,7 @@ async function refusalOf(
   const fresh = outputs["security-carried-forward"] === "false";
   for (const [stage, parts] of [
     ["code-review", legs.filter((one) => !missing.includes(one.partitionId))],
-    ["security-review", fresh ? partitions : []],
+    ["security-review", fresh && !securityRefused ? partitions : []],
   ]) {
     for (const { id, partitionId, requiredFilesReviewed } of parts) {
       fs.writeFileSync(
@@ -346,7 +348,7 @@ async function reviewPushes(runs, pushes = edits(["src/app.ts"])) {
   const reviews = [];
   let prior;
   for (const [index, options] of runs.entries()) {
-    const { run, rewrite = (state) => state, settings } = options;
+    const { run, rewrite = (state) => state, settings, outcome = "pass" } = options;
     options.before?.({ cwd, heads });
     const review = await resolve({
       history: { cwd, base, head: heads[index] },
@@ -356,7 +358,7 @@ async function reviewPushes(runs, pushes = edits(["src/app.ts"])) {
     });
     options.after?.(review);
     const { refusal, state, pipelineOutcome } = await refusalOf(review, settings);
-    assert.equal(pipelineOutcome, "pass");
+    assert.equal(pipelineOutcome, outcome);
     const saved = rewrite(state);
     prior = { run: reviewRun(saved, run), state: saved };
     reviews.push({
@@ -491,12 +493,20 @@ for (const [label, coverage] of [
   ["does not say that it was complete", { coverage_complete: undefined }],
   ["says that it was incomplete", { coverage_complete: false }],
 ]) {
-  test(`an earlier review that ${label} lends its pass to neither review`, async () => {
+  test(`an earlier review that ${label} lends its pass to the unchanged code parts only`, async () => {
     const review = await reviewAfter({ rewrite: (state) => ({ ...state, ...coverage }) });
     assert.equal(review.outputs["security-carried-forward"], "false");
-    assert.equal(review.outputs["code-carried-forward"], "false");
+    assert.equal(review.outputs["code-carried-forward"], "true");
   });
 }
+
+test("an earlier review that left a file unseen which is shown now is not used", async () => {
+  const unseen = {
+    coverage_complete: false,
+    unseen_files: [{ filename: "src/app.ts", reason: "cut" }],
+  };
+  await assertBothReviewsRun(await reviewAfter({ rewrite: (state) => ({ ...state, ...unseen }) }));
+});
 
 test("the reducer records whether every changed file was shown in full", async () => {
   const coverageOf = async (options) =>
@@ -553,10 +563,13 @@ const RATE_LIMIT = {
   codexFallback: { codePartitionFailureClasses: { "partition-02": "rate-limit" } },
 };
 const NO_CODE_REVIEW = [
-  ["stopped at a rate limit", { settings: { ...RATE_LIMIT, missing: ["partition-01"] } }],
+  [
+    "stopped at a rate limit",
+    { settings: { ...RATE_LIMIT, missing: ["partition-01"] }, outcome: "waiting" },
+  ],
   [
     "stopped at a rate limit for a part of the change",
-    { settings: { ...RATE_LIMIT, missing: ["partition-02"] } },
+    { settings: { ...RATE_LIMIT, missing: ["partition-02"] }, outcome: "waiting" },
     edits(["src/app.ts", "src/lib.ts"], BIG),
   ],
   [
@@ -577,15 +590,40 @@ const NO_CODE_REVIEW = [
 for (const [label, skipped, pushes] of NO_CODE_REVIEW) {
   test(`after a code review that ${label}, the next one covers the whole change`, async () => {
     const [first, second, third] = await reviewPushes([skipped, {}, {}], pushes);
-    assert.equal(first.code, "skip");
-    assert.match(first.refusal, /code review verdict is 'skip'/u);
+    assert.equal(first.code, skipped.outcome ?? "skip");
+    assert.match(first.refusal, new RegExp(`code review verdict is '${first.code}'`, "u"));
     assert.deepEqual([second, third], [FULL, FOLLOWING]);
   });
 
   test(`a code review that ${label} breaks the chain of the passes before it`, async () => {
     const [first, second, third] = await reviewPushes([{}, skipped, {}], pushes);
     assert.deepEqual([first, third], [FULL, FULL]);
-    assert.equal(second.code, "skip");
+    assert.equal(second.code, skipped.outcome ?? "skip");
+  });
+}
+
+const REFUSED_SECURITY = {
+  ...RATE_LIMIT,
+  codeLegOutcomes: [],
+  securityLegOutcomes: RATE_LIMIT.codeLegOutcomes,
+  codexFallback: { securityPartitionFailureClasses: { "partition-01": "rate-limit" } },
+  securityRefused: true,
+};
+for (const [stage, settings, carried] of [
+  ["code", { ...RATE_LIMIT, missing: ["partition-01"] }, ["false", "true"]],
+  ["security", REFUSED_SECURITY, ["true", "false"]],
+]) {
+  test(`after a refused ${stage} review, a new review of the same commit runs only that review again`, async () => {
+    const planned = [];
+    const again = {
+      before: ({ heads }) => {
+        heads[1] = heads[0];
+      },
+      after: ({ outputs }) =>
+        planned.push([outputs["code-carried-forward"], outputs["security-carried-forward"]]),
+    };
+    await reviewPushes([{ settings, outcome: "waiting" }, again]);
+    assert.deepEqual(planned, [carried]);
   });
 }
 

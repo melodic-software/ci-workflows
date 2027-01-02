@@ -1,13 +1,11 @@
 import {
   evaluateWorkEligibility,
   extractBlockedByBodyRefs,
-  hasBlockedLabel,
   resolveOpenSubIssuesCount,
-} from "#automation-core/capabilities/work-admission";
+} from "#automation-core/capabilities/work-implementation";
 import { asWorkItemId } from "#automation-core/types";
 
 import {
-  readIssueField,
   readIssuePriority,
   readIssueSize,
   readLabelNames,
@@ -29,7 +27,7 @@ function addGqlBlockedByNodes(gqlBlockedByNodes, ids, openIds, closedIds) {
   }
 }
 
-export function collectIssueDependencies(body, labels, gqlBlockedByNodes, openIssueNumbers) {
+export function collectIssueDependencies(body, gqlBlockedByNodes, openIssueNumbers) {
   const ids = new Set();
   const openIds = new Set();
   const closedIds = new Set();
@@ -42,10 +40,7 @@ export function collectIssueDependencies(body, labels, gqlBlockedByNodes, openIs
     }
   }
 
-  return {
-    blockedByIds: [...ids],
-    blockedByCount: openIds.size > 0 ? openIds.size : hasBlockedLabel(labels) ? 1 : 0,
-  };
+  return { blockedByIds: [...ids], blockedByCount: openIds.size };
 }
 
 export function readOpenSubIssuesCount(item) {
@@ -70,16 +65,15 @@ export function readParentIssue(item) {
 
 export const toWorkItemIds = (numbers) => new Set([...numbers].map((id) => asWorkItemId(id)));
 
-export function readQueuedItem(node, { statusField, openIssueNumbers }) {
+export function readQueuedItem(node, openIssueNumbers) {
   const labels = readLabelNames(node.labels?.nodes);
   return {
     number: node.number,
     state: "open",
-    workStatus: readIssueField(node, statusField.toLowerCase()),
     labels,
     size: readIssueSize(node, labels),
     priority: readIssuePriority(node, labels),
-    deps: collectIssueDependencies(node.body, labels, node.blockedBy?.nodes, openIssueNumbers),
+    deps: collectIssueDependencies(node.body, node.blockedBy?.nodes, openIssueNumbers),
     openSubIssuesCount: readOpenSubIssuesCount(node),
     parent: readParentIssue(node),
   };
@@ -93,44 +87,30 @@ function toEligibilityFailure(latestFailure) {
   return latestFailure;
 }
 
-export function judgeWorkItem(item, { policyConfig, requiredWorkStatus, openIds, nowMs }) {
-  const { workStatus, size, deps } = item;
+export function judgeWorkItem(item, { openIds, nowMs }) {
+  const { size, deps } = item;
   return evaluateWorkEligibility(
     {
       workItemId: asWorkItemId(String(item.number)),
       state: item.state,
-      priority: item.priority,
       labels: item.labels,
-      ...(workStatus ? { workStatus } : {}),
       ...(size ? { size } : {}),
-      ...item.dispatch,
       blockedByIds: deps.blockedByIds.map((id) => asWorkItemId(id)),
       blockedByCount: deps.blockedByCount,
       openSubIssuesCount: item.openSubIssuesCount,
       latestFailure: toEligibilityFailure(item.latestFailure),
     },
-    {
-      policy: {
-        ...policyConfig.workAdmission,
-        enabled: true,
-        statusField: policyConfig.statusField,
-        ...(requiredWorkStatus ? { requiredWorkStatus } : {}),
-      },
-      ...(requiredWorkStatus ? { readyLabels: [requiredWorkStatus] } : {}),
-      openIds,
-      nowMs,
-    },
+    { openIds, nowMs },
   );
 }
 
 export function toCandidate(item) {
-  const { workStatus, size, parent, deps } = item;
+  const { size, parent, deps } = item;
   return {
     number: item.number,
     state: item.state,
     priority: item.priority,
     labels: item.labels,
-    ...(workStatus ? { workStatus } : {}),
     ...(size ? { size } : {}),
     ...item.dispatch,
     blockedByIds: deps.blockedByIds,

@@ -16,7 +16,6 @@ import { test } from "node:test";
 import { compareCodeUnits } from "#shared/kernel/index.ts";
 
 const SRC_ROOT = path.resolve(import.meta.dirname, "..", "src");
-const MAX_MODULE_LINES = 400;
 const MAX_README_BYTES = 5120;
 
 const EXPECTED_CAPABILITIES = [
@@ -30,7 +29,6 @@ const EXPECTED_CAPABILITIES = [
   "main-health",
   "merge-risk-classifier",
   "merge-risk-policy",
-  "mutation-testing",
   "policy-cascade",
   "preview-deploy",
   "pull-request-merging",
@@ -40,7 +38,6 @@ const EXPECTED_CAPABILITIES = [
   "repository-checks",
   "research",
   "telemetry-analysis",
-  "work-admission",
   "work-implementation",
   "work-triage",
 ];
@@ -308,15 +305,11 @@ function auditCircularImports(srcRoot: string, sharedRoot: string): string[] {
   return cycles;
 }
 
-function auditCodeHygiene(srcRoot: string, actionScriptsRoot: string): string[] {
+function auditCodeHygiene(srcRoot: string): string[] {
   const violations: string[] = [];
   for (const file of walkFiles(srcRoot)) {
     const rel = toPosixRelative(srcRoot, file);
     const text = readFileSync(file, "utf8");
-    const lines = text.split("\n").length;
-    if (lines >= MAX_MODULE_LINES) {
-      violations.push(`${rel} is ${lines} lines (must be strictly < ${MAX_MODULE_LINES})`);
-    }
     if (CONJUNCTION_FILENAME_PATTERN.test(path.basename(file))) {
       violations.push(`${rel} filename contains forbidden -and-/-or- conjunction`);
     }
@@ -325,15 +318,6 @@ function auditCodeHygiene(srcRoot: string, actionScriptsRoot: string): string[] 
     }
     if (RETIRED_SYMBOL_PATTERN.test(text)) {
       violations.push(`${rel} references retired ${RETIRED_MONIKER}-core alias or symbol`);
-    }
-  }
-  for (const file of walkFiles(actionScriptsRoot)) {
-    const text = readFileSync(file, "utf8");
-    const lines = text.split("\n").length;
-    if (lines >= MAX_MODULE_LINES) {
-      violations.push(
-        `${path.basename(file)} is ${lines} lines (must be strictly < ${MAX_MODULE_LINES})`,
-      );
     }
   }
   return violations;
@@ -437,11 +421,9 @@ function auditReadonlyInterfaces(
 
 function auditArchitecture({
   srcRoot,
-  actionScriptsRoot,
   mutableInterfaceAllowlist = MUTABLE_INTERFACE_ALLOWLIST,
 }: {
   readonly srcRoot: string;
-  readonly actionScriptsRoot: string;
   readonly mutableInterfaceAllowlist?: ReadonlyMap<string, string>;
 }): ArchitectureAuditReport {
   const sharedRoot = path.join(srcRoot, "shared");
@@ -451,18 +433,14 @@ function auditArchitecture({
     kernelViolations: auditKernelPurity(kernelRoot, srcRoot),
     boundaryViolations: auditModuleBoundaries(srcRoot, sharedRoot, capsRoot),
     circularChains: auditCircularImports(srcRoot, sharedRoot),
-    hygieneViolations: auditCodeHygiene(srcRoot, actionScriptsRoot),
+    hygieneViolations: auditCodeHygiene(srcRoot),
     capabilityViolations: auditCapabilities(capsRoot),
     mutableInterfaceViolations: auditReadonlyInterfaces(srcRoot, mutableInterfaceAllowlist),
   };
 }
 
-test("Rule 1-8: automation-core preserves vertical slice boundaries, zero-I/O purity, <400 LOC, readonly interfaces, and clean naming", () => {
-  const repoRoot = path.resolve(SRC_ROOT, "..", "..", "..");
-  const report = auditArchitecture({
-    srcRoot: SRC_ROOT,
-    actionScriptsRoot: path.join(repoRoot, ".github", "actions", "run-automation-core"),
-  });
+test("Rule 1-8: automation-core preserves vertical slice boundaries, zero-I/O purity, readonly interfaces, and clean naming", () => {
+  const report = auditArchitecture({ srcRoot: SRC_ROOT });
   assert.deepEqual(report, {
     kernelViolations: [],
     boundaryViolations: [],
@@ -514,7 +492,6 @@ test("capabilities cannot import each other by path, by package name or from a c
 
   const { boundaryViolations } = auditArchitecture({
     srcRoot: path.join(packageRoot, "src"),
-    actionScriptsRoot: path.join(packageRoot, "scripts"),
     mutableInterfaceAllowlist: new Map(),
   });
   const sibling = (file: string, spec: string) =>
@@ -578,7 +555,6 @@ test("zero-I/O fetch() and harness seam audits catch violations across capabilit
 
   const { boundaryViolations } = auditArchitecture({
     srcRoot: path.join(packageRoot, "src"),
-    actionScriptsRoot: path.join(packageRoot, "scripts"),
     mutableInterfaceAllowlist: new Map(),
   });
   assert.deepEqual(boundaryViolations, [

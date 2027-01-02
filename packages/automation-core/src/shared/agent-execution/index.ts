@@ -20,6 +20,7 @@ export {
   OWNED_CLI_FLAGS_TO_REJECT,
   SAFE_BASE_ENV_KEYS,
   SAFE_STAGE_NAME_PATTERN,
+  SAVE_RESERVE_MINUTES,
   SEAL_ALGORITHM_ID,
   SEAL_FORMAT_VERSION,
   STRICT_ISOLATION_STRIPPED_BASE_ENV_KEYS,
@@ -61,6 +62,7 @@ export {
   type JudgeLegResult,
   judgeLeg,
   linesToMessages,
+  refusalResetsAt,
   resolveAdapterHandoff,
 } from "./handoff-contract.ts";
 export { claudeCodeDriver } from "./harnesses/claude-code/driver.ts";
@@ -140,6 +142,7 @@ export type {
   SchemaValidateFn,
 } from "./middleware/types.ts";
 export { withWorkspacePatchValidator } from "./middleware/workspace-patch-validator.ts";
+export { MISSING_CHECK_TOOLS_FILE } from "./missing-check-tools.ts";
 export {
   createExecutionPipeline,
   DEFAULT_EXECUTION_MIDDLEWARES,
@@ -212,6 +215,7 @@ export {
   type ResolveToolsOptions,
   resolveToolsForHarness,
 } from "./tool-permissions.ts";
+export { TOOL_PROFILE_PERMISSIONS } from "./tool-policy.ts";
 export {
   createProcessTransport,
   type ExecutionTransport,

@@ -1,7 +1,7 @@
 name: Report Stage Failure
 description: >-
   Name the agent stage that failed without a handoff and fail the job, or
-  only warn when the stage is advisory.
+  only warn when the stage is advisory or its AI provider is down.
 
 inputs:
   stage:
@@ -14,7 +14,7 @@ inputs:
     description: Classified cause of the failure.
     required: true
   soft-fail:
-    description: "`true` warns instead of failing."
+    description: "`true` warns instead of failing. `down` does so only when a limit, a refused login or an outage of the AI provider stopped the stage."
     default: ""
 
 runs:

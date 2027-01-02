@@ -12,6 +12,7 @@ log_file="$temporary_directory/log"
 
 run_case() {
   local expected_status="$1" event_name="$2" files_list_failed="$3" files_list_path="$4" filters="$5" defaults="${6:-}"
+  local selective_ci="${7-}"
   local actual_status
   : >"$output_file"
   set +e
@@ -22,6 +23,7 @@ run_case() {
     DEFAULTS="$defaults" \
     FILES_LIST_PATH="$files_list_path" \
     FILES_LIST_FAILED="$files_list_failed" \
+    MERGE_QUEUE_SELECTIVE_CI="$selective_ci" \
     bash "$script_directory/match.sh" >"$log_file" 2>&1
   actual_status=$?
   set -e
@@ -194,8 +196,25 @@ printf '%s\n' 'docs/a.md' 'lib/a.cs' 'pkg/a.py' 'cmd/a.go' 'app/a.rs' >"$files_m
 run_case 0 pull_request false "$files_many" "$many_groups"
 expect_results '{"g0":"true","g1":"false","g2":"true","g3":"false","g4":"true","g5":"true","g6":"false","g7":"true"}'
 
-echo 'case: merge_group docs-only diff skips non-matching code groups'
-run_case 0 merge_group false "$files_markdown" "$two_groups"
+for selective_ci in '' false TRUE 1; do
+  echo "case: merge_group runs full CI while the switch is '$selective_ci'"
+  run_case 0 merge_group false "$files_markdown" "$two_groups" '' "$selective_ci"
+  expect_results '{"markdown":"true","powershell":"true"}'
+  expect_log 'full CI'
+done
+
+echo 'case: merge_group runs full CI for the run-checks defaults'
+run_case 0 merge_group false "$files_markdown" '' run-checks
+expect_group markdown true
+expect_group ruff true
+expect_group osv-scanner true
+
+echo 'case: a pull request stays selective whatever the switch says'
+run_case 0 pull_request false "$files_markdown" "$two_groups" '' false
+expect_results '{"markdown":"true","powershell":"false"}'
+
+echo 'case: merge_group with selective CI skips the groups that a docs-only diff does not match'
+run_case 0 merge_group false "$files_markdown" "$two_groups" '' true
 expect_results '{"markdown":"true","powershell":"false"}'
 if ! grep -qF -- 'skipped=,powershell,' "$output_file"; then
   echo "FAIL: expected skipped=,powershell, for merge_group docs-only diff, got:"
@@ -204,17 +223,58 @@ if ! grep -qF -- 'skipped=,powershell,' "$output_file"; then
 fi
 
 echo 'case: merge_group mixed diff matches relevant groups independently'
-run_case 0 merge_group false "$files_mixed" "$two_groups"
+run_case 0 merge_group false "$files_mixed" "$two_groups" '' true
 expect_results '{"markdown":"true","powershell":"true"}'
 
 echo 'case: merge_group failed file listing fails open to relevant everywhere'
-run_case 0 merge_group true '' "$two_groups"
+run_case 0 merge_group true '' "$two_groups" '' true
 expect_results '{"markdown":"true","powershell":"true"}'
 expect_log 'Changed-file listing unavailable'
 
 echo 'case: merge_group missing file-listing path fails open to relevant everywhere'
-run_case 0 merge_group false "$temporary_directory/does-not-exist.txt" "$two_groups"
+run_case 0 merge_group false "$temporary_directory/does-not-exist.txt" "$two_groups" '' true
 expect_results '{"markdown":"true","powershell":"true"}'
+
+assigned=$'markdown:\n  **/*.md\npowershell:\n  **/*.ps1\nrun-nothing:\n  LICENSE'
+echo 'case: with run-nothing, a file of a group starts only that group'
+run_case 0 pull_request false "$files_markdown" "$assigned"
+expect_results '{"markdown":"true","powershell":"false","run-nothing":"false"}'
+
+echo 'case: a file of run-nothing starts no other group'
+printf '%s\n' 'LICENSE' >"$temporary_directory/files-unread.txt"
+run_case 0 pull_request false "$temporary_directory/files-unread.txt" "$assigned"
+expect_results '{"markdown":"false","powershell":"false","run-nothing":"true"}'
+
+echo 'case: with run-nothing, a file of no group makes every group relevant and is named'
+printf '%s\n' 'docs/guide.md' 'src/app.cs' 'LICENSE' >"$temporary_directory/files-unassigned.txt"
+run_case 0 pull_request false "$temporary_directory/files-unassigned.txt" "$assigned"
+expect_results '{"markdown":"true","powershell":"true","run-nothing":"true"}'
+expect_log "add each to the groups of the jobs that read it, or to 'run-nothing' if no job reads it:"
+expect_log 'src/app.cs'
+
+echo 'case: with run-nothing, a file name cannot start a workflow command'
+printf '%s\n' '::add-mask::true' 'docs/##[add-mask]true' >"$temporary_directory/files-command.txt"
+run_case 0 pull_request false "$temporary_directory/files-command.txt" "$assigned"
+expect_results '{"markdown":"true","powershell":"true","run-nothing":"true"}'
+expect_log '- ::add-mask::true'
+if grep -qE -- '^::add-mask::|##\[add-mask\]' "$log_file"; then
+  echo 'FAIL: a file name was printed as a workflow command:'
+  cat "$log_file"
+  failures=$((failures + 1))
+fi
+
+echo 'case: run-nothing beside the defaults is a configuration error'
+run_case 1 pull_request false "$files_markdown" "$assigned" run-checks
+expect_log "'run-nothing' cannot be combined with defaults"
+
+echo 'case: with run-nothing, a file name that Git quotes makes every group relevant'
+printf '%s\n' 'docs/übersicht.md' >"$temporary_directory/files-quoted.txt"
+run_case 0 pull_request false "$temporary_directory/files-quoted.txt" "$assigned"
+expect_results '{"markdown":"true","powershell":"true","run-nothing":"true"}'
+
+echo 'case: with run-nothing, an empty file listing still matches nothing'
+run_case 0 pull_request false "$files_empty" "$assigned"
+expect_results '{"markdown":"false","powershell":"false","run-nothing":"false"}'
 
 echo 'case: an empty caller list uses the run-checks defaults'
 run_case 0 pull_request false "$files_markdown" '' run-checks

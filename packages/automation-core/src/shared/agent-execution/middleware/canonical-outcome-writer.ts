@@ -2,8 +2,11 @@ import type {
   AgentExecutionResult,
   AgentOutcome,
   AgentUsage,
+  FailureClass,
   HarnessProblemEntry,
+  StopReason,
 } from "#shared/kernel/index.ts";
+import { DOWN_FAILURE_CLASSES } from "#shared/kernel/index.ts";
 import { buildRunResult } from "#shared/telemetry/index.ts";
 
 import { formatCanonicalTranscriptJsonl } from "../canonical-transcript.ts";
@@ -37,7 +40,7 @@ function stoppedAtLimitAfterRefusedDocument(
   classified: ClassifiedExecutionFailure,
 ): boolean {
   return (
-    (classified.failureClass === "rate-limit" || classified.failureClass === "credit-stop") &&
+    DOWN_FAILURE_CLASSES.has(classified.failureClass) &&
     (Boolean(ctx.parsedStream?.documentRefused) ||
       ctx.parsedStream?.structuredOutput !== undefined) &&
     ctx.validatedStructuredOutput === undefined &&
@@ -45,42 +48,32 @@ function stoppedAtLimitAfterRefusedDocument(
   );
 }
 
-function resolveFailureClassification(ctx: ExecutionContext): {
+interface ExecutionVerdict {
   readonly status: AgentExecutionResult["status"];
   readonly classified?: ClassifiedExecutionFailure | undefined;
-} {
+}
+
+function explicitFailure(
+  status: AgentExecutionResult["status"],
+  explicitFailureClass: FailureClass,
+  explicitStopReason: StopReason,
+): ExecutionVerdict {
+  return {
+    status,
+    classified: classifyExecutionFailure({ exitCode: 1, explicitFailureClass, explicitStopReason }),
+  };
+}
+
+function resolveFailureClassification(ctx: ExecutionContext): ExecutionVerdict {
   const resp = ctx.transportResponse;
   const reachedTurnCap = ctx.parsedStream?.stopReasonHint === "max-turns" && !resp?.timedOut;
-  if (ctx.schemaValidationError !== undefined && !reachedTurnCap) {
-    return {
-      status: "error",
-      classified: classifyExecutionFailure({
-        exitCode: resp?.exitCode ?? 1,
-        explicitFailureClass: "schema-invalid",
-        explicitStopReason: "schema-invalid",
-      }),
-    };
-  }
   if (ctx.policyViolations.length > 0) {
-    return {
-      status: "fail",
-      classified: classifyExecutionFailure({
-        exitCode: 1,
-        explicitFailureClass: "policy-denied",
-        explicitStopReason: "policy-blocked",
-      }),
-    };
+    return explicitFailure("fail", "policy-denied", "policy-blocked");
   }
-  if (reachedTurnCap) {
-    return {
-      status: "error",
-      classified: classifyExecutionFailure({
-        exitCode: resp?.exitCode ?? 0,
-        explicitFailureClass: "max-turns",
-        explicitStopReason: "max-turns",
-      }),
-    };
+  if (ctx.schemaValidationError !== undefined && !reachedTurnCap) {
+    return explicitFailure("error", "schema-invalid", "schema-invalid");
   }
+  if (reachedTurnCap) return explicitFailure("error", "max-turns", "max-turns");
   if (resp !== undefined && (resp.exitCode !== 0 || resp.timedOut)) {
     const classified = classifyExecutionFailure({
       harness: ctx.prepared.harness,
@@ -103,14 +96,7 @@ function resolveFailureClassification(ctx: ExecutionContext): {
     return { status, classified };
   }
   if (ctx.webAccessProblem !== undefined) {
-    return {
-      status: "error",
-      classified: classifyExecutionFailure({
-        exitCode: 1,
-        explicitFailureClass: "incomplete",
-        explicitStopReason: "tool-error",
-      }),
-    };
+    return explicitFailure("error", "incomplete", "tool-error");
   }
   return { status: "pass" };
 }

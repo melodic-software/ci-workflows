@@ -6,33 +6,43 @@ import { test } from "node:test";
 import { makeTemporaryDirectory } from "../../scripts/temporary-directories.cjs";
 import { makeBiomeStandards, runPrintedBiomeFix } from "./biome-fixture.mjs";
 import { locate } from "./check-fixture.mjs";
-import { initFixtureRepo, writeFiles, writePinnedTool, writeStandards } from "./git-fixture.mjs";
+import {
+  initFixtureRepo,
+  withTool,
+  writeFiles,
+  writePinnedTool,
+  writeStandards,
+} from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { resolveBiomeInvocation } from "./tools/biome.mjs";
 import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
 import { resolveRuffInvocation } from "./tools/ruff.mjs";
 import { buildTyEnv } from "./tools/ty.mjs";
 
-test("D7 ruff ignores a preset in the repository and composes extend-select with downloaded standards", () => {
-  const consumerDir = makeTemporaryDirectory("sa-ruff-cons-");
-  const standardsDir = makeTemporaryDirectory("sa-ruff-std-");
-  writeFiles(standardsDir, {
-    "components/ruff/ruff-complexity.toml": "extend-select = ['C901', 'PLR0913']\n",
-  });
-  writeFiles(consumerDir, {
-    "ruff.toml": "line-length = 100\n",
-    ".github/standards/ruff/ruff-complexity.toml": "[lint]\nselect = []\n",
-  });
-  const composedInv = resolveRuffInvocation(consumerDir, standardsDir, process.env);
-  assert.equal(composedInv.configPath, path.join(consumerDir, "ruff.toml"));
-  assert.deepEqual(composedInv.extendSelect, ["C901", "PLR0913"]);
+test(
+  "D7 ruff ignores a preset in the repository and composes extend-select with downloaded standards",
+  withTool("ruff"),
+  () => {
+    const consumerDir = makeTemporaryDirectory("sa-ruff-cons-");
+    const standardsDir = makeTemporaryDirectory("sa-ruff-std-");
+    writeFiles(standardsDir, {
+      "components/ruff/ruff-complexity.toml": "extend-select = ['PLR0913']\n",
+    });
+    writeFiles(consumerDir, {
+      "ruff.toml": "line-length = 100\n",
+      ".github/standards/ruff/ruff-complexity.toml": "[lint]\nselect = []\n",
+    });
+    const composedInv = resolveRuffInvocation(consumerDir, standardsDir, process.env);
+    assert.equal(composedInv.configPath, path.join(consumerDir, "ruff.toml"));
+    assert.deepEqual(composedInv.extendSelect, ["PLR0913"]);
 
-  const noLocalCfgDir = makeTemporaryDirectory("sa-ruff-nolocal-");
-  fs.writeFileSync(path.join(standardsDir, "ruff.toml"), "line-length = 88\n");
-  const fallbackInv = resolveRuffInvocation(noLocalCfgDir, standardsDir, process.env);
-  assert.equal(fallbackInv.configPath, path.join(standardsDir, "ruff.toml"));
-  assert.deepEqual(fallbackInv.extendSelect, ["C901", "PLR0913"]);
-});
+    const noLocalCfgDir = makeTemporaryDirectory("sa-ruff-nolocal-");
+    fs.writeFileSync(path.join(standardsDir, "ruff.toml"), "line-length = 88\n");
+    const fallbackInv = resolveRuffInvocation(noLocalCfgDir, standardsDir, process.env);
+    assert.equal(fallbackInv.configPath, path.join(standardsDir, "ruff.toml"));
+    assert.deepEqual(fallbackInv.extendSelect, ["PLR0913"]);
+  },
+);
 
 const COMPLEXITY_PRESET = JSON.stringify({
   root: false,

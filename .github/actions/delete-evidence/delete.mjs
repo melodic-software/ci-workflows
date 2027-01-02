@@ -6,23 +6,23 @@ import { createGitHubClientFactory } from "../../scripts/github-api-client/githu
 import { paginate } from "../../scripts/github-api-client/github-request-core.mjs";
 import * as rateGuard from "../setup-api-budget/rate-guard.mjs";
 
-const RECORDING = /^pr-([1-9][0-9]*)-evidence(?:\.(?:webm|mp4|png|jpg))?$/;
+const EVIDENCE = /^pr-([1-9][0-9]*)-evidence(?:\.(?:webm|mp4|png|jpg))?$/;
 const DAY_MS = 86_400_000;
 
-export function graceDays(settings) {
-  const days = JSON.parse(settings).gracePeriodDays;
+export function retentionDaysAfterClose(settings) {
+  const days = JSON.parse(settings).retentionDaysAfterClose;
   if (!Number.isInteger(days) || days < 0 || days > 90)
-    throw new Error("evidence.gracePeriodDays is not a whole number from 0 to 90");
+    throw new Error("evidence.retentionDaysAfterClose is not a whole number from 0 to 90");
   return days;
 }
-async function recordingsByPull(github, repo) {
+async function evidenceByPull(github, repo) {
   const listed = await paginate(github, `/repos/${repo}/actions/artifacts`, {
     key: "artifacts",
     max: Number.POSITIVE_INFINITY,
   });
   const pulls = new Map();
   for (const artifact of new Map(listed.map((a) => [a.id, a])).values()) {
-    const number = RECORDING.exec(artifact.name)?.[1];
+    const number = EVIDENCE.exec(artifact.name)?.[1];
     if (number === undefined || artifact.expired) continue;
     pulls.set(number, [...(pulls.get(number) ?? []), artifact]);
   }
@@ -55,7 +55,7 @@ async function deletePull(run, number, artifacts) {
 }
 
 export async function deleteEvidence({ github, repo, days, dryRun, now, log }) {
-  const pulls = await recordingsByPull(github, repo);
+  const pulls = await evidenceByPull(github, repo);
   const run = { github, repo, cutoff: now - days * DAY_MS, dryRun, log, done: [], left: [] };
   for (const [number, artifacts] of pulls) await deletePull(run, number, artifacts);
   return { pulls: pulls.size, done: run.done, left: run.left };
@@ -64,8 +64,8 @@ export async function deleteEvidence({ github, repo, days, dryRun, now, log }) {
 export function summary({ pulls, done, left }, dryRun) {
   const list = (items) => items.map((item) => `- ${item}`).join("\n");
   return [
-    `## ${dryRun ? "Dry run: would delete" : "Deleted"} ${done.length} recording(s)`,
-    `${pulls} pull request(s) have a recording.`,
+    `## ${dryRun ? "Dry run: would delete" : "Deleted"} ${done.length} evidence artifact(s)`,
+    `${pulls} pull request(s) have evidence.`,
     list(done),
     ...(left.length === 0 ? [] : [`## Left (${left.length})`, list(left)]),
   ].join("\n\n");
@@ -88,7 +88,7 @@ async function main(env = process.env) {
   const result = await deleteEvidence({
     github: githubClient({ token: env.GITHUB_TOKEN, apiUrl: env.GITHUB_API_URL, dryRun }),
     repo,
-    days: graceDays(env.SETTINGS),
+    days: retentionDaysAfterClose(env.SETTINGS),
     dryRun,
     now: Date.now(),
     log: (line) => process.stdout.write(`${line}\n`),

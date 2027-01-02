@@ -10,6 +10,7 @@ import { assertAllowedEffectsMatchedForTools } from "../../tool-policy.ts";
 import {
   assertHostedRunnerOnly,
   buildStageLimits,
+  standardsVariables,
   WORKSPACE_WRITE_EFFECTS,
 } from "../driver-common.ts";
 import {
@@ -63,6 +64,7 @@ function collectUnsupportedRestrictions(
   const { invocation } = input;
   const checks: readonly (readonly [boolean, string])[] = [
     [Boolean(invocation.blockOutsideReads), "blockOutsideReads"],
+    [invocation.harnessSettings !== undefined, "harnessSettings"],
     [Boolean(invocation.tools?.length), "tools"],
     [Boolean(invocation.pluginDirs?.length), "pluginDirs"],
     [Boolean(invocation.skills?.length), "skills"],
@@ -237,11 +239,15 @@ export const geminiDriver: HarnessDriver = Object.freeze({
       const stdinText =
         input.promptText + formatSchemaPromptInstruction(input.jsonSchema) + limitsNotice;
 
+      const { standardsDir } = invocation;
       const env = buildIsolatedDriverEnv({
         baseEnv: input.baseEnv,
         layout,
         invocation,
         driverVars: {
+          ...(standardsDir === undefined || !toolPolicy.includesShell
+            ? {}
+            : standardsVariables(standardsDir)),
           AUTOMATION_HARNESS_MANIFEST: manifestPath,
           GEMINI_CLI_SYSTEM_SETTINGS_PATH: settingsPath,
           NO_COLOR: "1",

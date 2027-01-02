@@ -19,41 +19,17 @@ jobs:
     timeout-minutes: 5
     cache-mode: none
     permissions:
-      actions: read
       contents: read
       pull-requests: read
     outputs:
-      run-url: ${{ steps.earlier-pass.outputs.run-url }}
       results: ${{ steps.detect.outputs.results }}
       skipped: ${{ steps.detect.outputs.skipped }}
     steps:
-      - name: Detect a pass of the same checks on the same files
-        id: earlier-pass
-        if: ${{ vars.QUEUE_REUSE_ENABLED == 'true' && github.event_name == 'merge_group' }}
-        continue-on-error: true
-        uses: $/.github/actions/detect-earlier-pass
-        with:
-          live-repositories: |
-            melodic-software/standards
-          skippable-jobs: |
-            CI / Test Contracts
-            CI / Test Contracts / Run
-            CI / Test Contracts / Test Shell & Evals
-            CI / Test Contracts / Test Composite Actions
-            CI / Test Contracts / Test Scripts
-            CI / Test Contracts / Test Agent Isolation
-            CI / Test Contracts / Check Callers
-            CI / Test Contracts / Install Claude Code
-            CI / Test Contracts / Test Lua
-            CI / PR Run Checks Go
-            CI / PR Run Checks Go / Check Linux
-            CI / PR Run Checks Go / Check Windows
-            CI / PR Run Checks Go / Govulncheck
       - name: Detect relevant jobs
         id: detect
-        if: ${{ !cancelled() && steps.earlier-pass.outputs.run-url == '' }}
         uses: $/.github/actions/detect-changes
         with:
+          merge-queue-selective-ci: ${{ vars.MERGE_QUEUE_SELECTIVE_CI_ENABLED }}
           filters: |
             powershell:
               .github/**
@@ -128,6 +104,7 @@ jobs:
               .github/actions/zizmor/**
               .github/actions/_shared/download-verified.sh
               .github/actions/_shared/install-release.sh
+              .github/actions/_shared/shell-files.sh
               .github/actions/_shared/workflow-command.*
               .github/actions/download-standards/**
               .github/workflows/_pr-test-contracts.yml
@@ -145,6 +122,8 @@ jobs:
               .github/scripts/with-test-git-settings.sh
               .github/scripts/write-unusable-git-settings.sh
               **/*.lua
+            zizmor-config:
+              .github/zizmor*.y*ml
             actionlint-pin:
               .github/actions/actionlint/action.yml
               .github/scripts/verify-actionlint-attestation.sh
@@ -156,6 +135,7 @@ jobs:
               .github/scripts/check-workflow-call-surface.cjs
               .github/scripts/load-standards-module.cjs
               .github/scripts/standards-engines/github-actions-conventions/workflow-yaml.mjs
+              .github/scripts/workflow-contracts-component.cjs
               .github/scripts/workflow-permissions.cjs
               .github/scripts/workflow-yaml.cjs
               .github/actions/download-standards/**
@@ -169,6 +149,7 @@ jobs:
               .github/scripts/check-caller-settings.ts
               .github/scripts/load-standards-module.cjs
               .github/scripts/standards-engines/github-actions-conventions/workflow-yaml.mjs
+              .github/scripts/workflow-contracts-component.cjs
               .github/scripts/workflow-yaml.cjs
               packages/automation-core/**
               schemas/**
@@ -210,7 +191,7 @@ jobs:
       matrix:
         group: [""]
     needs: detect-changes
-    if: ${{ !cancelled() && needs.detect-changes.outputs.run-url == '' }}
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
       pull-requests: read
@@ -238,7 +219,7 @@ jobs:
   check-managed-files:
     name: Check Managed Files
     needs: detect-changes
-    if: ${{ !cancelled() && needs.detect-changes.outputs.run-url == '' && contains(',pull_request,merge_group,', format(',{0},', github.event_name)) }}
+    if: ${{ !cancelled() && contains(',pull_request,merge_group,', format(',{0},', github.event_name)) }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
@@ -251,6 +232,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          filter: blob:none
       - name: Guard managed files
         uses: $/.github/actions/check-managed-files
 
@@ -260,7 +242,7 @@ jobs:
       matrix:
         group: [""]
     needs: detect-changes
-    if: ${{ !cancelled() && needs.detect-changes.outputs.run-url == '' && !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,lua,') }}
+    if: ${{ !cancelled() && !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,lua,') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_pr-test-contracts.yml
@@ -273,7 +255,7 @@ jobs:
       matrix:
         group: [""]
     needs: detect-changes
-    if: ${{ !cancelled() && needs.detect-changes.outputs.run-url == '' && !contains(needs.detect-changes.outputs.skipped, ',go,') }}
+    if: ${{ !cancelled() && !contains(needs.detect-changes.outputs.skipped, ',go,') }}
     permissions:
       contents: read
     uses: $/.github/workflows/pr-run-checks-go.yml

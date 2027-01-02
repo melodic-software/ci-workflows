@@ -1,31 +1,30 @@
 export {
-  type IssueFormKind,
+  type IssueBodyInput,
   parseIssueBodySections,
-  renderStructuredIssueBody,
+  renderIssueBody,
   replaceUnshownText,
-  type StructuredIssueFormInput,
   sanitizeBoundedWorkItemComment,
 } from "./issue-body.ts";
 export {
-  ACCEPTANCE_CRITERIA_HEADINGS,
-  BUG_REPRO_HEADING_GROUPS,
-  extractMarkdownSectionByHeadings,
+  type CriteriaNames,
+  describeCriteriaNames,
+  extractAcceptanceCriteria,
   hasCompleteBugReproSections,
-  isNonEmptySectionText,
-} from "./markdown-sections.ts";
+  isAnsweredSectionText,
+} from "./issue-sections.ts";
+export { extractMarkdownSectionByHeadings } from "./markdown-sections.ts";
 export {
-  MAX_PR_BRIEFING_LINES,
+  describeIsolatedCheck,
   type PrBriefingInput,
   renderPrBriefing,
+  renderPrText,
 } from "./pr-briefing.ts";
+export { type PrRisk, parsePrRisk } from "./pr-risk.ts";
 export {
-  boundPrBody,
+  completePrText,
   containsNegatedClosingKeyword,
   extractClosedIssueIds,
   extractClosingIssueNumbers,
-  normalizePrBody,
-  parsePrTemplateSections,
-  resolvePrTemplateMarkdown,
 } from "./pr-template.ts";
 export {
   composePrompt,
@@ -34,7 +33,7 @@ export {
   parsePromptSections,
   REPLACE_BASE_MARKER,
 } from "./prompt-sections.ts";
-export { sanitizeProseLine } from "./prose-line.ts";
+export { escapeTags, sanitizeProseBlock, sanitizeProseLine } from "./prose-line.ts";
 export {
   escapeHtmlAngles,
   escapeMarkdownTableCell,
@@ -70,6 +69,7 @@ export {
   formatStickyMarker,
   formatStickyMarkerMeta,
   formatUnblockRoundMarker,
+  GITHUB_COMMENT_LIMIT,
   isUnblockStickyComment,
   listStickyMarkers,
   parseStickyCardMeta,

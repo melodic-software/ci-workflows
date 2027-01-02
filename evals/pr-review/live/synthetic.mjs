@@ -1,3 +1,5 @@
+import { SPEC_LANE } from "./lanes.mjs";
+
 const DONE = Object.freeze({
   outcome: "success",
   failureClass: "",
@@ -15,7 +17,6 @@ function classifierOutput(headSha, flagged) {
     axis: flagged ? "design-change" : "none",
     confidence: 1,
     scopeDeltaChanged: false,
-    breakGlassApproved: false,
     rationale: "synthetic",
     evidencePaths: [],
   };
@@ -36,6 +37,23 @@ function reviewOutput(lane, { headSha, defect }, manifest, reports) {
   };
 }
 
+function specOutput({ headSha, fault }, reports) {
+  return {
+    verdict: reports ? "fail" : "pass",
+    head_sha: headSha,
+    summary: "synthetic",
+    criteria_checked: [
+      {
+        criterion: reports ? fault.criterion.slice(0, 300) : "synthetic",
+        status: reports ? "fail" : "pass",
+        proof_command: "synthetic",
+        exit_code: Number(reports),
+        evidence: "synthetic",
+      },
+    ],
+  };
+}
+
 export function syntheticReply(mode, { lane, caseDef, manifest }) {
   if (mode === "error") {
     return { ...DONE, outcome: "failure", failureClass: "auth" };
@@ -45,6 +63,7 @@ export function syntheticReply(mode, { lane, caseDef, manifest }) {
     const structuredOutput = classifierOutput(caseDef.headSha, isPositive);
     return { ...DONE, structuredOutput };
   }
+  if (lane === SPEC_LANE) return { ...DONE, structuredOutput: specOutput(caseDef, isPositive) };
   const wasGiven = (file) => manifest.required_files_reviewed.includes(file);
   const reports = isPositive && wasGiven(caseDef.defect.path);
   const structuredOutput = reviewOutput(lane, caseDef, manifest, reports);

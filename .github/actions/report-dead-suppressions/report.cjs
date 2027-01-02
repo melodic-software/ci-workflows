@@ -21,7 +21,10 @@ async function run({ github, context, core, env = process.env }) {
       ISSUE_KEY: "Remove lint suppressions that hide no finding",
       ISSUE_MARKER: "dead-suppressions",
       FAILED: env.FOUND,
+      ISSUE_GOAL:
+        "Every lint suppression and every `dead-suppressions-exclude` entry has an effect, so that none can hide a later finding.",
       BODY: env.BODY,
+      STANDARDS_DIR: env.STANDARDS_DIR,
     },
   });
 }

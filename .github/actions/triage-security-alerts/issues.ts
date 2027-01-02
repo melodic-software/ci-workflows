@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
 
+import { renderIssueBody } from "#automation-core/presentation";
+import type { IssueTextRules } from "#automation-core/text-rules";
+
 import { type Alert, type Scan, type Source, scanWorkflow, sources } from "./alerts.ts";
 import { identifier } from "./safety.ts";
 
@@ -76,14 +79,35 @@ export function previousEvidence(identity: Identity, issues: Issue[]) {
   };
 }
 
-function publicBody(snapshot: Snapshot) {
+function issueBody(
+  snapshot: Snapshot,
+  issueRules: IssueTextRules,
+  text: string,
+  acceptanceCriteria = "",
+) {
+  const body = renderIssueBody(
+    {
+      goal: `Every open ${sources[snapshot.source].name} finding has a decision, so that no known weakness stays open unnoticed.`,
+      acceptanceCriteria,
+      text,
+    },
+    issueRules,
+  );
+  return `${marker(snapshot)}\n\n${body}`;
+}
+
+function publicBody(snapshot: Snapshot, issueRules: IssueTextRules) {
   const message = snapshot.alerts.length
     ? "Open post-merge security alerts require maintainer triage in the repository"
     : "See the repository";
-  return `${marker(snapshot)}\n\n${message} [Security tab](${evidenceLinks(snapshot).alerts}).`;
+  return issueBody(
+    snapshot,
+    issueRules,
+    `${message} [Security tab](${evidenceLinks(snapshot).alerts}).`,
+  );
 }
 
-function privateBody(snapshot: Snapshot) {
+function privateBody(snapshot: Snapshot, issueRules: IssueTextRules) {
   const { source, alerts, scan } = snapshot;
   const { name } = sources[source];
   const { alerts: url, scan: scanUrl } = evidenceLinks(snapshot);
@@ -91,20 +115,20 @@ function privateBody(snapshot: Snapshot) {
   const lines = [...unique.values()]
     .sort((a, b) => a.number - b.number)
     .map(({ number, details }) => `- [Alert ${number}](${url}/${number}) ${details}`.trimEnd());
-  const body = [marker(snapshot), "", "## Context", ""];
+  const text: string[] = [];
   if (lines.length) {
-    body.push(
+    text.push(
       `[Open ${name} alerts](${url}) (${lines.length})`,
       "",
       ...lines.slice(0, displayLimit),
       "",
     );
     if (lines.length > displayLimit)
-      body.push(`See the alert list for ${lines.length - displayLimit} more.`, "");
+      text.push(`See the alert list for ${lines.length - displayLimit} more.`, "");
   }
   if (scan?.count) {
-    body.push(`[Private scan summaries](${scanUrl}) · ${scan.count} possible findings`, "");
-    if (!scan.complete) body.push("This scan reported errors. Check its coverage.", "");
+    text.push(`[Private scan summaries](${scanUrl}) · ${scan.count} possible findings`, "");
+    if (!scan.complete) text.push("This scan reported errors. Check its coverage.", "");
   }
   if (scan?.count || lines.length > displayLimit) {
     const digest = createHash("sha256")
@@ -112,17 +136,17 @@ function privateBody(snapshot: Snapshot) {
       .digest("hex");
     const parts: string[] = [];
     for (let i = 0; i < digest.length; i += chunkSize) parts.push(digest.slice(i, i + chunkSize));
-    body.push(`<!-- snapshot ${parts.join(" ")} -->`, "");
+    text.push(`<!-- snapshot ${parts.join(" ")} -->`, "");
   }
-  body.push(
-    "## Acceptance criteria",
-    "",
+  return issueBody(
+    snapshot,
+    issueRules,
+    text.join("\n"),
     "- Resolve or dismiss each finding and verify that the next scan is clean.",
   );
-  return body.join("\n");
 }
 
-export function plan(snapshot: Snapshot): Decision {
+export function plan(snapshot: Snapshot, issueRules: IssueTextRules): Decision {
   if (!canTrack(snapshot.source, snapshot.private)) return { action: "skip" };
   const matchesFound = snapshot.issues.filter((issue) => matches(snapshot, issue));
   const [issue] = matchesFound;
@@ -137,14 +161,20 @@ export function plan(snapshot: Snapshot): Decision {
     return {
       action: "close",
       number: identifier(issue.number),
-      ...(confirmedPrivate(snapshot.private) ? {} : { body: publicBody(snapshot) }),
+      ...(confirmedPrivate(snapshot.private) ? {} : { body: publicBody(snapshot, issueRules) }),
     };
   }
-  return upsert(snapshot, issue);
+  return upsert(snapshot, issue, issueRules);
 }
 
-function upsert(snapshot: Snapshot, issue: Issue | undefined): Decision {
-  const body = confirmedPrivate(snapshot.private) ? privateBody(snapshot) : publicBody(snapshot);
+function upsert(
+  snapshot: Snapshot,
+  issue: Issue | undefined,
+  issueRules: IssueTextRules,
+): Decision {
+  const body = confirmedPrivate(snapshot.private)
+    ? privateBody(snapshot, issueRules)
+    : publicBody(snapshot, issueRules);
   if (!issue)
     return {
       action: "create",

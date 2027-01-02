@@ -2,9 +2,13 @@
   "homes": [
     {
       "repository": "https://github.com/melodic-software/standards",
-      "commit": "e5b9fff066fe54330182b746e029328a2c038502",
+      "commit": "5fb2b1e6f8c0a049f27f11a8c65b7750dc250a93",
       "to": ".shared-files/standards",
-      "paths": ["components/tsconfig/tsconfig.json"]
+      "paths": [
+        "components/global-agent-instructions/instructions.md",
+        "components/global-agent-settings/rendered/claude-code.json",
+        "components/tsconfig/tsconfig.json"
+      ]
     }
   ]
 }

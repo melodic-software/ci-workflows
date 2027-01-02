@@ -24,7 +24,6 @@ set_merge_group_fixture() {
             labels: ($labels | if . == "" then [] else split(",") end | {totalCount: length, nodes: map({name: .})}),
             comments: {totalCount: 0, nodes: []}
           },
-          pullRequestTemplates: [],
           mergeQueue: $queue
         }
       }

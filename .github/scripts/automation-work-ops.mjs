@@ -3,26 +3,17 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-import {
-  DEFAULT_WORK_STATUS_FIELD,
-  normalizeWorkSize,
-} from "#automation-core/capabilities/work-admission";
+import { normalizeWorkSize } from "#automation-core/capabilities/work-implementation";
 import { normalizeBotBaseLogin, TRUSTED_ORG_BOT_BASE_LOGINS } from "#automation-core/code-hosting";
+import { readTextRules } from "#automation-core/text-rules";
 
-import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
-import { readIssueHold } from "./automation-issue-hold.mjs";
-import {
-  isTrustedAuthor,
-  isUntrustedFeedbackBody,
-  readIssueText,
-  selectWorkContextComments,
-} from "./automation-work-comments.mjs";
+import { isTrustedText, readIssueHold, requireTrustedList } from "./automation-issue-hold.mjs";
+import { readIssueText, selectWorkContextComments } from "./automation-work-comments.mjs";
 import { readParentIssue } from "./automation-work-eligibility.mjs";
 import { readLabelNames } from "./automation-work-markers.mjs";
 import {
   fetchExplicitIssueNode,
   fetchIssueComments,
-  loadQueuePolicyConfig,
   withBoundedRetry,
 } from "./automation-work-queue.mjs";
 import { stageOwnerStops } from "./stage-owner-stops.mjs";
@@ -54,19 +45,10 @@ function matchOptionName(options, wanted) {
   return found ? String(found.name) : null;
 }
 
-function buildOrgFieldValues(
-  nodes,
-  data = {},
-  workStatus = "",
-  statusField = DEFAULT_WORK_STATUS_FIELD,
-) {
-  const statusKey = String(statusField || DEFAULT_WORK_STATUS_FIELD)
-    .trim()
-    .toLowerCase();
+function buildOrgFieldValues(nodes, data) {
   const normalizedSize =
     typeof data.size === "string" ? normalizeWorkSize(data.size) || data.size : "";
   const desired = {
-    [statusKey]: workStatus,
     priority: typeof data.priority === "string" ? data.priority : "",
     size: normalizedSize,
     complexity: typeof data.complexity === "string" ? data.complexity : "",
@@ -83,41 +65,21 @@ function buildOrgFieldValues(
   return values;
 }
 
-export async function fetchOrgIssueFieldNodes({ github, context }) {
+async function fetchOrgIssueFieldNodes({ github, context }) {
   const res = await withBoundedRetry(() =>
     github.graphql(ISSUE_FIELDS_QUERY, { owner: context.repo.owner, repo: context.repo.repo }),
   );
   return res?.repository?.issueFields?.nodes || [];
 }
 
-export async function applyOrgIssueFields({
-  github,
-  context,
-  core,
-  issueNumber,
-  data = {},
-  workStatus = "",
-  statusField = DEFAULT_WORK_STATUS_FIELD,
-  issueFieldNodes,
-  requireWorkStatusMatch = false,
-}) {
+export async function applyOrgIssueFields({ github, context, core, issueNumber, data }) {
   if (typeof github.graphql !== "function" || typeof github.request !== "function") {
-    return !requireWorkStatusMatch;
+    return true;
   }
   try {
-    const nodes = Array.isArray(issueFieldNodes)
-      ? issueFieldNodes
-      : await fetchOrgIssueFieldNodes({ github, context });
-    const values = buildOrgFieldValues(nodes, data, workStatus, statusField);
-    if (values.length === 0) {
-      if (requireWorkStatusMatch) {
-        core?.warning?.(
-          `Org issue field '${statusField}' with option '${workStatus}' not found; could not update #${issueNumber}.`,
-        );
-        return false;
-      }
-      return true;
-    }
+    const nodes = await fetchOrgIssueFieldNodes({ github, context });
+    const values = buildOrgFieldValues(nodes, data);
+    if (values.length === 0) return true;
     await withBoundedRetry(() =>
       github.request("POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values", {
         owner: context.repo.owner,
@@ -306,32 +268,6 @@ async function fetchSameRepoParentIssue(github, repo, parentNumber) {
   return null;
 }
 
-async function evaluateParentTrust({ github, repo, parentData, trustedList, statusField }) {
-  if (
-    !isUntrustedFeedbackBody(parentData.body) &&
-    isTrustedAuthor(parentData.user, parentData.author_association, trustedList)
-  ) {
-    return { allowed: true, current: undefined };
-  }
-  try {
-    const { reason, current } = await withBoundedRetry(() =>
-      readIssueHold({
-        github,
-        repo,
-        number: parentData.number,
-        author: parentData.user,
-        association: parentData.author_association,
-        body: parentData.body,
-        trustedList,
-        statusField,
-      }),
-    );
-    return { allowed: reason === "", current };
-  } catch {
-    return { allowed: false, current: undefined };
-  }
-}
-
 async function resolveParentIssueContext({
   github,
   repo,
@@ -339,7 +275,6 @@ async function resolveParentIssueContext({
   core,
   trustedList,
   explicitNode,
-  statusField,
 }) {
   const rawParent = readParentIssue(explicitNode);
   if (!rawParent) return null;
@@ -354,20 +289,14 @@ async function resolveParentIssueContext({
   if (!parentData) {
     return { number: rawParent.number };
   }
-  const { allowed, current } = await evaluateParentTrust({
-    github,
-    repo,
-    parentData,
-    trustedList,
-    statusField,
-  });
-  if (!allowed) {
+  const { user: author, author_association: association, body } = parentData;
+  if (!isTrustedText({ author, association, body }, trustedList)) {
     core?.info?.(
-      `Parent issue #${rawParent.number} is untrusted or held; staging parent number only.`,
+      `The author of parent issue #${rawParent.number} is not trusted; staging parent number only.`,
     );
     return { number: rawParent.number };
   }
-  const sanitizedParent = readIssueText(corePkg, parentData, core, trustedList, current);
+  const sanitizedParent = readIssueText(corePkg, parentData, core, trustedList);
   const parentTitle = sanitizedParent.title || corePkg.sanitizePlainTitle(rawParent.title);
   const trimmed = sanitizedParent.body.trim();
   const parentSummary =
@@ -387,7 +316,7 @@ export async function stageWorkContext({
   execFileSyncFn,
 }) {
   const issueNumber = Number(env.SELECTED_ISSUE);
-  const policyConfig = loadQueuePolicyConfig(env, core);
+  const trustedList = requireTrustedList(env);
   const [issueRes, rawComments, corePkg, explicitNode] = await Promise.all([
     withBoundedRetry(() =>
       github.rest.issues.get({
@@ -401,7 +330,6 @@ export async function stageWorkContext({
     fetchExplicitIssueNode(github, context.repo, issueNumber).catch(() => null),
   ]);
   const issue = issueRes.data;
-  const trustedList = readTrustedList(env, (message) => core.warning(message));
   const { reason, current } =
     env.IS_MANUAL_DISPATCH === "true"
       ? { reason: "" }
@@ -414,7 +342,6 @@ export async function stageWorkContext({
             association: issue.author_association,
             body: issue.body,
             trustedList,
-            statusField: policyConfig.statusField,
           }),
         );
   if (reason) {
@@ -428,14 +355,9 @@ export async function stageWorkContext({
     core,
     trustedList,
     explicitNode,
-    statusField: policyConfig.statusField,
   });
   const selectedComments = selectWorkContextComments(rawComments, corePkg, trustedList);
-  let requiredSections = ["Summary", "Fix", "Verification", "Related"];
-  try {
-    const parsed = JSON.parse(env.REQUIRED_SECTIONS || "[]");
-    if (Array.isArray(parsed) && parsed.length > 0) requiredSections = parsed;
-  } catch {}
+  const { pullRequest, requiredPrSections } = readTextRules(env.STANDARDS_DIR);
   stageOwnerStops(env);
   const stagedArtifacts = downloadIssueArtifacts({
     issueNumber,
@@ -463,7 +385,8 @@ export async function stageWorkContext({
     comments_omitted: selectedComments.omittedCount,
     staged_artifacts: stagedArtifacts,
     pr_template: env.PR_TEMPLATE || "",
-    required_sections: requiredSections,
+    required_sections: requiredPrSections,
+    unverified_label: pullRequest.labels.unverified,
   };
   fs.writeFileSync(
     path.join(env.CONTEXT_DIR, "context.json"),

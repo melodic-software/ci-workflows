@@ -9,8 +9,9 @@ const MODULE_URL_RE = /new URL\(\s*["']\.\.?\/[^"']+["'],\s*import\.meta\.url\s*
 const ENTRY_POINT_RE =
   /\bimport\.meta\.url\s*===|===\s*(?:fs\.realpathSync\()?fileURLToPath\(\s*import\.meta\.url\s*\)/gu;
 const CREATE_REQUIRE_RE = /\bcreateRequire\(\s*import\.meta\.url\s*\)/gu;
-const OWN_LOCATION_RE =
-  /.{0,40}(?:\b__(?:dirname|filename)\b|\bimport\.meta\.(?:dirname|filename|url)\b)/u;
+const OWN_LOCATION = String.raw`(?:\b__(?:dirname|filename)\b|\bimport\.meta\.(?:dirname|filename|url)\b)`;
+const OWN_LOCATION_RE = new RegExp(OWN_LOCATION, "u");
+const OWN_LOCATION_USE_RE = new RegExp(`.{0,40}${OWN_LOCATION}`, "u");
 const DIRECTORY = String.raw`(__dirname|import\.meta\.dirname|[A-Za-z_]\w*)`;
 const JOIN = String.raw`(?:path\.(?:posix\.)?)?\b(?:join|resolve)\(\s*${DIRECTORY}((?:\s*,\s*["'][^"']+["'])*)\s*,?\s*`;
 const JOIN_RE = new RegExp(String.raw`(?<![\w.])${JOIN}(\)?)`, "gu");
@@ -63,5 +64,8 @@ export function findModulePaths(source, constants) {
     ENTRY_POINT_RE,
     CREATE_REQUIRE_RE,
   ].reduce((left, followed) => left.replaceAll(followed, " "), text);
-  return { paths, unfollowed: OWN_LOCATION_RE.exec(rest)?.[0].trim() };
+  const unfollowed = OWN_LOCATION_RE.test(rest)
+    ? OWN_LOCATION_USE_RE.exec(rest)[0].trim()
+    : undefined;
+  return { paths, unfollowed };
 }

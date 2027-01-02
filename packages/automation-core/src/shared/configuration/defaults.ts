@@ -1,7 +1,6 @@
-import { toolsForLanguages } from "./agent-tools.ts";
 import { DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING } from "./defaults-routing.ts";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "./extension-stage-parsers.ts";
-import { DEFAULT_POLICY_CASCADE_CONFIG } from "./policy-cascade-parsers.ts";
+import { DEFAULT_REVIEW_POLICY } from "./review-policy.ts";
 import type { ResolvedAutomationConfig } from "./types.ts";
 
 export const DEFAULT_CONFIG_PATH = "automation.json";
@@ -28,14 +27,11 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     harnessRunners: {},
   },
   setup: { installPlaywright: true },
-  checks: {
-    languages: ["typescript"],
-    tools: toolsForLanguages(["typescript"]),
-    customChecks: [],
-  },
+  checks: { languages: ["typescript"], customChecks: [] },
   execution: {
     defaultHarness: "claude-code",
     harnesses: ["claude-code"],
+    harnessSettings: {},
     mcpServers: [],
     stages: DEFAULT_STAGE_ROUTING,
   },
@@ -55,7 +51,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
       incremental: DEFAULT_STAGE_INCREMENTAL_CONFIG,
     },
     "merge-risk": { enabled: true, mode: "tiered", escalateOn: ["security-path", "billing"] },
-    "spec-verify": { enabled: false, mode: "advisory" },
+    "spec-verify": { enabled: true, mode: "enforcing" },
     "pull-request-unblocking": { enabled: true },
     "telemetry-analysis": { enabled: true },
   },
@@ -65,7 +61,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   investigation: { enabled: true, branchPrefix: "investigation/item-" },
   discovery: { crossRepoRead: false },
   implementation: { inlineRefine: { enabled: false } },
-  evidence: { retentionDays: 90, gracePeriodDays: 7 },
+  evidence: { retentionDays: 90, retentionDaysAfterClose: 7 },
   simplification: {
     cadence: { kind: "merge-count", threshold: 5 },
     trigger: "post-merge-count",
@@ -86,6 +82,6 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   reviewers: {
     trustedBots: ["github-actions[bot]", "dependabot[bot]", "chatgpt-codex-connector[bot]"],
   },
-  policyCascade: DEFAULT_POLICY_CASCADE_CONFIG,
+  reviewPolicy: DEFAULT_REVIEW_POLICY,
   extensions: {},
 };

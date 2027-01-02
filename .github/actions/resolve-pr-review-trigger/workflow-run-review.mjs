@@ -104,6 +104,7 @@ function validatePullRequest({ pr, workflowRun, repository, repositoryId, payloa
 /** @param {ReturnType<typeof readAiVerdicts>[number]} meta */
 function isDegradedVerdict(meta) {
   return (
+    meta?.outcome === "waiting" ||
     PRE_AI_PROVENANCES.has(meta?.code_provenance ?? "none") ||
     PRE_AI_PROVENANCES.has(meta?.security_provenance ?? "none")
   );
@@ -184,17 +185,21 @@ async function runConfirmsReview({ request, repository, run, allowFailedVerdict 
   );
 }
 
-/** @param {Reader & Candidate} params */
-async function hasConfirmedReviewRun({ request, repository, headSha, runId, allowFailedVerdict }) {
+/** @param {Reader} params */
+async function listReviewRuns({ request, repository }) {
   const response = await request(
     `/repos/${repository}/actions/workflows/${REVIEW_WORKFLOW_FILE}/runs?per_page=100`,
   );
   /** @type {Runs} */
   const { workflow_runs: runs } = await response.json();
+  return runs;
+}
+
+/** @param {Reader & Candidate & { runs: WorkflowRun[] | undefined }} params */
+async function hasConfirmedReviewRun({ request, repository, runs, ...candidate }) {
   if (!Array.isArray(runs)) return false;
-  const candidates = runs.filter((run) =>
-    isCandidateReviewRun({ run, headSha, runId, allowFailedVerdict }),
-  );
+  const { allowFailedVerdict } = candidate;
+  const candidates = runs.filter((run) => isCandidateReviewRun({ run, ...candidate }));
   for (const run of candidates) {
     if (await runConfirmsReview({ request, repository, run, allowFailedVerdict })) return true;
   }
@@ -212,16 +217,25 @@ export async function hasPassedChecksRun({ request, repository, headSha }) {
   return runs.some((run) => run?.head_sha === headSha && run?.conclusion === "success");
 }
 
+/** @template T @param {Promise<T>} promise */
+function failOnlyWhenAwaited(promise) {
+  promise.catch(() => {});
+  return promise;
+}
+
 /** @param {HeadRequest & { prNumber: number | string, runId: number }} params */
 export async function isAlreadyReviewed({ request, repository, prNumber, headSha, runId }) {
-  /** @type {PullComment[]} */
-  const comments = await readAll(request, `/repos/${repository}/issues/${prNumber}/comments`);
+  /** @type {Promise<PullComment[]>} */
+  const commentsRead = readAll(request, `/repos/${repository}/issues/${prNumber}/comments`);
+  const runsRead = failOnlyWhenAwaited(listReviewRuns({ request, repository }));
+  const comments = await commentsRead;
   const summary = summarizeVerdictComments(comments, headSha);
   if (summary.hasRealLanesVerdict) return true;
   if (summary.hasOnlyDegradedVerdict) return false;
   return hasConfirmedReviewRun({
     request,
     repository,
+    runs: await runsRead,
     headSha,
     runId,
     allowFailedVerdict: summary.hasRealActionsVerdict,

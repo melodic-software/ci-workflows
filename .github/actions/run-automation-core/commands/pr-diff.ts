@@ -2,11 +2,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import {
-  ACCEPTANCE_CRITERIA_HEADINGS,
   type CombinedDiffFile,
   combineDiffNumstat,
-  extractMarkdownSectionByHeadings,
+  describeCriteriaNames,
+  extractAcceptanceCriteria,
   hasCompleteBugReproSections,
+  isAnsweredSectionText,
   MAX_PARTITIONS,
   parseGitDiffNumstat,
   parseGitDiffRaw,
@@ -14,6 +15,7 @@ import {
   renderStageStepSummary,
   selectPathsForPatchFetch,
   sha256Hex,
+  splitEditedRenames,
   splitUnifiedDiffByFile,
   stripBiDiControlChars,
   touchesProtectedPath,
@@ -21,6 +23,7 @@ import {
 } from "#automation-core";
 import type { FinalizedPartition } from "#automation-core/capabilities/diff-partitioning";
 import { globMatchesPath } from "#automation-core/runtime";
+import { readTextRules, type TextRules } from "#automation-core/text-rules";
 import { compareCodeUnits } from "#automation-core/types";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
@@ -71,10 +74,15 @@ function handleSelectDiffPaths(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const merged = readMergedDiff(payload, ctx.workspaceDir, loadWorkspaceConfig(ctx).config);
   const selection = selectPathsForPatchFetch(merged);
-  if (payload.pathsOutputFile) {
+  const nulList = (names: readonly string[]) => names.map((name) => `${name}\0`).join("");
+  const { paths, renames } = payload.renamesOutputFile
+    ? splitEditedRenames(merged, selection.pathsToFetch)
+    : { paths: selection.pathsToFetch, renames: [] };
+  if (payload.pathsOutputFile) writeTextFile(String(payload.pathsOutputFile), nulList(paths));
+  if (payload.renamesOutputFile) {
     writeTextFile(
-      String(payload.pathsOutputFile),
-      selection.pathsToFetch.length > 0 ? `${selection.pathsToFetch.join("\0")}\0` : "",
+      String(payload.renamesOutputFile),
+      nulList(renames.flatMap(({ oldName, newName }) => [oldName, newName])),
     );
   }
   return {
@@ -89,9 +97,9 @@ function handleSelectDiffPaths(ctx: CommandExecutionContext): CommandResult {
   };
 }
 
-function hasStructuredAcceptanceCriteriaInBody(body: string): boolean {
-  const section = extractMarkdownSectionByHeadings(body, ACCEPTANCE_CRITERIA_HEADINGS);
-  if (section.length === 0) {
+function hasStructuredAcceptanceCriteriaInBody(body: string, textRules: TextRules): boolean {
+  const section = extractAcceptanceCriteria(body, textRules);
+  if (!isAnsweredSectionText(section, textRules)) {
     return false;
   }
   return /^\s*(?:[-*]|\d+\.)\s+(?:\[[ xX]\]\s+)?\S/mu.test(section);
@@ -122,6 +130,7 @@ function resolveHasLinkedIssueCriteria(
   payload: Readonly<Record<string, unknown>>,
   body: string,
   linkedIssues: readonly LinkedIssue[],
+  textRules: TextRules,
 ): boolean {
   if (typeof payload.hasLinkedIssueCriteria === "boolean") {
     return payload.hasLinkedIssueCriteria;
@@ -132,9 +141,9 @@ function resolveHasLinkedIssueCriteria(
   return (
     linkedIssues.some(
       (issue) =>
-        hasStructuredAcceptanceCriteriaInBody(issue.body) ||
-        hasCompleteBugReproSections(issue.body),
-    ) || hasStructuredAcceptanceCriteriaInBody(body)
+        hasStructuredAcceptanceCriteriaInBody(issue.body, textRules) ||
+        hasCompleteBugReproSections(issue.body, textRules),
+    ) || hasStructuredAcceptanceCriteriaInBody(body, textRules)
   );
 }
 
@@ -178,7 +187,11 @@ function readPullRequest(payload: Payload): ReviewedPullRequest {
   };
 }
 
-function renderPrContext(pullRequest: ReviewedPullRequest, plan: PartitionPlan): string {
+function renderPrContext(
+  pullRequest: ReviewedPullRequest,
+  plan: PartitionPlan,
+  textRules: TextRules,
+): string {
   const context = {
     kind: "review-pull-request",
     pr_number: pullRequest.prNumber,
@@ -195,6 +208,7 @@ function renderPrContext(pullRequest: ReviewedPullRequest, plan: PartitionPlan):
     files_truncated: false,
     commits_truncated: pullRequest.commitsTruncated,
     linked_issues: pullRequest.linkedIssues,
+    criteria_names: describeCriteriaNames(textRules),
   };
   return JSON.stringify(context, null, 2);
 }
@@ -231,6 +245,7 @@ function writeRiskInput(
   { stages }: WorkspaceConfig,
   pullRequest: ReviewedPullRequest,
   plan: PartitionPlan,
+  textRules: TextRules,
 ): void {
   if (!payload.riskInputOutFile) return;
   const escalateOn = stages["merge-risk"]?.escalateOn ?? [];
@@ -245,7 +260,7 @@ function writeRiskInput(
       commitsTruncated,
       mergeRiskEnabled,
       ...(escalateOn.length > 0 ? { escalateOn } : {}),
-      hasLinkedIssueCriteria: resolveHasLinkedIssueCriteria(payload, body, linkedIssues),
+      hasLinkedIssueCriteria: resolveHasLinkedIssueCriteria(payload, body, linkedIssues, textRules),
     }),
   );
 }
@@ -261,10 +276,11 @@ function writeContextFolder(
   folder: string,
   pullRequest: ReviewedPullRequest,
   plan: PartitionPlan,
+  textRules: TextRules,
 ): void {
   const [onlyPartition] = plan.tier === 1 ? plan.partitions : [];
   writeFolder(folder, {
-    "pr-context.json": renderPrContext(pullRequest, plan),
+    "pr-context.json": renderPrContext(pullRequest, plan, textRules),
     "partition-summary.json": renderPartitionSummary(pullRequest, plan),
     ...Object.fromEntries(plan.partitions.map((p) => [p.diffFile, p.diffText])),
     ...(onlyPartition && { "manifest.json": JSON.stringify(onlyPartition.manifest, null, 2) }),
@@ -275,9 +291,10 @@ function writePartitionFolders(
   baseFolder: string,
   pullRequest: ReviewedPullRequest,
   plan: PartitionPlan,
+  textRules: TextRules,
 ): void {
   if (plan.tier === 1) return;
-  const context = renderPrContext(pullRequest, plan);
+  const context = renderPrContext(pullRequest, plan, textRules);
   for (const partition of plan.partitions.slice(0, MAX_PARTITIONS)) {
     writeFolder(path.join(baseFolder, partition.id), {
       [partition.diffFile]: partition.diffText,
@@ -355,12 +372,13 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
       typeof payload.requireFullPatches === "boolean" ? payload.requireFullPatches : true,
     ...(maxPartitions === undefined ? {} : { maxPartitions }),
   });
-  writeRiskInput(payload, config, pullRequest, plan);
+  const textRules = readTextRules(process.env.STANDARDS_DIR);
+  writeRiskInput(payload, config, pullRequest, plan, textRules);
   if (payload.contextOutDir) {
-    writeContextFolder(String(payload.contextOutDir), pullRequest, plan);
+    writeContextFolder(String(payload.contextOutDir), pullRequest, plan, textRules);
   }
   if (payload.partitionsOutDir) {
-    writePartitionFolders(String(payload.partitionsOutDir), pullRequest, plan);
+    writePartitionFolders(String(payload.partitionsOutDir), pullRequest, plan, textRules);
   }
   return describePartitionPlan(plan, resolveReviewArtifact(payload, prNumber, plan));
 }

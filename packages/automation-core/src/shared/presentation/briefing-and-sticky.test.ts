@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { TEXT_RULES } from "../text-rules/text-rules.fixture.ts";
 import {
   listStickyMarkers,
   readStickyMarker,
@@ -59,14 +60,18 @@ for (const text of [
   "Fixes : #12",
 ]) {
   test(`renderPrBriefing closes no issue named in its text: ${text}`, () => {
-    const briefing = renderPrBriefing({
-      summaryLines: [text],
-      fixLines: [text],
-      verificationLines: [text],
-      relatedNotes: [text],
-    });
+    const briefing = renderPrBriefing(
+      {
+        summaryLines: [text],
+        verificationLines: [text],
+        unverified: [text],
+        risk: { door: "two-way", rollback: text, blastRadius: text, loosenedChecks: [text] },
+      },
+      TEXT_RULES,
+    );
     assert.doesNotMatch(briefing, /(?:closes?|fix(?:es)?|resolved)[^a-z\u200B\n]/iu);
-    assert.equal(briefing.replaceAll("\u200B", "").split(text).length, 5);
+    const shown = briefing.replaceAll("\u200B", "").replaceAll("&lt;", "<");
+    assert.equal(shown.split(text).length, 7);
   });
 }
 
@@ -78,22 +83,17 @@ for (const command of [
   '`grep -c "&amp;" out.html`',
 ]) {
   test(`renderPrBriefing leaves code as it can be copied: ${command}`, () => {
-    const briefing = renderPrBriefing({
-      summaryLines: [],
-      fixLines: [],
-      verificationLines: [`Ran ${command} for #12`],
-    });
+    const briefing = renderPrBriefing(
+      { summaryLines: [], verificationLines: [`Ran ${command} for #12`] },
+      TEXT_RULES,
+    );
     assert.ok(briefing.includes(command));
   });
 }
 
 for (const text of ["Fi**xes** #12", "F<b>ix</b>es #12", "Fi\u{AD}xes #12", "Fi_xe_s [x](y)"]) {
   test(`renderPrBriefing closes nothing with a closing word in parts: ${text}`, () => {
-    const briefing = renderPrBriefing({
-      summaryLines: [text],
-      fixLines: [],
-      verificationLines: [],
-    });
+    const briefing = renderPrBriefing({ summaryLines: [text], verificationLines: [] }, TEXT_RULES);
     const read = briefing.replaceAll(/[*_\u{AD}]|<[^>]*>/gu, "");
     assert.doesNotMatch(read, /fixes/iu);
     assert.match(read.replaceAll("\u{200B}", ""), /^- Fixes /mu);
@@ -102,31 +102,31 @@ for (const text of ["Fi**xes** #12", "F<b>ix</b>es #12", "Fi\u{AD}xes #12", "Fi_
 
 test("renderPrBriefing keeps an address that contains a closing word", () => {
   const address = "https://example.com/docs/fix-guide/close.html#top";
-  const briefing = renderPrBriefing({
-    summaryLines: [`See ${address}`],
-    fixLines: [],
-    verificationLines: [],
-  });
+  const briefing = renderPrBriefing(
+    { summaryLines: [`See ${address}`], verificationLines: [] },
+    TEXT_RULES,
+  );
   assert.ok(briefing.includes(address));
 });
 
 test("renderPrBriefing shows character references as written", () => {
-  const briefing = renderPrBriefing({
-    summaryLines: ["Part of &#x23;12 and &num;12, a < b --> c"],
-    fixLines: [],
-    verificationLines: [],
-  });
+  const briefing = renderPrBriefing(
+    { summaryLines: ["Part of &#x23;12 and &num;12, a < b --> c"], verificationLines: [] },
+    TEXT_RULES,
+  );
   assert.doesNotMatch(briefing, /&(?:#|num)/u);
   assert.ok(briefing.includes("a < b --&gt; c"));
 });
 
 test("renderPrBriefing keeps its own closing references and plain text", () => {
-  const briefing = renderPrBriefing({
-    summaryLines: ["Fixes a typo in section 12"],
-    fixLines: ["Closed the file handle"],
-    verificationLines: ["See #12"],
-    closingRefs: ["#42"],
-  });
+  const briefing = renderPrBriefing(
+    {
+      summaryLines: ["Fixes a typo in section 12", "Closed the file handle"],
+      verificationLines: ["See #12"],
+      closingRefs: ["#42"],
+    },
+    TEXT_RULES,
+  );
   assert.match(briefing, /^Closes #42$/mu);
   assert.ok(!briefing.includes("\u200B"));
 });

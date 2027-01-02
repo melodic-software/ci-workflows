@@ -4,12 +4,11 @@ import { EFFORT_ESCALATION, HARNESS_SET, higherEffort, MODEL_LEVELS } from "./ca
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING } from "./defaults.ts";
 import {
   parseArchitectureStageConfig,
-  parseMutationTestingConfig,
   parseStageIncrementalConfig,
   pickStageExtensionPolicyFields,
 } from "./extension-stage-parsers.ts";
 import { COMMAND_RULES, readOptionalStringArray } from "./list-readers.ts";
-import { parseSemanticClassifierConfig } from "./policy-cascade-parsers.ts";
+import { parseSemanticClassifierConfig } from "./semantic-classifier-parsers.ts";
 import {
   EFFORT_ESCALATE_ON_STAGES,
   ESCALATE_ON_STAGES,
@@ -71,7 +70,6 @@ export const HARNESS_SPEC = {
 
 export const STAGE_MAX_TURNS_RANGE = Object.freeze({ min: 1, max: 200 });
 export const STAGE_TIMEOUT_MINUTES_RANGE = Object.freeze({ min: 1, max: 75 });
-const ACTIVE_AUTHOR_COOLDOWN_RANGE = { min: 0, max: 1440 };
 
 const EFFORT_SPEC = { allowed: EFFORT_ESCALATION, label: "effort", notAFix: DEFAULT_THEN_APPLIES };
 
@@ -212,14 +210,6 @@ export function parseSingleExecutionStage(
   });
   const prePushSimplify =
     readOptionalBoolean(rawStage, "prePushSimplify", path, rejections) ?? base.prePushSimplify;
-  const activeAuthorCooldownMinutes =
-    readOptionalInteger(
-      rawStage,
-      "activeAuthorCooldownMinutes",
-      path,
-      rejections,
-      ACTIVE_AUTHOR_COOLDOWN_RANGE,
-    ) ?? base.activeAuthorCooldownMinutes;
   const incremental = parseStageIncrementalConfig(
     rawStage.incremental,
     path,
@@ -232,7 +222,6 @@ export function parseSingleExecutionStage(
     rejections,
     base.semanticClassifier,
   );
-  const mutationExt = parseMutationTestingConfig(rawStage, path, rejections, base);
   const archExt = parseArchitectureStageConfig(rawStage, path, rejections, base);
 
   return {
@@ -254,10 +243,8 @@ export function parseSingleExecutionStage(
       skipPaths,
       incremental,
       semanticClassifier,
-      activeAuthorCooldownMinutes,
       prePushSimplify,
     }),
-    ...mutationExt,
     ...archExt,
   };
 }

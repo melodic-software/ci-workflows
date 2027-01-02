@@ -1,7 +1,7 @@
 // @ts-check
 import { isPositiveInt } from "./merge-queue.mjs";
 
-/** @import { ReviewCheck, Published, RunReaders, RunOrder, Candidate, Resolution, Options } from "./types.ts" */
+/** @import { ReviewCheck, Published, RunReaders, RunOrder, Candidate, Resolution } from "./types.ts" */
 /** @import { WorkflowRun } from "../check-trusted-trigger/types.ts" */
 
 const MAX_WALKBACK_RUNS = 20;
@@ -63,28 +63,22 @@ export function resolveVerdictCandidate({
   const latestInfo = inspectCandidateRun({ latestCheckRun, hasPublishedOutcome, run: latest });
   let sawCancelled = latest.conclusion === "cancelled";
   if (latestInfo.kind !== "verdictless") {
-    return { ...latestInfo, blockingPrId: latest.id ?? 0, sawCancelled };
+    return { ...latestInfo, sawCancelled };
   }
   const olderRuns = olderCandidateRuns(nonSkipped, latest, isAfter);
   for (const older of olderRuns.slice(0, MAX_WALKBACK_RUNS)) {
     const info = inspectCandidateRun({ latestCheckRun, hasPublishedOutcome, run: older });
     if (older.conclusion === "cancelled") sawCancelled = true;
     if (info.kind === "verdictless") continue;
-    return { ...info, blockingPrId: older.id, sawCancelled };
+    return { ...info, sawCancelled };
   }
   if (olderRuns.length > MAX_WALKBACK_RUNS) {
-    return {
-      kind: "walkback_limit",
-      run: latest,
-      verdictCheck: null,
-      blockingPrId: latest.id ?? 0,
-      sawCancelled,
-    };
+    return { kind: "walkback_limit", run: latest, verdictCheck: null, sawCancelled };
   }
-  return { kind: "verdictless", run: latest, verdictCheck: null, blockingPrId: 0, sawCancelled };
+  return { kind: "verdictless", run: latest, verdictCheck: null, sawCancelled };
 }
 
-/** @param {Pick<Options, "verdictCheckName"> & { headSha: string, resolved: Resolution }} params */
+/** @param {{ headSha: string, verdictCheckName: string, resolved: Resolution }} params */
 export function formatReviewFailure({ headSha, verdictCheckName, resolved }) {
   const runUrl = String(resolved.run.html_url ?? resolved.run.id);
   if (resolved.kind === "invalid_suite") {

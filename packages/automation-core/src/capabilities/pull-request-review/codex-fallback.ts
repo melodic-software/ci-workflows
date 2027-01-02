@@ -1,4 +1,9 @@
-import { SHA_PATTERN } from "#shared/kernel/index.ts";
+import {
+  DOWN_FAILURE_CLASSES,
+  failureClassOf,
+  hasFailed,
+  SHA_PATTERN,
+} from "#shared/kernel/index.ts";
 
 import {
   type CodexCommentInput,
@@ -30,10 +35,7 @@ export {
 
 export const CODEX_FALLBACK_PROVENANCE = "codex-fallback";
 
-export const CODEX_ELIGIBLE_FAILURE_CLASSES: ReadonlySet<string> = new Set([
-  "rate-limit",
-  "credit-stop",
-]);
+export const CODEX_ELIGIBLE_FAILURE_CLASSES = DOWN_FAILURE_CLASSES;
 
 export interface CodexFallbackEligibilityResult {
   readonly eligible: boolean;
@@ -65,14 +67,6 @@ export interface CodexFallbackStageDecision {
   readonly reason: string;
 }
 
-export function legFailureToken(leg: StageLegOutcomeInput): string {
-  return String(leg.failureClass || leg.laneClass || "").trim();
-}
-
-export function isFailedLeg(leg: StageLegOutcomeInput): boolean {
-  return leg.result === "failure" || leg.result === "cancelled";
-}
-
 function isStrictFalse(value: boolean | null | undefined): boolean {
   return typeof value === "boolean" && !value;
 }
@@ -92,11 +86,11 @@ function eligible(trigger: string, reason: string): CodexFallbackEligibilityResu
 function checkDisabledEligibility(
   executedLegs: readonly StageLegOutcomeInput[],
 ): CodexFallbackEligibilityResult {
-  const nonQuota = executedLegs.find(
-    (leg) => isFailedLeg(leg) && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)),
+  const otherFailure = executedLegs.find(
+    (leg) => hasFailed(leg) && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(failureClassOf(leg)),
   );
-  if (nonQuota) {
-    return ineligible(`non-quota leg failure '${legFailureToken(nonQuota) || "unknown"}'`);
+  if (otherFailure) {
+    return ineligible(`other leg failure '${failureClassOf(otherFailure) || "unknown"}'`);
   }
   return eligible("claude-lanes-disabled", "Claude review skipped by automation/provider switch");
 }
@@ -110,7 +104,7 @@ function checkMultiPartitionEligibility(
     const token = String(partitionFailureClasses[partitionId] ?? "").trim();
     if (!CODEX_ELIGIBLE_FAILURE_CLASSES.has(token)) {
       return ineligible(
-        `partition ${partitionId} failure class '${token || "unknown"}' is not rate-limit/credit-stop`,
+        `partition ${partitionId} failure class '${token || "unknown"}' does not mean that the provider is down`,
       );
     }
     triggers.add(token);
@@ -125,11 +119,11 @@ function checkMultiPartitionEligibility(
 function checkFailedLegsEligibility(
   failedLegs: readonly StageLegOutcomeInput[],
 ): CodexFallbackEligibilityResult {
-  const tokens = failedLegs.map(legFailureToken);
+  const tokens = failedLegs.map(failureClassOf);
   const bad = tokens.find((t) => !CODEX_ELIGIBLE_FAILURE_CLASSES.has(t));
   if (bad !== undefined) {
     return ineligible(
-      `Claude leg failure class '${bad || "unknown"}' is not rate-limit/credit-stop`,
+      `Claude leg failure class '${bad || "unknown"}' does not mean that the provider is down`,
     );
   }
   const unique = [...new Set(tokens)].sort((a, b) => a.localeCompare(b));
@@ -145,7 +139,7 @@ function checkSinglePartitionEligibility(
     const token = String(partitionFailureClasses[partitionId] ?? "").trim();
     if (token !== "" && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(token)) {
       return ineligible(
-        `partition ${partitionId} failure class '${token}' is not rate-limit/credit-stop`,
+        `partition ${partitionId} failure class '${token}' does not mean that the provider is down`,
       );
     }
     if (CODEX_ELIGIBLE_FAILURE_CLASSES.has(token)) {
@@ -153,17 +147,17 @@ function checkSinglePartitionEligibility(
     }
   }
 
-  const failedLegs = executedLegs.filter(isFailedLeg);
+  const failedLegs = executedLegs.filter(hasFailed);
   if (failedLegs.length > 0) return checkFailedLegsEligibility(failedLegs);
 
   const lastExecuted = executedLegs[executedLegs.length - 1];
-  const lastToken = lastExecuted ? legFailureToken(lastExecuted) : "";
+  const lastToken = lastExecuted ? failureClassOf(lastExecuted) : "";
   if (CODEX_ELIGIBLE_FAILURE_CLASSES.has(lastToken)) {
     return eligible(lastToken, `Claude hit ${lastToken}`);
   }
 
   return ineligible(
-    `Claude failure class '${lastToken || "unknown"}' is not rate-limit/credit-stop`,
+    `Claude failure class '${lastToken || "unknown"}' does not mean that the provider is down`,
   );
 }
 
@@ -193,11 +187,11 @@ export function evaluateCodexFallbackEligibility(
     (leg) =>
       leg &&
       leg.result !== "skipped" &&
-      (isFailedLeg(leg) || isStrictTrue(leg.handoff) || legFailureToken(leg) !== ""),
+      (hasFailed(leg) || isStrictTrue(leg.handoff) || failureClassOf(leg) !== ""),
   );
 
   if (claudeDisabledByFlag) return checkDisabledEligibility(executedLegs);
-  if (executedLegs.some((leg) => isFailedLeg(leg) && legFailureToken(leg) === "")) {
+  if (executedLegs.some((leg) => hasFailed(leg) && failureClassOf(leg) === "")) {
     return ineligible("a Claude leg failed without a failure class");
   }
   if (totalPartitionCount > 1) {

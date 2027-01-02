@@ -206,7 +206,6 @@ function buildPriorPassByHash(
 ): Map<string, ReviewStatePartition> {
   const map = new Map<string, ReviewStatePartition>();
   if (!active || !incremental.partitionCache || !priorState) return map;
-  if (!hasCompletePriorCoverage(priorState)) return map;
   for (const priorPart of priorState.code_review.partitions) {
     if (priorPart.verdict === "pass" && priorPart.findings.length === 0) {
       map.set(priorPart.content_hash, priorPart);

@@ -5,7 +5,9 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { renderPrText } from "#shared/presentation/index.ts";
 import { writeGithubOutputs } from "#shared/runtime/index.ts";
+import { readTextNames } from "#shared/text-rules/index.ts";
 
 import {
   UPSTREAM_PROMPT_LOCK_FILENAME,
@@ -89,33 +91,32 @@ function syncVerifiedSnapshots(sourceDir, targetDir) {
   };
 }
 
-export function renderUpstreamSyncPrBody({ previousCommit, sourceCommit, changedPrompts }) {
+export function renderUpstreamSyncPrBody(
+  { previousCommit, sourceCommit, changedPrompts },
+  textRules,
+) {
   const promptLines =
     changedPrompts.length > 0
       ? ["- Changed prompt files:", ...changedPrompts.map((path) => `  - \`${path}\``)]
       : ["- Repaired invalid lockfile metadata (vendored prompt files already matched upstream)."];
-  const lines = [
-    `No related issue: Scheduled upstream prompt snapshot sync from ${SOURCE_REPO}.`,
-    "",
-    "## Summary",
-    "",
+  const summary = [
     `Synchronizes the vendored prompt snapshots with \`${SOURCE_REPO}@${sourceCommit}\`.`,
-    "",
-    "## Fix",
     "",
     `- \`${UPSTREAM_LOCK_REL_PATH}\`: \`${previousCommit}\` -> \`${sourceCommit}\`.`,
     ...promptLines,
-    "",
-    "## Verification",
-    "",
-    "- `verify:upstream-prompts` (`sync-upstream-prompts.mjs --check`): passed.",
   ];
-  return `${lines.join("\n")}\n`;
+  return `${renderPrText(
+    {
+      summary: summary.join("\n"),
+      verification: "- `verify:upstream-prompts` (`sync-upstream-prompts.mjs --check`): passed.",
+    },
+    textRules,
+  )}\n`;
 }
 
-function writePrBodyFile(bodyPath, details) {
+function writePrBodyFile(bodyPath, details, textRules) {
   mkdirSync(dirname(bodyPath), { recursive: true });
-  writeFileSync(bodyPath, renderUpstreamSyncPrBody(details), "utf8");
+  writeFileSync(bodyPath, renderUpstreamSyncPrBody(details, textRules), "utf8");
 }
 
 function readStepConfig(env) {
@@ -142,7 +143,6 @@ export function runUpstreamPromptSyncStep(env = process.env) {
   const hasLockRepair = !previousLockValid && changedPaths.length > 0;
   const hasDrift = changedPrompts.length > 0 || hasLockRepair;
   if (!hasDrift && changedPaths.length > 0 && previousLockRaw !== null) {
-    // Why: avoid daily PR churn when upstream commits did not alter any vendored prompt file.
     writeFileSync(lockPath, previousLockRaw, "utf8");
   }
   const shortCommit = sourceCommit.slice(0, SHORT_COMMIT_LENGTH);
@@ -161,7 +161,11 @@ export function runUpstreamPromptSyncStep(env = process.env) {
     return 0;
   }
 
-  writePrBodyFile(config.bodyPath, { previousCommit, sourceCommit, changedPrompts });
+  writePrBodyFile(
+    config.bodyPath,
+    { previousCommit, sourceCommit, changedPrompts },
+    readTextNames(env.STANDARDS_DIR),
+  );
   writeGithubOutputs(
     {
       ...driftOutputs,

@@ -9,6 +9,7 @@ const test = require("node:test");
 
 const { evaluate } = require("./actions-expression.cjs");
 const { commitFiles, git } = require("./git-fixtures.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repositoryRoot = path.join(__dirname, "..", "..");
@@ -452,7 +453,7 @@ test("this repository audits .github inside run-checks, since fixtures/ fail --s
 });
 
 test("the zizmor action lets no step pass on error", () => {
-  for (const entry of action.runs.steps) {
+  for (const entry of flattenSteps(action.runs.steps)) {
     assert.equal(entry?.["continue-on-error"], undefined, entry?.name);
   }
 });
@@ -464,13 +465,11 @@ test("zizmor no longer bundles a generated SARIF guard", () => {
   assert.equal(fs.existsSync(path.join(__dirname, "render-zizmor-sarif-guard.cjs")), false);
 });
 
-test("workflows and actions uphold the native zizmor and OSV contracts", () => {
+test("workflows and actions uphold the native zizmor contract", () => {
   const zizmorAction = read(".github", "actions", "zizmor", "action.yml");
   const zizmorRun = read(".github", "actions", "zizmor", "run.sh");
-  const osvWorkflow = read(".github", "workflows", "pr-scan-dependencies.yml");
   assert.match(zizmorAction, /sha256:/u);
   assert.match(zizmorAction, /install-release\.sh/u);
   assert.doesNotMatch(zizmorRun, /\bdocker\b/u);
   assert.doesNotMatch(runChecks, /upload-sarif|security-events/u);
-  assert.doesNotMatch(osvWorkflow, /\bdocker\b/u);
 });

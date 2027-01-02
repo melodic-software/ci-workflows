@@ -1,10 +1,20 @@
 // @ts-check
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import { writeGithubOutputs } from "#automation-core/runtime";
+import {
+  describeOutage,
+  describeUnreviewed,
+  earliestReset,
+  LOCAL_REVIEW,
+  MERGE_ON_REQUEST,
+  NOT_REVIEWED,
+} from "#automation-core/types";
 import { PR_LABELS } from "#automation-core/work-tracking";
 
 import { hasRequiredReviewer } from "../../scripts/find-approval-environment.mjs";
@@ -13,17 +23,35 @@ import { loadTrustedList, STANDARDS_LIST_PATH } from "../check-trusted-trigger/t
 import { readAll, SHA_RE } from "../resolve-pr-review-trigger/eligibility.mjs";
 import { hasPassedReview } from "../resolve-pr-review-trigger/passed-review.mjs";
 import { createRequest } from "../resolve-pr-review-trigger/resolve.mjs";
+import { readTrustedAnswers } from "./approval.mjs";
+import { createGraphql, readEarlierStatuses } from "./earlier-reviews.mjs";
 import { findExemption, POLICY } from "./exemption.mjs";
 
 /** @import { TriggerEvent } from "../check-trusted-trigger/types.ts" */
+/** @import { PullComment } from "../automerge-dependabot/types.ts" */
 /** @import { ReviewPull } from "../resolve-pr-review-trigger/types.ts" */
-/** @import { ApprovalAnswer, CommitStatus, Pull, Report, ReportRequest, RunApproval, Verdict } from "./types.ts" */
+/** @import { ApprovalAnswer, CommitStatus, Pull, Report, ReportRequest, Verdict } from "./types.ts" */
 
+const require = createRequire(import.meta.url);
+const { readAiVerdicts } = require("../automerge-dependabot/gate.cjs");
+
+const WAITING = "waiting";
 const STATUS_WRITER_LOGIN = "melodic-automation-lanes[bot]";
-const NOT_REVIEWED =
+const NO_PASSING_REVIEW =
   "No passing review of the queued commit. Start the review by hand, then queue again.";
 const WAITS_FOR_REVIEW_DECISION = "Waits for a person: see the review";
 const WAITS_FOR_APPROVAL = "Waits for approval";
+const REJECTED = "Review outcome: rejected";
+/** @type {Readonly<Record<string, string>>} */
+const EARLIER_CAUSES = Object.freeze({
+  held: "earlier commit was held",
+  unknown: "history was rewritten",
+});
+/** @type {Readonly<Record<Exclude<ReportRequest["noReview"], "">, string>>} */
+const NO_REVIEW_REASONS = Object.freeze({
+  paused: "workflows are paused",
+  off: "AI reviews are switched off",
+});
 /** @type {Readonly<Record<string, string>>} */
 const DECISION_BY_RESULT = Object.freeze({ success: "approved", failure: "rejected" });
 /** @type {Readonly<Verdict>} */
@@ -69,12 +97,16 @@ async function carryToMergeGroup(params) {
   if (!entry) throw new Error(`'${mergeGroup.ref}' is not the branch of a merge group`);
   const pull = await readPull(params, `pulls/${entry.ownPr}`);
   const [newest] = await readOwnStatuses(params, pull.head.sha);
+  if (params.noReview && !newest && !isHeld(pull)) {
+    const description = describeUnreviewed(NO_REVIEW_REASONS[params.noReview]);
+    return { prNumber: entry.ownPr, sha: mergeGroup.sha, state: "success", description };
+  }
   const isPassed = newest?.state === "success" && !isHeld(pull);
   return {
     prNumber: entry.ownPr,
     sha: mergeGroup.sha,
     state: isPassed ? "success" : "failure",
-    description: (isPassed && newest.description) || NOT_REVIEWED,
+    description: (isPassed && newest.description) || NO_PASSING_REVIEW,
   };
 }
 
@@ -88,6 +120,83 @@ function decideReviewed(outcome, pull) {
   return { state, description };
 }
 
+/** @param {string} reason @param {Pull} pull @param {boolean} [mayAutoMerge] @returns {Verdict} */
+function allowUnreviewed(reason, pull, mayAutoMerge = false) {
+  if (isHeld(pull)) return HELD_BY_LABEL;
+  return pull.auto_merge && !mayAutoMerge
+    ? {
+        state: "pending",
+        description: `${NOT_REVIEWED}: ${reason}. Turn off auto-merge, re-run this job, then review locally before merging.`,
+      }
+    : { state: "success", description: describeUnreviewed(reason) };
+}
+
+/** @param {Pick<CommitStatus, "description">} status */
+const isLabelHold = ({ description }) => description === HELD_BY_LABEL.description;
+
+/** @param {CommitStatus} status */
+const isBlockedByReview = ({ state, description }) =>
+  state === "failure" ||
+  description === WAITS_FOR_REVIEW_DECISION ||
+  description === WAITS_FOR_APPROVAL;
+
+/** @param {CommitStatus} status */
+const isAllowedUnreviewed = ({ description }) => Boolean(description?.startsWith(NOT_REVIEWED));
+
+/** @param {Pick<CommitStatus, "description">} status */
+const isOutage = ({ description }) =>
+  Boolean(description?.includes(NOT_REVIEWED) || description?.startsWith("Waits for quota"));
+
+/** @param {Pick<CommitStatus, "description">} status */
+const isReviewResult = (status) => !isLabelHold(status) && !isOutage(status);
+
+/** @param {ReportRequest} params @param {Pull} pull @returns {Promise<"held" | "unknown" | "failed" | "">} what the last review of an earlier commit left open */
+async function readEarlierResult(params, pull) {
+  const { statuses, isPartial, rewrittenAt } = await readEarlierStatuses({
+    ...params,
+    number: pull.number,
+    context: POLICY.context,
+  });
+  const last = statuses.find(
+    (status) =>
+      !isOutage(status) ||
+      Object.values(EARLIER_CAUSES).some((cause) => status.description?.includes(cause)),
+  );
+  if (last ? last.createdAt <= rewrittenAt : isPartial || rewrittenAt) return "unknown";
+  if (last?.state === "PENDING" || last?.description === REJECTED) return "held";
+  return last?.state === "FAILURE" ? "failed" : "";
+}
+
+/** @param {ReportRequest} params @param {Pull} pull @returns {Promise<Verdict | null>} */
+async function decideOutage(params, pull) {
+  const { request, repository, headSha, approvalEnvironment } = params;
+  const statuses = await readOwnStatuses(params, headSha);
+  const reviewed = statuses.find(isReviewResult);
+  if (reviewed?.description === WAITS_FOR_APPROVAL && approvalEnvironment && !isHeld(pull)) {
+    return { state: "pending", description: WAITS_FOR_APPROVAL, approvalEnvironment };
+  }
+  if (reviewed && isBlockedByReview(reviewed)) return null;
+  /** @type {PullComment[]} */
+  const comments = await readAll(request, `/repos/${repository}/issues/${pull.number}/comments`);
+  const verdict = readAiVerdicts(comments, headSha).findLast(({ outcome }) => outcome === WAITING);
+  const reason = describeOutage({ resetsAt: earliestReset([{ resetsAt: verdict?.resets_at }]) });
+  if (isHeld(pull)) return HELD_BY_LABEL;
+  const earlier = params.needsApproval ? "" : await readEarlierResult(params, pull);
+  const cause = params.needsApproval ? "security-sensitive change" : EARLIER_CAUSES[earlier];
+  if (!cause) {
+    const verdict = allowUnreviewed(reason, pull);
+    return earlier === "failed" && verdict.state === "success"
+      ? { ...verdict, description: `${verdict.description} The last review failed.` }
+      : verdict;
+  }
+  const waitsFor = approvalEnvironment ? WAITS_FOR_APPROVAL : "Waits for the AI review";
+  return {
+    state: "pending",
+    description: `${waitsFor}: ${cause}, ${NOT_REVIEWED}, ${reason}`,
+    ...(approvalEnvironment && { approvalEnvironment }),
+  };
+}
+
 /** @param {ReportRequest} params @returns {Promise<boolean>} */
 async function stillAsksForApproval({ request, repository, approvalEnvironment }) {
   const route = `/repos/${repository}/environments/${encodeURIComponent(approvalEnvironment)}`;
@@ -99,17 +208,14 @@ async function readDecision(params) {
   const { request, repository, approvalEnvironment, approvalAnswer, trustedPeople } = params;
   const { runId, result } = approvalAnswer;
   const decision = DECISION_BY_RESULT[result];
-  const response = await request(`/repos/${repository}/actions/runs/${runId}/approvals`);
-  /** @type {RunApproval[]} */
-  const approvals = await response.json();
-  const answers = approvals.filter(({ environments }) =>
-    environments.some(({ name }) => name === approvalEnvironment),
-  );
-  // Why: a rerun keeps the answers of earlier attempts, so one trusted answer must not vouch for another.
-  const isAnswered =
-    answers.every(({ user }) => trustedPeople.has(user?.id ?? 0)) &&
-    answers.some(({ state }) => state === decision);
-  // Why: a job gets through an environment that lost its reviewer, also with an older answer.
+  const answers = await readTrustedAnswers({
+    get: async (route) => (await request(route)).json(),
+    repository,
+    runId,
+    environment: approvalEnvironment,
+    trustedPeople,
+  });
+  const isAnswered = answers.some(({ state }) => state === decision);
   if (!decision || !isAnswered || !(await stillAsksForApproval(params))) {
     throw new Error(
       `No trusted person answered the request in the environment '${approvalEnvironment}' (job result '${result}'), so the status stays pending. Fix: check the required reviewers of the environment, then run the review again.`,
@@ -121,10 +227,9 @@ async function readDecision(params) {
 /** @param {ReportRequest & { approvalAnswer: ApprovalAnswer }} params @param {Pull} pull @returns {Promise<Verdict | null>} */
 async function decideAnswered(params, pull) {
   const [newest] = await readOwnStatuses(params, params.headSha);
-  // Why: a later review of the same commit may have ended while this request still waited.
   const isWaiting =
     newest?.state === "pending" &&
-    newest.description === WAITS_FOR_APPROVAL &&
+    newest.description?.startsWith(WAITS_FOR_APPROVAL) &&
     newest.target_url?.endsWith(`/actions/runs/${params.approvalAnswer.runId}`);
   return isWaiting ? decideReviewed(await readDecision(params), pull) : null;
 }
@@ -134,6 +239,7 @@ async function decide(params, pull) {
   const { reviewOutcome, approvalEnvironment, approvalAnswer } = params;
   if (approvalAnswer) return decideAnswered({ ...params, approvalAnswer }, pull);
   if (!reviewOutcome) return decideUnreviewed(params, pull);
+  if (reviewOutcome === WAITING) return decideOutage(params, pull);
   const verdict = decideReviewed(reviewOutcome, pull);
   return verdict.state === "pending" && approvalEnvironment && !isHeld(pull)
     ? { ...verdict, description: WAITS_FOR_APPROVAL, approvalEnvironment }
@@ -145,16 +251,18 @@ async function decideUnreviewed(params, pull) {
   const statuses = await readOwnStatuses(params, params.headSha);
   const [newest] = statuses;
   if (isHeld(pull)) return !newest || newest.state === "success" ? HELD_BY_LABEL : null;
-  const isLabelHold = (/** @type {CommitStatus} */ { description }) =>
-    description === HELD_BY_LABEL.description;
   if (newest && isLabelHold(newest) && params.hasPassedReview(pull)) {
     return decideReviewed("pass", pull);
   }
-  // Why: a person can start the review of an exempt pull request, and its failure or hold must stay.
-  const reviewed = statuses.find((status) => !isLabelHold(status));
+  const isOpen = params.noReview === "off" ? isOutage : isAllowedUnreviewed;
+  const reviewed = statuses.find((status) => !isLabelHold(status) && !isOpen(status));
   if (reviewed && reviewed.state !== "success") return null;
   const reason = await findExemption({ ...params, pull });
-  return reason ? { state: "success", description: `No review needed: ${reason}` } : null;
+  if (reason) return { state: "success", description: `No review needed: ${reason}` };
+  const isSwitchedOff = params.noReview === "off";
+  const isWithdrawn = isSwitchedOff && newest?.state === "pending" && isOutage(newest);
+  if (!params.noReview || (reviewed && !isWithdrawn)) return null;
+  return allowUnreviewed(NO_REVIEW_REASONS[params.noReview], pull, isSwitchedOff);
 }
 
 /** @param {ReportRequest} params @returns {Promise<Report | null>} */
@@ -178,6 +286,24 @@ export function describeReport(report, isAnswer) {
     : "No review status to report";
 }
 
+/** @param {Report | null} report @returns {string} the job summary of a change that no AI reviewed, or nothing */
+export function describeLocalReview(report) {
+  if (!report?.description.includes(NOT_REVIEWED)) return "";
+  const next = report.state === "success" ? ` ${MERGE_ON_REQUEST}` : "";
+  return `**${report.description}**\n\n${LOCAL_REVIEW}${next}\n`;
+}
+
+/** @param {string} text @param {string} [summaryFile] */
+function writeJobSummary(text, summaryFile = os.devNull) {
+  appendFileSync(summaryFile, text);
+}
+
+/** @param {string} value @returns {ReportRequest["noReview"]} */
+function readNoReview(value) {
+  if (value === "" || value === "paused" || value === "off") return value;
+  throw new Error(`no-review is '${value}'. Fix: pass paused, off or nothing.`);
+}
+
 /** @param {NodeJS.ProcessEnv} env */
 async function main(env) {
   /** @type {TriggerEvent} */
@@ -191,10 +317,13 @@ async function main(env) {
     throw new Error(`${STANDARDS_LIST_PATH} in standards has no ${STATUS_WRITER_LOGIN}`);
   }
   const report = await resolveReport({
+    graphql: createGraphql({ url: env.GITHUB_GRAPHQL_URL ?? "", token: env.GH_TOKEN }),
     request: createRequest({ apiUrl: env.GITHUB_API_URL ?? "", token: env.GH_TOKEN }),
     repository: env.GITHUB_REPOSITORY ?? "",
     reviewOutcome: env.REVIEW_OUTCOME ?? "",
+    noReview: readNoReview(env.NO_REVIEW ?? ""),
     approvalEnvironment: env.APPROVAL_ENVIRONMENT ?? "",
+    needsApproval: env.NEEDS_APPROVAL !== "false",
     approvalAnswer: env.APPROVAL_RESULT
       ? { runId: env.GITHUB_RUN_ID ?? "", result: env.APPROVAL_RESULT }
       : null,
@@ -207,6 +336,7 @@ async function main(env) {
     hasPassedReview: (pr) => hasPassedReview({ env, pr: /** @type {ReviewPull} */ (pr) }),
   });
   process.stdout.write(`${describeReport(report, Boolean(env.APPROVAL_RESULT))}\n`);
+  writeJobSummary(describeLocalReview(report), env.GITHUB_STEP_SUMMARY);
   writeGithubOutputs(
     {
       context: POLICY.context,

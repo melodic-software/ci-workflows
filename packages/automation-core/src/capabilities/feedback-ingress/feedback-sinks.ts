@@ -1,4 +1,5 @@
 import { sanitizeInlineText } from "#shared/presentation/index.ts";
+import type { IssueTextRules } from "#shared/text-rules/index.ts";
 import { RUN_IMPLEMENT_LABEL } from "#shared/work-tracking/index.ts";
 
 import {
@@ -11,7 +12,11 @@ import {
   type LocalFileSystemPort,
   type SanitizedFeedbackRecord,
 } from "./feedback-contract.ts";
-import { feedbackMarkerStart, renderUntrustedFeedbackMarkdown } from "./feedback-markdown.ts";
+import {
+  feedbackMarkerStart,
+  renderFeedbackIssueBody,
+  renderUntrustedFeedbackMarkdown,
+} from "./feedback-markdown.ts";
 
 const DEFAULT_GITHUB_API_BASE = "https://api.github.com";
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -71,7 +76,13 @@ function readText(entry: unknown, field: "body" | "html_url"): string {
   return typeof value === "string" ? value : "";
 }
 
+function isByBot(entry: unknown): boolean {
+  const { user } = entry as { readonly user?: { readonly type?: string } | null };
+  return user?.type === "Bot";
+}
+
 export interface GitHubIssueSinkConfig {
+  readonly readIssueRules: () => Promise<IssueTextRules>;
   readonly repository: string;
   readonly token?: string | undefined;
   readonly tokenProvider?: FeedbackTokenProvider | undefined;
@@ -88,8 +99,10 @@ export class GitHubIssueSink implements FeedbackSink {
   private readonly apiBaseUrl: string;
   private readonly defaultLabels: readonly string[];
   private readonly fetchImpl: FeedbackHttpFetch;
+  private readonly readIssueRules: GitHubIssueSinkConfig["readIssueRules"];
 
   constructor(config: GitHubIssueSinkConfig) {
+    this.readIssueRules = config.readIssueRules;
     if (config.tokenProvider) {
       this.resolveToken = config.tokenProvider;
     } else if (typeof config.token === "string" && isGitHubAppInstallationToken(config.token)) {
@@ -162,18 +175,23 @@ export class GitHubIssueSink implements FeedbackSink {
       const endpoint = `${this.endpointFor(record)}?per_page=${GITHUB_PAGE_SIZE}&page=${page}&since=${since}${filter}`;
       const entries = await this.request("GET", endpoint);
       if (!Array.isArray(entries)) throw new Error(`GitHubIssueSink GET ${endpoint} gave no list`);
-      const entry = entries.find((one: unknown) => readText(one, "body").startsWith(start));
+      const entry = entries.find(
+        (one: unknown) => readText(one, "body").startsWith(start) && isByBot(one),
+      );
       if (entry) return this.resultFor(record, entry);
       if (entries.length < GITHUB_PAGE_SIZE) return null;
     }
   }
 
   async persist(record: SanitizedFeedbackRecord): Promise<FeedbackSinkResult> {
-    const body = renderUntrustedFeedbackMarkdown(record);
     const payload =
       record.targetNumber === null
-        ? { title: buildFeedbackIssueTitle(record), body, labels: [...this.defaultLabels] }
-        : { body };
+        ? {
+            title: buildFeedbackIssueTitle(record),
+            body: renderFeedbackIssueBody(record, await this.readIssueRules()),
+            labels: [...this.defaultLabels],
+          }
+        : { body: renderUntrustedFeedbackMarkdown(record) };
     return this.resultFor(record, await this.request("POST", this.endpointFor(record), payload));
   }
 }

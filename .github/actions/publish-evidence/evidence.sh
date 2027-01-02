@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Why: GitHub finds an artifact only by its exact name, so the set of names is closed:
-# pr-<n>-evidence for a ZIP of several files, and with .webm, .mp4, .png or .jpg for a single file.
+# shellcheck source=../_shared/shell-files.sh
+source "${BASH_SOURCE[0]%/*}/../_shared/shell-files.sh"
 
 stage() {
   : "${PR_NUMBER?}" "${HANDOVER_DIR:?}" "${SETTINGS:?}" "${GITHUB_OUTPUT:?}"
   [[ $PR_NUMBER =~ ^[1-9][0-9]*$ && -d $HANDOVER_DIR ]] || return 0
-  local -a files
-  mapfile -d '' -t files < <(find -P "$HANDOVER_DIR" -type f -print0)
+  local -a files=()
+  collect_paths "publish-evidence: find could not list the files of the recording; its error is above." \
+    files find -P "$HANDOVER_DIR" -type f -print0
   [[ ${#files[@]} -gt 0 ]] || return 0
   local file
   for file in "${files[@]}"; do
@@ -35,14 +36,13 @@ stage() {
 document() {
   : "${ARTIFACT_ID:?}" "${ARTIFACT_URL:?}" "${COMMIT:?}" \
     "${RETENTION_DAYS:?}" "${REPOSITORY:?}" "${BODY_FILE:?}" "${SETTINGS:?}"
-  local grace_days deleted expires
-  grace_days="$(jq -er '.gracePeriodDays' <<<"$SETTINGS")"
-  case $grace_days in
+  local days_after_close deleted expires
+  days_after_close="$(jq -er '.retentionDaysAfterClose' <<<"$SETTINGS")"
+  case $days_after_close in
     0) deleted="on the day the pull request closes" ;;
     1) deleted="1 day after the pull request closes" ;;
-    *) deleted="$grace_days days after the pull request closes" ;;
+    *) deleted="$days_after_close days after the pull request closes" ;;
   esac
-  # Why: GitHub can shorten the requested retention, so only the API knows the date.
   if expires="$(gh api "repos/$REPOSITORY/actions/artifacts/$ARTIFACT_ID" --jq .expires_at)" &&
     [[ $expires =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]]; then
     expires="${expires%%T*}"
@@ -57,7 +57,7 @@ document() {
 
 - Commit shown: $COMMIT
 - Expires: $expires
-- The files are deleted $deleted.
+- The evidence is deleted $deleted.
 BODY
 }
 

@@ -9,6 +9,7 @@ import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 import { type AgentInvocation, TOOL_PROFILES } from "#shared/kernel/index.ts";
 
 import { STRIPPED_PROVIDER_ENV_KEYS } from "./constants.ts";
+import { SHARED_SETTINGS_FILE } from "./harnesses/claude-code/shared-refusals.ts";
 import { isolatedSandbox, makeInvocation } from "./harnesses.fixture.ts";
 import {
   buildHarnessManifestSubset,
@@ -143,6 +144,7 @@ test("a sandboxed Claude run hides the model credential from shell commands and 
     assert.equal(prepared.env.MODEL_LOGIN, "s", "Claude Code itself needs the credential");
     const denied = readArg("--settings").sandbox.credentials.envVars;
     const { env } = readArg("--mcp-config").mcpServers.github;
+    assert.equal(env.npm_config_yes, "true");
     for (const name of ["MODEL_LOGIN", "AUX_SECRET", ...STRIPPED_PROVIDER_ENV_KEYS]) {
       assert.ok(
         denied.some((entry: unknown) => isDeepStrictEqual(entry, { name, mode: "deny" })),
@@ -262,6 +264,9 @@ test("claude-code driver exposes sandbox readOnlyPaths via allowRead, denyWrite,
 
 test("claude-code gives only an agent with a sandboxed shell the standards checkout, to read and not to write", () => {
   const standardsDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "standards-ro-")));
+  const shared = path.join(standardsDir, SHARED_SETTINGS_FILE);
+  fs.mkdirSync(path.dirname(shared), { recursive: true });
+  fs.writeFileSync(shared, JSON.stringify({ permissions: { deny: ["Agent(web-fetch)"] } }));
   const prepare = (overrides: Partial<AgentInvocation>) => {
     const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
       invocation: makeInvocation({ sandbox: isolatedSandbox("bwrap"), ...overrides }),
@@ -287,6 +292,10 @@ test("claude-code gives only an agent with a sandboxed shell the standards check
       const after = prepare({ ...shell, blockOutsideReads, standardsDir });
       assert.equal(before.environment.STANDARDS_DIR, undefined);
       assert.equal(after.environment.STANDARDS_DIR, standardsDir);
+      assert.equal(
+        after.environment.GH_PREFLIGHT_PROVIDERS,
+        path.join(standardsDir, "components/preflight-providers/manifest.json"),
+      );
       assert.deepEqual(after.addedDirs, blockOutsideReads ? [standardsDir] : []);
       const { filesystem } = before.settings.sandbox;
       assert.deepEqual(after.settings, {

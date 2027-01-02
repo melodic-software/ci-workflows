@@ -15,6 +15,7 @@ export {
   parseGitDiffRaw,
   partitionPrDiff,
   selectPathsForPatchFetch,
+  splitEditedRenames,
   splitPatchIntoLineBoundedChunks,
   splitUnifiedDiffByFile,
   TIER1_MAX_BYTES,
@@ -28,7 +29,6 @@ export * from "./feedback-ingress/index.ts";
 export * from "./main-health/index.ts";
 export * from "./merge-risk-classifier/index.ts";
 export * from "./merge-risk-policy/index.ts";
-export * from "./mutation-testing/index.ts";
 export * from "./policy-cascade/index.ts";
 export * from "./preview-deploy/index.ts";
 export * from "./pull-request-merging/index.ts";
@@ -112,7 +112,6 @@ export {
   isBaseBranchReviewEvent,
   isDependabotCarryForwardDisallowed,
   isPriorReviewRunCandidate,
-  isQuotaOnlyLegFailure,
   isReviewCoverageComplete,
   isSecuritySensitiveChange,
   isStrictlyDocOnlyFile,
@@ -155,7 +154,6 @@ export {
 } from "./repository-checks/index.ts";
 export * from "./research/index.ts";
 export * from "./telemetry-analysis/index.ts";
-export * from "./work-admission/index.ts";
 export * from "./work-implementation/index.ts";
 export {
   buildTriageInvestigationHandoffPayload,

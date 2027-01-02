@@ -7,7 +7,11 @@ github_output="${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 files_list_path="${FILES_LIST_PATH:-}"
 files_list_failed="${FILES_LIST_FAILED:-}"
 defaults="${DEFAULTS:-}"
+merge_queue_selective_ci="${MERGE_QUEUE_SELECTIVE_CI:-}"
 action_directory="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+# shellcheck source=../_shared/workflow-command.sh
+source "$action_directory/../_shared/workflow-command.sh"
 
 case "$defaults" in
   '')
@@ -83,6 +87,11 @@ add_groups() {
 }
 
 add_groups "$filters_config"
+run_nothing_index="$(index_of_group run-nothing)"
+if [[ -n "$run_nothing_index" && -n "$defaults" ]]; then
+  echo "::error::The filter group 'run-nothing' cannot be combined with defaults: a file that only a default group matches would count as assigned, and no job of the caller would run for it. Fix: move the caller's groups to a detect-changes step without defaults, or remove 'run-nothing'."
+  exit 1
+fi
 add_groups "$default_filters"
 
 if [[ "${#names[@]}" -eq 0 ]]; then
@@ -128,6 +137,12 @@ emit_all_relevant() {
 
 if [[ "$event_name" != pull_request && "$event_name" != merge_group ]]; then
   echo "Not a pull_request or merge_group event; every filter group is relevant."
+  emit_all_relevant
+  exit 0
+fi
+
+if [[ "$event_name" == merge_group && "$merge_queue_selective_ci" != true ]]; then
+  echo "The merge queue runs full CI; every filter group is relevant."
   emit_all_relevant
   exit 0
 fi
@@ -188,5 +203,16 @@ for index in "${!names[@]}"; do
   fi
   values+=("$value")
 done
+
+if [[ -n "$run_nothing_index" ]]; then
+  unmatched="$(LC_ALL=C comm -23 <(LC_ALL=C sort -u "$files_list_path") <(LC_ALL=C sort -u "$scratch"/matches-*))"
+  if [[ -n "$unmatched" ]]; then
+    echo "No filter group matches these changed files, so every filter group is relevant. Fix: add each to the groups of the jobs that read it, or to 'run-nothing' if no job reads it:"
+    mapfile -t unmatched_names <<<"$unmatched"
+    print_names "${unmatched_names[@]}"
+    emit_all_relevant
+    exit 0
+  fi
+fi
 
 emit_results

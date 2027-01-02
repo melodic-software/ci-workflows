@@ -722,5 +722,32 @@
     },
     "landing": "unverified",
     "health": "unverified"
+  },
+  {
+    "name": "unfinished queue rerun keeps queue validation",
+    "input": {
+      "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "landed": true,
+      "runs": [
+        {
+          "id": 11,
+          "attempt": 1,
+          "event": "merge_group",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": "success",
+          "completedAt": "2026-01-01T00:00:00Z"
+        },
+        {
+          "id": 11,
+          "attempt": 2,
+          "event": "merge_group",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conclusion": null,
+          "completedAt": "2026-01-01T01:00:00Z"
+        }
+      ]
+    },
+    "landing": "queue_validated",
+    "health": "queue_validated"
   }
 ]

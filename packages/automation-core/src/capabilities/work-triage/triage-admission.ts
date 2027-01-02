@@ -1,10 +1,10 @@
 import type { ModelLevel } from "#shared/configuration/index.ts";
 import {
-  ACCEPTANCE_CRITERIA_HEADINGS,
-  extractMarkdownSectionByHeadings,
+  extractAcceptanceCriteria,
   hasCompleteBugReproSections,
-  isNonEmptySectionText,
+  isAnsweredSectionText,
 } from "#shared/presentation/index.ts";
+import type { TextRules } from "#shared/text-rules/index.ts";
 import { hasIssueHoldLabel, type WorkItemSnapshot } from "#shared/work-tracking/index.ts";
 
 export type TriageWorkType = "bug" | "feature" | "refactor" | "docs" | "chore" | "security";
@@ -43,6 +43,7 @@ function isBugWorkItem(workItem: WorkItemSnapshot): boolean {
 
 export function evaluateWorkTriageAdmission(
   workItem: WorkItemSnapshot,
+  textRules: TextRules,
   options: {
     readonly holdLabels?: readonly string[];
     readonly requireAcceptanceCriteria?: boolean;
@@ -72,21 +73,20 @@ export function evaluateWorkTriageAdmission(
       hasAcceptanceCriteria: false,
     };
   }
-  const criteriaText = extractMarkdownSectionByHeadings(
-    workItem.body,
-    ACCEPTANCE_CRITERIA_HEADINGS,
-  );
-  const hasAcceptanceCriteria = isNonEmptySectionText(criteriaText);
+  const criteriaText = extractAcceptanceCriteria(workItem.body, textRules);
+  const hasAcceptanceCriteria = isAnsweredSectionText(criteriaText, textRules);
   const bugIssue = isBugWorkItem(workItem);
-  const hasBugRepro = bugIssue && hasCompleteBugReproSections(workItem.body);
+  const hasBugRepro = bugIssue && hasCompleteBugReproSections(workItem.body, textRules);
+  const { headings, labels } = textRules.issue;
+  const missingCriteria = `Missing non-empty ${headings["acceptance-criteria"]}`;
   if ((options.requireAcceptanceCriteria ?? true) && !hasAcceptanceCriteria && !hasBugRepro) {
     return {
       admitted: false,
       outcome: "needs-clarification",
       reasons: [
         bugIssue
-          ? "Missing non-empty Acceptance Criteria or Bug reproduction sections (Steps to reproduce, Expected behavior, Actual behavior)"
-          : "Missing non-empty Acceptance Criteria section",
+          ? `${missingCriteria} or Bug reproduction sections (${headings.reproduction} with a line ${labels.steps}, ${headings["expected-behavior"]}, ${headings["actual-behavior"]})`
+          : `${missingCriteria} section`,
       ],
       hasAcceptanceCriteria,
     };

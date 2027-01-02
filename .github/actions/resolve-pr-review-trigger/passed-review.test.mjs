@@ -85,7 +85,6 @@ function judge({
   file = reviewFile(),
   hasFile = true,
   heldJob = "cancelled",
-  baseSha = BASE,
   failing,
 } = {}) {
   const job = {
@@ -122,7 +121,7 @@ function judge({
   };
   const passed = hasPassedReview({
     env: { GITHUB_REPOSITORY: REPO, GITHUB_RUN_ID: String(OWN_ID), STANDARDS_DIR },
-    pr: { ...PULL, base: { ...PULL.base, sha: baseSha } },
+    pr: PULL,
     gh,
   });
   assert.deepEqual(unexpected, []);
@@ -130,7 +129,7 @@ function judge({
 }
 
 for (const [name, options, expected] of [
-  ["the same commit passed against the same base commit", {}, true],
+  ["the same commit passed", {}, true],
   [
     "it started after the checks of the same commit",
     { runs: [OWN], startedByChecks: [AFTER_CHECKS] },
@@ -141,13 +140,7 @@ for (const [name, options, expected] of [
     { runs: [OWN], startedByChecks: [{ ...AFTER_CHECKS, display_title: `PR review ${OTHER}` }] },
     false,
   ],
-  ["the base branch moved", { file: reviewFile({ base_sha: OTHER }) }, false],
-  ["the review file has no base commit", { file: reviewFile({ base_sha: undefined }) }, false],
-  [
-    "neither side names a base commit",
-    { file: reviewFile({ base_sha: null }), baseSha: null },
-    false,
-  ],
+  ["the base branch moved", { file: reviewFile({ base_sha: OTHER }) }, true],
   ["the file is of another commit", { file: reviewFile({ head_sha: OTHER }) }, false],
   [
     "the security review did not pass",

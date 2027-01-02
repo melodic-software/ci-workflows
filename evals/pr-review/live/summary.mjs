@@ -1,6 +1,8 @@
 import { compareCodeUnits } from "#automation-core/types";
 
 import { GRADERS } from "./grade.mjs";
+import { SPEC_LANE } from "./lanes.mjs";
+import { specLines, summarizeSpec } from "./spec.mjs";
 import { mean, signFlipTest, wilson } from "./stats.mjs";
 
 const ALPHA = 0.05;
@@ -60,7 +62,7 @@ function ratesByLabel(cases, score = (item) => item.score) {
   return { positives: of("positive"), negatives: of("negative") };
 }
 
-export function summarize(rows, meta) {
+export function summarize(rows, meta, casesOfLane) {
   const regular = rows.filter((row) => !row.planted);
   const scored = rows.filter((row) => row.status === "scored");
   const caseEntries = (planted) =>
@@ -99,6 +101,7 @@ export function summarize(rows, meta) {
     },
     cases,
     planted: caseEntries(true),
+    ...(meta.lane === SPEC_LANE && { spec: summarizeSpec(rows, casesOfLane) }),
     usage: sumUsage(scored.map((row) => row.usage)),
     judge: {
       ...meta.judge,
@@ -271,6 +274,7 @@ export function renderMarkdown(summary) {
     `### Live review eval: ${summary.lane}`,
     "",
     `**${summary.verdict}** (mode ${summary.mode}, grader ${summary.grader}, ${summary.reps} repeats, ${cases.length} of ${summary.casesPlanned} cases measured)`,
+    ...(summary.spec ? specLines(summary.spec) : []),
     "",
     "| Measure | Cases | Rate | 95% interval |",
     "| --- | --- | --- | --- |",

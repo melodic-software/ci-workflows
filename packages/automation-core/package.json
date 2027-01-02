@@ -19,6 +19,7 @@
     "./runtime": "./src/shared/runtime/index.ts",
     "./secrets": "./src/shared/secrets/index.ts",
     "./telemetry": "./src/shared/telemetry/index.ts",
+    "./text-rules": "./src/shared/text-rules/index.ts",
     "./work-tracking": "./src/shared/work-tracking/index.ts",
     "./capabilities/ad-hoc": "./src/capabilities/ad-hoc/index.ts",
     "./capabilities/architecture-scanning": "./src/capabilities/architecture-scanning/index.ts",
@@ -30,7 +31,6 @@
     "./capabilities/main-health": "./src/capabilities/main-health/index.ts",
     "./capabilities/merge-risk-classifier": "./src/capabilities/merge-risk-classifier/index.ts",
     "./capabilities/merge-risk-policy": "./src/capabilities/merge-risk-policy/index.ts",
-    "./capabilities/mutation-testing": "./src/capabilities/mutation-testing/index.ts",
     "./capabilities/policy-cascade": "./src/capabilities/policy-cascade/index.ts",
     "./capabilities/preview-deploy": "./src/capabilities/preview-deploy/index.ts",
     "./capabilities/pull-request-merging": "./src/capabilities/pull-request-merging/index.ts",
@@ -40,7 +40,6 @@
     "./capabilities/repository-checks": "./src/capabilities/repository-checks/index.ts",
     "./capabilities/research": "./src/capabilities/research/index.ts",
     "./capabilities/telemetry-analysis": "./src/capabilities/telemetry-analysis/index.ts",
-    "./capabilities/work-admission": "./src/capabilities/work-admission/index.ts",
     "./capabilities/work-implementation": "./src/capabilities/work-implementation/index.ts",
     "./capabilities/work-triage": "./src/capabilities/work-triage/index.ts"
   },

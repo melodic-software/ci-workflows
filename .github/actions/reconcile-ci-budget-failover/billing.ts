@@ -6,6 +6,7 @@ import {
   ALERT_SEVERITIES,
   type BillingSnapshot,
   type BillingSummary,
+  type DatedSpend,
   type EnterpriseUsageItem,
   type FailoverDecision,
   type FailoverPolicy,
@@ -18,8 +19,8 @@ const VISIBILITY_PRIVATE = "private";
 const VISIBILITY_INTERNAL = "internal";
 const MINUTES_UNIT_PATTERN = /^minutes?$/iu;
 const CURRENCY_PRECISION = 10_000;
-const ROLLING_WINDOW_MAX_DAYS = 7;
-const MS_PER_UTC_DAY = 86_400_000;
+export const ROLLING_WINDOW_MAX_DAYS = 7;
+export const MS_PER_UTC_DAY = 86_400_000;
 const UTC_DATE_PREFIX_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/u;
 
 export class RepositoryVisibilityLookupMissingError extends Error {
@@ -167,11 +168,6 @@ export function extrapolateMonthlySpend(
   return roundCurrency((spendUsd / safeDays) * extrapolationDays);
 }
 
-interface DatedPrivateSpendRow {
-  readonly dayIndex: number;
-  readonly spendUsd: number;
-}
-
 interface RollingSpendWindow {
   readonly rolling7DaySpendUsd: number | null;
   readonly rolling7DayWindowDays: number | null;
@@ -205,7 +201,7 @@ function parseUtcDayIndex(rawDate: string | undefined): number | null {
 }
 
 function computeRollingSpendWindow(
-  datedRows: readonly DatedPrivateSpendRow[],
+  datedRows: readonly DatedSpend[],
   extrapolationDays: number,
   utcNow: Date,
 ): RollingSpendWindow {
@@ -215,7 +211,7 @@ function computeRollingSpendWindow(
     utcNow.getUTCDate(),
   );
   let earliestDayIndex = Number.POSITIVE_INFINITY;
-  const eligibleRows: DatedPrivateSpendRow[] = [];
+  const eligibleRows: DatedSpend[] = [];
   for (const row of datedRows) {
     if (row.dayIndex <= todayIndex) {
       eligibleRows.push(row);
@@ -282,7 +278,7 @@ export function aggregatePrivateActionsBilling(
   const normalizedLookup = buildNormalizedVisibilityMap(options.repositoryVisibilityByName);
   const spendByRepository: Record<string, number> = {};
   const unresolvedRepos = new Set<string>();
-  const datedPrivateRows: DatedPrivateSpendRow[] = [];
+  const datedPrivateRows: DatedSpend[] = [];
 
   let privateSpendUsd = 0;
   let privateNetOverageUsd = 0;
@@ -305,7 +301,6 @@ export function aggregatePrivateActionsBilling(
       if (normalizedLookup.size === 0) {
         throw new RepositoryVisibilityLookupMissingError();
       }
-      // Why: a deleted or renamed repository keeps its usage rows but has no visibility; counting it can only trip the budget early.
       unresolvedRepos.add(item.repositoryName?.trim() || "(missing-repository)");
     }
     const rowSpend = extractRowConsumedBudgetUsd(item);
@@ -337,9 +332,17 @@ export function aggregatePrivateActionsBilling(
     publicExcludedRowCount,
     nonActionsExcludedRowCount,
     spendByRepository: Object.freeze(spendByRepository),
+    datedSpend: Object.freeze(datedPrivateRows),
     unresolvedRepositories: Object.freeze([...unresolvedRepos].sort(compareCodeUnits)),
     isSimulated: false,
   });
+}
+
+export function isPrivateLog(callingRepositoryVisibility: string | undefined): boolean {
+  return (
+    callingRepositoryVisibility === VISIBILITY_PRIVATE ||
+    callingRepositoryVisibility === VISIBILITY_INTERNAL
+  );
 }
 
 export function withUnresolvedRepositoryAlert(
@@ -351,10 +354,7 @@ export function withUnresolvedRepositoryAlert(
   if (repositories.length === 0) {
     return decision;
   }
-  const isPrivateLog =
-    callingRepositoryVisibility === VISIBILITY_PRIVATE ||
-    callingRepositoryVisibility === VISIBILITY_INTERNAL;
-  const subject = isPrivateLog
+  const subject = isPrivateLog(callingRepositoryVisibility)
     ? repositories.join(", ")
     : `${repositories.length} (names are only shown in a private repository)`;
   const alert = Object.freeze({
@@ -388,6 +388,7 @@ export function buildSimulatedBillingSummary(
     publicExcludedRowCount: 0,
     nonActionsExcludedRowCount: 0,
     spendByRepository: Object.freeze({}),
+    datedSpend: Object.freeze([]),
     unresolvedRepositories: Object.freeze([]),
     isSimulated: true,
   });

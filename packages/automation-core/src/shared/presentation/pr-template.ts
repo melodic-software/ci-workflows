@@ -1,20 +1,27 @@
-import { parseMarkdownSections } from "./markdown-sections.ts";
-import { type PrBriefingInput, renderPrBriefing } from "./pr-briefing.ts";
-import { sanitizeProseLine } from "./prose-line.ts";
+import { extractMarkdownHeading } from "../runtime/string-scan.ts";
+import type { TextNames } from "../text-rules/text-rules.ts";
+import { findMarkdownRanges, type MarkdownRange } from "./markdown-ranges.ts";
+import {
+  joinPrSections,
+  renderPrRisk,
+  renderPrVerification,
+  toProseBullets,
+} from "./pr-briefing.ts";
+import type { PrRisk } from "./pr-risk.ts";
 import {
   OBJECT_REPLACEMENT_CHARACTER,
-  sanitizeInlineText,
   sanitizeMultilineText,
   visibleProse,
+  visibleText,
   ZERO_WIDTH_SPACE,
 } from "./sanitizer.ts";
-import { boundCommentBody, GITHUB_COMMENT_LIMIT } from "./sticky-comment.ts";
+import { boundCommentBody } from "./sticky-comment.ts";
 
 const CLOSING_KEYWORD_PATTERN =
   /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+((?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)/gi;
 
 const NEGATED_CLOSING_PATTERN =
-  /\b(?:do\s+not|don't|does\s+not|doesn't|not|never|won't|will\s+not|cannot|can't)\s+(?:auto-?)?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+|this\s+issue|issues?)/i;
+  /\b(?:do\s+not|don't|does\s+not|doesn't|not|never|won't|will\s+not|cannot|can't)\s+(?:auto-?)?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:(?:issues?\s+)?(?<ref>(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+)|(?<own>this\s+issue)|issues?)/i;
 
 export function containsNegatedClosingKeyword(body: string): boolean {
   const stripped = visibleProse(body);
@@ -22,7 +29,6 @@ export function containsNegatedClosingKeyword(body: string): boolean {
 }
 
 export function extractClosingIssueNumbers(body: string): readonly string[] {
-  // Invariant: a closing word split by a zero-width space closes nothing, but visibleProse joins it.
   const stripped = visibleProse(body.replaceAll(ZERO_WIDTH_SPACE, OBJECT_REPLACEMENT_CHARACTER));
   const refs: string[] = [];
   for (const line of stripped.split(/\r?\n/)) {
@@ -47,64 +53,143 @@ export function extractClosedIssueIds(body: string, repository = ""): readonly s
     .map(([, number = ""]) => number);
 }
 
-export function parsePrTemplateSections(markdown: string): ReadonlyMap<string, string> {
-  return parseMarkdownSections(markdown, 2);
+const REFERENCE = String.raw`(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+`;
+const CLOSING_REFERENCE = String.raw`(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?[ \t]+${REFERENCE}`;
+const LINKAGE_LINE_PATTERN = new RegExp(
+  String.raw`^[ \t]*(?:[-*+][ \t]+)?(?:(?<closing>${CLOSING_REFERENCE}(?:,[ \t]*${CLOSING_REFERENCE})*\.?)|no (?:linked|related) issue\b(?:[^.\n]|\.(?=\S))*\.?(?<note>.*)|(?:refs|relates to):?[ \t]+(?<open>${REFERENCE})(?<rest>.*))$`,
+  "gim",
+);
+const WRAPPED_SENTENCE_PATTERN =
+  /^(?![ \t]*#)(.*[^\s.!?:])[ \t]*\n(?=(?:relates to|no (?:linked|related) issue)\b)/gmu;
+const SECTION_HEADING_PATTERN = /^ {0,3}##[ \t]+.*$/gmu;
+const ATTRIBUTION_PATTERN = /^🤖 Generated with .*$/gmu;
+
+export interface PrTextCompletion {
+  readonly summary: string;
+  readonly verificationNote?: string;
+  readonly unverified?: readonly string[];
+  readonly risk?: PrRisk | null | undefined;
+  readonly issueRef?: string | undefined;
 }
 
-export function boundPrBody(body: string): string {
-  return boundCommentBody(body, GITHUB_COMMENT_LIMIT);
+interface WrittenSection {
+  readonly heading: string;
+  readonly content: string;
 }
 
-export function normalizePrBody(body: string): string {
-  return boundPrBody(sanitizeMultilineText(body).trim());
+function findFences(text: string): readonly MarkdownRange[] {
+  return findMarkdownRanges(text).filter(({ kind }) => kind === "fence" || kind === "fenceInHtml");
 }
 
-function toBullets(lines: readonly string[]): readonly string[] {
-  return lines.map((line) => `- ${sanitizeProseLine(line, { keepsCode: true })}`);
+function isInside(ranges: readonly MarkdownRange[], offset: number): boolean {
+  return ranges.some(({ start, end }) => offset >= start && offset < end);
 }
 
-function fillTemplateSection(
-  heading: string,
-  templateBody: string,
-  briefing: PrBriefingInput,
+function closeOpenFence(text: string): string {
+  const probe = `${text}\n\nend`;
+  const open = findFences(probe).find(({ end }) => end === probe.length);
+  const marker = open && /`{3,}|~{3,}/u.exec(probe.slice(open.start))?.[0];
+  return marker ? `${text}\n${marker}` : text;
+}
+
+function joinWrappedSentences(body: string): string {
+  const fences = findFences(body);
+  return body.replace(WRAPPED_SENTENCE_PATTERN, (line, start: string, offset: number) =>
+    isInside(fences, offset) ? line : `${start} `,
+  );
+}
+
+function replaceLinkageLines(text: string, closed: readonly string[]): string {
+  const body = joinWrappedSentences(text);
+  const fences = findFences(body);
+  return body.replace(LINKAGE_LINE_PATTERN, (line, ...rest) => {
+    const groups = rest.at(-1) as Record<"closing" | "note" | "open" | "rest", string | undefined>;
+    if (isInside(fences, rest.at(-3) as number)) return line;
+    if (groups.open === undefined) return groups.note?.trim() ?? "";
+    if (groups.rest?.trim()) return `See ${groups.open}${groups.rest}`;
+    return closed.includes(groups.open) ? "" : `See ${groups.open}.`;
+  });
+}
+
+function takeAttribution(body: string): Readonly<Record<"text" | "attribution", string>> {
+  const fences = findFences(body);
+  const lines = new Set<string>();
+  const text = body.replace(ATTRIBUTION_PATTERN, (line: string, offset: number) => {
+    if (isInside(fences, offset)) return line;
+    lines.add(line.trim());
+    return "";
+  });
+  return { text, attribution: [...lines].join("\n") };
+}
+
+function listClosingLineRefs(body: string): readonly string[] {
+  const lines = [...visibleProse(body).matchAll(LINKAGE_LINE_PATTERN)];
+  return extractClosingIssueNumbers(lines.map(({ groups }) => groups?.closing ?? "").join("\n"));
+}
+
+function isLeftOpen(body: string, issueRef: string): boolean {
+  const negated = visibleProse(body).matchAll(new RegExp(NEGATED_CLOSING_PATTERN, "gi"));
+  return [...negated].some(({ groups }) => groups?.own || groups?.ref === issueRef);
+}
+
+function splitWrittenSections(body: string): readonly WrittenSection[] {
+  const fences = findFences(body);
+  const starts = [...body.matchAll(SECTION_HEADING_PATTERN)].filter(
+    ({ index }) => !isInside(fences, index),
+  );
+  const sections = starts.map(({ 0: line, index }, position) => ({
+    heading: extractMarkdownHeading(line.trim(), 2, 2) ?? "",
+    content: body.slice(index + line.length, starts[position + 1]?.index).trim(),
+  }));
+  return [{ heading: "", content: body.slice(0, starts[0]?.index).trim() }, ...sections].map(
+    ({ heading, content }) => ({ heading, content: closeOpenFence(content) }),
+  );
+}
+
+export function completePrText(
+  written: string,
+  completion: PrTextCompletion,
+  rules: TextNames,
 ): string {
-  const lower = heading.toLowerCase();
-  if (lower.includes("summary")) {
-    return toBullets(briefing.summaryLines).join("\n");
-  }
-  if (lower === "fix" || lower.includes("change")) {
-    return toBullets(briefing.fixLines).join("\n");
-  }
-  if (lower.includes("verif") || lower.includes("test")) {
-    return toBullets(briefing.verificationLines).join("\n");
-  }
-  if (lower.includes("related") || lower.includes("issue")) {
-    const closers = (briefing.closingRefs ?? [])
-      .map((ref) => `Closes ${sanitizeInlineText(ref)}`)
-      .join(", ");
-    const notes = toBullets(briefing.relatedNotes ?? []);
-    return [closers, ...notes].filter((line) => line.length > 0).join("\n");
-  }
-  return sanitizeMultilineText(templateBody);
-}
-
-export function resolvePrTemplateMarkdown(
-  templateMarkdown: string | undefined,
-  briefing: PrBriefingInput,
-): string {
-  if (templateMarkdown === undefined || templateMarkdown.trim().length === 0) {
-    return renderPrBriefing(briefing);
-  }
-  const templateSections = parsePrTemplateSections(templateMarkdown);
-  if (templateSections.size === 0) {
-    return renderPrBriefing(briefing);
-  }
-  const chunks: string[] = [];
-  for (const [heading, body] of templateSections.entries()) {
-    const content = fillTemplateSection(heading, body, briefing);
-    if (content.length > 0) {
-      chunks.push(`## ${heading}\n${content}`);
-    }
-  }
-  return boundPrBody(chunks.join("\n\n").trim());
+  const { headings } = rules.pullRequest;
+  const { summary, verificationNote = "", unverified = [], risk, issueRef } = completion;
+  const { text: body, attribution } = takeAttribution(sanitizeMultilineText(written));
+  const closingRefs = [
+    ...(issueRef && !isLeftOpen(body, issueRef) ? [issueRef] : []),
+    ...listClosingLineRefs(body),
+  ];
+  const sections = splitWrittenSections(replaceLinkageLines(body, closingRefs));
+  const isNamed = ({ heading }: WrittenSection, name: string): boolean =>
+    heading.toLowerCase() === name.toLowerCase();
+  const take = (...names: readonly string[]): string =>
+    sections
+      .filter((section) => names.some((name) => isNamed(section, name)))
+      .map(({ content }) => content)
+      .filter((content) => visibleText(content).trim() !== "")
+      .join("\n\n");
+  const others = sections.filter(
+    (section) => !["", ...Object.values(headings)].some((name) => isNamed(section, name)),
+  );
+  const checked = take(headings.verification);
+  const note = checked.includes(verificationNote) ? "" : toProseBullets([verificationNote]);
+  return joinPrSections(
+    {
+      summary: take("", headings.summary) || toProseBullets([summary]),
+      otherSections: others
+        .filter(({ content }) => content !== "")
+        .map(({ heading, content }) => `## ${heading}\n\n${content}`)
+        .join("\n\n"),
+      verification: renderPrVerification(
+        [note, checked].filter(Boolean).join(checked.startsWith("- ") ? "\n" : "\n\n"),
+        unverified,
+        risk,
+        rules,
+      ),
+      risk: (risk ? "" : take(headings.risk)) || renderPrRisk(risk, rules),
+      closingRefs,
+      marker: attribution,
+      shorten: (text, maxLength) => closeOpenFence(boundCommentBody(text, maxLength - 10)),
+    },
+    rules,
+  );
 }

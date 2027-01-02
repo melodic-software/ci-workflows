@@ -15,7 +15,6 @@ test("every checks setting takes the keys of the schema and rejects a value of a
   const { $defs } = readSchema("automation.schema.json");
   for (const [section, definition] of [
     ["runChecks", $defs.runChecksConfig],
-    ["codeql", $defs.codeqlConfig],
     ["prContract", readSchema("pr-contract.schema.json")],
   ]) {
     const keys = Object.keys(definition.properties);
@@ -42,7 +41,6 @@ test("every checks setting takes the keys of the schema and rejects a value of a
           commentLintMaxFindings: 1.5,
           shellGlobs: [""],
         },
-        codeql: { maxAgeDays: 0, bogus: 1 },
         prContract: { linkageMode: "x", holdLabel: " ", rateLimitWaitSeconds: 3601, bogus: 1 },
       },
     }),
@@ -56,8 +54,6 @@ test("every checks setting takes the keys of the schema and rejects a value of a
       "checks.runChecks.typosPaths | Expected text, found 1. Fix: write one text in quotes. Not a fix: deleting the setting, because the default then applies | invalid-string",
       "checks.runChecks.commentLintMaxFindings | Expected a whole number of 0 or more, found 1.5. Fix: write the highest number of comment findings that a full run may have. Not a fix: raising it to pass new findings | invalid-integer",
       "checks.runChecks.shellGlobs[0] | Expected text, found an empty item. Fix: write the missing text, or delete the item. Not a fix: a placeholder | invalid-string",
-      "checks.codeql.maxAgeDays | Expected a number above 0, found 0. Fix: use a number in that range. Not a fix: deleting the setting, because the default then applies | invalid-number",
-      'checks.codeql.bogus | Unknown codeql property "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
       'checks.prContract.linkageMode | Expected "advisory" or "enforce" or "off", found "x". Fix: use one of these values. Not a fix: deleting the setting, because the default then applies | invalid-enum',
       'checks.prContract.holdLabel | Expected text with at least one character that is not a space, found " ". Fix: write it in that form. Not a fix: deleting the setting, because the default then applies | invalid-string',
       "checks.prContract.rateLimitWaitSeconds | Expected a whole number from 0 to 3600, found 3601. Fix: use a number in that range. Not a fix: deleting the setting, because the default then applies | invalid-integer",

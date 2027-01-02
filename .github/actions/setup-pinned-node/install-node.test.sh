@@ -18,15 +18,11 @@ report() {
 }
 
 T=$(mktemp -d)
-trap 'gpgconf --homedir "$T/signer" --kill gpg-agent; gpgconf --homedir "$T/outsider" --kill gpg-agent; rm -rf "$T"' EXIT
+trap 'rm -rf "$T"' EXIT
 
-gpg_in() {
-  gpg --homedir "$1" --batch --quiet --pinentry-mode loopback --passphrase '' "${@:2}"
-}
-
+RELEASE_SIGNER="${SCRIPT%/*}/release-signer-fixture.mjs"
 for home in signer outsider; do
-  mkdir -m 700 "$T/$home"
-  gpg_in "$T/$home" --quick-generate-key "$home <$home@example.invalid>" ed25519 sign never
+  node "$RELEASE_SIGNER" create "$T/$home" "$home"
 done
 
 fake_node() {
@@ -52,7 +48,7 @@ make_dist() {
   else
     printf '%s\n' "$sums" >"$dist/v$version/SHASUMS256.txt"
   fi
-  gpg_in "$home" --detach-sign --output "$dist/v$version/SHASUMS256.txt.sig" "$dist/v$version/SHASUMS256.txt"
+  node "$RELEASE_SIGNER" sign "$home" "$dist/v$version/SHASUMS256.txt"
 }
 
 run() {

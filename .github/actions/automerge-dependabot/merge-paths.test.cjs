@@ -85,6 +85,7 @@ test("the central job leaves what the sync writes into other repositories to a s
     "distribution/dest-paths.json",
     "distribution/sync-manifest.mjs",
     "components/runner-policy/policy.json",
+    "components/workflow-contracts/policy.json",
     "components/pr-unblock/on-pull-request-unblock.yml",
     "components/shared-files/fetch-shared-files.mjs",
     "components/red-main-recovery/README.md",
@@ -192,7 +193,12 @@ for (const [label, before, after, held] of [
   ["a removed file", review(true), undefined, true],
   ["a new file with review settings", undefined, review(true), true],
   ["an unreadable file", review(true), "{", true],
-  ["a changed classifier", review(true), review(true, { policyCascade: { enabled: false } }), true],
+  [
+    "a changed classifier",
+    review(true),
+    review(true, { reviewPolicy: { riskConfidence: 1 } }),
+    true,
+  ],
   [
     "a changed merge contract",
     review(true),

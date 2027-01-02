@@ -21,7 +21,7 @@ else
   ] as $supported |
   ($c | keys - $supported) as $unknown |
   (if $c | has("prTemplatePath") then
-    ". prTemplatePath was removed, because the check reads the template that GitHub shows for a new pull request"
+    ". prTemplatePath was removed, because the required sections come from the pull request policy of melodic-software/standards"
   else "" end) as $removed |
   if ($unknown | length) > 0 then
     error("checks.prContract contains unsupported key(s): " + ($unknown | join(", ")) + "; supported keys: " + ($supported | join(", ")) + $removed)

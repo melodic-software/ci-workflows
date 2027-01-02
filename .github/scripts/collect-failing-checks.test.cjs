@@ -11,9 +11,9 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const SHA = "a".repeat(40);
 const REVIEW_WORKFLOW = path.resolve(__dirname, "../workflows/review-pull-request.yml");
 const REVIEW_JOBS = [
-  "Review Pull Request / Review Code / Run Agent (p01)",
-  "Review Pull Request / Review Security / Run Agent (p01)",
-  "Review Pull Request / Verify Spec / Run Agent",
+  "Review Pull Request / Review Code / Primary (01, p01) / Agent",
+  "Review Pull Request / Review Security / Primary (01, p01) / Agent",
+  "Review Pull Request / Verify Spec / Run Primary (01, p01) / Run Agent",
   "Review Pull Request / Publish Pipeline Verdict",
   "CI Status",
 ];
@@ -74,6 +74,18 @@ test("failed jobs come before review jobs, and get the log slots first", async (
     failing.filter(({ rawLog }) => rawLog).map(({ name }) => name),
     [...jobs, REVIEW_JOBS[0]],
   );
+});
+
+test("an approval job comes after other failed jobs, whichever name its caller has", async () => {
+  for (const caller of ["Report Review Status", "Review Status"]) {
+    const approvals = [`${caller} / Approve Merge`, `${caller} / Record Approval`];
+    const names = [...approvals, `${caller} / Report`];
+    const { failing } = await collect(names.map((name, index) => run(name, index + 1)));
+    assert.deepEqual(
+      failing.map(({ name }) => name),
+      [`${caller} / Report`, ...approvals],
+    );
+  }
 });
 
 test("review jobs still get logs when nothing else failed", async () => {

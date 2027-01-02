@@ -5,6 +5,7 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -153,8 +154,8 @@ test("the default routing escalates work-implementation and pull-request-unblock
   try {
     writeStages(tmp, {});
     for (const [stage, baseEffort] of [
-      ["work-implementation", "medium"],
-      ["pull-request-unblocking", "medium"],
+      ["work-implementation", "high"],
+      ["pull-request-unblocking", "high"],
     ] as const) {
       const normal = await resolveConfig(tmp, stage);
       assert.equal(normal.effort, baseEffort, stage);

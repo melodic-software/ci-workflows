@@ -8,15 +8,15 @@ import { test } from "node:test";
 import { loadConfig } from "#automation-core/config";
 import workflowYaml from "#scripts/workflow-yaml";
 
-import { deleteEvidence, githubClient, graceDays, summary } from "./delete.mjs";
+import { deleteEvidence, githubClient, retentionDaysAfterClose, summary } from "./delete.mjs";
 
 const NOW = Date.parse("2026-06-30T12:00:00Z");
 const DAY = 86_400_000;
 
 const closed = (days) => ({ state: "closed", closed_at: new Date(NOW - days * DAY).toISOString() });
 const open = { state: "open", closed_at: null };
-const recording = (id, name, extra = {}) => ({ id, name, expired: false, ...extra });
-const one = (number) => recording(number * 10, `pr-${number}-evidence`);
+const artifact = (id, name, extra = {}) => ({ id, name, expired: false, ...extra });
+const one = (number) => artifact(number * 10, `pr-${number}-evidence`);
 
 function fake({ pulls = {}, artifacts, fail = {} }) {
   const calls = [];
@@ -53,28 +53,28 @@ async function run(world, { days = 7, dryRun = false } = {}) {
   return { ...api, ...result };
 }
 
-test("only a pull request closed at least the grace period ago loses its recordings", async () => {
+test("only evidence of a pull request closed at least the set number of days ago is deleted", async () => {
   const pulls = { 1: open, 2: closed(6), 3: closed(7), 4: closed(400) };
   const result = await run({ pulls, artifacts: [1, 2, 3, 4].map(one) });
   assert.deepEqual(result.deleted, [30, 40]);
   assert.deepEqual(result.left, []);
 });
 
-test("a grace period of 0 deletes for a pull request that has just closed", async () => {
+test("a setting of 0 deletes for a pull request that has just closed", async () => {
   const result = await run({ pulls: { 1: closed(0) }, artifacts: [one(1)] }, { days: 0 });
   assert.deepEqual(result.deleted, [10]);
 });
 
-test("every recording of a pull request is deleted, from every push, name and page", async () => {
+test("all evidence of a pull request is deleted, from every push, name and page", async () => {
   const names = ["", ".webm", ".mp4", ".png", ".jpg"].map((suffix) => `pr-5-evidence${suffix}`);
   const artifacts = [
-    recording(1, "pr-5-evidence.webm"),
-    ...Array.from({ length: 99 }, (_, i) => recording(1000 + i, "coverage")),
-    recording(1, "pr-5-evidence.webm"),
-    ...names.map((name, i) => recording(2 + i, name)),
-    recording(7, "pr-5-evidence.webm", { expired: true }),
-    recording(8, "pr-5-evidence.zip"),
-    recording(9, "my-pr-5-evidence"),
+    artifact(1, "pr-5-evidence.webm"),
+    ...Array.from({ length: 99 }, (_, i) => artifact(1000 + i, "coverage")),
+    artifact(1, "pr-5-evidence.webm"),
+    ...names.map((name, i) => artifact(2 + i, name)),
+    artifact(7, "pr-5-evidence.webm", { expired: true }),
+    artifact(8, "pr-5-evidence.zip"),
+    artifact(9, "my-pr-5-evidence"),
   ];
   const result = await run({ pulls: { 5: closed(8) }, artifacts });
   assert.deepEqual(result.deleted, [1, 2, 3, 4, 5, 6]);
@@ -104,7 +104,7 @@ test("every name that publish-evidence gives is found", async (t) => {
       },
     );
     assert.equal(staged.status, 0);
-    return recording(id, /^name=(.*)$/mu.exec(readFileSync(output, "utf8"))[1]);
+    return artifact(id, /^name=(.*)$/mu.exec(readFileSync(output, "utf8"))[1]);
   });
   const result = await run({ pulls: { 5: closed(8) }, artifacts });
   assert.equal(result.done.length, published.length);
@@ -125,7 +125,7 @@ test("404 is fine, and one failed deletion does not stop the others and is named
   assert.match(summary(result, false), /## Left \(1\)/u);
 });
 
-test("a pull request that cannot be read keeps its recordings and does not stop the others", async () => {
+test("a pull request that cannot be read keeps its evidence and does not stop the others", async () => {
   const result = await run({
     pulls: { 2: closed(9) },
     artifacts: [one(1), one(2)],
@@ -145,9 +145,9 @@ test("a dry run reports and deletes nothing", async () => {
   await assert.rejects(github("DELETE", "/x"), /dry-run refuses/u);
 });
 
-test("calls: one for each 100 artifacts, one for each pull request with a recording, one for each recording", async () => {
+test("calls: one for each 100 artifacts, one for each pull request with evidence, one for each deletion", async () => {
   const artifacts = [
-    ...Array.from({ length: 16_700 }, (_, i) => recording(i + 1000, "coverage")),
+    ...Array.from({ length: 16_700 }, (_, i) => artifact(i + 1000, "coverage")),
     one(1),
     one(2),
   ];
@@ -157,11 +157,11 @@ test("calls: one for each 100 artifacts, one for each pull request with a record
 
 test("a repository's setting replaces the default", () => {
   const version = { schemaVersion: 1 };
-  const days = (config) => graceDays(JSON.stringify(loadConfig(config).evidence));
-  assert.equal(days({ ...version, evidence: { gracePeriodDays: 0 } }), 0);
-  assert.equal(days(version), loadConfig(version).evidence.gracePeriodDays);
-  for (const bad of ["{}", '{"gracePeriodDays":91}', '{"gracePeriodDays":"7"}']) {
-    assert.throws(() => graceDays(bad), /whole number/u);
+  const days = (config) => retentionDaysAfterClose(JSON.stringify(loadConfig(config).evidence));
+  assert.equal(days({ ...version, evidence: { retentionDaysAfterClose: 0 } }), 0);
+  assert.equal(days(version), loadConfig(version).evidence.retentionDaysAfterClose);
+  for (const bad of ["{}", '{"retentionDaysAfterClose":91}', '{"retentionDaysAfterClose":"7"}']) {
+    assert.throws(() => retentionDaysAfterClose(bad), /whole number/u);
   }
 });
 
@@ -173,8 +173,8 @@ test("only the deleting job can write, the schedule deletes and a manual start r
     actions: "write",
     "pull-requests": "read",
   });
-  assert.deepEqual(called.jobs["read-evidence-settings"].permissions, { contents: "read" });
-  assert.match(called.jobs["read-evidence-settings"].if, /WORKFLOWS_DISABLED/u);
+  assert.deepEqual(called.jobs["resolve-evidence-settings"].permissions, { contents: "read" });
+  assert.match(called.jobs["resolve-evidence-settings"].if, /WORKFLOWS_DISABLED/u);
   assert.equal(called.on.workflow_call.inputs["dry-run"].default, true);
   const caller = parse(".github/workflows/maintenance-delete-evidence-caller.yml");
   assert.equal(caller.on.workflow_dispatch.inputs["dry-run"].default, true);

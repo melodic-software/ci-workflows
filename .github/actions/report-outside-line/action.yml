@@ -49,6 +49,12 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Download standards
+      id: standards
+      if: ${{ inputs.output-mode == 'issue' }}
+      continue-on-error: true
+      uses: $/.github/actions/download-standards
+
     - name: Report groups outside their allowed line
       id: report
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -58,6 +64,7 @@ runs:
         UNFINISHED_GROUPS: ${{ inputs.unfinished-groups }}
         LABELS: ${{ inputs.labels }}
         OUTPUT_MODE: ${{ inputs.output-mode }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       with:
         github-token: ${{ inputs.github-token }}
         script: >-

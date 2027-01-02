@@ -6,9 +6,9 @@ import { pathToFileURL } from "node:url";
 import { appendGithubOutputRaw } from "#automation-core/runtime";
 import { REPO_CODE_STATIC_ANALYSIS_TOOLS, STATIC_ANALYSIS_TOOLS } from "#automation-core/types";
 
+import { runArchitecturePayloadAction } from "./stage-architecture-payloads.mjs";
 import { stageOwnerStops } from "./stage-owner-stops.mjs";
 import { runPrPayloadAction } from "./stage-pr-payloads.mjs";
-import { runScanMutationPayloadAction } from "./stage-scan-mutation-payloads.mjs";
 
 const CHECKS = [
   "change-detection",
@@ -45,7 +45,6 @@ const CHECKS = [
   "shared-files",
   ...STATIC_ANALYSIS_TOOLS,
   "tsc",
-  "pyright",
   "shfmt",
   "psscriptanalyzer",
   "dotnet-format",
@@ -128,16 +127,6 @@ function writeCleanupEvalPayload(env, { advisoryCloneCount, prNumber }) {
   );
 }
 
-function readRequiredSections(raw) {
-  try {
-    const sections = JSON.parse(raw || "[]");
-    if (!Array.isArray(sections)) return [];
-    return sections.map((section) => String(section || "").trim()).filter(Boolean);
-  } catch {
-    return [];
-  }
-}
-
 function readPushedWork(env) {
   const file = env.ARTIFACT_NAME ? path.join(env.OUTPUT_DIR, env.ARTIFACT_NAME) : "";
   const isPushed = file && env.PUSHED === "true" && env.BRANCH && fs.existsSync(file);
@@ -150,23 +139,22 @@ function describeVerification(work, legLabel) {
     : [];
   const command = commands[0];
   return command
-    ? `Ran \`${command}\` inside the isolated ${legLabel} leg.`
-    : `Verified inside the isolated ${legLabel} leg prior to patch export.`;
+    ? { verificationNote: `Ran \`${command}\` inside the isolated ${legLabel} leg.` }
+    : { unverified: [`The ${legLabel} leg reported no verification command.`] };
 }
 
 function stageWorkPush(env) {
   const work = readPushedWork(env);
   const isReady = work.status === "ready";
   if (isReady) {
-    const requiredSections = readRequiredSections(env.REQUIRED_SECTIONS);
     fs.writeFileSync(
       env.NORMALIZE_INPUT,
       JSON.stringify({
         body: String(work.pr_body || ""),
-        ...(requiredSections.length > 0 ? { requiredSections } : {}),
         summary: String(work.summary || ""),
         issueNumber: (env.SELECTED_ISSUE || "").trim(),
-        verificationNote: describeVerification(work, env.LEG_LABEL || "work implementation"),
+        risk: work.risk,
+        ...describeVerification(work, env.LEG_LABEL || "work implementation"),
         outputFile: env.NORMALIZED_BODY_FILE,
       }),
       "utf8",
@@ -240,7 +228,7 @@ const STAGERS = new Map([
 ]);
 
 export function stageWorkflowPayload(kind, env = process.env) {
-  const output = runPrPayloadAction(kind, env) ?? runScanMutationPayloadAction(kind, env);
+  const output = runPrPayloadAction(kind, env) ?? runArchitecturePayloadAction(kind, env);
   if (kind === "diff-meta-base-sha") return output;
   if (output !== null) {
     appendGithubOutputRaw(output, env.GITHUB_OUTPUT);

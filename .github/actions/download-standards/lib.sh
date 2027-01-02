@@ -6,11 +6,11 @@ standards_fail() {
 }
 
 standards_retry() {
-  local what="$1" attempt=0 status
-  shift
+  local limit="$1" what="$2" attempt=0 status
+  shift 2
   while :; do
     status=0
-    timeout 60 "$@" || status=$?
+    timeout "$limit" "$@" || status=$?
     ((status == 0)) && return 0
     ((++attempt < 3)) || standards_fail "$what failed after 3 tries (exit $status)"
     echo "::warning::download-standards: $what failed on try $attempt (exit $status); retrying" >&2

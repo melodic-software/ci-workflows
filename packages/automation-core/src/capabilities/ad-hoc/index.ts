@@ -23,12 +23,12 @@ export {
   type AdHocPrepareDecision,
   type AdHocPrepareInput,
   buildAdHocBranchName,
+  DISPATCHED_MAX_OPEN_PRS,
   isAdHocCapability,
   isAdHocMode,
   isAdHocPrMode,
   isValidBaseBranch,
   MAX_TASK_INSTRUCTIONS_CHARS,
-  ON_DEMAND_MAX_OPEN_PRS,
   PERF_HILL_CLIMB_MAX_OPEN_PRS,
   parseClosesIssue,
   prepareAdHocContext,
@@ -41,6 +41,15 @@ export {
   MAX_EXCLUDE_PATTERN_CHARS,
   parseExcludePaths,
 } from "./ad-hoc-exclude-paths.ts";
+export type { AdHocGaps } from "./ad-hoc-gaps.ts";
+export {
+  type AdHocNamedIssue,
+  findNamedIssues,
+  MAX_NAMED_ISSUES,
+  NAMED_ISSUES_DIRECTORY,
+  type NamedIssueReference,
+} from "./ad-hoc-named-issues.ts";
+export { isFailedAdHocRun } from "./ad-hoc-outcome.ts";
 export {
   extractTouchedPathsFromPatch,
   findExcludedPatchPaths,
@@ -76,11 +85,14 @@ export {
   renderAdHocReportMarkdown,
 } from "./ad-hoc-report.ts";
 export {
+  type AdHocCheck,
   type AdHocEvaluation,
   type AdHocFinding,
+  type AdHocOutcome,
   type AdHocPushStatus,
   type AdHocStructuredOutput,
   type BenchmarkGateEvaluation,
+  buildRefusedAdHocResult,
   type EvaluateAdHocResultInput,
   evaluateAdHocResult,
   evaluatePerfBenchmarkGate,
@@ -90,6 +102,11 @@ export {
   PERF_HILL_CLIMB_MIN_SIGMA,
   type PerfBenchmarkMetrics,
 } from "./ad-hoc-result.ts";
+export {
+  type AdHocRunSummaryInput,
+  OPEN_PULL_REQUEST,
+  renderAdHocRunSummary,
+} from "./ad-hoc-run-summary.ts";
 export {
   isUpstreamPromptCommit,
   MAX_UPSTREAM_PROMPT_BYTES,

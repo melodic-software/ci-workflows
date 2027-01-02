@@ -3,6 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import workflowContracts from "../../scripts/workflow-contracts-component.cjs";
 import {
   annotate,
   formatGithubOutput,
@@ -15,7 +16,7 @@ import {
 import { isOnBaseBranch } from "./base-document.ts";
 import { readCheckDefaults, togglesWithoutDefault } from "./check-defaults.ts";
 import {
-  detectOptionalRepoCodeCheck,
+  createCheckDetector,
   findRemovedConfigs,
   OPTIONAL_REPO_CODE_CHECKS,
   REPO_CODE_CHECKS,
@@ -43,7 +44,7 @@ import {
 import { settingsKeptFromBase, strictestSettings } from "./strictest-settings.ts";
 import { settingsForEvent } from "./whole-repository-events.ts";
 
-const RUNNER_POLICY_FILE = ".github/runner-policy.json";
+const { WORKFLOW_CONTRACTS, WORKFLOW_CONTRACTS_FILES } = workflowContracts;
 
 export {
   type CheckMode,
@@ -56,7 +57,7 @@ export {
   STANDARDS_READING_CHECKS,
 };
 
-export function resolveRunChecks(params: ResolveRunChecksParams = {}): ResolvedRunChecks {
+export function resolveRunChecks(params: ResolveRunChecksParams): ResolvedRunChecks {
   const rootDir = path.resolve(params.rootDir ?? process.cwd());
   const options = parseJsonLayer(params.optionsJson, "options-json", true);
   const configPath =
@@ -64,13 +65,10 @@ export function resolveRunChecks(params: ResolveRunChecksParams = {}): ResolvedR
       ? coerceString(options["config-path"], 'options-json "config-path"')
       : (params.configPath ?? "")
     ).trim() || "automation.json";
-  const detectedChecks = new Set<string>(
-    OPTIONAL_REPO_CODE_CHECKS.filter((key) => detectOptionalRepoCodeCheck(rootDir, key)),
-  );
-  const checkDefaults = params.checkDefaults ?? readCheckDefaults();
-  const defaults = extractAutomationLayer({ checks: checkDefaults });
-  const settingsFrom: SettingsFromLayer = (automation) =>
-    resolveSettings({ options, automation, defaults }, detectedChecks, params);
+  const isDetectedHere = createCheckDetector(rootDir);
+  const defaults = extractAutomationLayer({ checks: params.checkDefaults });
+  const settingsFrom: SettingsFromLayer = (automation, isDetected = isDetectedHere) =>
+    resolveSettings({ options, automation, defaults }, isDetected, params);
 
   const document = loadAutomationDocument(rootDir, configPath);
   const head = settingsFrom(extractRepositoryLayer(document));
@@ -87,14 +85,17 @@ export function resolveRunChecks(params: ResolveRunChecksParams = {}): ResolvedR
   });
 
   const executionMode = coerceExecutionMode(params.executionMode);
-  const followsRunnerPolicy =
+  const followsWorkflowContracts =
     (params.isPrivate ?? false) ||
-    fs.existsSync(path.join(rootDir, RUNNER_POLICY_FILE)) ||
-    (baseRef !== "" && isOnBaseBranch(rootDir, baseRef, RUNNER_POLICY_FILE));
+    WORKFLOW_CONTRACTS_FILES.some(
+      (file) =>
+        fs.existsSync(path.join(rootDir, file)) ||
+        (baseRef !== "" && isOnBaseBranch(rootDir, baseRef, file)),
+    );
 
   return {
     outputs: {
-      "enforced-policies": followsRunnerPolicy ? "runner-policy" : "",
+      "enforced-policies": followsWorkflowContracts ? WORKFLOW_CONTRACTS : "",
       "config-path": configPath,
       ...settings,
       ...deriveJobOutputs(settings, executionMode),
@@ -104,13 +105,11 @@ export function resolveRunChecks(params: ResolveRunChecksParams = {}): ResolvedR
     baseWarning: base?.warning ?? "",
     removedConfigs,
     unexplainedSwitches: listRepositorySwitches(document),
-    togglesWithoutDefault: togglesWithoutDefault(checkDefaults),
+    togglesWithoutDefault: togglesWithoutDefault(params.checkDefaults),
   };
 }
 
-export function resolveRunChecksOptions(
-  params: ResolveRunChecksParams = {},
-): Record<string, string> {
+export function resolveRunChecksOptions(params: ResolveRunChecksParams): Record<string, string> {
   return resolveRunChecks(params).outputs;
 }
 
@@ -124,6 +123,7 @@ function main(): void {
     baseRef: process.env.BASE_REF || "",
     isPrivate: process.env.IS_PRIVATE_REPOSITORY === "true",
     eventName: process.env.GITHUB_EVENT_NAME || "",
+    checkDefaults: readCheckDefaults(process.env.STANDARDS_DIR ?? ""),
   });
   reportTogglesWithoutDefault(resolved.togglesWithoutDefault);
   reportBaseSettings(resolved);

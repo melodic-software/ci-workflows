@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
+import { makeCodexInvocation, readCodexConfig } from "./harnesses/codex/codex.fixture.ts";
+import { makeGeminiInvocation } from "./harnesses/gemini/gemini.fixture.ts";
+import type { PreparedHarnessInvocation } from "./harnesses/types.ts";
 import { isolatedSandbox, makeInvocation } from "./harnesses.fixture.ts";
 import { getHarnessDriver, HARNESS_DRIVERS } from "./index.ts";
 
@@ -16,6 +20,7 @@ test("the claude-code driver creates a 0700 isolated $HOME and strips ambient cr
     ANTHROPIC_API_KEY: "ambient-anthropic-secret",
     GEMINI_API_KEY: "ambient-gemini-secret",
     GITHUB_ACTIONS: "true",
+    PLAYWRIGHT_BROWSERS_PATH: "/opt/browsers",
   };
   const prepared = getHarnessDriver("anthropic").prepareInvocation({
     invocation: makeInvocation(),
@@ -47,6 +52,7 @@ test("the claude-code driver creates a 0700 isolated $HOME and strips ambient cr
   try {
     assert.notEqual(prepared.env.HOME, ambient.HOME);
     assert.equal(prepared.env.GITHUB_ACTIONS, "true");
+    assert.equal(prepared.env.PLAYWRIGHT_BROWSERS_PATH, "/opt/browsers");
     assert.equal(prepared.env.CLAUDE_CODE_OAUTH_TOKEN, "oauth-secret-value-1234");
     for (const key of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"]) {
       assert.equal(prepared.env[key], undefined);
@@ -63,6 +69,83 @@ test("the claude-code driver creates a 0700 isolated $HOME and strips ambient cr
     }
   } finally {
     prepared.cleanup();
+  }
+});
+
+test("a shell command of each agent sees CI=true, and no secret or other GitHub variable", () => {
+  const jobEnv = {
+    PATH: process.env.PATH,
+    GITHUB_ACTIONS: "true",
+    RUNNER_ENVIRONMENT: "github-hosted",
+    GITHUB_TOKEN: "job-secret",
+    GH_TOKEN: "job-secret",
+    ACTIONS_RUNTIME_TOKEN: "job-secret",
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN: "job-secret",
+    ANTHROPIC_API_KEY: "job-secret",
+    GITHUB_ENV: "/runner/set_env",
+    GITHUB_REPOSITORY: "owner/repository",
+    GITHUB_SHA: "0a43aac",
+    RUNNER_TEMP: "/runner/_temp",
+    CI_JOB_TOKEN: "job-secret",
+  };
+  const shells = {
+    "claude-code": {
+      invocation: makeInvocation({ sandbox: isolatedSandbox("bwrap") }),
+      readEnv: ({ args = [], env }: PreparedHarnessInvocation) => {
+        const settings = JSON.parse(
+          fs.readFileSync(args[args.indexOf("--settings") + 1] ?? "", "utf8"),
+        );
+        const denied = settings.sandbox.credentials.envVars.map(
+          ({ name }: { name: string }) => name,
+        );
+        return Object.entries(env).filter(([name]) => !denied.includes(name));
+      },
+    },
+    codex: {
+      invocation: makeCodexInvocation(),
+      readEnv: (prepared: PreparedHarnessInvocation) => [
+        ["PATH", prepared.env.PATH],
+        ...[
+          ...(readCodexConfig(prepared).split("[shell_environment_policy.set]")[1] ?? "").matchAll(
+            /^(\w+) = (".*")$/gmu,
+          ),
+        ].map(([, name, value]) => [name, JSON.parse(value ?? "")]),
+      ],
+    },
+    gemini: {
+      invocation: makeGeminiInvocation(),
+      readEnv: ({ env }: PreparedHarnessInvocation) => {
+        const settings = JSON.parse(
+          fs.readFileSync(env.GEMINI_CLI_SYSTEM_SETTINGS_PATH ?? "", "utf8"),
+        );
+        const { blocked } = settings.security.environmentVariableRedaction;
+        return Object.entries(env).filter(([name]) => !blocked.includes(name));
+      },
+    },
+  };
+  for (const [name, { invocation, readEnv }] of Object.entries(shells)) {
+    const prepared = getHarnessDriver(name).prepareInvocation({
+      invocation,
+      promptText: "Run the tests.",
+      baseEnv: jobEnv,
+    });
+    try {
+      const printed = execFileSync("bash", ["--norc", "--noprofile", "-c", "env"], {
+        env: Object.fromEntries(readEnv(prepared)),
+        encoding: "utf8",
+      });
+      const lines = printed.trimEnd().split("\n");
+      assert.deepEqual(
+        lines.filter((line) => /^(?:CI|GITHUB|GH|ACTIONS|RUNNER)(?:_\w+)?=/u.test(line)).sort(),
+        ["CI=true", "GITHUB_ACTIONS=true"],
+        name,
+      );
+      for (const secret of ["job-secret", invocation.credential.value]) {
+        assert.equal(printed.includes(secret), false, name);
+      }
+    } finally {
+      prepared.cleanup();
+    }
   }
 });
 

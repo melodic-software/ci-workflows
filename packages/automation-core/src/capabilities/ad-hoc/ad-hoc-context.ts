@@ -6,6 +6,7 @@ import {
   replaceDisallowedControls,
 } from "./ad-hoc-artifacts.ts";
 import { parseExcludePaths } from "./ad-hoc-exclude-paths.ts";
+import type { AdHocNamedIssue } from "./ad-hoc-named-issues.ts";
 import { parseContextRepos, parsePrefetchUrls } from "./ad-hoc-prefetch.ts";
 
 export const AD_HOC_CAPABILITIES = Object.freeze([
@@ -30,7 +31,7 @@ export const AD_HOC_ALLOWED_EVENTS = Object.freeze(["workflow_dispatch", "schedu
 export const MAX_TASK_INSTRUCTIONS_CHARS = 4000;
 export const PERF_HILL_CLIMB_MAX_OPEN_PRS = 1;
 export const SCHEDULED_MAX_OPEN_PRS = 3;
-export const ON_DEMAND_MAX_OPEN_PRS = 50;
+export const DISPATCHED_MAX_OPEN_PRS = 50;
 
 const CAPABILITY_SET = new Set<string>(AD_HOC_CAPABILITIES);
 const MODE_SET = new Set<string>(AD_HOC_MODES);
@@ -130,6 +131,7 @@ export interface AdHocContextEnvelope {
     readonly min_samples: number;
   };
   readonly branch_diff?: AdHocBranchDiff;
+  readonly named_issues?: readonly AdHocNamedIssue[];
 }
 
 export interface AdHocPrepareDecision {
@@ -159,7 +161,7 @@ export function resolveMaxOpenPrs(
   eventName: string,
 ): number {
   if (capability === "perf-hill-climb") return PERF_HILL_CLIMB_MAX_OPEN_PRS;
-  const limit = eventName === "schedule" ? SCHEDULED_MAX_OPEN_PRS : ON_DEMAND_MAX_OPEN_PRS;
+  const limit = eventName === "schedule" ? SCHEDULED_MAX_OPEN_PRS : DISPATCHED_MAX_OPEN_PRS;
   const parsed = Number.parseInt(String(rawOverride ?? ""), 10);
   if (!Number.isInteger(parsed) || parsed < 1) return limit;
   return Math.min(parsed, limit);
@@ -210,7 +212,7 @@ function collectPrepareValidationErrors(params: {
   }
   if (params.instructions.length > MAX_TASK_INSTRUCTIONS_CHARS) {
     errors.push(
-      `task-instructions has ${params.instructions.length} characters, more than the limit of ${MAX_TASK_INSTRUCTIONS_CHARS}. Shorten it, or put the details in an issue artifact and pass issue-artifact-ref`,
+      `task-instructions has ${params.instructions.length} characters, more than the limit of ${MAX_TASK_INSTRUCTIONS_CHARS}. Name the issue or pull request that has the details (\`#123\`) and do not copy its text: the agent gets it as a file`,
     );
   }
   return errors;

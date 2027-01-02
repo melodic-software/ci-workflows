@@ -1,5 +1,5 @@
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "./extension-stage-parsers.ts";
-import { DEFAULT_SEMANTIC_CLASSIFIER_CONFIG } from "./policy-cascade-parsers.ts";
+import { DEFAULT_SEMANTIC_CLASSIFIER_CONFIG } from "./semantic-classifier-parsers.ts";
 import type { StageExecutionConfig } from "./types.ts";
 
 export const DEFAULT_PR_PIPELINE_STAGE_ORDER: readonly string[] = Object.freeze([
@@ -19,10 +19,10 @@ const DEFAULT_TRIAGE_EXECUTION: StageExecutionConfig = Object.freeze({
 });
 
 const DEFAULT_SPEC_VERIFY_EXECUTION: StageExecutionConfig = Object.freeze({
-  enabled: false,
+  enabled: true,
   profile: Object.freeze({ capabilityTier: "frontier" }),
   effort: "medium",
-  mode: "advisory",
+  mode: "enforcing",
   maxTurns: 35,
   prompt: "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
   schema: "packages/automation-core/src/capabilities/pull-request-review/spec-verify.schema.json",
@@ -51,10 +51,10 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageExecutionConfig
   "work-implementation": Object.freeze({
     enabled: true,
     profile: Object.freeze({ capabilityTier: "strong" }),
-    effort: "medium",
+    effort: "high",
     escalationEffort: "xhigh",
     escalateOn: Object.freeze(["deterministic-failure"]),
-    maxTurns: 80,
+    maxTurns: 200,
     prompt: "packages/automation-core/src/capabilities/work-implementation/implement.md",
     schema: "packages/automation-core/src/capabilities/work-implementation/implement.schema.json",
   }),
@@ -94,28 +94,28 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageExecutionConfig
   }),
   "pull-request-unblocking": Object.freeze({
     enabled: true,
-    profile: Object.freeze({ capabilityTier: "balanced" }),
-    effort: "medium",
+    profile: Object.freeze({ capabilityTier: "strong" }),
+    effort: "high",
     escalationEffort: "xhigh",
     escalateOn: Object.freeze(["deterministic-failure"]),
-    maxTurns: 60,
+    maxTurns: 200,
     prompt: "packages/automation-core/src/capabilities/pull-request-unblocking/unblock-fix.md",
     schema:
       "packages/automation-core/src/capabilities/pull-request-unblocking/unblock-fix.schema.json",
   }),
   "code-simplification": Object.freeze({
     enabled: true,
-    profile: Object.freeze({ capabilityTier: "balanced" }),
-    effort: "medium",
-    maxTurns: 45,
+    profile: Object.freeze({ capabilityTier: "strong" }),
+    effort: "high",
+    maxTurns: 200,
     prompt: "packages/automation-core/src/capabilities/code-simplification/simplify.md",
     schema: "packages/automation-core/src/capabilities/code-simplification/simplify.schema.json",
   }),
   "code-tidying": Object.freeze({
     enabled: true,
-    profile: Object.freeze({ capabilityTier: "balanced" }),
-    effort: "low",
-    maxTurns: 35,
+    profile: Object.freeze({ capabilityTier: "strong" }),
+    effort: "high",
+    maxTurns: 200,
     prompt: "packages/automation-core/src/capabilities/code-tidying/tidy.md",
     schema: "packages/automation-core/src/capabilities/code-tidying/tidy.schema.json",
   }),
@@ -128,19 +128,11 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageExecutionConfig
     schema:
       "packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.schema.json",
   }),
-  "mutation-testing": Object.freeze({
-    enabled: true,
-    profile: Object.freeze({ capabilityTier: "balanced" }),
-    effort: "medium",
-    maxTurns: 30,
-    prompt: "packages/automation-core/src/capabilities/mutation-testing/mutation-test.md",
-    schema: "packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json",
-  }),
   "ad-hoc": Object.freeze({
     enabled: true,
-    profile: Object.freeze({ capabilityTier: "balanced" }),
-    effort: "medium",
-    maxTurns: 45,
+    profile: Object.freeze({ capabilityTier: "strong" }),
+    effort: "high",
+    maxTurns: 200,
     prompt: "packages/automation-core/src/capabilities/ad-hoc/ad-hoc.md",
     schema: "packages/automation-core/src/capabilities/ad-hoc/ad-hoc.schema.json",
   }),

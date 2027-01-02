@@ -15,9 +15,15 @@ description: >-
   files, each composed from its base prompt and `docs/review/<stage>.md` of the
   default branch tip. The step fails when that file cannot be used or read.
   When the PR changes a `shared-files.json`, `shared-files-changes.diff` shows
-  what changes in the files that it names; a failure there stops nothing.
+  what changes in the files that it names; a failure there stops nothing,
+  but `shared-files.md` then tells the reviewers that the comparison is missing.
 
 inputs:
+  standards-path:
+    description: >-
+      Absolute path of a checkout of melodic-software/standards, as the action download-standards
+      returns it. It names the parts of pull request and issue texts.
+    required: true
   config-path:
     description: Automation config path passed to `partition-pr-diff`.
     required: true
@@ -57,6 +63,8 @@ runs:
     - name: Partition PR diff
       id: partition
       uses: $/.github/actions/run-automation-core
+      env:
+        STANDARDS_DIR: ${{ inputs.standards-path }}
       with:
         command: partition-pr-diff
         config-path: ${{ inputs.config-path }}
@@ -80,7 +88,6 @@ runs:
         GH_TOKEN: ${{ github.token }}
         GITHUB_SERVER_URL: ${{ github.server_url }}
       with:
-        runner: bash
         script: stage-workflow-payload:owner-threat-model
 
     - name: Stage review prompts
@@ -95,7 +102,6 @@ runs:
         GH_TOKEN: ${{ github.token }}
         GITHUB_SERVER_URL: ${{ github.server_url }}
       with:
-        runner: bash
         script: stage-workflow-payload:review-prompts
 
     - name: Stage review criteria
@@ -108,6 +114,7 @@ runs:
         raw-diff-file: ${{ runner.temp }}/pr-raw.tsv
 
     - name: Show changes of shared files
+      id: shared-files-changes
       if: ${{ inputs.stage-owner-threat-model == 'true' }}
       continue-on-error: true
       uses: $/.github/actions/download-shared-files
@@ -117,3 +124,15 @@ runs:
         target-dirs: |
           ${{ runner.temp }}/pr-context
           ${{ runner.temp }}/pr-partitions
+
+    - name: Tell the reviewers that the changes of shared files are missing
+      if: ${{ steps.shared-files-changes.outcome != 'success' }}
+      shell: bash
+      env:
+        REASON: ${{ steps.shared-files-changes.outcome == 'skipped' && 'was skipped' || 'failed or ran out of time' }}
+        CONTEXT_DIR: ${{ runner.temp }}/pr-context
+        PARTITIONS_OUT_DIR: ${{ runner.temp }}/pr-partitions
+      run: |
+        for folder in "$CONTEXT_DIR" "$PARTITIONS_OUT_DIR"; do
+          [[ ! -d $folder ]] || echo "What the pull request changes in the files that a \`shared-files.json\` names could not be shown, because the step that compares them $REASON. Do not conclude that nothing changed. If a conclusion needs the comparison, say so in your result." >"$folder/shared-files.md"
+        done

@@ -40,7 +40,7 @@ TITLE_MODE="${TITLE_MODE:-enforce}"
 REQUIRE_SCOPE="${REQUIRE_SCOPE:-false}"
 DO_NOT_MERGE_LABEL="${DO_NOT_MERGE_LABEL:-do-not-merge}"
 EXEMPT_AUTHORS="${EXEMPT_AUTHORS:-}"
-LINKAGE_MODE="${LINKAGE_MODE:-advisory}"
+LINKAGE_MODE="${LINKAGE_MODE:-enforce}"
 ENFORCE_HOLD_LABEL="${ENFORCE_HOLD_LABEL:-false}"
 HOLD_LABEL="${HOLD_LABEL:-needs-human}"
 ALLOW_FORKS="${ALLOW_FORKS:-false}"
@@ -160,7 +160,7 @@ best_effort() {
 # GraphQL, not `pulls/N`: its primary rate limit is separate from the REST one a burst of CI spends:
 # https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#primary-rate-limit
 # shellcheck disable=SC2016 # outside-limit: GraphQL variables use literal $name syntax inside single quotes; gh-preflight runs shellcheck without org .shellcheckrc.
-pr_query='query($owner: String!, $name: String!, $number: Int!, $automation: String!, $convention: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } pullRequestTemplates { filename body } automation: object(expression: $automation) { ... on Blob { text } } convention: object(expression: $convention) { ... on Blob { text } } } }'
+pr_query='query($owner: String!, $name: String!, $number: Int!, $automation: String!, $convention: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } automation: object(expression: $automation) { ... on Blob { text } } convention: object(expression: $convention) { ... on Blob { text } } } }'
 pr_read="pull request ${REPOSITORY}#${PR_NUMBER}"
 convention_revision=HEAD
 if [[ -n "${BASE_REF:-}" ]]; then
@@ -171,7 +171,7 @@ pr_query_variables=(-f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY#*/}" -f a
 # https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#node-limit
 if [[ "${EVENT_NAME:-}" == merge_group ]]; then
   # shellcheck disable=SC2016 # outside-limit: GraphQL variables use literal $name syntax inside single quotes; gh-preflight runs shellcheck without org .shellcheckrc.
-  pr_query='query($owner: String!, $name: String!, $number: Int!, $automation: String!, $convention: String!, $branch: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } pullRequestTemplates { filename body } automation: object(expression: $automation) { ... on Blob { text } } convention: object(expression: $convention) { ... on Blob { text } } mergeQueue(branch: $branch) { entries(first: 100) { totalCount nodes { position pullRequest { number title labels(first: 100) { totalCount nodes { name } } } } } } } }'
+  pr_query='query($owner: String!, $name: String!, $number: Int!, $automation: String!, $convention: String!, $branch: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } automation: object(expression: $automation) { ... on Blob { text } } convention: object(expression: $convention) { ... on Blob { text } } mergeQueue(branch: $branch) { entries(first: 100) { totalCount nodes { position pullRequest { number title labels(first: 100) { totalCount nodes { name } } } } } } } }'
   pr_query_variables+=(-f branch="$merge_group_branch")
 fi
 hold_unreadable() {
@@ -260,7 +260,7 @@ if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
   fi
 fi
 
-evaluate_pr_linkage "$pr_author" "$scratch" "$pr_response"
+evaluate_pr_linkage "$pr_author" "$scratch"
 export GH_API_RETRY_ERRORS=false
 publish_linkage_comment "$scratch" "$comments_json"
 

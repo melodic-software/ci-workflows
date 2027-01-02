@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
-import { DEFAULT_MAX_TURNS, DEFAULT_TIMEOUT_MINUTES } from "#automation-core/agent-execution";
+import { DEFAULT_MAX_TURNS } from "#automation-core/agent-execution";
 import { readOutputSchema } from "#automation-core/runtime";
 import { sha256Hex } from "#automation-core/telemetry";
 import {
@@ -19,13 +19,12 @@ import {
   SecurityGuardError,
 } from "#automation-core/types";
 
+import { parsePositiveIntOrDefault, readTimeoutMs } from "./adapter-limits.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload, splitNonEmptyLines } from "./payload.ts";
 import { MODELS_BY_HARNESS } from "./shared.ts";
 
 export { toNonEmptyStrings as toStringArray } from "./payload.ts";
-
-const MS_PER_MINUTE = 60_000;
 
 export function mapCredentialKindToAuthMode(rawKind: unknown): AuthMode | undefined {
   const kind = typeof rawKind === "string" ? rawKind.trim().toLowerCase() : "";
@@ -134,13 +133,6 @@ export function parseExtraEnv(raw: unknown): Readonly<Record<string, string>> | 
   return Object.keys(result).length > 0 ? Object.freeze(result) : undefined;
 }
 
-function parsePositiveIntOrDefault(raw: string | undefined, fallback: number): number {
-  const trimmed = (raw ?? "").trim();
-  if (!/^\d+$/u.test(trimmed)) return fallback;
-  const parsed = Number(trimmed);
-  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : fallback;
-}
-
 export function parsePositiveInteger(raw: unknown, name = "value"): number | undefined {
   if (raw === undefined || raw === null) return undefined;
   let parsed: number;
@@ -213,10 +205,6 @@ function envString(env: NodeJS.ProcessEnv, key: string, fallback = ""): string {
 
 function readInvokeTimingAndSandbox(e: NodeJS.ProcessEnv): Record<string, unknown> {
   const maxTurns = parsePositiveIntOrDefault(e.AUTOMATION_INVOKE_MAX_TURNS, DEFAULT_MAX_TURNS);
-  const timeoutMin = parsePositiveIntOrDefault(
-    e.AUTOMATION_INVOKE_TIMEOUT_MINUTES,
-    DEFAULT_TIMEOUT_MINUTES,
-  );
   const sandbox = e.AUTOMATION_INVOKE_SANDBOX !== "false";
   const rawMode = (e.AUTOMATION_INVOKE_SANDBOX_MODE ?? "").trim();
   const sandboxMode =
@@ -224,7 +212,7 @@ function readInvokeTimingAndSandbox(e: NodeJS.ProcessEnv): Record<string, unknow
   const fallbackRaw = (e.AUTOMATION_INVOKE_FALLBACK_READY ?? "").trim();
   return {
     maxTurns,
-    timeoutMs: timeoutMin * MS_PER_MINUTE,
+    timeoutMs: readTimeoutMs(e),
     maxOutputBytes: parsePositiveInteger(
       e.AUTOMATION_INVOKE_MAX_OUTPUT_BYTES,
       "AUTOMATION_INVOKE_MAX_OUTPUT_BYTES",
@@ -254,7 +242,6 @@ function readInvokeTimingAndSandbox(e: NodeJS.ProcessEnv): Record<string, unknow
     liveLog: e.AUTOMATION_INVOKE_LIVE_LOG === "true",
     writeLogFile: e.AUTOMATION_INVOKE_WRITE_LOG_FILE === "true",
     writeTranscriptJson: e.AUTOMATION_INVOKE_WRITE_TRANSCRIPT_JSON === "true",
-    otelReceiver: e.AUTOMATION_INVOKE_OTEL_RECEIVER === "true",
     fallbackReady:
       fallbackRaw === "next-credential" || fallbackRaw === "true" || fallbackRaw === "handoff-only",
   };
@@ -277,6 +264,7 @@ export function readInvokePayload(ctx: CommandExecutionContext): Record<string, 
   return {
     providerId: envString(e, "AUTOMATION_INVOKE_PROVIDER_ID", "claude"),
     harness: envString(e, "AUTOMATION_INVOKE_HARNESS"),
+    harnessSettings: envString(e, "AUTOMATION_INVOKE_HARNESS_SETTINGS"),
     credentialKind: envString(e, "AUTOMATION_INVOKE_CREDENTIAL_KIND"),
     credentialEnvVar: envString(e, "AUTOMATION_INVOKE_CREDENTIAL_ENV"),
     promptPath: envString(e, "AUTOMATION_INVOKE_PROMPT_PATH"),

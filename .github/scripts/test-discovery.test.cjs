@@ -20,7 +20,8 @@ const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const WORKFLOW = ".github/workflows/_pr-test-contracts.yml";
 const LANE_WORKFLOW = ".github/workflows/_ci.yml";
 const LANE = "selector-contract";
-const TEST_FILE = /(?:[-_.]test\.(?:[cm]?[jt]sx?|sh|bash|ps1|py)|(?:^|\/)test_\w+\.py)$/u;
+const TEST_FILE =
+  /(?:(?:[-_.]test|\.check)\.(?:[cm]?[jt]sx?|sh|bash|ps1|py)|(?:^|\/)test_\w+\.py)$/u;
 const TEST_ROOTS = [".github/actions", ".github/scripts"];
 
 const readWorkflow = (file) => parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, file), "utf8"));
@@ -52,6 +53,7 @@ const COMMANDS_THAT_RUN_TESTS = [
   ),
 ];
 
+const LAUNCHER = "bash .github/scripts/with-test-git-settings.sh";
 const TEST_GIT_SETTINGS =
   /^bash \.github\/scripts\/with-test-git-settings\.sh |(?<=^node )--import \.\/(?:\.\.\/\.\.\/)?\.github\/scripts\/use-test-git-settings\.mjs /u;
 
@@ -70,6 +72,7 @@ function selectedByCommand(startedCommand, { rootDir, directory, scripts }) {
   if (command === "node .github/scripts/run-shell-tests.ts") {
     return discoverShellTests(rootDir);
   }
+  if (command === startedCommand) return [];
   const targets = COMMANDS_THAT_RUN_TESTS.map((form) => form.exec(command)).find(Boolean)?.groups;
   if (!targets) return [];
   const patterns = targets.start
@@ -116,7 +119,26 @@ test("every tracked test file is run by a step", () => {
   assert.deepEqual(
     unreached,
     [],
-    `No step of ${WORKFLOW} runs: ${unreached.join(", ")}. Every tracked test file must run in CI. Fix: name the file *.test.cjs, *.test.mjs, *.test.ts or *.test.sh under ${TEST_ROOTS.join(", ")}, where discovery finds it. If it cannot live there, add a step to ${WORKFLOW} that runs it from the repository root with one of: node --test <path>, node --test '<glob>', bash <path>, pwsh -File <path>, python3 -B -m unittest discover -s <directory> -p '<glob>'. Give the step no other flags, no working-directory, no continue-on-error, and no if that a pull request can never meet. Deleting the test, or changing this check to ignore it, is not a fix.`,
+    `No step of ${WORKFLOW} runs: ${unreached.join(", ")}. Every tracked test file must run in CI. Fix: name the file *.test.cjs, *.test.mjs, *.test.ts or *.test.sh under ${TEST_ROOTS.join(", ")}, where discovery finds it. If it cannot live there, add a step to ${WORKFLOW} that runs it from the repository root with "${LAUNCHER}", which keeps the test away from the summary, outputs, variables and path of the run, followed by one of: node --test <path>, node --test '<glob>', bash <path>, pwsh -File <path>, python3 -B -m unittest discover -s <directory> -p '<glob>'. Give the step no other flags, no working-directory, no continue-on-error, and no if that a pull request can never meet. Deleting the test, or changing this check to ignore it, is not a fix.`,
+  );
+});
+
+test("no step starts a test without the launcher", () => {
+  const selected = (command) =>
+    selectedByCommand(command, { rootDir: REPO_ROOT, directory: ".", scripts: readScripts(".") });
+  const exposed = workflowSteps
+    .flatMap(({ run }) => run?.split(/&&|\n/u) ?? [])
+    .map((command) => command.trim())
+    .filter((command) => {
+      const isolated = new Set(selected(command));
+      return selected(`${LAUNCHER} ${command}`).some(
+        (file) => TEST_FILE.test(file) && !isolated.has(file),
+      );
+    });
+  assert.deepEqual(
+    exposed,
+    [],
+    `These commands of ${WORKFLOW} start tests that can write to the summary, outputs, variables and path of the run. Fix: put "${LAUNCHER}" in front of each.`,
   );
 });
 
@@ -135,22 +157,23 @@ test("a new test file in each root runs without a workflow change", () => {
   assert.deepEqual(unreachedTests(planted, { rootDir }), []);
 });
 
-test("a step that cannot start, cannot fail or runs no test reaches nothing", () => {
+test("a step that cannot start, cannot fail, runs no test or skips the launcher reaches nothing", () => {
   const file = "tools/new.test.mjs";
   const rootDir = makeTemporaryDirectory("test-discovery-");
   fs.mkdirSync(path.join(rootDir, "tools"));
   fs.writeFileSync(path.join(rootDir, file), "");
   const isReachedBy = (step) => unreachedTests([file], { rootDir, steps: [step] }).length === 0;
-  const run = `node --test ${file}`;
+  const run = `${LAUNCHER} node --test ${file}`;
   const laneCondition = workflowSteps.find(
-    (step) => step.run === "bash .github/actions/check-max-file-lines/enforcement.test.sh",
+    (step) =>
+      step.run === `${LAUNCHER} bash .github/actions/check-max-file-lines/enforcement.test.sh`,
   )?.if;
   assert.ok(laneCondition, "expected selector-contract lane condition on contract step");
 
   for (const step of [
     { run },
     { run, if: laneCondition },
-    { run: "node --test 'tools/*.test.mjs'" },
+    { run: `${LAUNCHER} node --test 'tools/*.test.mjs'` },
   ]) {
     assert.ok(isReachedBy(step), JSON.stringify(step));
   }
@@ -159,10 +182,11 @@ test("a step that cannot start, cannot fail or runs no test reaches nothing", ()
     { run, if: `\${{ github.event_name == 'schedule' }}` },
     { run, "continue-on-error": "true" },
     { run, "working-directory": "packages" },
-    { run: `echo ${file}` },
-    { run: "ls 'tools/*.test.mjs'" },
-    { run: "node --test --test-name-pattern=zzz 'tools/*.test.mjs'" },
-    { run: "node --test tools/*.test.mjs" },
+    { run: `node --test ${file}` },
+    { run: `${LAUNCHER} echo ${file}` },
+    { run: `${LAUNCHER} ls 'tools/*.test.mjs'` },
+    { run: `${LAUNCHER} node --test --test-name-pattern=zzz 'tools/*.test.mjs'` },
+    { run: `${LAUNCHER} node --test tools/*.test.mjs` },
     { run: `${run} || true` },
   ]) {
     assert.ok(!isReachedBy(step), JSON.stringify(step));
@@ -211,10 +235,10 @@ test("a pull request that adds only a test file starts the lane that checks it",
 
 test("each shell test left out of discovery has its own step with a token", () => {
   for (const file of TOKEN_TESTS.keys()) {
-    const step = workflowSteps.find(({ run }) => run === `bash ${file}`);
+    const step = workflowSteps.find(({ run }) => run === `${LAUNCHER} bash ${file}`);
     assert.ok(
       step?.env?.GH_TOKEN,
-      `${file} is in TOKEN_TESTS (.github/scripts/run-shell-tests.ts), so discovery leaves it out, but no step of ${WORKFLOW} runs it with a token. Fix: add a step with exactly "run: bash ${file}" and GH_TOKEN in its env. If the test needs no token, remove it from TOKEN_TESTS so that discovery runs it. Deleting the test is not a fix.`,
+      `${file} is in TOKEN_TESTS (.github/scripts/run-shell-tests.ts), so discovery leaves it out, but no step of ${WORKFLOW} runs it with a token. Fix: add a step with exactly "run: ${LAUNCHER} bash ${file}" and GH_TOKEN in its env. If the test needs no token, remove it from TOKEN_TESTS so that discovery runs it. Deleting the test is not a fix.`,
     );
   }
 });
@@ -243,35 +267,6 @@ test("the shell runner reports every result and fails on any failing file", asyn
     reports.get(files[0]),
     /^::group::FAIL .*bad\.test\.sh .*\n::stop-commands::(?<token>.+)\nbroken\n::\k<token>::\n::endgroup::\n::error file=\.github\/scripts\/bad\.test\.sh::.* exited 3\..*is not a fix\.\n$/u,
   );
-});
-
-test("detect-earlier-pass skippable-jobs matches unpartitioned called workflow job names", () => {
-  const caller = readWorkflow(LANE_WORKFLOW);
-  const step = flattenSteps(caller.jobs["detect-changes"].steps ?? []).find(
-    (s) => s.id === "earlier-pass",
-  );
-  assert.ok(step?.with?.["skippable-jobs"], "expected earlier-pass skippable-jobs");
-  const skippable = String(step.with["skippable-jobs"])
-    .split(/\n/u)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const valid = new Set();
-  for (const job of Object.values(caller.jobs)) {
-    if (!job.uses || !String(job.uses).startsWith("$/")) continue;
-    const callerName = `CI / ${String(job.name ?? "")}`;
-    valid.add(callerName);
-    const callee = readWorkflow(String(job.uses).slice(2));
-    for (const [subId, subJob] of Object.entries(callee.jobs ?? {})) {
-      const subName = String(subJob.name ?? subId).replace(/ \(.*\)$/u, "");
-      valid.add(`${callerName} / ${subName}`);
-    }
-  }
-  for (const entry of skippable) {
-    assert.ok(
-      valid.has(entry),
-      `skippable-jobs entry ${JSON.stringify(entry)} does not match any unpartitioned called workflow job`,
-    );
-  }
 });
 
 test("matrix.test-shard jobs cover 1/N..N/N without gaps or duplicates", () => {

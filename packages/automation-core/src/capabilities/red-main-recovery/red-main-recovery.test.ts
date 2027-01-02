@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import {
   attributeRedMainCulprit,
   buildFirstParentRange,
@@ -141,6 +142,7 @@ test("decideRedMainRecovery enforces caps, age limits, revert loops, and clean a
   assert.equal(revertLoop.decision, "escalate-human");
 
   const plan = planSignedRevert({
+    textRules: TEXT_RULES,
     culprit: {
       sha: SHA_CULPRIT,
       message: "feat: tighten cache (#412)",

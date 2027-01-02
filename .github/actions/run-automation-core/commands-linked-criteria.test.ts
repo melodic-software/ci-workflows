@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
+import "#scripts/use-text-rules-fixture.cjs";
 
 async function partition(
   tmp: string,
@@ -131,6 +132,27 @@ test("partition-pr-diff resolves spec-verify criteria from same-repo closing iss
       incompleteBug,
     );
     assert.equal(bugIncomplete.risk.hasLinkedIssueCriteria, false);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("partition-pr-diff counts only answered steps and criteria of a linked issue", async () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "automation-answers-"));
+  const bug = (steps: string) =>
+    `## Reproduction\n\n**Steps:** ${steps}\n\n## Expected behavior\n\nIt exits 0.\n\n## Actual behavior\n\nIt crashes.`;
+  try {
+    for (const [body, expected] of [
+      [bug("Run the CLI."), true],
+      [bug("Unknown"), false],
+      [bug("Unverified: run the CLI."), false],
+      ["## Acceptance criteria\n\nUndecided", false],
+      ["## Acceptance criteria\n\n**Unverified:** exits 0", false],
+      ["## Acceptance criteria\n\n- [ ] An unknown flag exits 2", true],
+    ] as const) {
+      const { risk } = await partition(tmp, "answers", "## Summary\nNone.", [{ number: 8, body }]);
+      assert.equal(risk.hasLinkedIssueCriteria, expected, body);
+    }
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

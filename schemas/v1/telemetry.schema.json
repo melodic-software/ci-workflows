@@ -14,7 +14,7 @@
     "harnessProblemIssues": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Opens one issue once agents in `threshold` different pull request review runs name the same affected subject within `windowDays` days.",
+      "description": "Opens one issue once agents in `threshold` different runs name the same affected subject within `windowDays` days, and then keeps its list of runs current. Pull request reviews count in every repository; runs of the ad hoc agent count only in `melodic-software/ci-workflows`. A build of a work item that a harness problem stops opens that issue at once, whatever these settings say.",
       "properties": {
         "enabled": { "type": "boolean", "default": false },
         "threshold": { "type": "integer", "minimum": 1, "maximum": 20, "default": 2 },

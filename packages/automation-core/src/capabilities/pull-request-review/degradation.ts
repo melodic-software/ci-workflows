@@ -1,12 +1,19 @@
 import {
-  CODEX_ELIGIBLE_FAILURE_CLASSES,
+  DOWN_FAILURE_CLASSES,
+  earliestReset,
+  failureClassOf,
+  hasFailed,
+  type LimitRefusal,
+} from "#shared/kernel/index.ts";
+
+import {
   type CodexFallbackStageDecision,
   codexReviewFoundNothing,
   evaluateCodexFallbackForStage,
-  isFailedLeg,
-  legFailureToken,
 } from "./codex-fallback.ts";
 import { describeCodexRejection } from "./codex-rejection.ts";
+import type { ReducePartitionLaneResult } from "./partition-verdict.ts";
+import { WAITING_VERDICT } from "./review-wait.ts";
 import type {
   CodexFallbackInput,
   DegradationContextInput,
@@ -19,11 +26,17 @@ export const DEGRADED_DETERMINISTIC_PROVENANCE = "degraded-deterministic";
 export interface ResolvedReviewStage {
   readonly verdict: string;
   readonly provenance: string;
-  readonly securityGap?: "limit-stop" | "switched-off" | undefined;
+  readonly refusal?: LimitRefusal | undefined;
+  readonly refusalCoveredByCodex?: LimitRefusal | undefined;
+  readonly switchedOff?: boolean | undefined;
+}
+
+export function waitingStage(refusal: LimitRefusal): ResolvedReviewStage {
+  return { verdict: WAITING_VERDICT, provenance: DEGRADED_DETERMINISTIC_PROVENANCE, refusal };
 }
 
 export interface StageDegradationDecision {
-  readonly degraded: boolean;
+  readonly verdict: "" | "skip" | typeof WAITING_VERDICT;
   readonly provenance: string;
   readonly reason: string;
 }
@@ -34,38 +47,17 @@ export interface ResolveStageDegradationParams {
   readonly automationDisabled: boolean;
   readonly stageReviewDisabled: boolean;
   readonly providerDisabled: boolean;
-  readonly quotaExhausted: boolean;
+  readonly refusal: LimitRefusal | undefined;
   readonly codexHasUnresolvedFindings: boolean;
   readonly hasNonMissingFailure: boolean;
 }
 
-export function isQuotaOnlyLegFailure(
-  legOutcomes: readonly StageLegOutcomeInput[] | undefined,
-): boolean {
-  if (!Array.isArray(legOutcomes) || legOutcomes.length === 0) return false;
-  if (
-    legOutcomes.some(
-      (leg) => leg && leg.result === "success" && !leg.handoff && legFailureToken(leg) === "",
-    )
-  ) {
-    return false;
-  }
-  const executed = legOutcomes.filter(
-    (leg) =>
-      leg &&
-      leg.result !== "skipped" &&
-      (isFailedLeg(leg) || Boolean(leg.handoff) || legFailureToken(leg) !== ""),
-  );
-  if (executed.length === 0) return false;
-  return executed.every((leg) => CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)));
-}
-
-export function hasNonQuotaLegFailure(
+export function hasOtherLegFailure(
   legOutcomes: readonly StageLegOutcomeInput[] | undefined,
 ): boolean {
   if (!Array.isArray(legOutcomes)) return false;
   return legOutcomes.some(
-    (leg) => leg && isFailedLeg(leg) && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)),
+    (leg) => leg && hasFailed(leg) && !DOWN_FAILURE_CLASSES.has(failureClassOf(leg)),
   );
 }
 
@@ -78,18 +70,18 @@ export function resolveStageDegradation(
     automationDisabled,
     stageReviewDisabled,
     providerDisabled,
-    quotaExhausted,
+    refusal,
     codexHasUnresolvedFindings,
     hasNonMissingFailure,
   } = params;
 
   if (!isSameRepo || hasNonMissingFailure || codexHasUnresolvedFindings) {
-    return Object.freeze({ degraded: false, provenance: "", reason: "" });
+    return Object.freeze({ verdict: "", provenance: "", reason: "" });
   }
 
   if (automationDisabled) {
     return Object.freeze({
-      degraded: true,
+      verdict: "skip",
       provenance: AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
       reason: `${lane} skipped (automation OFF; pre-AI deterministic-only mode)`,
     });
@@ -97,7 +89,7 @@ export function resolveStageDegradation(
 
   if (stageReviewDisabled) {
     return Object.freeze({
-      degraded: true,
+      verdict: "skip",
       provenance: AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
       reason: `${lane} skipped (stage review disabled via workflow variable)`,
     });
@@ -105,21 +97,22 @@ export function resolveStageDegradation(
 
   if (providerDisabled) {
     return Object.freeze({
-      degraded: true,
+      verdict: "skip",
       provenance: DEGRADED_DETERMINISTIC_PROVENANCE,
       reason: `${lane} skipped (configured provider disabled and fallback unavailable)`,
     });
   }
 
-  if (quotaExhausted) {
+  if (refusal) {
+    const until = refusal.resetsAt === null ? "" : `; limit resets at ${refusal.resetsAt}`;
     return Object.freeze({
-      degraded: true,
+      verdict: WAITING_VERDICT,
       provenance: DEGRADED_DETERMINISTIC_PROVENANCE,
-      reason: `${lane} skipped (AI providers rate-limited/credit-stopped and fallback unavailable)`,
+      reason: `${lane} waits (AI providers down and fallback unavailable${until})`,
     });
   }
 
-  return Object.freeze({ degraded: false, provenance: "", reason: "" });
+  return Object.freeze({ verdict: "", provenance: "", reason: "" });
 }
 
 function resolveLaneInputs(
@@ -160,11 +153,7 @@ interface FallbackHierarchyParams {
   readonly headSha: string;
   readonly totalPartitionCount: number;
   readonly emptyFastPath: boolean;
-  readonly laneResult: {
-    readonly verdict: string;
-    readonly missingPartitionIds: readonly string[];
-    readonly hasNonMissingFailure: boolean;
-  };
+  readonly laneResult: ReducePartitionLaneResult;
   readonly laneFailureReasons: readonly string[];
   readonly failureReasons: string[];
   readonly degradedReasons?: string[] | undefined;
@@ -174,30 +163,34 @@ interface FallbackHierarchyParams {
   readonly laneInputs: ReturnType<typeof resolveLaneInputs>;
 }
 
+const ESCALATE = "escalate";
+
 function evaluateFallbackTier3Degradation(
   params: FallbackHierarchyParams,
   decision: CodexFallbackStageDecision,
+  refusal: LimitRefusal | undefined,
 ): ResolvedReviewStage {
   const { laneInputs } = params;
-  const quotaExhausted = decision.eligible && !laneInputs.disabledByFlag;
   const tier3 = resolveStageDegradation({
     lane: params.lane,
     isSameRepo: Boolean(params.degradation?.isSameRepo ?? params.isSameRepo),
     automationDisabled: laneInputs.automationDisabled,
     stageReviewDisabled: laneInputs.stageReviewDisabled,
     providerDisabled: laneInputs.providerDisabled,
-    quotaExhausted,
+    refusal,
     codexHasUnresolvedFindings: decision.hasUnresolvedFindings,
     hasNonMissingFailure: !decision.eligible,
   });
-  if (tier3.degraded) {
+  if (tier3.verdict) {
     params.degradedReasons?.push(
       [tier3.reason, describeCodexRejection(decision)].filter(Boolean).join("; "),
     );
+    const isEscalated = params.laneResult.reportedVerdict === ESCALATE;
     return {
-      verdict: "skip",
-      provenance: tier3.provenance,
-      securityGap: quotaExhausted ? "limit-stop" : "switched-off",
+      verdict: isEscalated ? ESCALATE : tier3.verdict,
+      provenance: isEscalated ? "" : tier3.provenance,
+      refusal,
+      switchedOff: refusal === undefined,
     };
   }
   params.failureReasons.push(...params.laneFailureReasons);
@@ -224,29 +217,31 @@ function applyFallbackHierarchy(params: FallbackHierarchyParams): ResolvedReview
     partitionFailureClasses: laneInputs.partitionFailureClasses,
     totalPartitionCount: params.emptyFastPath ? 1 : params.totalPartitionCount,
   });
+  const refusal =
+    decision.eligible && !laneInputs.disabledByFlag
+      ? {
+          resetsAt: earliestReset(laneInputs.legOutcomes),
+          failureClasses: decision.trigger.split("+"),
+        }
+      : undefined;
   if (decision.satisfied) {
     const isClean =
       codexReviewFoundNothing(params.lane, params.codexFallback) &&
       !params.codexFallback?.securityFindingOnHead;
-    const securityGap = laneInputs.disabledByFlag ? "switched-off" : "limit-stop";
     return {
-      verdict: "pass",
+      verdict: params.laneResult.reportedVerdict === ESCALATE ? ESCALATE : "pass",
       provenance: decision.provenance,
-      ...(isClean ? {} : { securityGap }),
+      ...(isClean ? {} : { refusalCoveredByCodex: refusal, switchedOff: refusal === undefined }),
     };
   }
-  return evaluateFallbackTier3Degradation(params, decision);
+  return evaluateFallbackTier3Degradation(params, decision, refusal);
 }
 
 export function resolveStageWithCodexFallback(params: {
   readonly lane: "code-review" | "security-review";
   readonly headSha: string;
   readonly totalPartitionCount: number;
-  readonly laneResult: {
-    readonly verdict: string;
-    readonly missingPartitionIds: readonly string[];
-    readonly hasNonMissingFailure: boolean;
-  };
+  readonly laneResult: ReducePartitionLaneResult;
   readonly laneFailureReasons: readonly string[];
   readonly failureReasons: string[];
   readonly degradedReasons?: string[] | undefined;
@@ -259,8 +254,10 @@ export function resolveStageWithCodexFallback(params: {
     laneInputs.disabledByFlag &&
     params.totalPartitionCount === 0 &&
     params.laneResult.verdict === "fail";
-  const onlyMissing =
-    !params.laneResult.hasNonMissingFailure && params.laneResult.missingPartitionIds.length > 0;
+  const { hasNonMissingFailure, missingPartitionIds, reportedVerdict } = params.laneResult;
+  const canWait =
+    !hasNonMissingFailure || (reportedVerdict === ESCALATE && !laneInputs.disabledByFlag);
+  const onlyMissing = canWait && missingPartitionIds.length > 0;
   const canAttempt =
     Boolean(params.codexFallback || laneInputs.disabledByFlag) &&
     params.laneResult.verdict === "fail" &&

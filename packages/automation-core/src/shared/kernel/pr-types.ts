@@ -1,5 +1,6 @@
 import type { SemanticClassifierMode } from "./config-types.ts";
 import type { PullRequestState } from "./domain-values.ts";
+import type { LimitRefusal } from "./limit-refusal.ts";
 
 export type CheckKind = "check" | "code-review-gate";
 export type CheckSource = "pr" | "merge_group";
@@ -100,20 +101,19 @@ export interface SemanticClassifierVerdictRecord {
   readonly axis: SemanticRiskAxis;
   readonly confidence: number;
   readonly scopeDeltaChanged: boolean;
-  readonly breakGlassApproved: boolean;
   readonly rationale: string;
   readonly evidencePaths?: readonly string[] | undefined;
 }
 
 export interface SemanticClassifierOutcome {
   readonly mode: SemanticClassifierMode;
-  readonly status: "skip" | "pass" | "advisory-hold" | "hold";
+  readonly status: "skip" | "pass" | "advisory-hold" | "waiting" | "hold";
+  readonly refusal?: LimitRefusal | undefined;
   readonly humanReviewRequired: boolean;
   readonly axis: SemanticRiskAxis;
   readonly confidence: number;
   readonly scopeDeltaChanged: boolean;
   readonly policySelfEdit: boolean;
-  readonly breakGlassApplied: boolean;
   readonly reason: string;
 }
 

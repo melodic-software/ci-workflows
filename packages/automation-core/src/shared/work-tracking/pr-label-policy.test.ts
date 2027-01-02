@@ -9,14 +9,19 @@ import {
   MERGE_HOLD_LABELS,
   PR_LABEL_POLICIES,
   type PrLaneAction,
+  RUN_IMPLEMENT_LABEL,
 } from "./index.ts";
 
-const ACTIONS: readonly PrLaneAction[] = [
-  "reviewOnPush",
-  "reviewOnUnlabel",
-  "unblock",
-  "merge",
-  "contract",
+const ACTIONS: readonly PrLaneAction[] = ["reviewOnPush", "reviewOnUnlabel", "unblock", "merge"];
+
+const ISSUE_HOLDS = [
+  "do-not-merge",
+  "needs-human",
+  "needs-owner-decision",
+  "needs-session",
+  "security: outside-actor",
+  "session-owned",
+  "wip",
 ];
 
 test("each label stops exactly these actions", () => {
@@ -28,8 +33,8 @@ test("each label stops exactly these actions", () => {
   );
   assert.deepEqual(blocked, {
     "session-owned": "unblock",
-    "do-not-merge": "reviewOnPush reviewOnUnlabel unblock merge contract",
-    "needs-human": "unblock merge contract",
+    "do-not-merge": "reviewOnPush reviewOnUnlabel unblock merge",
+    "needs-human": "unblock merge",
     "needs-session": "unblock merge",
     "needs-owner-decision": "unblock merge",
     "security: outside-actor": "unblock merge",
@@ -64,6 +69,16 @@ test("removing do-not-merge or needs-human starts a review", () => {
     starting.map(({ label }) => label),
     ["do-not-merge", "needs-human"],
   );
+});
+
+test("exactly these of all known labels hold an issue", () => {
+  const known = new Set([
+    ...PR_LABEL_POLICIES.map(({ label }) => label),
+    ...ISSUE_HOLDS,
+    RUN_IMPLEMENT_LABEL,
+  ]);
+  const holding = [...known].filter((label) => hasIssueHoldLabel([label]));
+  assert.deepEqual(new Set(holding), new Set(ISSUE_HOLDS));
 });
 
 test("a session-owned pull request can merge, while a session-owned issue is held", () => {

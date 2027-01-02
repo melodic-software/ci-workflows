@@ -23,7 +23,12 @@
         ],
         "properties": {
           "title": { "type": "string", "minLength": 1, "maxLength": 160 },
-          "summary": { "type": "string", "minLength": 1, "maxLength": 600 },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600,
+            "description": "The result of the change and why it matters, as a statement that is true once it is done. It becomes the goal of the issue."
+          },
           "rationale": { "type": "string", "minLength": 1, "maxLength": 1200 },
           "target_paths": {
             "type": "array",

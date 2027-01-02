@@ -4,7 +4,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
-const { evaluate, evaluateTemplate } = require("./actions-expression.cjs");
+const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
@@ -489,28 +489,46 @@ test("fetchPrMetadataAndThreads scans a long body of repeated markers in linear 
   }
 });
 
-test("publishPrVerdict fails the step on hold and fail, and not on pass", async () => {
+test("publishPrVerdict fails the step on hold, on fail and on a wait that no required status shows", async () => {
   const prOps = await loadEsm("automation-pr-review-ops.mjs");
+  const wait = (needsApproval) => ({
+    waiting: {
+      resetsAt: null,
+      failureClasses: ["rate-limit"],
+      stages: ["security-review"],
+      needsApproval,
+    },
+  });
   const cases = [
     ["pass", { holdReasons: [] }, []],
     ["hold", { verifyHold: true, holdReasons: ["spec held"] }, ["spec held"]],
     ["fail", { failureReasons: ["code failed"] }, ["code failed"]],
+    ["waiting", wait(true), [], "true"],
+    ["waiting", wait(false), [], ""],
+    ["waiting", wait(true), ["NOT reviewed, AI review is down.*security-sensitive"], ""],
+    ["waiting", wait(true), ["Wait for the security review"], undefined],
     ["", {}, ["fail-closed policy gate"]],
   ];
-  for (const [outcome, extra, expectedReasons] of cases) {
+  for (const [outcome, extra, expectedReasons, required] of cases) {
     const failed = [];
     await prOps.publishPrVerdict({
       github: {},
       context: { repo: { owner: "acme", repo: "demo" } },
-      core: { setOutput: () => {}, exportVariable: () => {}, setFailed: (msg) => failed.push(msg) },
+      core: {
+        setOutput: () => {},
+        exportVariable: () => {},
+        notice: () => {},
+        setFailed: (msg) => failed.push(msg),
+      },
       env: {
         PR_NUMBER: "42",
         HEAD_SHA: "a".repeat(40),
         CTX_RESULT: "success",
+        REVIEW_STATUS_REQUIRED: required,
         REDUCED_JSON: outcome === "" ? "" : JSON.stringify({ pipelineOutcome: outcome, ...extra }),
       },
     });
-    assert.equal(failed.length, outcome === "pass" ? 0 : 1, outcome);
+    assert.equal(failed.length, expectedReasons.length, outcome);
     for (const reason of expectedReasons) {
       assert.match(failed[0], new RegExp(reason, "u"), outcome);
     }
@@ -728,6 +746,22 @@ test("review-pull-request.yml opts into closed-pr-ok on verdict mint and publish
   );
 
   const mergeJobIf = jobs["merge-pull-request"].if;
+  for (const [outcome, runs] of [
+    ["waiting", true],
+    ["hold", false],
+  ]) {
+    assert.equal(
+      evaluate(mergeJobIf, {
+        github: { event_name: "workflow_run" },
+        needs: {
+          "resolve-pr-context": { outputs: { "run-auto-merge": "true", "merge-enabled": "true" } },
+          "publish-pipeline-verdict": { outputs: { "pipeline-outcome": outcome } },
+        },
+      }),
+      runs,
+      `${outcome}: armed auto-merge of an unreviewed change is switched off where no rule requires the status`,
+    );
+  }
   const evalMergeIf = (verdictContext) =>
     evaluate(mergeJobIf, {
       github: { event_name: "workflow_dispatch" },
@@ -824,6 +858,11 @@ test("review-pull-request.yml opts into closed-pr-ok on verdict mint and publish
     "emit-telemetry must report task-result=skipped when mint-skip-status is set",
   );
   assert.equal(
+    telemetryJson("", "waiting")["task-result"],
+    "skipped",
+    "a review that waits for quota is no failure and no success",
+  );
+  assert.equal(
     telemetryJson("", "pass")["task-result"],
     "success",
     "emit-telemetry must report task-result=success on pass",
@@ -848,64 +887,4 @@ test("review-pull-request wires timeout-minutes, model-level, classifier-provide
   const adapterStep = steps.find((s) => s.id === "adapter");
   assert.ok(adapterStep?.env?.AUTOMATION_INVOKE_TIMEOUT_MINUTES);
   assert.ok(adapterStep?.env?.AUTOMATION_INVOKE_MODEL_LEVEL);
-});
-
-test("the approval request waits only for a written hold and is withdrawn by the next review", () => {
-  const { jobs } = readWorkflow("pr-review-report-status.yml");
-  const approve = jobs["approve-merge"];
-  const contexts = (result, environment) => ({
-    github: { workflow: "PR Review" },
-    needs: {
-      "report-review-status": {
-        result,
-        outputs: { "approval-environment": environment, "pr-number": "7", sha: "abc" },
-      },
-      "resolve-review-trigger": { outputs: { "pr-number": "7" } },
-    },
-  });
-  const waiting = contexts("success", "merge-approval");
-  assert.equal(evaluate(approve.if, waiting), true);
-  assert.equal(evaluate(approve.if, contexts("success", "")), false);
-  assert.equal(evaluate(approve.if, contexts("failure", "merge-approval")), false);
-
-  const reviewCaller = Object.values(readWorkflow("on-pull-request-review.yml").jobs).find(
-    ({ uses }) => uses?.includes("/review-pull-request.yml"),
-  );
-  assert.equal(
-    evaluateTemplate(approve.concurrency.group, waiting),
-    evaluateTemplate(reviewCaller.concurrency.group, waiting),
-  );
-  assert.equal(reviewCaller.concurrency["cancel-in-progress"], true);
-  assert.equal(approve.concurrency["cancel-in-progress"], false);
-  assert.equal(approve.environment.deployment, false);
-});
-
-test("only a full review of a caller that names an environment asks for approval", () => {
-  const step = readAction("publish-pr-verdict").runs.steps.find(({ id }) => id === "review-status");
-  const asks = (stage, environment) =>
-    evaluate(step.if, {
-      steps: {
-        opts: { outputs: { stage, "approval-environment": environment, "ctx-result": "success" } },
-      },
-    });
-  assert.equal(asks("all", "merge-approval"), true);
-  assert.equal(asks("security-review", "merge-approval"), false);
-  assert.equal(asks("all", ""), false);
-});
-
-test("the answer of an approval request is recorded, a withdrawn request is not", () => {
-  const record = readWorkflow("pr-review-report-status.yml").jobs["record-approval"];
-  const recorded = (result) => evaluate(record.if, { needs: { "approve-merge": { result } } });
-  assert.deepEqual(["success", "failure", "cancelled", "skipped"].map(recorded), [
-    true,
-    true,
-    false,
-    false,
-  ]);
-  const needs = { "report-review-status": { outputs: { sha: "abc" } } };
-  const report = readWorkflow("pr-review-report-status.yml").jobs["report-review-status"];
-  assert.equal(
-    evaluateTemplate(record.concurrency.group, { needs }),
-    evaluateTemplate(report.concurrency.group, { inputs: { "head-sha": "abc" }, github: {} }),
-  );
 });

@@ -1,10 +1,4 @@
 // @ts-check
-import {
-  appTrigger,
-  parseAppLabels,
-  resolveAppFieldFromConfig,
-  resolveAppFieldFromGraphQL,
-} from "./app-field.mjs";
 import { printLine } from "./print-line.mjs";
 import { checkRerunner, PR_NUMBER, Stop, splitTokens, stopped } from "./pull-checks.mjs";
 import {
@@ -16,8 +10,8 @@ import {
 
 export { stopped };
 
-/** @import { Account, ActorIds, ActorOptions, Trigger } from "./types.ts" */
-/** @import { AppCheck, IssueFilter, IssueSenderCheck, PushCheck } from "./types.ts" */
+/** @import { Account, ActorIds, ActorOptions } from "./types.ts" */
+/** @import { AppCheck, IssueSenderCheck, PushCheck } from "./types.ts" */
 /** @import { SenderCheck, TriggerEvent } from "./types.ts" */
 
 export function parseDeniedIds(value = "") {
@@ -31,24 +25,10 @@ export function parseDeniedIds(value = "") {
 /** @param {ActorIds} ids @param {Account} user */
 export const isListed = (ids, user) => Number.isInteger(user?.id) && ids.has(user?.id);
 
-/** @param {Trigger & IssueFilter} options */
-async function resolveMatchingIssueTrigger({
-  github,
-  repository,
-  event,
-  appLabel,
-  appField,
-  appFieldName,
-  appFieldConfig,
-}) {
-  let effectiveField = appField;
-  if (effectiveField === null && appFieldName !== null && event.action === "field_added") {
-    effectiveField =
-      appFieldConfig === ""
-        ? await resolveAppFieldFromGraphQL(github, repository, appFieldName)
-        : resolveAppFieldFromConfig(appFieldConfig, appFieldName);
-  }
-  return appTrigger(event, appLabel, effectiveField);
+/** @param {TriggerEvent} event @param {string} appLabel */
+function findTriggerLabel({ action, label }, appLabel) {
+  const isMatch = action === "labeled" && splitTokens(appLabel).includes(label?.name ?? "");
+  return isMatch ? label?.name : undefined;
 }
 
 /** @param {AppCheck} params */
@@ -60,28 +40,17 @@ async function checkAppLabel({
   deniedIds,
   lanesAppId,
   appLabel,
-  appField,
-  appFieldName,
-  appFieldConfig,
   runId,
   runAttempt,
 }) {
-  const trigger = await resolveMatchingIssueTrigger({
-    github,
-    repository,
-    event,
-    appLabel,
-    appField,
-    appFieldName,
-    appFieldConfig,
-  });
-  if (trigger === null) {
+  const label = findTriggerLabel(event, appLabel);
+  if (label === undefined) {
     throw new Stop("bot-actor");
   }
   if (!PR_NUMBER.test(String(event.issue?.number ?? ""))) {
     throw new Stop("untrusted-actor");
   }
-  printLine(`check-trusted-trigger: ${trigger} from the lanes App`);
+  printLine(`check-trusted-trigger: ${label} from the lanes App`);
   const pool = list.ids.has(lanesAppId) ? new Set([...list.humans, lanesAppId]) : list.humans;
   await checkRerunner({ github, repository, runId, runAttempt, pool, deniedIds });
   return { ...stopped("ok"), proceed: "true" };
@@ -143,29 +112,29 @@ function requireOpenedByAuthor({ action, sender, issue }) {
   }
 }
 
-/** @param {Trigger & IssueFilter} params */
-async function requireMatchingTrigger(params) {
-  if ((await resolveMatchingIssueTrigger(params)) === null) {
+/** @param {TriggerEvent} event @param {string} appLabel */
+function requireMatchingTrigger(event, appLabel) {
+  if (findTriggerLabel(event, appLabel) === undefined) {
     throw new Stop("unmatched-trigger");
   }
-  if (!PR_NUMBER.test(String(params.event.issue?.number ?? ""))) {
+  if (!PR_NUMBER.test(String(event.issue?.number ?? ""))) {
     throw new Stop("untrusted-actor");
   }
 }
 
 /** @param {IssueSenderCheck} params */
 async function checkIssueSender({ issueAuthor, requireKind, lanesAppId, ...params }) {
-  const { event, appLabel, appField, appFieldName } = params;
+  const { event, appLabel } = params;
   if (issueAuthor) requireOpenedByAuthor(event);
-  const hasFilter =
-    parseAppLabels(appLabel).length > 0 || appField !== null || appFieldName !== null;
+  const hasFilter = splitTokens(appLabel).length > 0;
   const isLanesApp = lanesAppId !== null && event.sender?.id === lanesAppId;
-  if (hasFilter && requireKind === "human" && isLanesApp) {
+  const isListedClose = event.action === "closed" && isListed(params.botSenderIds, event.sender);
+  if (hasFilter && requireKind === "human" && isLanesApp && !isListedClose) {
     return checkAppLabel({ ...params, lanesAppId });
   }
   requireTrustedSender(params);
-  if (hasFilter && (event.action === "labeled" || event.action === "field_added")) {
-    await requireMatchingTrigger(params);
+  if (event.action === "field_added" || (hasFilter && event.action === "labeled")) {
+    requireMatchingTrigger(event, appLabel);
   }
   return allowSender(params);
 }
@@ -181,9 +150,6 @@ export async function evaluateActors({
   requireKind,
   lanesAppId = null,
   appLabel = "",
-  appField = null,
-  appFieldName = null,
-  appFieldConfig = "",
   botSenderIds = new Set(),
   trustedWorkflowRunPath = "",
   trustedWorkflowRunJob = "",
@@ -222,8 +188,7 @@ export async function evaluateActors({
     throw new Stop("bot-actor");
   }
   if (eventName === "issues") {
-    const filter = { appLabel, appField, appFieldName, appFieldConfig };
-    return checkIssueSender({ ...actorCheck, ...filter, pool, botSenderIds, issueAuthor });
+    return checkIssueSender({ ...actorCheck, appLabel, pool, botSenderIds, issueAuthor });
   }
   return checkSender({ ...request, pool, botSenderIds });
 }

@@ -2,13 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-import { DEFAULT_WORK_STATUS_FIELD } from "#automation-core/capabilities/work-admission";
+import { resolveClaimedWorkItemIds } from "#automation-core/capabilities/work-implementation";
 import { DEFAULT_AUTOMATION_CONFIG } from "#automation-core/config";
 import { RUN_IMPLEMENT_LABEL } from "#automation-core/work-tracking";
 
-import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
-import { readIssueHold } from "./automation-issue-hold.mjs";
-import { hasActiveImplementation, isSharedRun } from "./automation-shared-runs.mjs";
+import { readOrderHold, requireTrustedList } from "./automation-issue-hold.mjs";
 import { isTrustedAuthor } from "./automation-work-comments.mjs";
 import {
   collectIssueDependencies,
@@ -19,35 +17,34 @@ import {
   toCandidate,
   toWorkItemIds,
 } from "./automation-work-eligibility.mjs";
+import { addLinkedIssues } from "./automation-work-linked-issues.mjs";
 import {
   getCandidateSkipReason,
   parseLatestFailureMarker,
-  readIssueField,
   readIssuePriority,
   readIssueSize,
   readIssueState,
   readLabelNames,
   UNREAD_COMMENTS,
 } from "./automation-work-markers.mjs";
+import { skipOrder } from "./automation-work-stopped-orders.mjs";
 
 export { getCandidateSkipReason, parseLatestFailureMarker };
 
 export const WORK_READY_ISSUES_QUERY =
-  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } } }";
+  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body createdAt author { __typename login } } } labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } } } } } }";
 
 export const WORK_READY_ISSUES_FALLBACK_QUERY =
-  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } } }";
+  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body createdAt author { __typename login } } } labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } } } } } }";
 
 export const WORK_EXPLICIT_ISSUE_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } subIssuesSummary { total completed } parent { number title repository { nameWithOwner } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body createdAt author { __typename login } } } labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } } } } }";
 
 export const WORK_EXPLICIT_ISSUE_FALLBACK_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number state body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body createdAt author { __typename login } } } labelEvents: timelineItems(last: 50, itemTypes: [LABELED_EVENT]) { nodes { ... on LabeledEvent { createdAt label { name } } } } } } }";
 
 export const WORK_ISSUE_COMMENTS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { issue(number: $number) { comments(last: 100, before: $cursor) { pageInfo { hasPreviousPage startCursor } nodes { databaseId author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation editor { __typename login } lastEditedAt createdAt body bodyText } } } } }";
-
-const MAX_ISSUE_COMMENT_PAGES = 10;
 
 const MAX_OPEN_PR_PAGES = 20;
 const OPEN_PR_PAGE_SIZE = 100;
@@ -114,72 +111,17 @@ function parseOptionalInt(raw, min) {
   return Number.isInteger(parsed) && parsed >= min ? parsed : undefined;
 }
 
-function parseOptionalStringArray(raw) {
-  if (Array.isArray(raw)) {
-    return raw.map((item) => String(item || "").trim()).filter(Boolean);
-  }
-  const text = String(raw || "").trim();
-  if (!text) return undefined;
-  try {
-    const parsed = JSON.parse(text);
-    if (Array.isArray(parsed)) {
-      return parsed.map((item) => String(item || "").trim()).filter(Boolean);
-    }
-  } catch {}
-  return undefined;
-}
-
 function asPlainObject(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
-function resolveStatusField(env, rawTracking) {
-  const fromEnv = String(env.WORK_STATUS_FIELD || "").trim();
-  if (fromEnv) return fromEnv;
-  const fromConfig =
-    typeof rawTracking.statusField === "string" ? rawTracking.statusField.trim() : "";
-  return fromConfig || DEFAULT_WORK_STATUS_FIELD;
-}
-
-function resolveConwipEnabled(env, rawAdmission, defaultEnabled) {
-  const rawEnv = String(env.CONWIP_ENABLED ?? "").trim();
-  if (rawEnv !== "") return rawEnv.toLowerCase() === "true";
-  return typeof rawAdmission.enabled === "boolean" ? rawAdmission.enabled : defaultEnabled;
-}
-
 export function loadQueuePolicyConfig(env = process.env, core) {
   const rawConfig = asPlainObject(readRawAutomationConfig(env, core));
-  const defaults = DEFAULT_AUTOMATION_CONFIG.workAdmission;
-  const rawAdmission = asPlainObject(rawConfig.workAdmission);
-  const rawTracking = asPlainObject(rawConfig.workTracking);
-
-  const statusField = resolveStatusField(env, rawTracking);
-  const lowWater =
-    parseOptionalInt(env.LOW_WATER, 0) ??
-    parseOptionalInt(rawAdmission.lowWater, 0) ??
-    defaults.lowWater;
   const highWater =
     parseOptionalInt(env.HIGH_WATER, 1) ??
-    parseOptionalInt(rawAdmission.highWater, 1) ??
-    defaults.highWater;
-  const bypassTags = parseOptionalStringArray(env.BYPASS_TAGS ?? env.BYPASS_LABELS) ??
-    parseOptionalStringArray(rawAdmission.bypassTags) ?? [...defaults.bypassTags];
-  const enabled = resolveConwipEnabled(env, rawAdmission, defaults.enabled);
-  const maxConcurrent = parseOptionalInt(env.MAX_CONCURRENT, 1) ?? highWater;
-
-  return {
-    statusField,
-    maxConcurrent,
-    workAdmission: {
-      enabled,
-      lowWater,
-      highWater,
-      bypassTags,
-      scopeMemoryPaths: parseOptionalStringArray(rawAdmission.scopeMemoryPaths) ?? [
-        ...defaults.scopeMemoryPaths,
-      ],
-    },
-  };
+    parseOptionalInt(asPlainObject(rawConfig.workAdmission).highWater, 1) ??
+    DEFAULT_AUTOMATION_CONFIG.workAdmission.highWater;
+  return { maxConcurrent: parseOptionalInt(env.MAX_CONCURRENT, 1) ?? highWater };
 }
 
 async function resolveExplicitOpenIssueNumbers({
@@ -288,8 +230,7 @@ async function readCurrentWorkflowId(github, context) {
   return currentRun.data?.workflow_id ?? null;
 }
 
-function shouldCountActiveRun(run, currentWorkflowId, currentRunId, countsEverySharedRun) {
-  if (run && isSharedRun(run)) return countsEverySharedRun || run.id < currentRunId;
+function shouldCountActiveRun(run, currentWorkflowId, currentRunId) {
   if (!run || run.id === currentRunId) return false;
   if (currentWorkflowId !== null && run.workflow_id === currentWorkflowId) {
     return run.id < currentRunId;
@@ -313,7 +254,7 @@ async function collectPaginatedRuns({ listPage, filterRun, runsById }) {
   return hitCap;
 }
 
-async function fetchActiveWorkflowRuns(github, context, currentWorkflowId, countsEverySharedRun) {
+async function fetchActiveWorkflowRuns(github, context, currentWorkflowId) {
   const runsById = new Map();
   const hasRepoList = typeof github.rest?.actions?.listWorkflowRunsForRepo === "function";
   const hasWorkflowList =
@@ -327,8 +268,7 @@ async function fetchActiveWorkflowRuns(github, context, currentWorkflowId, count
           per_page: ACTIVE_RUN_PAGE_SIZE,
           page,
         }),
-      filterRun: (run) =>
-        shouldCountActiveRun(run, currentWorkflowId, context.runId, countsEverySharedRun),
+      filterRun: (run) => shouldCountActiveRun(run, currentWorkflowId, context.runId),
       runsById,
     });
     if (!hitCap || !hasWorkflowList) return runsById;
@@ -349,29 +289,12 @@ async function fetchActiveWorkflowRuns(github, context, currentWorkflowId, count
   return runsById;
 }
 
-export async function listActiveWork({ github, context, core, countsEverySharedRun = false }) {
+export async function listActiveWork({ github, context, core }) {
   const activeWork = [];
   try {
     const currentWorkflowId = await readCurrentWorkflowId(github, context);
-    const runsById = await fetchActiveWorkflowRuns(
-      github,
-      context,
-      currentWorkflowId,
-      countsEverySharedRun,
-    );
+    const runsById = await fetchActiveWorkflowRuns(github, context, currentWorkflowId);
     for (const run of runsById.values()) {
-      if (
-        isSharedRun(run) &&
-        !(await hasActiveImplementation({
-          github,
-          repo: context.repo,
-          run,
-          core,
-          retry: withBoundedRetry,
-        }))
-      ) {
-        continue;
-      }
       const issueNumber = await resolveActiveRunIssueNumber(
         github,
         context.repo,
@@ -435,7 +358,7 @@ export async function fetchIssueComments(github, repo, issueNumber) {
   if (typeof github?.graphql === "function") {
     const pages = [];
     let cursor = null;
-    for (let page = 0; page < MAX_ISSUE_COMMENT_PAGES; page += 1) {
+    do {
       const data = await withBoundedRetry(() =>
         github.graphql(WORK_ISSUE_COMMENTS_QUERY, {
           owner: repo.owner,
@@ -445,17 +368,10 @@ export async function fetchIssueComments(github, repo, issueNumber) {
         }),
       );
       const conn = data?.repository?.issue?.comments;
-      pages.push(conn?.nodes || []);
-      if (!conn?.pageInfo?.hasPreviousPage || !conn?.pageInfo?.startCursor) {
-        break;
-      }
-      cursor = conn.pageInfo.startCursor;
-    }
-    const ordered = [];
-    for (let idx = pages.length - 1; idx >= 0; idx -= 1) {
-      ordered.push(...pages[idx]);
-    }
-    return ordered;
+      pages.unshift(conn?.nodes || []);
+      cursor = conn?.pageInfo?.hasPreviousPage ? conn.pageInfo.startCursor : null;
+    } while (cursor);
+    return pages.flat();
   }
   return fetchIssueCommentsByRest(github, repo, issueNumber);
 }
@@ -481,13 +397,14 @@ export async function fetchIssueCommentsByRest(github, repo, issueNumber) {
   return Array.isArray(res) ? res : res?.data || [];
 }
 
-export async function readLatestFailure(github, repo, number, comments) {
+async function readLatestFailure(github, repo, number, issue) {
+  const { comments } = issue;
   const total = comments?.totalCount ?? 0;
   if (total <= (comments?.nodes ?? []).length) {
-    return parseLatestFailureMarker(comments?.nodes);
+    return parseLatestFailureMarker(comments?.nodes, issue);
   }
   const all = await fetchIssueComments(github, repo, number).catch(() => []);
-  return all.length < total ? UNREAD_COMMENTS : parseLatestFailureMarker(all);
+  return all.length < total ? UNREAD_COMMENTS : parseLatestFailureMarker(all, issue);
 }
 
 async function graphqlWithSubIssueFallback(github, primaryQuery, fallbackQuery, variables) {
@@ -514,7 +431,7 @@ export async function fetchExplicitIssueNode(github, repo, issueNumber) {
   return data?.repository?.issue || null;
 }
 
-export async function fetchReadyOpenIssueNodes(github, repo) {
+async function fetchReadyOpenIssueNodes(github, repo) {
   const issues = [];
   let cursor = null;
   for (let page = 0; page < 20; page += 1) {
@@ -532,16 +449,9 @@ export async function fetchReadyOpenIssueNodes(github, repo) {
   return issues;
 }
 
-export async function isIssueHeld({
-  github,
-  repo,
-  core,
-  item,
-  trustedList,
-  statusField = DEFAULT_WORK_STATUS_FIELD,
-}) {
-  const { reason } = await withBoundedRetry(() =>
-    readIssueHold({
+async function readHoldCode({ github, repo, core, item, trustedList }) {
+  const { code, reason } = await withBoundedRetry(() =>
+    readOrderHold({
       github,
       repo,
       number: item.number,
@@ -549,24 +459,24 @@ export async function isIssueHeld({
       association: item.authorAssociation ?? item.author_association,
       body: item.body,
       trustedList,
-      statusField,
     }),
-  ).catch((error) => ({ reason: `its changes could not be read (${error.message})` }));
-  if (reason) {
-    core?.warning?.(`Work item #${item.number} is held for a person: ${reason}.`);
-  }
-  return reason !== "";
+  ).catch((error) => ({
+    code: "changes-unread",
+    reason: `its changes could not be read (${error.message})`,
+  }));
+  if (code) core?.warning?.(`Work item #${item.number} is held for a person: ${reason}.`);
+  return code;
 }
 
-export async function loadExplicitIssue({ github, repo, number }) {
+async function loadExplicitIssue({ github, repo, number }) {
   const { data } = await withBoundedRetry(() =>
     github.rest.issues.get({ ...repo, issue_number: number }),
   );
   return data;
 }
 
-async function resolveExplicitDependencies({ github, repo, body, labels, blockedBy }) {
-  const { blockedByIds } = collectIssueDependencies(body, labels, blockedBy, null);
+async function resolveExplicitDependencies({ github, repo, body, blockedBy }) {
+  const { blockedByIds } = collectIssueDependencies(body, blockedBy, null);
   const openNumbers = await resolveExplicitOpenIssueNumbers({
     github,
     repo,
@@ -574,24 +484,22 @@ async function resolveExplicitDependencies({ github, repo, body, labels, blocked
     gqlBlockedByNodes: blockedBy,
   });
   return {
-    deps: collectIssueDependencies(body, labels, blockedBy, openNumbers),
+    deps: collectIssueDependencies(body, blockedBy, openNumbers),
     openIds: toWorkItemIds(openNumbers),
   };
 }
 
-export async function readExplicitItem({ github, repo, issue, node, statusField }) {
+async function readExplicitItem({ github, repo, issue, node }) {
   const labels = readLabelNames(issue.labels);
   const { deps, openIds } = await resolveExplicitDependencies({
     github,
     repo,
     body: issue.body,
-    labels,
     blockedBy: node?.blockedBy?.nodes || [],
   });
   const item = {
     number: issue.number,
     state: readIssueState(issue),
-    workStatus: node ? readIssueField(node, statusField.toLowerCase()) : "",
     labels,
     priority: readIssuePriority(issue, labels),
     deps,
@@ -602,54 +510,47 @@ export async function readExplicitItem({ github, repo, issue, node, statusField 
 }
 
 async function pickIfEligible({ item, issue, name, openIds, ...intake }) {
-  const { github, repo, core, trustedList, policyConfig, nowMs } = intake;
+  const { github, repo, core, trustedList, nowMs } = intake;
   if (!item.labels.includes(RUN_IMPLEMENT_LABEL)) {
     core?.info?.(`Skipping ${name} #${item.number}: it has no ${RUN_IMPLEMENT_LABEL} label.`);
     return [];
   }
-  const eligibility = judgeWorkItem(
-    { ...item, dispatch: { ready: true } },
-    { policyConfig, openIds, nowMs },
-  );
+  const eligibility = judgeWorkItem(item, { openIds, nowMs });
   if (!eligibility.eligible) {
     core?.info?.(`Skipping ${name} #${item.number}: ${eligibility.reason}.`);
-    return [];
+    return skipOrder(intake, item.number, eligibility.reasonCode);
   }
-  const isHeld = await isIssueHeld({
+  const holdCode = await readHoldCode({
     github,
     repo,
     core,
     item: { ...issue, number: item.number },
     trustedList,
-    statusField: policyConfig.statusField,
   });
-  if (isHeld) return [];
+  if (holdCode) return skipOrder(intake, item.number, holdCode);
   const { latestFailure } = item;
   return [{ ...toCandidate(item), ready: true, ...(latestFailure ? { latestFailure } : {}) }];
 }
 
-async function pickManualIssue({ github, repo, number, policyConfig }) {
+async function pickManualIssue({ github, repo, number }) {
   const issue = await loadExplicitIssue({ github, repo, number });
   const node = await fetchExplicitIssueNode(github, repo, number).catch(() => null);
-  const { statusField } = policyConfig;
-  const { item } = await readExplicitItem({ github, repo, issue, node, statusField });
+  const { item } = await readExplicitItem({ github, repo, issue, node });
   return [toCandidate({ ...item, dispatch: { ready: true, explicitManualDispatch: true } })];
 }
 
 async function pickExplicitIssue({ number, ...intake }) {
-  const { github, repo, policyConfig } = intake;
-  const { statusField } = policyConfig;
+  const { github, repo } = intake;
   const name = "explicit work item";
   const node = await fetchExplicitIssueNode(github, repo, number);
   if (node) {
-    const queued = readQueuedItem(node, { statusField, openIssueNumbers: null });
+    const queued = readQueuedItem(node, null);
     const latestFailure =
-      queued.size === "large" ? null : await readLatestFailure(github, repo, number, node.comments);
+      queued.size === "large" ? null : await readLatestFailure(github, repo, number, node);
     const { deps, openIds } = await resolveExplicitDependencies({
       github,
       repo,
       body: node.body,
-      labels: queued.labels,
       blockedBy: node.blockedBy?.nodes || [],
     });
     const state = readIssueState(node);
@@ -660,7 +561,7 @@ async function pickExplicitIssue({ number, ...intake }) {
   const latestFailure = parseLatestFailureMarker(
     await fetchIssueCommentsByRest(github, repo, number),
   );
-  const { item, openIds } = await readExplicitItem({ github, repo, issue, node, statusField });
+  const { item, openIds } = await readExplicitItem({ github, repo, issue, node });
   const size = readIssueSize(issue, item.labels);
   return pickIfEligible({
     ...intake,
@@ -672,20 +573,19 @@ async function pickExplicitIssue({ number, ...intake }) {
 }
 
 async function pickReadyIssues({ openPullRequests, ...intake }) {
-  const { github, repo, policyConfig } = intake;
-  const { statusField } = policyConfig;
+  const { github, repo } = intake;
   const issues = await fetchReadyOpenIssueNodes(github, repo);
   const openIssueNumbers = buildOpenNumberSet(issues, openPullRequests);
   const openIds = toWorkItemIds(openIssueNumbers);
   const candidates = [];
   for (const issue of issues) {
     if (!readLabelNames(issue?.labels?.nodes).includes(RUN_IMPLEMENT_LABEL)) continue;
-    const item = readQueuedItem(issue, { statusField, openIssueNumbers });
+    const item = readQueuedItem(issue, openIssueNumbers);
     const isBlocked =
       item.size === "large" || item.openSubIssuesCount > 0 || item.deps.blockedByCount > 0;
     const latestFailure = isBlocked
       ? null
-      : await readLatestFailure(github, repo, issue.number, issue.comments);
+      : await readLatestFailure(github, repo, issue.number, issue);
     const picked = await pickIfEligible({
       ...intake,
       item: { ...item, latestFailure },
@@ -698,7 +598,7 @@ async function pickReadyIssues({ openPullRequests, ...intake }) {
   return candidates;
 }
 
-export function isManualDispatch(env) {
+function isManualDispatch(env) {
   return (
     String(env.IS_MANUAL_DISPATCH || "")
       .trim()
@@ -706,14 +606,14 @@ export function isManualDispatch(env) {
   );
 }
 
-export function writePayload(env, payload) {
+function writePayload(env, payload) {
   if (!env.PAYLOAD_FILE) {
     throw new Error("PAYLOAD_FILE is required.");
   }
   fs.writeFileSync(env.PAYLOAD_FILE, JSON.stringify(payload), "utf8");
 }
 
-export function readExplicitIssue({ EXPLICIT_ISSUE: raw = "" }) {
+function readExplicitIssue({ EXPLICIT_ISSUE: raw = "" }) {
   const named = raw.trim();
   if (raw !== "" && !/^[1-9][0-9]*$/u.test(named)) {
     throw new Error("issue-number / work-item-id must be a positive integer.");
@@ -721,7 +621,7 @@ export function readExplicitIssue({ EXPLICIT_ISSUE: raw = "" }) {
   return named;
 }
 
-export function buildOpenNumberSet(issues, openPullRequests = []) {
+function buildOpenNumberSet(issues, openPullRequests = []) {
   const openNumbers = new Set(
     issues.filter((item) => item && item.number !== undefined).map((item) => String(item.number)),
   );
@@ -742,26 +642,29 @@ export async function fetchCandidateQueue({
 }) {
   const nowMs = now();
   const explicitIssue = readExplicitIssue(env);
-  const policyConfig = loadQueuePolicyConfig(env, core);
+  const { maxConcurrent } = loadQueuePolicyConfig(env, core);
   const { repo } = context;
-  const trustedList = readTrustedList(env, (message) => core.warning(message));
-  const openPullRequests = await listAllOpenPullRequests(github, repo, trustedList);
+  const trustedList = requireTrustedList(env);
+  const openPullRequests = await addLinkedIssues(github, repo, {
+    openPullRequests: await listAllOpenPullRequests(github, repo, trustedList),
+    maxPages: MAX_OPEN_PR_PAGES,
+    retry: withBoundedRetry,
+  });
+  const linked = openPullRequests.filter(({ workItemIds = [] }) => workItemIds.length > 0);
+  core?.info?.(
+    `Issues that GitHub links to open pull requests: ${linked.map(({ number, workItemIds }) => `#${number} closes ${workItemIds.map((id) => `#${id}`).join(", ")}`).join("; ") || "none"}`,
+  );
   const activeWork = await listActiveWork({ github, context, core });
-  const intake = { github, repo, core, trustedList, policyConfig, nowMs };
+  const repository = `${repo.owner}/${repo.repo}`;
+  const claimedIds = resolveClaimedWorkItemIds(openPullRequests, activeWork, repository);
+  const stoppedOrders = [];
+  const intake = { github, context, repo, core, trustedList, nowMs, claimedIds, stoppedOrders };
   const number = Number(explicitIssue);
   const pick = isManualDispatch(env) ? pickManualIssue : pickExplicitIssue;
   const candidates =
     explicitIssue === ""
       ? await pickReadyIssues({ ...intake, openPullRequests })
       : await pick({ ...intake, number });
-  const { enabled, lowWater, highWater, bypassTags } = policyConfig.workAdmission;
-  writePayload(env, {
-    candidates,
-    activeWork,
-    openPullRequests,
-    nowIso: new Date(nowMs).toISOString(),
-    statusField: policyConfig.statusField,
-    maxConcurrent: policyConfig.maxConcurrent,
-    conwip: { enabled, lowWater, highWater, bypassTags, bypassLabels: bypassTags },
-  });
+  core?.setOutput?.("stopped-orders", stoppedOrders.join(", "));
+  writePayload(env, { candidates, activeWork, openPullRequests, maxConcurrent });
 }

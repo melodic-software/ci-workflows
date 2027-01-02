@@ -7,6 +7,8 @@ const { test } = require("node:test");
 
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 
+require("../../scripts/use-text-rules-fixture.cjs");
+
 test("publish.mjs blocks excluded patches, persists report-dir before PR open failure, and reuses existing open PR", async () => {
   const { ensureDraftPullRequest, runPublish } = await import("./publish.mjs");
   const root = makeTemporaryDirectory("ad-hoc-publish-");
@@ -22,10 +24,11 @@ test("publish.mjs blocks excluded patches, persists report-dir before PR open fa
     capability: "perf-hill-climb",
     mode: "draft-pr",
     summary: "Optimized parser inner loop.",
+    changes: [],
     findings: [],
     files_changed: ["src/parser.ts"],
-    verification_command: "npm test",
-    verification_passed: true,
+    checks: [{ command: "npm test", result: "passed", detail: "" }],
+    remaining_work: [],
     benchmark: {
       command: "node bench/parser.mjs",
       samples: 9,
@@ -40,6 +43,7 @@ test("publish.mjs blocks excluded patches, persists report-dir before PR open fa
 
   const blocked = await runPublish({
     env: {
+      STANDARDS_DIR: process.env.STANDARDS_DIR,
       AD_HOC_OPERATION: "evaluate",
       CAPABILITY: "perf-hill-climb",
       MODE: "draft-pr",
@@ -66,12 +70,12 @@ test("publish.mjs blocks excluded patches, persists report-dir before PR open fa
   await assert.rejects(
     runPublish({
       env: {
+        STANDARDS_DIR: process.env.STANDARDS_DIR,
         AD_HOC_OPERATION: "publish",
         CAPABILITY: "perf-hill-climb",
         MODE: "draft-pr",
         AGENT_OUTCOME: "success",
         PUSHED: "true",
-        FINAL_REPORT: "true",
         TARGET_BRANCH: "automation/ad-hoc-perf-hill-climb-55",
         BASE_BRANCH: "main",
         STRUCTURED_OUTPUT_PATH: structuredFile,
@@ -100,13 +104,13 @@ test("publish.mjs blocks excluded patches, persists report-dir before PR open fa
 
   const mintSkipped = await runPublish({
     env: {
+      STANDARDS_DIR: process.env.STANDARDS_DIR,
       AD_HOC_OPERATION: "evaluate",
       CAPABILITY: "perf-hill-climb",
       MODE: "draft-pr",
       AGENT_OUTCOME: "success",
       PUSHED: "true",
       MINT_SKIP_STATUS: "skipped-kill-switch",
-      FINAL_REPORT: "true",
       STRUCTURED_OUTPUT_PATH: structuredFile,
       PATCH_PATH: patchFile,
       REPORT_DIR: reportDir,
@@ -116,24 +120,104 @@ test("publish.mjs blocks excluded patches, persists report-dir before PR open fa
   assert.equal(mintSkipped.outputs.outcome, "skipped");
   assert.equal(mintSkipped.outputs["should-publish"], "false");
 
-  const reused = await ensureDraftPullRequest({
+  const rerun = (patchResponse) => {
+    const patches = [];
+    const publication = ensureDraftPullRequest({
+      apiUrl: "https://api.github.com",
+      token: "tok",
+      repository: "melodic-software/ci-workflows",
+      title: "fix: the proven change",
+      body: "Checks: passed",
+      headBranch: "automation/ad-hoc-perf-hill-climb-55",
+      baseBranch: "main",
+      fetchImpl: async (url, init) => {
+        if (init?.method === "PATCH") {
+          patches.push({ url, body: JSON.parse(init.body) });
+          return patchResponse;
+        }
+        assert.match(url, /head=melodic-software%3Aautomation/u);
+        return {
+          ok: true,
+          json: async () => [{ number: 123, html_url: "https://github.com/org/repo/pull/123" }],
+        };
+      },
+    });
+    return { patches, publication };
+  };
+
+  const updated = rerun({ ok: true });
+  assert.equal((await updated.publication).number, "123");
+  assert.deepEqual(updated.patches, [
+    {
+      url: "https://api.github.com/repos/melodic-software/ci-workflows/pulls/123",
+      body: { title: "fix: the proven change", body: "Checks: passed" },
+    },
+  ]);
+
+  const refused = rerun({ ok: false, status: 422, text: async () => "refused" });
+  await assert.rejects(refused.publication, (error) => {
+    assert.match(error.message, /Failed to update the text of PR #123 \(HTTP 422\): refused/u);
+    assert.equal(error.pr.number, "123");
+    return true;
+  });
+});
+
+const OPEN = { number: 9, html_url: "https://github.com/org/repo/pull/9", draft: true };
+const refusal = (status) => ({ ok: false, status, text: async () => "GitHub is not well" });
+const answer = (data) => ({ ok: true, status: 200, json: async () => data });
+
+async function openWithAnswers(answers, { draft = true, labels = [] } = {}) {
+  const { ensureDraftPullRequest } = await import("./publish.mjs");
+  const requests = [];
+  const publication = ensureDraftPullRequest({
     apiUrl: "https://api.github.com",
     token: "tok",
     repository: "melodic-software/ci-workflows",
-    title: "t",
-    body: "b",
-    headBranch: "automation/ad-hoc-perf-hill-climb-55",
+    title: "fix: sort the list",
+    body: "Checks: passed",
+    headBranch: "automation/ad-hoc-custom-9",
     baseBranch: "main",
-    fetchImpl: async (url, init) => {
-      assert.equal(init?.method ?? "GET", "GET");
-      assert.match(url, /head=melodic-software%3Aautomation/u);
-      return {
-        ok: true,
-        json: async () => [{ number: 123, html_url: "https://github.com/org/repo/pull/123" }],
-      };
+    draft,
+    labels,
+    fetchImpl: async (url, { method = "GET" } = {}) => {
+      requests.push(`${method} ${new URL(url).pathname.split("/").slice(4).join("/")}`);
+      return answers.shift();
     },
+    retryOptions: { sleep: async () => {} },
   });
-  assert.equal(reused.number, "123");
+  return { publication, requests };
+}
+
+test("a pull request that GitHub fails to open is tried again after a new look for it", async () => {
+  const { publication, requests } = await openWithAnswers([
+    refusal(502),
+    answer([]),
+    refusal(500),
+    answer([]),
+    answer(OPEN),
+  ]);
+  assert.equal((await publication).number, "9");
+  assert.deepEqual(requests, ["GET pulls", "GET pulls", "POST pulls", "GET pulls", "POST pulls"]);
+});
+
+test("a pull request that GitHub opened in spite of its error is used, and closed when it cannot be held", async () => {
+  const opened = [answer([]), refusal(500), answer([OPEN])];
+  const used = await openWithAnswers([...opened]);
+  assert.equal((await used.publication).number, "9");
+  assert.deepEqual(used.requests, ["GET pulls", "POST pulls", "GET pulls"]);
+
+  const held = await openWithAnswers([...opened, refusal(503), answer({})], {
+    draft: false,
+    labels: ["needs-human"],
+  });
+  await assert.rejects(held.publication, /Failed to apply label/u);
+  assert.deepEqual(held.requests.slice(3), ["POST issues/9/labels", "PATCH pulls/9"]);
+});
+
+test("a pull request that GitHub refuses is not tried again", async () => {
+  const { publication, requests } = await openWithAnswers([answer([]), refusal(422)]);
+  await assert.rejects(publication, /Failed to open PR \(HTTP 422\): GitHub is not well/u);
+  assert.deepEqual(requests, ["GET pulls", "POST pulls"]);
 });
 
 function makeLabelFailFetch(status, failRequests) {
@@ -177,10 +261,11 @@ test("publish.mjs creates mode=pr hold PR directly with draft:false, closes fail
       capability: "simplify-code",
       mode: "pr",
       summary: "Simplified parser helper.",
+      changes: [],
       findings: [],
       files_changed: ["src/a.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     }),
   );
@@ -217,6 +302,7 @@ test("publish.mjs creates mode=pr hold PR directly with draft:false, closes fail
   };
 
   const baseEnv = {
+    STANDARDS_DIR: process.env.STANDARDS_DIR,
     AD_HOC_OPERATION: "publish",
     CAPABILITY: "simplify-code",
     MODE: "pr",
@@ -225,7 +311,6 @@ test("publish.mjs creates mode=pr hold PR directly with draft:false, closes fail
     ISSUE_ARTIFACT_REF: "#42:RESEARCH.md",
     AGENT_OUTCOME: "success",
     PUSHED: "true",
-    FINAL_REPORT: "true",
     GITHUB_REPOSITORY: "melodic-software/ci-workflows",
     GITHUB_RUN_ID: "900",
     GH_TOKEN: "tok",
@@ -255,11 +340,12 @@ test("publish.mjs creates mode=pr hold PR directly with draft:false, closes fail
 
   const prReq = requests.find((r) => r.method === "POST" && r.url.endsWith("/pulls"));
   assert.equal(prReq.body.draft, false, "new mode=pr PR must be created directly with draft:false");
-  assert.match(prReq.body.body, /^## Summary$/mu);
-  assert.match(prReq.body.body, /^## Fix$/mu);
-  assert.match(prReq.body.body, /^## Verification$/mu);
-  assert.match(prReq.body.body, /^## Related$/mu);
-  assert.match(prReq.body.body, /Refs: #42/u);
+  assert.deepEqual(prReq.body.body.match(/^## .+$/gmu), [
+    "## Summary",
+    "## Verification",
+    "## Risk",
+  ]);
+  assert.match(prReq.body.body, /comes from #42, which stays open/u);
 
   const labelReq = requests.find(
     (r) => r.method === "POST" && r.url.endsWith("/issues/321/labels"),
@@ -312,6 +398,9 @@ test("publish.mjs creates mode=pr hold PR directly with draft:false, closes fail
         ],
       };
     }
+    if (init.method === "PATCH" && url.endsWith("/pulls/323")) {
+      return { ok: true };
+    }
     if (url.endsWith("/labels")) {
       return { ok: true, json: async () => [] };
     }
@@ -353,10 +442,11 @@ test("publish.mjs renders bare #N for same-repo ISSUE_ARTIFACT_REF and qualified
       capability: "simplify-code",
       mode: "draft-pr",
       summary: "Simplified helper.",
+      changes: [],
       findings: [],
       files_changed: ["src/a.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     }),
   );
@@ -371,6 +461,7 @@ test("publish.mjs renders bare #N for same-repo ISSUE_ARTIFACT_REF and qualified
   ]) {
     await runPublish({
       env: {
+        STANDARDS_DIR: process.env.STANDARDS_DIR,
         AD_HOC_OPERATION: "publish",
         CAPABILITY: "simplify-code",
         MODE: "draft-pr",
@@ -390,8 +481,8 @@ test("publish.mjs renders bare #N for same-repo ISSUE_ARTIFACT_REF and qualified
       },
     });
   }
-  assert.match(bodies[0], /^Refs: #42$/mu);
-  assert.match(bodies[1], /^Refs: other-org\/other-repo#42$/mu);
+  assert.match(bodies[0], / #42, which stays open/u);
+  assert.match(bodies[1], / other-org\/other-repo#42, which stays open/u);
 });
 
 test("publish.mjs closes only the issue named by CLOSES_ISSUE", async () => {
@@ -408,10 +499,11 @@ test("publish.mjs closes only the issue named by CLOSES_ISSUE", async () => {
       capability: "simplify-code",
       mode: "draft-pr",
       summary: "Closes #999.",
+      changes: [],
       findings: [],
       files_changed: ["src/a.ts"],
-      verification_command: "npm test",
-      verification_passed: true,
+      checks: [{ command: "npm test", result: "passed", detail: "" }],
+      remaining_work: [],
       harness_problems: [],
     }),
   );
@@ -423,6 +515,7 @@ test("publish.mjs closes only the issue named by CLOSES_ISSUE", async () => {
   for (const issueEnv of [{ CLOSES_ISSUE: "#7" }, { ISSUE_ARTIFACT_REF: "#42:RESEARCH.md" }, {}]) {
     await runPublish({
       env: {
+        STANDARDS_DIR: process.env.STANDARDS_DIR,
         AD_HOC_OPERATION: "publish",
         CAPABILITY: "simplify-code",
         MODE: "draft-pr",

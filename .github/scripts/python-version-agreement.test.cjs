@@ -67,12 +67,3 @@ test("the version bump updates every file that names a Python version", () => {
     `${POLICY_FILE} has no entry in group python for: ${missed.join(", ")}\nFix: add one, as python-check-static-analysis does. Not a fix: leaving the file out of this search.`,
   );
 });
-
-test("Pyright checks the fixture for the Python release that CI runs", () => {
-  const { pythonVersion } = JSON.parse(read("fixtures/python/good/pyrightconfig.json"));
-  assert.equal(
-    pythonVersion,
-    pins[0].version.split(".").slice(0, 2).join("."),
-    "fixtures/python/good/pyrightconfig.json: set pythonVersion to the major.minor of the python-version in the actions",
-  );
-});

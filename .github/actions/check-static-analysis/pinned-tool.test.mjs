@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -266,4 +267,26 @@ test("an npm tool in node_modules/.bin is recognized by its package, without sta
   assert.deepEqual(captureLog(t, resolve).result, ["demo-lint"]);
   install("1.37.0");
   assert.deepEqual(captureLog(t, resolve).result, PINNED_COMMAND);
+});
+
+function describePlannedTest(t, { tool, installed }) {
+  const bin = makeBin(t);
+  if (installed) writePinnedTool(bin, tool, `#!${process.execPath}\n`);
+  const { CI: _ci, ...env } = process.env;
+  const fixture = JSON.stringify(path.join(import.meta.dirname, "git-fixture.mjs"));
+  const script = `import { withTool } from ${fixture}; console.log(JSON.stringify(withTool("${tool}")));`;
+  const { stdout, stderr } = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    encoding: "utf8",
+    env: { ...env, PATH: bin },
+  });
+  assert.notEqual(stdout, "", stderr);
+  return JSON.parse(stdout);
+}
+
+test("a test of a real tool is skipped only where neither the pinned tool nor uvx runs", (t) => {
+  assert.deepEqual(describePlannedTest(t, { tool: "tombi", installed: false }), {
+    skip: `this computer cannot run tombi ${TOOL_PINS.tombi.version}`,
+  });
+  assert.deepEqual(describePlannedTest(t, { tool: "tombi", installed: true }), { skip: false });
+  assert.deepEqual(describePlannedTest(t, { tool: "biome", installed: false }), {});
 });

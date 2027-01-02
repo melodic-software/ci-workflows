@@ -1,12 +1,12 @@
 name: Run Ad Hoc Agent Ops
 description: >-
   Prepare bounded context, evaluate structured outputs (including exclude_paths,
-  perf-hill-climb benchmark gates, and mandatory harnessProblems), and publish
-  draft pull requests for ad-hoc-agent.yml.
+  perf-hill-climb benchmark gates, and mandatory harnessProblems), publish
+  pull requests, and report the outcome of the run for ad-hoc-agent.yml.
 
 inputs:
   operation:
-    description: Operation to run (`prepare`, `stage-repos`, `evaluate`, or `publish`).
+    description: Operation to run (`prepare`, `stage-repos`, `evaluate`, `publish`, or `report-outcome`, which fails when the task failed or the run was refused).
     required: true
   github-token:
     description: Scoped GitHub token for API reads or pull request publication.
@@ -80,13 +80,19 @@ outputs:
     description: Number of the issue that the merge of the pull request closes, or empty.
     value: ${{ steps.run.outputs.closes-issue }}
   outcome:
-    description: Evaluated ad-hoc run outcome (`changes-proposed`, `clean`, `findings-reported`, `skipped`, or `failed`).
+    description: Outcome of the run. The README lists the values.
     value: ${{ steps.run.outputs.outcome }}
+  refusal-reason:
+    description: Reason and corrective action of a refused run, or empty.
+    value: ${{ steps.run.outputs.refusal-reason }}
+  is-planned-refusal:
+    description: "`true` when a limit or a switch refused a scheduled run, which is not a failure."
+    value: ${{ steps.run.outputs.is-planned-refusal }}
   task-result:
     description: Normalized telemetry task result (`success`, `skipped`, or `failure`).
     value: ${{ steps.run.outputs.task-result }}
   should-publish:
-    description: "`true` when mode is `draft-pr` or `pr` and verified patch passes all policy and benchmark gates."
+    description: "`true` when the change may be published: any change that breaks no path or push rule in mode `draft-pr`, and only a finished change whose checks and benchmark passed in mode `pr`."
     value: ${{ steps.run.outputs.should-publish }}
   pr-title:
     description: Validated title for the commit and pull request, or empty to use their defaults.
@@ -101,8 +107,11 @@ outputs:
     description: Bounded JSON array of redacted harness problems persisted in result.json.
     value: ${{ steps.run.outputs.harness-problems-json }}
   report-dir:
-    description: Local directory containing canonical `result.json` and `report.md` artifacts.
+    description: Local directory with `result.json` and `report.md`, or with only `result.json` after a refusal.
     value: ${{ steps.run.outputs.report-dir }}
+  report-url:
+    description: Address that downloads the uploaded report, or empty.
+    value: ${{ steps.upload-report.outputs.artifact-url }}
   pr-number:
     description: Opened or reused pull request number, or empty.
     value: ${{ steps.run.outputs.pr-number }}
@@ -117,6 +126,12 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
+    - name: Download standards
+      id: standards
+      if: ${{ inputs.operation == 'evaluate' || inputs.operation == 'publish' }}
+      continue-on-error: true
+      uses: $/.github/actions/download-standards
+
     - name: Run ad-hoc agent operation
       id: run
       shell: bash
@@ -124,6 +139,7 @@ runs:
         AD_HOC_OPERATION: ${{ inputs.operation }}
         GH_TOKEN: ${{ inputs.github-token }}
         HOLD_INPUT: ${{ inputs.hold }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       run: node "$GITHUB_ACTION_PATH/dispatch.mjs"
 
     - name: Keep the recording with the pull request
@@ -138,6 +154,7 @@ runs:
         github-token: ${{ inputs.github-token }}
 
     - name: Upload canonical ad-hoc report and evidence artifact
+      id: upload-report
       if: ${{ !cancelled() && inputs.report-artifact != '' && steps.run.outputs.report-dir != '' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:

@@ -17,19 +17,19 @@ function evaluateOptions(expression, needs) {
   return JSON.parse(evaluate(expression, { needs }).replaceAll("\n", "\\n"));
 }
 
-test("review-pull-request.yml soft-fails verify-spec only in advisory mode and reduces from verify-spec outcome", async () => {
+test("review-pull-request.yml soft-fails an enforced stage only when the AI provider is down and reduces from verify-spec outcome", async () => {
   const { jobs } = readWorkflow("review-pull-request.yml");
   const verifyOpts = String(jobs["verify-spec"]?.with?.["options-json"] ?? "");
   for (const mode of ["advisory", "enforcing"]) {
     const outputs = { "spec-verify-mode": mode, "stage-budgets-json": '{"spec":{}}' };
     const bound = evaluateOptions(verifyOpts, { "resolve-pr-context": { outputs } });
-    assert.equal(bound["soft-fail"], String(mode === "advisory"));
+    assert.equal(bound["soft-fail"], mode === "advisory" ? "true" : "down");
   }
   for (const enforcingJob of ["review-code", "review-security"]) {
-    assert.doesNotMatch(
+    assert.match(
       String(jobs[enforcingJob]?.with?.["options-json"] ?? ""),
-      /"soft-fail"/u,
-      `${enforcingJob} must never soft-fail`,
+      /"soft-fail":"down"/u,
+      `${enforcingJob} must fail unless its AI provider is down`,
     );
   }
 
@@ -129,7 +129,7 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
   });
   assert.equal(
     advisorySoftFail.specLegs,
-    "primary,failure,policy-denied,policy-denied,;fallback,skipped,,,",
+    "primary,failure,policy-denied,policy-denied,,;fallback,skipped,,,,",
   );
   assert.equal(advisorySoftFail.payload.specResult, "failure");
   assert.equal(advisorySoftFail.payload.degradation.specLegOutcomes[0].result, "failure");
@@ -177,7 +177,7 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
   });
   assert.equal(
     crashedThenFallbackFailed.specLegs,
-    "primary,failure,,,;fallback,failure,schema-invalid,schema-invalid,",
+    "primary,failure,,,,;fallback,failure,schema-invalid,schema-invalid,,",
   );
   assert.equal(crashedThenFallbackFailed.payload.specResult, "failure");
   assert.equal(crashedThenFallbackFailed.reduced.specStatus, "hold");
@@ -216,7 +216,7 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
     });
     assert.equal(
       quotaThenFallbackCrashed.specLegs,
-      `primary,failure,rate-limit,rate-limit,true;fallback,${fallbackResult},,,`,
+      `primary,failure,rate-limit,rate-limit,true,;fallback,${fallbackResult},,,,`,
     );
     assert.equal(quotaThenFallbackCrashed.reduced.specStatus, "hold");
     assert.equal(quotaThenFallbackCrashed.reduced.verifyHold, true);
@@ -230,6 +230,7 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
     primary: { outcome: "failure", "failure-class": "rate-limit", handoff: "true" },
     fallback: { outcome: "failure", "failure-class": "credit-stop" },
   });
-  assert.equal(quotaOnBothLegs.reduced.specStatus, "skip");
-  assert.notEqual(quotaOnBothLegs.reduced.specProvenance, "");
+  assert.equal(quotaOnBothLegs.reduced.specStatus, "waiting");
+  assert.equal(quotaOnBothLegs.reduced.pipelineOutcome, "waiting");
+  assert.equal(quotaOnBothLegs.reduced.shouldSetFailed, false);
 });

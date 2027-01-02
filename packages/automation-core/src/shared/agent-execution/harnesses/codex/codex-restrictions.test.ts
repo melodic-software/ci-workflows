@@ -18,6 +18,7 @@ test("codexDriver fails closed on unsupported restrictions, incompatible models,
     string,
   ])[] = [
     ["blockOutsideReads", { blockOutsideReads: true }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
+    ["harnessSettings", { harnessSettings: {} }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     ["disallowedTools", { disallowedTools: ["Bash"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     ["tools", { tools: ["Read"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     ["allowedTools", { allowedTools: ["read"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
@@ -25,13 +26,7 @@ test("codexDriver fails closed on unsupported restrictions, incompatible models,
     ["skills", { skills: ["skill-a"] }, {}, "HARNESS_CAPABILITY_UNSUPPORTED"],
     [
       "readOnlyPaths",
-      {
-        sandbox: {
-          workspaceDir: process.cwd(),
-          readOnlyPaths: ["/tmp"],
-          mode: "external",
-        },
-      },
+      { sandbox: { workspaceDir: process.cwd(), readOnlyPaths: ["/tmp"], mode: "external" } },
       {},
       "HARNESS_CAPABILITY_UNSUPPORTED",
     ],

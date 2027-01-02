@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import tempfile
 import unittest
@@ -8,13 +10,16 @@ from typing import Any
 from unittest import mock
 
 import advisories
+import github_pr
 import pins
+import policy
 import resolve as resolve_mod
 import runtime
 import sources
 from advisories import Package
 from runtime import BumpError
 from test_bump import NOW, POLICY, THIRD, bump, dry_run_prepare, release
+from test_helpers import TextRulesTestCase
 from test_winget import Response
 
 GH = Package("go", "github.com/cli/cli/v2")
@@ -66,7 +71,7 @@ def select(
     return bump.policy_mod.security_fix(held, current, found, package)
 
 
-class AdvisoryBypassTest(unittest.TestCase):
+class AdvisoryBypassTest(TextRulesTestCase):
     def test_a_range_holds_the_versions_its_constraints_name(self) -> None:
         def affects(text: str | None, version: tuple[int, ...]) -> bool:
             return advisories.affects(advisory("GHSA-x", text, None), version, GH)
@@ -268,6 +273,34 @@ class AdvisoryBypassTest(unittest.TestCase):
 
         _, gh = self.resolve(GH_TOOL, [release("2.97.0", 10)], listed)
         gh.assert_not_called()
+
+    def test_a_failed_download_of_the_rules_loses_no_pull_request_text(self) -> None:
+        bump_info = {"paths": [], "targets": "t"}
+        with mock.patch.object(
+            policy, "standards_checkout", side_effect=BumpError("checkout.sh failed")
+        ):
+            body = bump.pr_body(bump_info, [], "u", "p", [])
+        self.assertEqual(body, bump.pr_body(bump_info, [], "u", "p", []))
+
+    def test_a_text_that_is_cut_keeps_its_marker_within_the_limit_of_github(
+        self,
+    ) -> None:
+        bump_info = {"paths": [], "targets": "one two"}
+        body = bump.pr_body(bump_info, [], "u", "p", ["x" * 70_000])
+        self.assertLessEqual(len(body), 65_536)
+        marker = github_pr.TARGETS_MARKER.search(body)
+        self.assertEqual(marker and marker.group(1), "one two")
+
+    def test_unusable_rules_show_a_warning_and_lose_no_pull_request_text(self) -> None:
+        printed = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as empty,
+            mock.patch.object(policy, "standards_checkout", return_value=Path(empty)),
+            contextlib.redirect_stdout(printed),
+        ):
+            body = bump.pr_body({"paths": [], "targets": "t"}, [], "u", "p", [])
+        self.assertTrue(body.startswith("## Summary\n"))
+        self.assertIn("::warning::This text takes its names from", printed.getvalue())
 
     def test_resolve_matches_the_advisories_to_the_tools_package(self) -> None:
         listed: Response = (200, {}, json.dumps(GH_ADVISORIES))

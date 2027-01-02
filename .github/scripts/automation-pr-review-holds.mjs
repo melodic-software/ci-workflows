@@ -8,6 +8,7 @@ import {
   listStickyMarkers,
   parseStickyCardMeta,
 } from "#automation-core/presentation";
+import { describeOutage, NOT_REVIEWED } from "#automation-core/types";
 
 import {
   DEFAULT_NEEDS_HUMAN as NEEDS_HUMAN_LABEL,
@@ -229,7 +230,13 @@ export async function clearStaleHoldLabels({ livePr, env, loadedComments, reduce
   await releaseOwnHold({ ...target, headSha, ownerReleased: Boolean(reduced.ownerReleased) });
 }
 
-export const PIPELINE_OUTCOME = Object.freeze({ PASS: "pass", HOLD: "hold", FAIL: "fail" });
+export const PIPELINE_OUTCOME = Object.freeze({
+  PASS: "pass",
+  WAITING: "waiting",
+  HOLD: "hold",
+  FAIL: "fail",
+});
+const STAGE_STATUSES = new Set(Object.values(PIPELINE_OUTCOME));
 export const NO_REVIEW_HOLD = Object.freeze({ hold: null, holdError: "" });
 
 export function formatProvenanceSuffix(provenance) {
@@ -237,12 +244,10 @@ export function formatProvenanceSuffix(provenance) {
 }
 
 export function resolveReviewStageStatus(outcome) {
-  return outcome === PIPELINE_OUTCOME.PASS || outcome === PIPELINE_OUTCOME.HOLD
-    ? outcome
-    : PIPELINE_OUTCOME.FAIL;
+  return STAGE_STATUSES.has(outcome) ? outcome : PIPELINE_OUTCOME.FAIL;
 }
 
-export async function tryApplyReviewHold(target) {
+async function tryApplyReviewHold(target) {
   try {
     return { hold: await applyReviewHold(target), holdError: "" };
   } catch (error) {
@@ -250,7 +255,37 @@ export async function tryApplyReviewHold(target) {
   }
 }
 
-export function reportVerdictStop({ core, prNum, outcome, hold, holdError, reasons, holdReasons }) {
+export async function holdForPerson(target, { env, reduced }) {
+  if (reduced.pipelineOutcome === PIPELINE_OUTCOME.WAITING) {
+    const needsApproval = reduced.waiting?.needsApproval !== false;
+    target.core.setOutput("needs-approval", String(needsApproval));
+    if (env.APPROVAL_ENVIRONMENT) {
+      target.core.setOutput("approval-environment", env.APPROVAL_ENVIRONMENT);
+    }
+    return NO_REVIEW_HOLD;
+  }
+  if (!reduced.mergeRiskHold) return NO_REVIEW_HOLD;
+  const findingsNeedRepair = reduced.pipelineOutcome === PIPELINE_OUTCOME.FAIL;
+  if (env.APPROVAL_ENVIRONMENT && findingsNeedRepair) return NO_REVIEW_HOLD;
+  if (env.APPROVAL_ENVIRONMENT && reduced.releaseOffered) {
+    target.core.setOutput("approval-environment", env.APPROVAL_ENVIRONMENT);
+    return { hold: { sha: env.HEAD_SHA, labelEventId: "" }, holdError: "" };
+  }
+  return tryApplyReviewHold({ ...target, headSha: env.HEAD_SHA });
+}
+
+export function reportVerdictStop({ core, prNum, hold, holdError, isStatusRequired, ...verdict }) {
+  const { outcome, reasons, holdReasons, waiting } = verdict;
+  if (outcome === PIPELINE_OUTCOME.WAITING) {
+    const outage = `Review Pull Request, #${prNum}: ${NOT_REVIEWED}, ${describeOutage(waiting)}`;
+    if (isStatusRequired || !waiting.needsApproval) core.notice(outage);
+    else {
+      core.setFailed(
+        `${outage}. This change is security-sensitive, and it is not confirmed that this branch requires the status 'Pull Request Review'. Wait for the security review, which starts again after the reset, or ask the owner.`,
+      );
+    }
+    return;
+  }
   if (outcome === PIPELINE_OUTCOME.HOLD && hold && !holdError) {
     core.notice?.(`Review Pull Request holds #${prNum}: ${holdReasons.join("; ")}`);
     return;

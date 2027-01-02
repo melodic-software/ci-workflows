@@ -30,6 +30,12 @@ import { pathToFileURL } from "node:url";
 export function run(root, [command, ref]) {
   if (command === "changes") {
     process.stdout.write(`changes to ${ref}\n`);
+    const { stdout: proposed } = spawnSync("git", ["-C", root, "show", `${ref}:./shared-files.json`], { encoding: "utf8" });
+    const { homes: after = [] } = JSON.parse(proposed);
+    const { homes: before = [] } = JSON.parse(fs.readFileSync(path.join(root, "shared-files.json"), "utf8"));
+    for (const [index, { to, commit }] of before.entries()) {
+      if (commit !== after[index].commit) process.stdout.write(`${to}: ${commit} -> ${after[index].commit}\n`);
+    }
   } else {
     fs.appendFileSync(process.env.FETCHED, `${command} ${path.resolve(root)}\n`);
   }
@@ -170,8 +176,47 @@ run changes
 [[ $rc -eq 0 && $(<"$context/shared-files-changes.diff") == $'# shared-files.json\nchanges to '"$COMPARE_TO" ]] ||
   fail "changes: exit $rc ($output) $(cat -- "$context"/*)"
 rm -- "$context/shared-files-changes.diff"
+timeout_folder="$temporary_directory/timeout"
+mkdir -- "$timeout_folder"
+cat >"$timeout_folder/timeout" <<'TIMEOUT'
+#!/usr/bin/env bash
+echo "::error::the time limit is $1" >&2
+exit 124
+TIMEOUT
+chmod +x "$timeout_folder/timeout"
+PATH="$timeout_folder:$PATH" run changes
+[[ $rc -eq 1 && $output == *'the time limit is 3m'* && ! -e "$context/shared-files-changes.diff" ]] ||
+  fail "the comparison of the shared files has no time limit: exit $rc ($output)"
 COMPARE_TO="$MERGE_BASE" run changes
 [[ $rc -eq 0 && ! -e "$context/shared-files-changes.diff" ]] || fail "no changed list: exit $rc ($output)"
+
+add_sources() {
+  add_list app "{\"homes\": [{\"to\": \"first\", \"commit\": \"$1\"}, {\"to\": \"second\", \"commit\": \"$2\"}]}"
+}
+new_repository
+add_sources old old
+MERGE_BASE="$(commit)"
+add_sources old 'new in the pull request'
+COMPARE_TO="$(commit)"
+git -C "$repository" checkout -q "$MERGE_BASE"
+add_sources 'new on main' old
+commit >/dev/null
+run changes
+[[ $rc -eq 0 && $(<"$context/shared-files-changes.diff") == $'# app/shared-files.json\nchanges to '"$COMPARE_TO"$'\nsecond: old -> new in the pull request' ]] ||
+  fail "main and the pull request moved different sources: exit $rc ($output) $(cat -- "$context"/*)"
+
+rm -- "$context/shared-files-changes.diff"
+for folder in .git/hooks nested/.GIT 'git~1/hooks'; do
+  new_repository
+  add_list app "{\"homes\": [{\"to\": \"$folder\", \"commit\": \"old\"}]}"
+  MERGE_BASE="$(commit)"
+  add_list app '{"homes": [{"to": ".shared-files/a", "commit": "new"}]}'
+  COMPARE_TO="$(commit)"
+  run changes
+  [[ $rc -eq 1 && $output == *'::error file=app/shared-files.json::'*'names a folder of Git as a target'* && ! -e "$context/shared-files-changes.diff" ]] ||
+    fail "changes from target $folder: exit $rc ($output)"
+  rm -f -- "$context/shared-files-changes.diff"
+done
 
 repository="$temporary_directory/no-repository"
 mkdir -- "$repository"

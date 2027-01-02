@@ -13,12 +13,14 @@ import {
 import {
   assertHostedRunnerOnly,
   buildStageLimits,
+  standardsVariables,
   WORKSPACE_WRITE_EFFECTS,
 } from "../driver-common.ts";
 import {
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,
   harnessTempBase,
+  SHELL_VARIABLES,
 } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
 import {
@@ -28,7 +30,7 @@ import {
 } from "../runner-files.ts";
 import type { HarnessDriver, PreparedHarnessInvocation, PrepareHarnessInput } from "../types.ts";
 import { adaptSchemaForCodex, denormalizeCodexStructuredOutput } from "./schema-codex.ts";
-import { handleCodexEvent } from "./stream-codex.ts";
+import { handleCodexEvent, isCodexResultLine } from "./stream-codex.ts";
 
 const CODEX_FAILURE_POLICY: HarnessFailureClassificationPolicy = Object.freeze({
   suppressTextMatchForAuthAndMaxTurns: false,
@@ -40,6 +42,11 @@ const CLAUDE_MODEL_PATTERN = /^(?:haiku|sonnet|opus|best|claude-)/iu;
 const TRUSTED_OAUTH_FILE_STAGES: ReadonlySet<string> = new Set(["work-implementation"]);
 
 const PERMISSION_PROFILE = "automation";
+
+const RUNNER_VARIABLES_OF_THE_SHELL: ReadonlySet<string> = new Set([
+  "GITHUB_ACTIONS",
+  "PLAYWRIGHT_BROWSERS_PATH",
+]);
 
 type CodexPermissionBase = ":read-only" | ":workspace";
 
@@ -109,6 +116,7 @@ function collectUnsupportedRestrictions(input: PrepareHarnessInput): readonly st
   const { invocation } = input;
   const checks: readonly (readonly [boolean, string])[] = [
     [Boolean(invocation.blockOutsideReads), "blockOutsideReads"],
+    [invocation.harnessSettings !== undefined, "harnessSettings"],
     [Boolean(invocation.tools?.length), "tools"],
     [invocation.allowedTools.length > 0, "allowedTools"],
     [Boolean(invocation.disallowedTools?.length), "disallowedTools"],
@@ -240,12 +248,13 @@ export const codexDriver: HarnessDriver = Object.freeze({
   resolveTools(requestedTools: readonly string[]): readonly string[] {
     return resolveToolsWithMap(requestedTools);
   },
-  parseStream(stdout: string, stdoutCut = false) {
-    return parseJsonLinesStream(stdout, stdoutCut, {
+  parseStream(stdout: string, stdoutCut = false, resultKept = false) {
+    return parseJsonLinesStream(stdout, stdoutCut && !resultKept, {
       harness: "codex",
       handleEvent: handleCodexEvent,
     });
   },
+  isResultLine: isCodexResultLine,
   normalizeStructuredOutput(rawOutput: unknown, originalSchema: Readonly<Record<string, unknown>>) {
     return denormalizeCodexStructuredOutput(rawOutput, originalSchema);
   },
@@ -346,8 +355,11 @@ export const codexDriver: HarnessDriver = Object.freeze({
           ],
           shellVariables: {
             ...deadlineVariable,
-            ...(env.GITHUB_ACTIONS === undefined ? {} : { GITHUB_ACTIONS: env.GITHUB_ACTIONS }),
-            ...(standardsDir === undefined ? {} : { STANDARDS_DIR: standardsDir }),
+            ...SHELL_VARIABLES,
+            ...Object.fromEntries(
+              Object.entries(env).filter(([name]) => RUNNER_VARIABLES_OF_THE_SHELL.has(name)),
+            ),
+            ...(standardsDir === undefined ? {} : standardsVariables(standardsDir)),
           },
         }),
       );

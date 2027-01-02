@@ -14,7 +14,7 @@ const { steps } = parseWorkflow(fs.readFileSync(path.join(__dirname, "action.yml
 const expr = (body) => `\${{ ${body} }}`;
 const step = (id) => steps.find((candidate) => candidate.id === id);
 
-function runStage(files, prNumber = "42") {
+function runStage(files, prNumber = "42", findProgram = "") {
   const root = makeTemporaryDirectory("evidence-");
   const handover = path.join(root, "handover");
   for (const file of files) {
@@ -23,10 +23,13 @@ function runStage(files, prNumber = "42") {
   }
   const output = path.join(root, "output");
   fs.writeFileSync(output, "");
+  const bin = path.join(root, "bin");
+  fs.mkdirSync(bin);
+  if (findProgram) fs.writeFileSync(path.join(bin, "find"), findProgram, { mode: 0o755 });
   const run = spawnSync("bash", [SCRIPT, "stage"], {
     encoding: "utf8",
     env: {
-      PATH: process.env.PATH,
+      PATH: `${bin}:${process.env.PATH}`,
       RUNNER_TEMP: root,
       GITHUB_OUTPUT: output,
       PR_NUMBER: prNumber,
@@ -81,6 +84,13 @@ test("several files go into one ZIP", () => {
   assert.equal(outputs.archive, "true");
 });
 
+test("a find that cannot list the recording fails the step", () => {
+  const run = runStage(["shot.png"], "42", "#!/bin/sh\nexit 1\n");
+  assert.notEqual(run.status, 0);
+  assert.equal(run.output, "");
+  assert.match(run.stdout, /::error::publish-evidence: find could not list/u);
+});
+
 test("no recording means no upload and no document", () => {
   assert.deepEqual(stage([]), {});
   assert.deepEqual(stage(["shot.png"], ""), {});
@@ -88,6 +98,12 @@ test("no recording means no upload and no document", () => {
   assert.equal(step("upload").if, expr("steps.scan.outputs.clean == 'true'"));
   assert.equal(step("document").if, expr("steps.upload.outcome == 'success'"));
   assert.equal(step("publish").if, expr("steps.document.outcome == 'success'"));
+});
+
+test("a run that handed no recording over is no failure of the download", () => {
+  const { name, pattern } = step("download").with;
+  assert.equal(name, undefined, "a missing artifact of an exact name is an error");
+  assert.equal(pattern, expr("steps.handover.outputs.name"));
 });
 
 test("a repeated job overwrites the upload, and a failing step only warns", () => {
@@ -144,7 +160,7 @@ function document(ghScript, env = {}) {
       RETENTION_DAYS: "90",
       REPOSITORY: "o/r",
       BODY_FILE: body,
-      SETTINGS: '{"gracePeriodDays":7}',
+      SETTINGS: '{"retentionDaysAfterClose":7}',
       ...env,
     },
   });
@@ -159,15 +175,15 @@ test("the document shows the link, the commit, and the expiry date from the API"
   assert.match(body, /Expires: 2027-01-30\n/u);
 });
 
-test("the document says when the files are deleted", () => {
+test("the document says when the evidence is deleted", () => {
   for (const [days, text] of [
     [0, "on the day the pull request closes"],
     [1, "1 day after the pull request closes"],
     [7, "7 days after the pull request closes"],
   ]) {
-    const SETTINGS = JSON.stringify({ gracePeriodDays: days });
+    const SETTINGS = JSON.stringify({ retentionDaysAfterClose: days });
     const { body } = document("echo 2027-01-30T10:00:00Z", { SETTINGS });
-    assert.ok(body.includes(`- The files are deleted ${text}.\n`), body);
+    assert.ok(body.includes(`- The evidence is deleted ${text}.\n`), body);
   }
   assert.equal(step("document").env.SETTINGS, expr("inputs.settings"));
 });

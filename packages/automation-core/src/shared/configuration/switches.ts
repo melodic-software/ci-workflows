@@ -9,7 +9,6 @@ export interface EffectiveSwitches {
   readonly automationLanesEnabled: boolean;
   readonly automationLanesRepoEnabled: boolean;
   readonly dependabotReviewEnabled: boolean;
-  readonly queueReuseEnabled: boolean;
   readonly meteredApiKeysEnabled: boolean;
   readonly prReviewDisabled: boolean;
   readonly securityReviewDisabled: boolean;
@@ -48,7 +47,6 @@ export function resolveEffectiveSwitches(
     automationLanesEnabled: values.get("AUTOMATION_LANES_ENABLED") ?? false,
     automationLanesRepoEnabled: values.get("AUTOMATION_LANES_REPO_ENABLED") ?? false,
     dependabotReviewEnabled: values.get("DEPENDABOT_REVIEW_ENABLED") ?? false,
-    queueReuseEnabled: values.get("QUEUE_REUSE_ENABLED") ?? false,
     meteredApiKeysEnabled: values.get("METERED_API_KEYS_ENABLED") ?? false,
     prReviewDisabled: values.get("PR_REVIEW_DISABLED") ?? false,
     securityReviewDisabled: values.get("SECURITY_REVIEW_DISABLED") ?? false,

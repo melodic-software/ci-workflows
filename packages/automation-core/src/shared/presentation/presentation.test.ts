@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { TEXT_RULES } from "../text-rules/text-rules.fixture.ts";
 import {
   containsNegatedClosingKeyword,
   extractClosingIssueNumbers,
@@ -8,18 +9,14 @@ import {
   formatOutcomeBadge,
   formatSeverityBadge,
   formatShortSha,
-  MAX_PR_BRIEFING_LINES,
-  parseIssueBodySections,
-  parsePrTemplateSections,
   parseStickyCardMeta,
   readStickyMarker,
+  renderIssueBody,
   renderPrBriefing,
   renderPrVerdictComment,
   renderStageStepSummary,
   renderStickyCard,
-  renderStructuredIssueBody,
   renderUnblockStickyComment,
-  resolvePrTemplateMarkdown,
   sanitizeBoundedWorkItemComment,
   shouldExpandStickyDetails,
   stripBiDiControlChars,
@@ -55,6 +52,7 @@ test("sticky card uses automation marker, partition vocabulary, short SHA, prove
   assert.equal(shouldExpandStickyDetails("fail"), true);
   assert.equal(shouldExpandStickyDetails("blocked"), true);
   assert.equal(shouldExpandStickyDetails("needs-human"), true);
+  assert.equal(shouldExpandStickyDetails("hold"), true);
 
   const passCard = renderPrVerdictComment({
     heading: "Review Pull Request - Clean",
@@ -169,17 +167,23 @@ test("step summary renders badges, 7-char SHA, partitions, and frontier without 
   assert.match(frontier, /#42/);
 });
 
-test("PR briefing enforces <= 40 lines and PR template respects closing and negated keywords", () => {
-  const longInput = Array.from({ length: 45 }, (_, i) => `Summary item ${i}`);
-  const briefing = renderPrBriefing({
-    summaryLines: longInput,
-    fixLines: ["Adjusted parser"],
-    verificationLines: ["Ran unit tests"],
-    closingRefs: ["#42", "owner/other#7"],
-  });
-  assert.ok(briefing.split("\n").length <= MAX_PR_BRIEFING_LINES);
-  assert.match(briefing, /Closes #42, Closes owner\/other#7/);
+test("a pull request text names each issue that it closes on a line after the last section", () => {
+  assert.equal(
+    renderPrBriefing(
+      {
+        summaryLines: ["Adds it"],
+        verificationLines: ["Ran `npm test`"],
+        unverified: ["Windows was not tested."],
+        risk: null,
+        closingRefs: ["#42", "owner/other#7", "#42", "no issue"],
+      },
+      TEXT_RULES,
+    ),
+    "## Summary\n\n- Adds it\n\n## Verification\n\n- Ran `npm test`\n\n**Unverified:** Windows was not tested.\n\n## Risk\n\nNone known\n\nCloses #42\nCloses owner/other#7",
+  );
+});
 
+test("closing and negated keywords are read as GitHub and people read them", () => {
   const prText = [
     "Does not close #10 because more work remains.",
     "Fixes #20",
@@ -199,44 +203,76 @@ test("PR briefing enforces <= 40 lines and PR template respects closing and nega
     ),
     ["#35"],
   );
-
-  const template = "## Summary\n\n## Fix\n\n## Verification\n\n## Related\n";
-  const resolved = resolvePrTemplateMarkdown(template, {
-    summaryLines: ["Added sanitizer"],
-    fixLines: ["Updated sticky comment renderer"],
-    verificationLines: ["node --test"],
-    closingRefs: ["#55"],
-  });
-  assert.equal(parsePrTemplateSections(template).size, 4);
-  assert.deepEqual(
-    extractClosingIssueNumbers(
-      resolvePrTemplateMarkdown(template, {
-        summaryLines: ["Fixes #12"],
-        fixLines: ["Closes #13"],
-        verificationLines: ["Resolves #14"],
-        closingRefs: ["#55"],
-      }),
-    ),
-    ["#55"],
-  );
-  assert.match(resolved, /Closes #55/);
 });
 
-test("issue body helpers format contract sections and sanitize comments cleanly", () => {
-  const issue = renderStructuredIssueBody({
-    summary: "Enforce 0-IO presentation",
-    context: "Needed for pure slices",
-    acceptanceCriteria: ["Render automation-* markers"],
-    verificationPlan: ["Run presentation.test.ts"],
-    outOfScope: ["Docs migration"],
-    filesLikelyAffected: ["packages/automation-core/src/shared/presentation/"],
-    parentWorkItemId: "GH-100",
-  });
-  const parsed = parseIssueBodySections(issue);
-  assert.equal(parsed.Summary, "Enforce 0-IO presentation");
-  assert.ok(parsed["Acceptance Criteria"]?.includes("- [ ] Render automation-* markers"));
-  assert.ok(parsed.Context?.includes("GH-100"));
+const GOAL = "The run passes again.";
+const SOURCE = "Failed run: https://example.org/42";
 
+test("an issue text gets the contract sections in their order, and its own words become the context", () => {
+  assert.equal(
+    renderIssueBody(
+      {
+        goal: GOAL,
+        acceptanceCriteria: "- [ ] It passes.",
+        constraints: "- Keep the name.",
+        outOfScope: "- Other runs.",
+        text: "\nIt failed.\n",
+        source: SOURCE,
+      },
+      TEXT_RULES.issue,
+    ),
+    [
+      `## Goal\n\n${GOAL}`,
+      "## Acceptance criteria\n\n- [ ] It passes.",
+      "## Constraints\n\n- Keep the name.",
+      "## Out of scope\n\n- Other runs.",
+      `## Context\n\nIt failed.\n\n${SOURCE}`,
+    ].join("\n\n"),
+  );
+  assert.equal(
+    renderIssueBody({ goal: GOAL, text: "", source: SOURCE }, TEXT_RULES.issue),
+    `## Goal\n\n${GOAL}\n\n## Context\n\n${SOURCE}`,
+  );
+});
+
+test("an issue text that already has the sections stays as it is", () => {
+  for (const text of [
+    "## Goal\n\nIt works.\n\n## Context\n\nIt failed.",
+    "### goal\n\nIt works.\n\n### Context\n\nIt failed.",
+    "An introduction.\n\n## Goal\n\nIt works.\n\n## Context\n\nIt failed.",
+    "## Goal\n\n### Result\n\nIt works.\n\n## Context\n\n### Evidence\n\n- It failed.",
+  ]) {
+    assert.equal(renderIssueBody({ goal: GOAL, text }, TEXT_RULES.issue), text);
+    assert.equal(
+      renderIssueBody({ goal: GOAL, text, source: SOURCE }, TEXT_RULES.issue),
+      `${text}\n\n${SOURCE}`,
+    );
+  }
+});
+
+test("an issue text with other sections keeps them and gets only what it lacks", () => {
+  const text = "## Summary\n\nIt failed.";
+  assert.equal(
+    renderIssueBody({ goal: GOAL, text, source: SOURCE }, TEXT_RULES.issue),
+    `## Goal\n\n${GOAL}\n\n${text}\n\n## Context\n\n${SOURCE}`,
+  );
+});
+
+test("a goal that readers do not see as a section does not count", () => {
+  for (const text of [
+    "```text\n## Goal\n\nhijack\n```",
+    "## Goal\n\n<!-- the result -->\n\n## Context\n\nIt failed.",
+    "## Goal\n\n_No response_",
+    "## Goals\n\nSome.",
+  ]) {
+    assert.ok(
+      renderIssueBody({ goal: GOAL, text }, TEXT_RULES.issue).startsWith(`## Goal\n\n${GOAL}\n\n`),
+      text,
+    );
+  }
+});
+
+test("a work item comment loses hidden text and mentions nobody new", () => {
   assert.equal(
     sanitizeBoundedWorkItemComment("<!-- hidden -->ping @maintainer\u2014hi", 100),
     "ping @maintainer-hi",

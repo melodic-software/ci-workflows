@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-version="0.15.0"
-sha256="b4d1f2a2d4171abd18f8efd085c19b8a66add2a06aa64fdf78687fbf348ae74b"
-sha256_arm64="b53b34fd3637761bcb5955676b9c74b4e5d69b33cfdf71fd710dd6422e63e210"
+version="0.20.0"
+sha256="fc64ced0d1fa5c350f92f3cc4fe14c354d9e65c776f3301553e749eedaabf963"
+sha256_arm64="7db57bca53d4e41f0499fe7cb1b3fc7843b209e912d9812618ae74335543875e"
 release="https://github.com/melodic-software/gh-preflight/releases/download/v${version}"
 actions_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 

@@ -5,10 +5,10 @@ description: >-
   already-open unmarked legacy issue titled `key`: on a failed run the action
   opens that issue (with `labels`), or comments on it when it is already open; on a
   passing run it comments the run link on the open issue and closes it as
-  completed. A passing run with no open issue does nothing. The caller's job
-  needs `issues: write`. Give a marker only to runs that judge the whole thing
-  it names: a partial run that passes would close an issue about a part it never
-  ran.
+  completed. A passing run with no open issue does nothing. Only issues that a
+  bot wrote are matched. The caller's job needs `issues: write`. Give a marker
+  only to runs that judge the whole thing it names: a partial run that passes
+  would close an issue about a part it never ran.
 
 inputs:
   key:
@@ -33,8 +33,18 @@ inputs:
   failed:
     description: "`true` when the tracked thing failed in this run, `false` when it passed."
     required: true
+  goal:
+    description: >-
+      The section `goal` of a new issue: the result and why it matters, in one
+      to three sentences. Empty says that the check has nothing to report any
+      more. A `body` with
+      its own section for the goal keeps that one.
+    required: false
+    default: ""
   body:
-    description: Markdown for a new issue or a failure comment; the run link is appended.
+    description: >-
+      Markdown for a new issue or a failure comment; the run link is appended.
+      A text without headings becomes the section `context` of the issue.
     required: false
     default: ""
   labels:
@@ -44,7 +54,9 @@ inputs:
     required: false
     default: ""
   github-token:
-    description: "Token with `issues: write` on the repository."
+    description: >-
+      Token with `issues: write` on the repository, from the run or from an App:
+      an issue that is opened with a person's token is not found again.
     required: false
     default: ${{ github.token }}
 
@@ -59,6 +71,12 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Download standards
+      id: standards
+      if: ${{ inputs.failed == 'true' }}
+      continue-on-error: true
+      uses: $/.github/actions/download-standards
+
     - name: Open, update or close the issue
       id: report
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -68,8 +86,10 @@ runs:
         ISSUE_TITLE: ${{ inputs.title }}
         ISSUE_MARKER: ${{ inputs.marker }}
         FAILED: ${{ inputs.failed }}
+        ISSUE_GOAL: ${{ inputs.goal }}
         BODY: ${{ inputs.body }}
         LABELS: ${{ inputs.labels }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       with:
         github-token: ${{ inputs.github-token }}
         script: >-

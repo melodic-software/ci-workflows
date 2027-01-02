@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { evaluateWorkEligibility } from "#automation-core/capabilities/work-admission";
+import { evaluateWorkEligibility } from "#automation-core/capabilities/work-implementation";
 
 import { getCandidateSkipReason, parseLatestFailureMarker } from "./automation-work-markers.mjs";
 
@@ -18,8 +18,8 @@ function evaluate(comments, nowMs) {
   const latestFailure = parseLatestFailureMarker(comments);
   const reason = getCandidateSkipReason({ size: "small", latestFailure, nowMs });
   const decision = evaluateWorkEligibility(
-    { workItemId: "7", state: "open", workStatus: "agent-ready", latestFailure },
-    { policy: { enabled: true }, nowMs },
+    { workItemId: "7", state: "open", latestFailure },
+    { nowMs },
   );
   return { reason, decision };
 }
@@ -34,6 +34,13 @@ test("a rate limit or older checkpoint cannot resume a newer max-turns failure",
     assert.match(reason, /class=max-turns/u);
     assert.equal(decision.reasonCode, "failure-circuit-breaker");
   }
+});
+
+test("a failure of unknown time still counts after the build label is added again", () => {
+  const labelEvents = { nodes: [{ createdAt: until, label: { name: "run:implement" } }] };
+  assert.equal(parseLatestFailureMarker([exhausted], { labelEvents })?.failureClass, "max-turns");
+  const older = { ...exhausted, createdAt: "2026-10-05T14:00:00Z" };
+  assert.equal(parseLatestFailureMarker([older], { labelEvents }), null);
 });
 
 test("a max-turns checkpoint resumes after its cooldown", () => {

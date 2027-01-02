@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import {
   buildSealedDisclosuresPayload,
+  computeProposalFingerprint,
   dropSecurityDisclosures,
   extractTelemetryHotspots,
   normalizeArchitectureScanOutput,
@@ -121,8 +123,8 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
       },
       {
         title: "Split oversized parser module",
-        summary: "Break 380-line parser into cohesive units.",
-        rationale: "High fan-in module keeps growing.",
+        summary: "## Context\n\nEach part of the parser can change alone.",
+        rationale: " ##\tGoal\n\nHigh fan-in module keeps growing.",
         targetPaths: ["src/parser.ts"],
         evidence: ["src/parser.ts:1-380"],
         acceptanceCriteria: ["Modules remain < 200 LOC."],
@@ -143,6 +145,7 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
   });
 
   const plan = planArchitectureProposals({
+    issueRules: TEXT_RULES.issue,
     candidates: filtered.publicProposals,
     existingIssues: [
       {
@@ -150,6 +153,7 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
         state: "open",
         title: "[Architecture] Consolidate workflow retry helper",
         body: "Existing tracker issue",
+        authorTrusted: true,
       },
     ],
     maxOpenIssues: 2,
@@ -162,6 +166,14 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
   assert.equal(plan.issueSlotsAvailable, 1);
   assert.equal(plan.accepted.length, 1);
   assert.equal(plan.skippedCapacityCount, 1);
+  assert.match(
+    plan.accepted[0]?.issueBody ?? "",
+    /^## Goal\n\n\*\*Context\*\*\n\nEach part of the parser can change alone\.\n\n/u,
+  );
+  assert.match(
+    plan.accepted[0]?.issueBody ?? "",
+    /\n\n## Context\n\n\*\*Goal\*\*\n\nHigh fan-in module keeps growing\.\n\n/u,
+  );
   assert.match(plan.accepted[0]?.issueBody ?? "", /<!-- automation-scan-architecture -->/);
   assert.match(plan.accepted[0]?.issueBody ?? "", /<!-- automation-arch-fp:[0-9a-f]{12} -->/);
 
@@ -180,6 +192,7 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
   assert.match(summary.stepSummaryMarkdown, /sealed-architecture-disclosures/);
 
   const unrelatedFiltered = planArchitectureProposals({
+    issueRules: TEXT_RULES.issue,
     candidates: [
       {
         title: "Consolidate helper A",
@@ -205,6 +218,39 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
   assert.equal(unrelatedFiltered.openIssueCount, 0);
   assert.equal(unrelatedFiltered.issueSlotsAvailable, 2);
   assert.equal(unrelatedFiltered.accepted.length, 1);
+});
+
+test("only the marker of a trusted author makes an issue an earlier proposal", () => {
+  const candidate = {
+    title: "Consolidate helper A",
+    summary: "Unify helper modules.",
+    rationale: "Reduces duplication.",
+    targetPaths: ["src/helper.ts"],
+    evidence: ["src/helper.ts:5"],
+    acceptanceCriteria: ["Single helper."],
+    category: "duplication",
+    securitySensitive: false,
+  } as const;
+  const planWith = (authorTrusted: boolean) =>
+    planArchitectureProposals({
+      candidates: [candidate],
+      existingIssues: [
+        {
+          number: 7,
+          state: "open",
+          title: "[Architecture] Something else",
+          body: `<!-- automation-scan-architecture -->\n<!-- automation-arch-fp:${computeProposalFingerprint(candidate)} -->`,
+          authorTrusted,
+        },
+      ],
+      issueRules: TEXT_RULES.issue,
+    });
+  const own = planWith(true);
+  assert.equal(own.openIssueCount, 1);
+  assert.deepEqual(own.skippedDuplicates, [candidate.title]);
+  const foreign = planWith(false);
+  assert.equal(foreign.openIssueCount, 0);
+  assert.equal(foreign.accepted.length, 1);
 });
 
 test("dropSecurityDisclosures judges the out-of-scope list", () => {

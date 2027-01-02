@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
 
-test("resolve-config exports checks-pre-pr-command and active-author-cooldown-minutes including 0", async () => {
+test("resolve-config accepts checks.prePrCommand without exporting it", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "r-a-c-unblock-cfg-"));
   try {
     const cfgPath = path.join(dir, "automation.json");
@@ -15,7 +15,7 @@ test("resolve-config exports checks-pre-pr-command and active-author-cooldown-mi
       JSON.stringify({
         schemaVersion: 1,
         checks: { prePrCommand: "bash scripts/pre-pr-check.sh" },
-        stages: { "pull-request-unblocking": { enabled: true, activeAuthorCooldownMinutes: 0 } },
+        stages: { "pull-request-unblocking": { enabled: true } },
       }),
       "utf8",
     );
@@ -26,8 +26,7 @@ test("resolve-config exports checks-pre-pr-command and active-author-cooldown-mi
       configPath: "automation.json",
       stage: "pull-request-unblocking",
     });
-    assert.equal(resolved.outputs["checks-pre-pr-command"], "bash scripts/pre-pr-check.sh");
-    assert.equal(resolved.outputs["active-author-cooldown-minutes"], "0");
+    assert.equal(resolved.outputs["checks-pre-pr-command"], undefined);
     assert.equal(resolved.outputs["ad-hoc-allowed-prefetch-hosts"], "[]");
     assert.equal(resolved.outputs["ad-hoc-allow-verify-shell"], "true");
   } finally {

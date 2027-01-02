@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const workflowsDir = path.join(__dirname, "../workflows");
@@ -17,7 +18,7 @@ const trustedPromptInputs = Object.fromEntries(
     const topInput = wf.on?.workflow_call?.inputs?.["trusted-prompts-only"];
     if (topInput !== undefined) return [[name, topInput.default]];
     for (const job of Object.values(wf.jobs ?? {})) {
-      for (const step of job.steps ?? []) {
+      for (const step of flattenSteps(job.steps)) {
         if (step.uses !== "$/.github/actions/resolve-workflow-options") continue;
         const defaultsRaw = step.with?.["defaults-json"];
         if (typeof defaultsRaw !== "string") continue;
@@ -78,18 +79,13 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
     "resolve-config",
     "resolve-prompt",
   ];
-  const otherCommands = [
-    "derive-trace-context",
-    "ensure-check-tools",
-    "ensure-provider-cli",
-    "report-harness-problems",
-  ];
+  const otherCommands = ["derive-trace-context", "ensure-provider-cli", "report-harness-problems"];
   const knownCommands = [...gatedCommands, ...otherCommands];
   const steps = workflows
     .filter(([name]) => name in trustedPromptInputs)
     .flatMap(([name, wf]) =>
       Object.values(wf.jobs ?? {})
-        .flatMap((job) => job.steps ?? [])
+        .flatMap((job) => flattenSteps(job.steps))
         .filter((step) => /\/run-automation-core(?:@[^/]+)?$/u.test(String(step.uses ?? "")))
         .map((step) => [`${name}:${step.id ?? step.name}`, step.with ?? {}]),
     );
@@ -148,29 +144,6 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
   assert.deepEqual(unsafeBatchEntries, []);
 });
 
-test("every stage whose agent has a shell gets the check tools of the repository", () => {
-  const shellStages = workflows.flatMap(([name, { jobs }]) =>
-    Object.entries(jobs ?? {})
-      .map(([jobName, job]) => [`${name}:${jobName}`, jobs, String(job.with?.["options-json"])])
-      .filter(
-        ([where, , options]) =>
-          !where.startsWith("_partitioned-agent-stage.yml:") &&
-          /"tools":"[^"]*Bash|'(?:workspace-edit|readonly-verify)'/u.test(options),
-      ),
-  );
-  assert.ok(shellStages.length > 0);
-  const withoutTools = shellStages.filter(([, jobs, options]) => {
-    if (options.includes('"tools-to-install":')) return false;
-    const contextJob = /"ctx":\{0\}.*?toJSON\(needs\.([\w-]+)\.outputs\)/su.exec(options)?.[1];
-    const tools = String(jobs[contextJob]?.outputs?.["check-tools"]);
-    return !tools.includes("steps.config.outputs.check-tools");
-  });
-  assert.deepEqual(
-    withoutTools.map(([where]) => where),
-    [],
-  );
-});
-
 test("_execute-agent passes the Claude API key only to an api-key run, and counts the subscription token for it", () => {
   const source = fs.readFileSync(path.join(__dirname, "../workflows/_execute-agent.yml"), "utf8");
   const lines = source
@@ -180,7 +153,7 @@ test("_execute-agent passes the Claude API key only to an api-key run, and count
   assert.equal(lines[0].trim(), "CLAUDE_API_KEY:");
   const { jobs } = parseWorkflow(source);
   const readers = Object.values(jobs)
-    .flatMap((job) => [job, ...(job.steps || [])])
+    .flatMap((job) => [job, ...flattenSteps(job.steps)])
     .flatMap((item) => Object.entries({ ...item.env, ...item.with }))
     .filter(([, value]) => String(value).includes("secrets.CLAUDE_API_KEY"));
   assert.deepEqual(

@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
@@ -20,7 +21,7 @@ import { CASES_DIR, readCaseFile, readLaneCases } from "./cases.mjs";
 import { GRADERS } from "./grade.mjs";
 import { invokeAdapter } from "./invoke.mjs";
 import { JUDGE_PROMPT, JUDGE_SCHEMA, judgeSettings } from "./judge.mjs";
-import { LANES, laneSettings } from "./lanes.mjs";
+import { ALL_LANES, laneSettings } from "./lanes.mjs";
 import { measureRuns } from "./measure.mjs";
 import { checkOverrideRepos, describeOverrides, OVERRIDES_DIR } from "./overrides.mjs";
 import { compareToBaseline, decideVerdict, renderMarkdown, summarize } from "./summary.mjs";
@@ -122,6 +123,7 @@ export async function runEval(options, overrides = {}) {
     overridesDir: OVERRIDES_DIR,
     cliVersion: readCliVersion,
     signals: [],
+    print: () => undefined,
     ...overrides,
   };
   deps.stageCase ??= (await import("./stage.mjs")).stageCase;
@@ -131,7 +133,7 @@ export async function runEval(options, overrides = {}) {
   }
   const baselineSummary = baseline ? readBaseline(baseline) : undefined;
   const cases = selectCases(options, deps.casesDir);
-  const casesOfAllLanes = LANES.flatMap((lane) => readLaneCases(lane, deps.casesDir));
+  const casesOfAllLanes = ALL_LANES.flatMap((lane) => readLaneCases(lane, deps.casesDir));
   checkOverrideRepos(deps.overridesDir, casesOfAllLanes);
   const trialOverrides = describeOverrides(deps.overridesDir, options.lane, cases);
   const meta = {
@@ -152,7 +154,8 @@ export async function runEval(options, overrides = {}) {
 
   saveTranscriptsOneMessagePerLine(outDir);
 
-  const summary = summarize([...saved, ...rows], meta);
+  const casesOfLane = readLaneCases(options.lane, deps.casesDir).length;
+  const summary = summarize([...saved, ...rows], meta, casesOfLane);
   if (baselineSummary) {
     summary.comparison = compareToBaseline(summary, baselineSummary);
   }
@@ -195,7 +198,7 @@ export function parseCliArgs(args) {
   if (!values["out-dir"]) throw new Error("--out-dir is required");
   const minutes = values["deadline-minutes"];
   return {
-    lane: oneOf("lane", values.lane, LANES),
+    lane: oneOf("lane", values.lane, ALL_LANES),
     reps: positiveInteger("reps", values.reps),
     concurrency: positiveInteger("concurrency", values.concurrency),
     outDir: path.resolve(values["out-dir"]),
@@ -212,10 +215,22 @@ export function parseCliArgs(args) {
   };
 }
 
+export async function provideTextRules(env) {
+  if (env.STANDARDS_DIR) return;
+  const { STANDARDS_CHECKOUT } = await import("./stage.mjs");
+  const { CLAUDE_CODE_OAUTH_TOKEN: _, ...envOfDownload } = env;
+  const downloads = fs.mkdtempSync(path.join(os.tmpdir(), "eval-standards-"));
+  env.STANDARDS_DIR = execFileSync("bash", [STANDARDS_CHECKOUT], {
+    env: { ...envOfDownload, STANDARDS_DIR: downloads },
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  }).trim();
+}
+
 const printLine = (text) => process.stdout.write(`${text}\n`);
 
 export async function runCli(args, { print = printLine, ...overrides } = {}) {
-  const summary = await runEval(parseCliArgs(args), overrides);
+  const summary = await runEval(parseCliArgs(args), { print, ...overrides });
   print(renderMarkdown(summary));
   const { lane, verdict, casesPlanned, cases } = summary;
   const failed = FAILING_VERDICTS.has(verdict);
@@ -227,6 +242,7 @@ export async function runCli(args, { print = printLine, ...overrides } = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await provideTextRules(process.env);
   const envOfAdapter = { ...process.env };
   delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
   const interrupted = new AbortController();

@@ -10,7 +10,7 @@ import {
   parseReviewersConfig,
   parseTelemetryConfig,
 } from "./pipeline-parsers.ts";
-import { parsePolicyCascadeConfig } from "./policy-cascade-parsers.ts";
+import { parseReviewPolicy } from "./review-policy.ts";
 import {
   parseComputeSeam,
   parseDependabotSection,
@@ -61,9 +61,12 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
   "telemetry",
   "dependabot",
   "reviewers",
+  "reviewPolicy",
   "policyCascade",
   "conventions",
 ]);
+
+const POLICY_CASCADE_REMOVAL = "2027-04-01";
 
 export type ConfigSourceFormat = "automation";
 
@@ -180,10 +183,18 @@ export function parseAutomationConfig(
   }
 
   const root = decoded.raw;
+  if (root.policyCascade !== undefined) {
+    warnings.push({
+      path: "policyCascade",
+      code: "deprecated-policy-cascade",
+      message: `"policyCascade" has no effect and is removed on ${POLICY_CASCADE_REMOVAL}. Fix: delete the section.`,
+    });
+  }
   checkSchemaAddress(root.$schema, rejections);
   requireSchemaVersion(root.schemaVersion, rejections);
   const checks = parseChecksConfig(root.checks, rejections);
   const reviewers = parseReviewersConfig(root.reviewers, rejections);
+  const reviewPolicy = parseReviewPolicy(root.reviewPolicy, rejections);
   const telemetry = parseTelemetryConfig(root.telemetry, rejections);
   const secrets = parseSecretsSeam(root.secrets, rejections);
   const workTracking = parseWorkTrackingSeam(root.workTracking, rejections);
@@ -199,7 +210,6 @@ export function parseAutomationConfig(
   const simplification = parseSimplifyConfig(root.simplification, rejections);
   const pipeline = parsePipelineConfig(root.pipeline, rejections);
   const dependabot = parseDependabotSection(root.dependabot, rejections);
-  const policyCascade = parsePolicyCascadeConfig(root.policyCascade, rejections);
   const conventions = parseConventionsConfig(root.conventions, rejections);
   const capabilities = parseCapabilitiesConfig(root.capabilities, rejections);
   const { policyStages, executionStages } = parseStageConfigurations(
@@ -239,7 +249,7 @@ export function parseAutomationConfig(
       telemetry,
       dependabot,
       reviewers,
-      policyCascade,
+      reviewPolicy,
       ...(conventions === undefined ? {} : { conventions }),
       extensions,
     },

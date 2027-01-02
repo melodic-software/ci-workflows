@@ -10,6 +10,7 @@ import {
   type TriageCommentInput,
   type TriageNextAction,
 } from "#automation-core";
+import { readTextRules } from "#automation-core/text-rules";
 
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
@@ -66,7 +67,7 @@ function handleEvaluateWorkTriageAdmission(ctx: CommandExecutionContext): Comman
     },
     scopeEntries,
   );
-  const decision = evaluateWorkTriageAdmission(workItem, {
+  const decision = evaluateWorkTriageAdmission(workItem, readTextRules(process.env.STANDARDS_DIR), {
     holdLabels: toNonEmptyStrings(payload.holdLabels),
     ...(typeof payload.requireAcceptanceCriteria === "boolean"
       ? { requireAcceptanceCriteria: payload.requireAcceptanceCriteria }
@@ -120,6 +121,11 @@ function handleEvaluateWorkTriageDedup(ctx: CommandExecutionContext): CommandRes
       "body-sha256": decision.bodySha256,
       "existing-comment-id": trustedTriage?.comment.id ?? "",
       "dedup-reason": decision.reason,
+      "restore-todo": String(
+        decision.reason === "body-unchanged" &&
+          trustedTriage?.marker.meta.outcome === "ready" &&
+          trustedTriage.marker.meta.next_action === "implement",
+      ),
     },
     summaryMarkdown: "",
   };

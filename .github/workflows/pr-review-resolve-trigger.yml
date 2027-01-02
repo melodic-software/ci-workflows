@@ -14,14 +14,14 @@ on:
         type: string
         default: ""
       require-checks-for-ready:
-        description: "Set to `true` when the caller also subscribes to `workflow_run: [completed]` for `PR Require Checks` so `ready_for_review` requires passing checks and skips already-reviewed heads."
+        description: "Set to `true` when the caller also subscribes to `workflow_run: [completed]` for `PR Require Checks` so a draft marked ready, a released hold label and a new base branch start a review only after passing checks, and an already reviewed head gets none."
         required: false
         type: string
         default: "false"
     outputs:
       proceed:
-        description: "`true` when the review workflow should execute."
-        value: ${{ jobs.resolve-review-trigger.outputs.proceed || jobs.resolve-workflow-run-review.outputs.proceed || jobs.resolve-dependabot-review.outputs.proceed || jobs.resolve-dispatch-review.outputs.proceed }}
+        description: "`true` when the review workflow should execute. Never while `PR_REVIEW_DISABLED` is on, which turns off every AI review of pull requests."
+        value: ${{ vars.PR_REVIEW_DISABLED != 'true' && (jobs.resolve-review-trigger.outputs.proceed || jobs.resolve-workflow-run-review.outputs.proceed || jobs.resolve-dependabot-review.outputs.proceed || jobs.resolve-dispatch-review.outputs.proceed) }}
       reason:
         description: Machine-readable gate decision reason.
         value: ${{ jobs.resolve-review-trigger.outputs.reason || jobs.resolve-workflow-run-review.outputs.reason || jobs.resolve-dependabot-review.outputs.reason || jobs.resolve-dispatch-review.outputs.reason }}
@@ -40,6 +40,9 @@ on:
       traceparent:
         description: Propagated or derived W3C `traceparent` for verified `workflow_dispatch` runs.
         value: ${{ jobs.resolve-dispatch-review.outputs.traceparent }}
+      report-status:
+        description: "`true` when the status `Pull Request Review` needs an answer although no review starts: for a hold label, a merge group, a pull request of an app, and while AI reviews are switched off or workflows are paused. A start by hand runs only from the default branch."
+        value: ${{ (github.event_name != 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && (github.event.label.name == 'needs-human' || github.event.workflow_run.event == 'merge_group' || vars.PR_REVIEW_DISABLED == 'true' || (vars.WORKFLOWS_DISABLED == 'true' && github.event_name != 'pull_request') || endsWith(github.event.workflow_run.actor.login, '[bot]')) }}
 
 permissions: {}
 
@@ -50,6 +53,7 @@ jobs:
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
       && github.event_name == 'pull_request'
+      && (github.event.action != 'edited' || github.event.changes.base)
       && vars.WORKFLOWS_DISABLED != 'true' }}
     runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5

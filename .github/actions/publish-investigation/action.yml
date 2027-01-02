@@ -83,7 +83,7 @@ runs:
 
     - name: Stage investigation files
       id: stage
-      uses: $/.github/actions/run-automation-script
+      uses: $/.github/actions/run-github-operation
       env:
         EXPLORE_ART: ${{ steps.opts.outputs.explore-artifact }}
         RESEARCH_ART: ${{ steps.opts.outputs.research-artifact }}
@@ -91,7 +91,7 @@ runs:
         ARTIFACT_DIR: ${{ runner.temp }}/investigation-artifacts
         STAGE_DIR: ${{ runner.temp }}/investigation-staged
       with:
-        script: investigation:stage-files
+        operation: investigation:stage-files
 
     - name: Download standards
       id: standards
@@ -157,7 +157,6 @@ runs:
         COMMENT_PAYLOAD: ${{ runner.temp }}/investigation-comment-payload.json
         COMMENT_OUT: ${{ runner.temp }}/investigation-comment.md
       with:
-        runner: bash
         script: stage-workflow-payload:investigation-push-payload
 
     - name: Render sticky investigation comment
@@ -174,19 +173,19 @@ runs:
       id: comment
       if: ${{ steps.stage.outputs.events != '' && steps.render-comment.outcome == 'success' }}
       continue-on-error: true
-      uses: $/.github/actions/run-automation-script
+      uses: $/.github/actions/run-github-operation
       env:
         ISSUE_NUMBER: ${{ inputs.issue-number }}
         EVENTS: ${{ steps.stage.outputs.events }}
         COMMENT_OUT: ${{ runner.temp }}/investigation-comment.md
       with:
         github-token: ${{ inputs.github-token }}
-        script: investigation:post-comment
+        operation: investigation:post-comment
 
     - name: Emit investigation past-tense labels
       id: emit
       if: ${{ steps.stage.outputs.events != '' || steps.opts.outputs.explore-outcome == 'failure' || steps.opts.outputs.research-outcome == 'failure' || steps.opts.outputs.explore-failure-class != '' || steps.opts.outputs.research-failure-class != '' || steps.opts.outputs.run-explore == 'true' || steps.opts.outputs.run-research == 'true' }}
-      uses: $/.github/actions/run-automation-script
+      uses: $/.github/actions/run-github-operation
       env:
         ISSUE_NUMBER: ${{ inputs.issue-number }}
         COMMAND_LABEL: ${{ steps.opts.outputs.command-label }}
@@ -203,7 +202,7 @@ runs:
         SUMMARY_PAYLOAD: ${{ runner.temp }}/investigation-summary-payload.json
       with:
         github-token: ${{ inputs.github-token }}
-        script: investigation:emit-events
+        operation: investigation:emit-events
 
     - name: Fail when investigation label write failed
       if: ${{ steps.emit.outputs.compensation-needed == 'true' }}

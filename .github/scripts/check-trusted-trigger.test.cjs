@@ -36,101 +36,7 @@ const runRoute = (actorId, attempt = 1) => ({
   },
 });
 
-test("check-trusted-trigger GraphQL and config app-field resolution and fail-closed errors", async () => {
-  const dir = makeTemporaryDirectory("ctt-app-field-");
-  const { resolveAppFieldFromConfig, resolveAppFieldFromGraphQL } = await import(
-    moduleUrl("app-field.mjs")
-  );
-  const { Stop } = await import(moduleUrl("pull-checks.mjs"));
-
-  const jsonPath = path.join(dir, "automation-field-config.json");
-  fs.writeFileSync(
-    jsonPath,
-    JSON.stringify({
-      issueStatus: {
-        "field-id": 44444444,
-        options: { 55555555: "agent-ready", 66666666: "needs-human" },
-      },
-    }),
-  );
-  assert.deepEqual(
-    resolveAppFieldFromConfig(jsonPath, { name: "Work status", option: "agent-ready" }),
-    { id: "44444444", option: "55555555" },
-  );
-
-  const yamlPath = path.join(dir, "pr-pipeline.yaml");
-  fs.writeFileSync(
-    yamlPath,
-    "models:\n  issue-status:\n    field-id: 44444444\n    options:\n      55555555: agent-ready\n",
-  );
-  assert.deepEqual(
-    resolveAppFieldFromConfig(yamlPath, { name: "Work status", option: "agent-ready" }),
-    { id: "44444444", option: "55555555" },
-  );
-
-  assert.throws(
-    () => resolveAppFieldFromConfig(jsonPath, { name: "Other", option: "agent-ready" }),
-    (err) => err instanceof Stop && err.reason === "list-unreadable",
-  );
-
-  const customJsonPath = path.join(dir, "custom-fields.json");
-  fs.writeFileSync(
-    customJsonPath,
-    JSON.stringify({
-      issueFields: { "Triage status": { "field-id": 99990001, options: { 11110001: "ready" } } },
-    }),
-  );
-  assert.deepEqual(
-    resolveAppFieldFromConfig(customJsonPath, { name: "Triage status", option: "ready" }),
-    { id: "99990001", option: "11110001" },
-  );
-
-  const github = createFakeGitHub({
-    "POST /graphql": {
-      data: {
-        repository: {
-          issueFields: {
-            nodes: [
-              { __typename: "IssueFieldText", name: "Notes" },
-              {
-                __typename: "IssueFieldSingleSelect",
-                fullDatabaseId: "77777777",
-                name: "Work status",
-                options: [{ fullDatabaseId: "88888888", name: "agent-ready" }],
-              },
-            ],
-          },
-        },
-      },
-    },
-  });
-  assert.deepEqual(
-    await resolveAppFieldFromGraphQL(github, "acme/repo", {
-      name: "Work status",
-      option: "agent-ready",
-    }),
-    { id: "77777777", option: "88888888" },
-  );
-
-  const failingGithub = createFakeGitHub({
-    "POST /graphql": () => {
-      const err = new Error("502 Bad Gateway");
-      err.name = "GitHubError";
-      err.status = 502;
-      throw err;
-    },
-  });
-  await assert.rejects(
-    () =>
-      resolveAppFieldFromGraphQL(failingGithub, "acme/repo", {
-        name: "Work status",
-        option: "agent-ready",
-      }),
-    (err) => err instanceof Stop && err.reason === "list-unreadable" && err.fault === true,
-  );
-});
-
-test("evaluateActors admits human, app field_added via GraphQL, bot-sender attempt 1, and trusted workflow_run; rejects strangers/bots", async () => {
+test("evaluateActors admits human, app label, bot-sender attempt 1, and trusted workflow_run; rejects strangers/bots", async () => {
   const dir = makeTemporaryDirectory("ctt-actors-");
   const listPath = makeListFile(dir, ACTORS);
   const { GitHubError } = await import(moduleUrl("github-client.mjs"));
@@ -154,8 +60,6 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
         LANES_APP_ID: String(ACTORS.lanesApp.id),
         REQUIRE_PR: "false",
         REQUIRE_KIND: "human",
-        APP_FIELD_NAME: "Work status",
-        APP_FIELD_OPTION_NAME: "agent-ready",
         GITHUB_RUN_ID: RUN_ID,
         GITHUB_RUN_ATTEMPT: "1",
         GITHUB_OUTPUT: outputPath,
@@ -168,72 +72,15 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
 
   const runIssueCase = ({ event, ...options }) =>
     runCase({ eventName: "issues", event: { issue: { number: 12 }, ...event }, ...options });
-  const appFieldEvent = (optionId) => ({
-    action: "field_added",
-    sender: { id: ACTORS.lanesApp.id, type: "Bot" },
-    issue_field: { id: 48000001 },
-    issue_field_value: { option: { id: optionId } },
-  });
-
-  const appRoutes = {
-    ...runRoute(ACTORS.lanesApp.id),
-    "POST /graphql": {
-      data: {
-        repository: {
-          issueFields: {
-            nodes: [
-              {
-                __typename: "IssueFieldSingleSelect",
-                fullDatabaseId: "48000001",
-                name: "Work status",
-                options: [
-                  { fullDatabaseId: "84000001", name: "agent-ready" },
-                  { fullDatabaseId: "84000002", name: "needs-human" },
-                ],
-              },
-            ],
-          },
-        },
-      },
+  const appLabelCase = {
+    event: {
+      action: "labeled",
+      sender: { id: ACTORS.lanesApp.id, type: "Bot" },
+      label: { name: "agent-ready" },
     },
+    APP_LABEL: "agent-ready",
+    routes: runRoute(ACTORS.lanesApp.id),
   };
-  const humanRoutes = { ...baseRoutes, "POST /graphql": appRoutes["POST /graphql"] };
-
-  const humanOut = await runIssueCase({
-    event: {
-      action: "field_added",
-      sender: { id: ACTORS.human.id, type: "User" },
-      issue_field: { id: 48000001 },
-      issue_field_value: { option: { id: 84000001 } },
-    },
-    routes: humanRoutes,
-  });
-  assert.equal(humanOut.proceed, "true");
-  assert.equal(humanOut.reason, "ok");
-
-  const humanWrongOpt = await runIssueCase({
-    event: {
-      action: "field_added",
-      sender: { id: ACTORS.human.id, type: "User" },
-      issue_field: { id: 48000001 },
-      issue_field_value: { option: { id: 84000002 } },
-    },
-    routes: humanRoutes,
-  });
-  assert.equal(humanWrongOpt.proceed, "false");
-  assert.equal(humanWrongOpt.reason, "unmatched-trigger");
-
-  const humanOtherField = await runIssueCase({
-    event: {
-      action: "field_added",
-      sender: { id: ACTORS.human.id, type: "User" },
-      issue_field: { id: 48000099 },
-      issue_field_value: { option: { id: 84000099 } },
-    },
-    routes: humanRoutes,
-  });
-  assert.equal(humanOtherField.proceed, "false");
-  assert.equal(humanOtherField.reason, "unmatched-trigger");
 
   const humanBenignLabel = await runIssueCase({
     event: {
@@ -242,7 +89,6 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
       label: { name: "documentation" },
     },
     APP_LABEL: "agent-ready",
-    routes: humanRoutes,
   });
   assert.equal(humanBenignLabel.proceed, "false");
   assert.equal(humanBenignLabel.reason, "unmatched-trigger");
@@ -254,7 +100,6 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
       label: { name: "agent-ready" },
     },
     APP_LABEL: "agent-ready",
-    routes: humanRoutes,
   });
   assert.equal(humanMatchingLabel.proceed, "true");
   assert.equal(humanMatchingLabel.reason, "ok");
@@ -266,20 +111,25 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   assert.equal((await closedBy(STRANGER)).reason, "untrusted-actor");
   const appClose = await closedBy({ id: ACTORS.lanesApp.id, type: "Bot" });
   assert.deepEqual([appClose.proceed, appClose.reason], ["false", "bot-actor"]);
+  const listedApp = {
+    BOT_SENDER_IDS: String(ACTORS.lanesApp.id),
+    routes: runRoute(ACTORS.lanesApp.id),
+  };
+  const listedAppClose = await closedBy({ id: ACTORS.lanesApp.id, type: "Bot" }, listedApp);
+  assert.equal(listedAppClose.proceed, "true");
+  const listedAppOtherLabel = await runIssueCase({
+    event: {
+      action: "labeled",
+      sender: { id: ACTORS.lanesApp.id, type: "Bot" },
+      label: { name: "documentation" },
+    },
+    APP_LABEL: "run:implement",
+    ...listedApp,
+  });
+  assert.equal(listedAppOtherLabel.reason, "bot-actor");
   const merger = { id: 77, type: "Bot" };
   assert.equal((await closedBy(merger)).reason, "untrusted-actor");
   assert.equal((await closedBy(merger, { BOT_SENDER_IDS: "77" })).proceed, "true");
-
-  const appPass = await runIssueCase({ event: appFieldEvent(84000001), routes: appRoutes });
-  assert.equal(appPass.proceed, "true");
-
-  const appWrongOpt = await runIssueCase({ event: appFieldEvent(84000002), routes: appRoutes });
-  assert.equal(appWrongOpt.proceed, "false");
-  assert.equal(appWrongOpt.reason, "bot-actor");
-
-  const strangerOut = await runIssueCase({ event: { action: "field_added", sender: STRANGER } });
-  assert.equal(strangerOut.proceed, "false");
-  assert.equal(strangerOut.reason, "untrusted-actor");
 
   const wrRoutes = {
     "GET /repos/acme/repo/actions/runs/9001": {
@@ -359,34 +209,20 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   assert.equal(botAttempt2.reason, "untrusted-rerunner");
 
   const deniedAppSender = await runIssueCase({
-    event: appFieldEvent(84000001),
-    routes: appRoutes,
+    ...appLabelCase,
     DENIED_ACTOR_IDS: `${ACTORS.deniedBot.id},${ACTORS.lanesApp.id}`,
   });
   assert.equal(deniedAppSender.proceed, "false");
   assert.equal(deniedAppSender.reason, "bot-actor");
 
   const deniedAppRerunner = await runIssueCase({
-    event: {
-      action: "labeled",
-      sender: { id: ACTORS.lanesApp.id, type: "Bot" },
-      label: { name: "agent-ready" },
-    },
-    APP_LABEL: "agent-ready",
+    ...appLabelCase,
     routes: { ...runRoute(ACTORS.deniedBot.id) },
   });
   assert.equal(deniedAppRerunner.proceed, "false");
   assert.equal(deniedAppRerunner.reason, "untrusted-rerunner");
 
-  const appLabelPass = await runIssueCase({
-    event: {
-      action: "labeled",
-      sender: { id: ACTORS.lanesApp.id, type: "Bot" },
-      label: { name: "agent-ready" },
-    },
-    APP_LABEL: "agent-ready",
-    routes: appRoutes,
-  });
+  const appLabelPass = await runIssueCase(appLabelCase);
   assert.equal(appLabelPass.proceed, "true");
 
   const deniedActorOut = await runIssueCase({
@@ -619,7 +455,8 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, and opt
     const sumPath = path.join(dir, `sum-${Math.random()}`);
     fs.writeFileSync(outPath, "");
     fs.writeFileSync(sumPath, "");
-    execFileSync("bash", [scriptPath], {
+    const log = execFileSync("bash", [scriptPath], {
+      encoding: "utf8",
       env: {
         PATH: process.env.PATH,
         GITHUB_OUTPUT: outPath,
@@ -635,15 +472,23 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, and opt
         ...extraEnv,
       },
     });
-    const summary = fs.readFileSync(sumPath, "utf8");
-    assert.match(summary, /^### Verify Trigger$/mu);
-    return Object.fromEntries(
+    const outputs = Object.fromEntries(
       fs
         .readFileSync(outPath, "utf8")
         .trim()
         .split(/\r?\n/)
         .map((line) => line.split("=")),
     );
+    const summary = fs.readFileSync(sumPath, "utf8");
+    if (outputs.proceed === "true") {
+      assert.equal(summary, "");
+      assert.match(log, /^Trigger accepted: reason ok, /u);
+    } else {
+      assert.match(summary, /^### Verify Trigger$/mu);
+      assert.ok(summary.includes(`| Reason | \`${outputs.reason}\` |`), summary);
+      assert.match(summary, /^\| Fix \| (?:Set|Start) /mu);
+    }
+    return outputs;
   }
 
   assert.deepEqual(
@@ -685,6 +530,7 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, and opt
     "switch-enabled": "true",
     "trigger-trusted": "true",
   });
+  assert.equal(evalSwitches({ GATE_PROCEED: "false", GATE_REASON: "bot-actor" }).proceed, "false");
   assert.deepEqual(evalSwitches({ REPO_ON: "" }), {
     proceed: "false",
     reason: "automation-lanes-disabled",

@@ -17,7 +17,6 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
       checks: {
         staticAnalysis: { mode: "x", tools: { ruff: { enabled: "x" } } },
         runChecks: { biome: "x" },
-        codeql: { minRateLimitRemaining: -1 },
         prContract: { allowForks: "x" },
       },
       telemetry: { sink: "x" },
@@ -42,7 +41,6 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
       'checks.staticAnalysis.mode | Invalid static analysis mode: found "x". Fix: use one of auto, enforcing, advisory. Not a fix: deleting the setting, because the default then applies | invalid-enum',
       'checks.staticAnalysis.tools.ruff.enabled | Expected true or false, found "x". Fix: write true without quotes, and correct what the check reports. Not a fix: false without its reason | invalid-boolean',
       'checks.runChecks.biome | Expected true or false, found "x". Fix: write true without quotes, and correct what the check reports. Not a fix: false without its reason | invalid-boolean',
-      "checks.codeql.minRateLimitRemaining | Expected a whole number of 0 or more, found -1. Fix: use a number in that range. Not a fix: deleting the setting, because the default then applies | invalid-integer",
       'checks.prContract.allowForks | Expected true or false, found "x". Fix: write true or false without quotes. Not a fix: deleting the setting, because the default then applies | invalid-boolean',
       'telemetry.sink | Invalid telemetry sink: found "x". Fix: use one of step-summary, jsonl-artifact, otlp-http. Not a fix: deleting the setting, because the default then applies | invalid-enum',
       "secrets.provider | Invalid secrets provider: found a value that is hidden because it may be a secret. Fix: use one of oidc-token-broker, vault-exec, custom-command, env. Not a fix: deleting the setting, because the default then applies | invalid-enum",
@@ -136,13 +134,6 @@ test("a capability and its activities take exactly the keys of the schema, and b
   }
 });
 
-test("checks.tools accepts the tools for GDScript and SQL", () => {
-  const tools = ["gdtoolkit", "sqruff"];
-  const config = { schemaVersion: 1, checks: { tools } };
-  assert.equal(compileAutomationSchema()(config), true);
-  assert.deepEqual(loadConfigStrict(config).checks.tools, tools);
-});
-
 test("values the schema forbids are rejected by name instead of falling back to the default", () => {
   assert.deepEqual(
     rejectionsFor({
@@ -167,9 +158,6 @@ test("values the schema forbids are rejected by name instead of falling back to 
   );
   assert.deepEqual(rejectionsFor({ secrets: { credentialModes: "oauth-secret" } }), [
     "secrets.credentialModes | Expected credentialModes to be an object, found a value that is hidden because it may be a secret. Fix: write its settings in braces, as schemas/v1/automation.schema.json in melodic-software/ci-workflows names them. Not a fix: deleting it, because none of its settings then apply | invalid-object",
-  ]);
-  assert.deepEqual(rejectionsFor({ checks: { tools: ["not-a-tool", "ty"] } }), [
-    'checks.tools[0] | Invalid tool for agent runs: found "not-a-tool". Fix: use one of shfmt, typos, ruff, shellcheck, zip, markdownlint-cli2, pyright, pytest, biome, ast-grep, golangci-lint, osv-scanner, knip, actionlint, zizmor, gitleaks, ty, hadolint, yamllint, tombi, gdtoolkit, sqruff, complexipy, check-jsonschema, editorconfig-checker, or delete the entry if agent runs do not need it. Not a fix: switching a check on or off here, because this list only names what agent runs install | invalid-enum',
   ]);
   assert.deepEqual(rejectionsFor({ simplification: { cadence: [] } }), [
     "simplification.cadence | Expected cadence to be an object, found a list with 0 item(s). Fix: write its settings in braces, as schemas/v1/automation.schema.json in melodic-software/ci-workflows names them. Not a fix: deleting it, because none of its settings then apply | invalid-object",
@@ -252,6 +240,12 @@ test("no message repeats a value from a place where a secret can be pasted", () 
     server({ envSecretRefs: pasted }),
     server({ envSecretRefs: [pasted] }),
     server({ envSecretRefs: [pasted, pasted] }),
+    server({ headers: { A: pasted } }),
+    server({ transport: "http", headers: pasted }),
+    server({ transport: "http", headers: { [`A: ${pasted}`]: "x" } }),
+    server({ transport: "http", headers: { A: [pasted] } }),
+    server({ transport: "http", headers: { A: `${pasted}\n` } }),
+    server({ transport: "http", headers: { A: `\${${pasted}}` } }),
   ]) {
     const messages = messagesOf({ schemaVersion: 1, ...config });
     assert.notDeepEqual(messages, []);
@@ -347,3 +341,14 @@ for (const [section, stage, code] of [
     );
   });
 }
+
+test("v1 accepts the section policyCascade, ignores it and names its removal date", () => {
+  const result = parseAutomationConfig({ schemaVersion: 1, policyCascade: { enabled: true } });
+  assert.equal(result.ok, true);
+  assert.equal("policyCascade" in result.config, false);
+  assert.deepEqual(
+    result.warnings.map(({ path, code }) => ({ path, code })),
+    [{ path: "policyCascade", code: "deprecated-policy-cascade" }],
+  );
+  assert.match(result.warnings[0]?.message ?? "", /removed on 2027-04-01/u);
+});

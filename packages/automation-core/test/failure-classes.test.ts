@@ -51,7 +51,9 @@ const CASES: readonly Case[] = [
   ["status 429", [apiError("Try later", 429)], "rate-limit", "limit-stop"],
   ["status 529", [apiError("Try later", 529)], "overloaded", "limit-stop"],
   ["status 401", [apiError("Try later", 401)], "auth", "auth"],
-  ["status 500", [apiError("rate limit", 500)], "shell-failed", undefined],
+  ["status 500", [apiError("rate limit", 500)], "overloaded", "limit-stop"],
+  ["status 503", [apiError("Try later", 503)], "overloaded", "limit-stop"],
+  ["status 400", [apiError("Try later", 400)], "shell-failed", undefined],
   [
     "a status on a successful result",
     [{ ...apiError("Done", 429), is_error: false }],
@@ -127,6 +129,15 @@ const CASES: readonly Case[] = [
     undefined,
     { stderr: "Credit balance is too low", outputCut: "stderr" },
   ],
+  ...(["stdout", "stderr"] as const).map(
+    (outputCut): Case => [
+      `an overload in stderr with a cut ${outputCut}`,
+      [],
+      "shell-failed",
+      undefined,
+      { stderr: "529 overloaded", outputCut },
+    ],
+  ),
   ["the turn cap", [...read("rate limit"), TURN_CAP], "max-turns", undefined],
   [
     "the turn cap after a refused document",
@@ -204,6 +215,13 @@ test("a review that changed the workspace gives no passing document", async () =
   });
   assert.equal(runResult.failureClass, "policy-denied");
   assert.equal(outcome.structuredOutput, undefined);
+});
+
+test("a refused document never hides a change that breaks the policy", async () => {
+  const events = [...REFUSED, { type: "result", subtype: "success", num_turns: 2 }];
+  const { runResult } = await runLeg("code-review", events, 0, { changesWorkspace: true });
+  assert.equal(runResult.failureClass, "policy-denied");
+  assert.equal(runResult.stopReason, "policy-blocked");
 });
 
 test("only the last result's problems are recorded", async () => {
@@ -326,3 +344,35 @@ test("the process transport reports output past the size cap", async () => {
     assert.equal(response.outputCut, cut);
   }
 });
+
+const IGNORES_TERM = 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000);';
+const LIFE_OF_THE_LEFT_PROGRAM_MS = 10_000;
+const LEAVES_A_PROGRAM = `
+  require("node:child_process")
+    .spawn(process.execPath, ["-e", "setTimeout(() => {}, ${LIFE_OF_THE_LEFT_PROGRAM_MS})"], {
+      detached: true,
+      stdio: ["ignore", "inherit", "inherit"],
+    })
+    .unref();
+`;
+
+for (const [name, script, timedOut, exitCode] of [
+  ["a program that ignores the request to stop ends at the time limit", IGNORES_TERM, true, 124],
+  ["a finished program does not wait for one that it left running", LEAVES_A_PROGRAM, false, 0],
+] as const) {
+  test(name, { timeout: 30_000 }, async () => {
+    const startedAt = performance.now();
+    const response = await createProcessTransport(undefined, 200).execute({
+      command: process.execPath,
+      args: ["-e", `process.stdout.write("kept\\n");${script}`],
+      cwd: import.meta.dirname,
+      env: {},
+      stdinText: "",
+      timeoutMs: 2000,
+    });
+    assert.equal(response.timedOut, timedOut);
+    assert.equal(response.exitCode, exitCode);
+    assert.equal(response.stdout, "kept\n");
+    assert.ok(performance.now() - startedAt < LIFE_OF_THE_LEFT_PROGRAM_MS);
+  });
+}

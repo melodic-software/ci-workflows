@@ -9,6 +9,8 @@ const { readAssignments } = require("../../scripts/actions-expression.cjs");
 const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { writableCheckout } = require("./admission-fixtures.cjs");
 
+require("../../scripts/use-text-rules-fixture.cjs");
+
 const TITLE = "fix(parser)!: reject duplicate keys";
 const OVERSIZED = TITLE.repeat(10);
 const FALLBACK = "chore(ad-hoc): custom (1234)";
@@ -18,10 +20,11 @@ const OUTPUT = {
   mode: "draft-pr",
   status: "changes-proposed",
   summary: "Reject duplicate keys.",
+  changes: [],
   findings: [],
   files_changed: ["parser.ts"],
-  verification_command: "npm test",
-  verification_passed: true,
+  checks: [{ command: "npm test", result: "passed", detail: "" }],
+  remaining_work: [],
   harness_problems: [],
 };
 
@@ -35,6 +38,7 @@ async function publish(pr_title, config = CONFIG, overrides = {}) {
   fs.writeFileSync(path.join(standards, "ref-main"), sha);
   fs.writeFileSync(path.join(convention, "commit-convention.yml"), "subject_pattern: '^docs: .+'");
   const env = {
+    STANDARDS_DIR: process.env.STANDARDS_DIR,
     RUNNER_TEMP: root,
     GITHUB_WORKSPACE: overrides.GITHUB_WORKSPACE ?? writableCheckout(config),
     GITHUB_RUN_ID: "1234",

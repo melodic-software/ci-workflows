@@ -34,8 +34,6 @@ export interface BuildClassifierContextInput {
   >[];
   readonly policySelfEdit: boolean;
   readonly policySelfEditPaths?: readonly string[] | undefined;
-  readonly breakGlassEligible: boolean;
-  readonly breakGlassReason?: string | undefined;
   readonly priorApprovalSha?: string | undefined;
   readonly maxFilesListed?: number | undefined;
 }
@@ -58,8 +56,6 @@ export interface SemanticClassifierContextPayload {
   readonly policyGovernance: {
     readonly policySelfEdit: boolean;
     readonly policySelfEditPaths: readonly string[];
-    readonly breakGlassEligible: boolean;
-    readonly breakGlassReason: string;
   };
   readonly priorApprovalSha: string;
   readonly files: readonly {
@@ -147,8 +143,6 @@ export function buildSemanticClassifierContext(
     policyGovernance: Object.freeze({
       policySelfEdit: input.policySelfEdit,
       policySelfEditPaths: Object.freeze([...(input.policySelfEditPaths ?? [])]),
-      breakGlassEligible: input.breakGlassEligible,
-      breakGlassReason: (input.breakGlassReason ?? "").trim(),
     }),
     priorApprovalSha: (input.priorApprovalSha ?? "").trim(),
     files: Object.freeze(listed),

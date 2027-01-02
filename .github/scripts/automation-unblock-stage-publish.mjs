@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import process from "node:process";
 
-import { DEFAULT_MAX_UNBLOCK_ATTEMPTS } from "#automation-core/capabilities/pull-request-unblocking";
 import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
 
-import { mergeHarnessProblems, parseProblemList } from "./automation-harness-problems.mjs";
+import { mergeHarnessProblems } from "./automation-harness-problems.mjs";
 import { describeOutsideCause } from "./automation-unblock-outside-cause.mjs";
+import { readResolvedReviewPolicy } from "./automation-unblock-review-policy.mjs";
 import {
   evaluatePushFailureEscalation,
   FAILED_STATUSES,
@@ -109,7 +109,7 @@ function writePublishPayloads({
   });
   const stageStatus = computeStageStatus(final.status, escalationLabel);
   const round = Number(env.ROUND || "0");
-  const maxRounds = Number(env.MAX_ROUNDS || DEFAULT_MAX_UNBLOCK_ATTEMPTS);
+  const maxRounds = Number(env.MAX_ROUNDS || readResolvedReviewPolicy(env).maxRepairRounds);
   const headSha = (env.NEW_HEAD_SHA || flags.staleBaseCommitSha || env.OLD_HEAD_SHA || "").slice(
     0,
     12,
@@ -158,14 +158,11 @@ function writePublishPayloads({
   core.setOutput("round-marker", roundMarker);
   core.setOutput("push-failure-marker", final.pushFailureMarker);
   core.setOutput("existing-comment-id", String(existing?.id ?? ""));
-  core.setOutput("needs-human-label", String(escalationLabel === "needs-human"));
   core.setOutput("escalation-label", escalationLabel);
 }
 
 export async function stageUnblockPublish({ github, context, core, env = process.env }) {
-  const merged = mergeHarnessProblems(env, parseProblemList(env.VERIFY_HARNESS_PROBLEMS_JSON), {
-    verifier: true,
-  });
+  const merged = mergeHarnessProblems(env, []);
   core.setOutput("harness-problems", String(merged.count ?? ""));
   core.setOutput("harness-problems-json", merged.json);
   const flags = parseStagePublishFlags(env);

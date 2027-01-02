@@ -1,5 +1,3 @@
-import fs from "node:fs";
-
 import {
   type AgentExecutionResult,
   type AgentInvocation,
@@ -15,15 +13,16 @@ import {
   SecurityGuardError,
   type WorkItemRef,
 } from "#shared/kernel/index.ts";
-import { readOutputSchema } from "#shared/runtime/index.ts";
 
 import { DEFAULT_COMMAND_TIMEOUT_MS } from "./constants.ts";
 import { DEFAULT_HARNESS_REGISTRY, type HarnessRegistry } from "./harnesses/registry.ts";
 import type { HarnessDriver, PreparedHarnessInvocation } from "./harnesses/types.ts";
 import { withCanonicalOutcomeWriter } from "./middleware/canonical-outcome-writer.ts";
 import { withOtelTelemetry } from "./middleware/otel-telemetry.ts";
+import { withResultLine } from "./middleware/result-line.ts";
 import { withSecretScrub } from "./middleware/secret-scrub.ts";
 import { withStructuredOutputValidator } from "./middleware/structured-output-validator.ts";
+import { withSubagents } from "./middleware/subagents.ts";
 import { withTraceContext } from "./middleware/trace-context.ts";
 import { withTranscriptSealing } from "./middleware/transcript-sealing.ts";
 import type {
@@ -35,6 +34,7 @@ import type {
 import { withWebAccessCheck } from "./middleware/web-access-check.ts";
 import { withWorkspacePatchValidator } from "./middleware/workspace-patch-validator.ts";
 import { getProviderMetadata } from "./provider-catalog.ts";
+import { loadJsonSchema, loadPromptText } from "./run-files.ts";
 import {
   assertBwrapRoBindAvailable,
   type IsolationProbeOverrides,
@@ -117,30 +117,9 @@ export const DEFAULT_EXECUTION_MIDDLEWARES: readonly ExecutionMiddleware[] = Obj
   withWebAccessCheck,
   withStructuredOutputValidator,
   withSecretScrub,
+  withSubagents,
+  withResultLine,
 ]);
-
-function loadJsonSchema(
-  input: RunAgentPipelineInput,
-): Readonly<Record<string, unknown>> | undefined {
-  if (input.jsonSchema !== undefined) {
-    return input.jsonSchema;
-  }
-  const schemaPath = input.invocation.jsonSchemaPath;
-  if (schemaPath === undefined || schemaPath.trim() === "" || !fs.existsSync(schemaPath)) {
-    return undefined;
-  }
-  return readOutputSchema(schemaPath);
-}
-
-function loadPromptText(input: RunAgentPipelineInput): string {
-  if (input.promptText !== undefined) {
-    return input.promptText;
-  }
-  if (input.invocation.promptPath.trim() !== "" && fs.existsSync(input.invocation.promptPath)) {
-    return fs.readFileSync(input.invocation.promptPath, "utf8");
-  }
-  return "";
-}
 
 function composeMiddlewares(
   middlewares: readonly ExecutionMiddleware[],

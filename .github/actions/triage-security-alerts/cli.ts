@@ -1,6 +1,8 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { type IssueTextRules, readTextNames } from "#automation-core/text-rules";
+
 import { type Source, sources } from "./alerts.ts";
 import { BudgetStop, GitHub, RequestError } from "./github.ts";
 import { Incomplete, identifier, repositoryName } from "./safety.ts";
@@ -11,7 +13,7 @@ const planFile = "security-triage.json";
 const positive = (value: string | undefined, fallback: number) =>
   value ? identifier(Number(value)) : fallback;
 
-function scope(env: NodeJS.ProcessEnv) {
+function scope(env: NodeJS.ProcessEnv, issueRules: IssueTextRules) {
   const owner = env.GITHUB_REPOSITORY_OWNER ?? "";
   const central = repositoryName(env.GITHUB_REPOSITORY, owner);
   const selected = env.SOURCES
@@ -29,6 +31,7 @@ function scope(env: NodeJS.ProcessEnv) {
     bot: `${env.APP_SLUG}[bot]`,
     repo: repo ? repositoryName(repo.includes("/") ? repo : `${owner}/${repo}`, owner) : "",
     selected: [...new Set(selected)] as Source[],
+    issueRules,
   };
 }
 
@@ -102,17 +105,17 @@ function telemetry(phase: "plan" | "apply", log: Log) {
 export async function run(env: NodeJS.ProcessEnv, request: typeof fetch, log: Log) {
   const phase = env.PHASE === "apply" ? "apply" : "plan";
   const dryRun = env.DRY_RUN !== "false";
+  const issueRules = phase === "plan" ? readTextNames(env.STANDARDS_DIR).issue : undefined;
   const metrics = telemetry(phase, log);
   let exit = 0;
   try {
     if (phase === "apply" && dryRun) throw new Error("dry-run");
     const { path, token, limits, output, plan } = configuration(env);
     const github = new GitHub(token, limits, request, plan.used);
-    if (phase === "apply") await apply(github, plan.changes, metrics.report);
-    else {
-      const changes = await collect(github, scope(env), metrics.report);
+    if (issueRules) {
+      const changes = await collect(github, scope(env, issueRules), metrics.report);
       if (changes.length && !dryRun) store(path, { changes, used: github.used }, output, log);
-    }
+    } else await apply(github, plan.changes, metrics.report);
   } catch (error) {
     metrics.failure(error);
     exit = 1;

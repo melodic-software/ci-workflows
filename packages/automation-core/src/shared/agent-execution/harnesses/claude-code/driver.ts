@@ -4,6 +4,7 @@ import path from "node:path";
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
 import type { HarnessFailureClassificationPolicy } from "../../failure-classifier.ts";
+import { formatOrchestrationGuidance } from "../../orchestration-guidance.ts";
 import { parseJsonLinesStream } from "../../stream-state.ts";
 import { assertAllowedEffectsMatchedForTools } from "../../tool-policy.ts";
 import { buildStageLimits, selectStageMcpServers } from "../driver-common.ts";
@@ -41,6 +42,7 @@ import {
   resolveSandboxReadOnlyPaths,
   underReadBlockedRoot,
 } from "./runner-root.ts";
+import { collectDenyRules } from "./shared-refusals.ts";
 import {
   createStartupFiles,
   envScrub,
@@ -49,7 +51,14 @@ import {
   shareStandards,
   writeLimits,
 } from "./shell-isolation.ts";
-import { handleClaudeEvent, parseClaudeLiveLogLine } from "./stream-claude.ts";
+import { handleClaudeEvent, isClaudeResultLine, parseClaudeLiveLogLine } from "./stream-claude.ts";
+import {
+  addSubagentTools,
+  claudeSubagentSupport,
+  dropUnusableSettings,
+  mergeSubagentSettings,
+  removeNewWorktrees,
+} from "./subagents.ts";
 import {
   applyClaudeToolProfile,
   assertPowerfulToolsNamed,
@@ -61,9 +70,8 @@ import {
   resolveClaudeAllowRules,
   resolveClaudeLoadedTools,
   resolveClaudeTools,
-  WEB_DENY_RULES,
 } from "./tools.ts";
-import { inspectClaudeWebAccess } from "./web-access.ts";
+import { createClaudeWebAccessWatch } from "./web-access.ts";
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
 const READ_BLOCK_SHELL_HINT =
@@ -131,7 +139,7 @@ function pushOptionalClaudeFlags(
   if (schemaJsonText !== undefined) {
     args.push("--json-schema", schemaJsonText);
   }
-  const tools = resolveClaudeLoadedTools(invocation);
+  const tools = addSubagentTools(resolveClaudeLoadedTools(invocation), invocation.harnessSettings);
   const disallowed = resolveClaudeTools(invocation.disallowedTools ?? []);
   args.push("--tools", tools.join(","));
   if (invocation.blockOutsideReads && loadsShell(invocation)) {
@@ -173,6 +181,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
   ]),
   failureClassificationPolicy: CLAUDE_CODE_FAILURE_POLICY,
   mutatingTools: CLAUDE_MUTATING_TOOLS,
+  subagents: claudeSubagentSupport,
   resolveTools: resolveClaudeTools,
   parseStream(stdout: string, stdoutCut = false) {
     return parseJsonLinesStream(stdout, stdoutCut, {
@@ -180,8 +189,9 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       handleEvent: handleClaudeEvent,
     });
   },
+  isResultLine: isClaudeResultLine,
   parseLiveLogLine: parseClaudeLiveLogLine,
-  inspectWebAccess: inspectClaudeWebAccess,
+  createWebAccessWatch: createClaudeWebAccessWatch,
   verifyManagedSettings(input: HarnessManagedSettingsCheckInput) {
     const io = (input.io ?? {}) as ManagedSettingsIo;
     verifyClaudeManagedSettings(input.managedSettingsPath || DEFAULT_CLAUDE_MANAGED_SETTINGS_PATH, {
@@ -192,7 +202,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
   },
 
   prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation {
-    const invocation = applyClaudeToolProfile(input.invocation);
+    const invocation = dropUnusableSettings(applyClaudeToolProfile(input.invocation));
     const effectiveInput: PrepareHarnessInput =
       invocation === input.invocation ? input : { ...input, invocation };
     const allowedEffects = input.allowedEffects ?? ["read-only"];
@@ -204,6 +214,8 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
     if (invocation.blockOutsideReads && sandboxEnabled) {
       assertRunnerTempReadBlocked();
     }
+
+    const denyRules = collectDenyRules(invocation.standardsDir);
 
     const onActions = process.env.GITHUB_ACTIONS === "true";
     const runnerRoot = resolveRunnerRoot("claude-code", input.runnerInstallRoot);
@@ -281,6 +293,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         settingsRelativePath,
         JSON.stringify(
           buildClaudeSettingsDocument({
+            subagentSettings: mergeSubagentSettings(invocation.harnessSettings, input.timeoutMs),
             sandboxEnabled,
             denyRead,
             writeLimits: writeLimits(harnessRoot),
@@ -289,7 +302,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
             permissionMode: invocation.permissionMode,
             shellReachesAllHosts,
             blockOutsideReads: confinesReads(invocation),
-            denyRules: WEB_DENY_RULES,
+            denyRules,
           }),
           null,
           2,
@@ -326,7 +339,8 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         extraAllowedTools,
       );
 
-      const { discloseLimits, limitsNotice } = buildStageLimits(input, stage);
+      const { discloseLimits, limitsNotice } = buildStageLimits(effectiveInput, stage);
+      const guidance = formatOrchestrationGuidance(invocation, claudeSubagentSupport.instructions);
       const deadlineMs = discloseLimits.deadlineAt
         ? Date.parse(discloseLimits.deadlineAt)
         : Number.NaN;
@@ -342,7 +356,6 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
             : {}),
           ...standards.env,
           ...envScrub(invocation, sandboxEnabled),
-          // Why: an artifact is a page that the agent publishes itself.
           CLAUDE_CODE_DISABLE_ARTIFACT: "1",
           CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",
           // 1-hour writes cost more and help only past 5 idle minutes: https://code.claude.com/docs/en/prompt-caching#cache-lifetime
@@ -354,7 +367,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         harness: "claude-code" as const,
         command: "claude",
         args: Object.freeze(args),
-        stdinText: input.promptText + limitsNotice,
+        stdinText: input.promptText + guidance + limitsNotice,
         cwd: invocation.workingDir,
         env,
         isolatedHomeDir: layout.homeDir,
@@ -363,7 +376,17 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         shellReachesAllHosts,
         discloseLimits,
         ...(harnessProblemsSinkPath === undefined ? {} : { harnessProblemsSinkPath }),
-        prepareCheckout: () => prepareProtectedPaths(invocation, sandboxEnabled, realWorkingDir),
+        prepareCheckout: () => {
+          const removeWorktrees = removeNewWorktrees(realWorkingDir);
+          const restore = prepareProtectedPaths(invocation, sandboxEnabled, realWorkingDir);
+          return () => {
+            try {
+              removeWorktrees();
+            } finally {
+              restore();
+            }
+          };
+        },
         cleanup: () => layout.cleanup(),
       });
     } catch (error) {

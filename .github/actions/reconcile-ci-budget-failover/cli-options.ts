@@ -90,6 +90,7 @@ export interface CliExecutionResult {
   readonly dispatchedRequeueCount: number;
   readonly repositoryOverrideDecisions?: readonly RepositoryOverrideDecision[] | undefined;
   readonly cleanedCanaryVariables?: readonly string[] | undefined;
+  readonly budgetWarning?: string | undefined;
   readonly summaryMarkdown: string;
   readonly outputsText: string;
 }

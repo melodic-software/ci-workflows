@@ -220,9 +220,15 @@ outputs:
   harness-problems-json:
     description: Resolved `harness-problems-json` option.
     value: ${{ steps.resolve.outputs.harness-problems-json }}
+  harness-settings:
+    description: Resolved `harness-settings` option.
+    value: ${{ steps.resolve.outputs.harness-settings }}
   has-primary-credential:
     description: Resolved `has-primary-credential` option.
     value: ${{ steps.resolve.outputs.has-primary-credential }}
+  has-shell:
+    description: "`true` when the tool options give the agent a shell, else empty."
+    value: ${{ steps.resolve.outputs.has-shell }}
   head-sha:
     description: Resolved `head-sha` option.
     value: ${{ steps.resolve.outputs.head-sha }}
@@ -394,9 +400,6 @@ outputs:
   reason:
     description: Resolved `reason` option.
     value: ${{ steps.resolve.outputs.reason }}
-  required-sections:
-    description: Resolved `required-sections` option.
-    value: ${{ steps.resolve.outputs.required-sections }}
   research-artifact:
     description: Resolved `research-artifact` option.
     value: ${{ steps.resolve.outputs.research-artifact }}
@@ -424,6 +427,9 @@ outputs:
   review-only-dependencies:
     description: Resolved `review-only-dependencies` option.
     value: ${{ steps.resolve.outputs.review-only-dependencies }}
+  review-policy:
+    description: Resolved `review-policy` option.
+    value: ${{ steps.resolve.outputs.review-policy }}
   role:
     description: Resolved `role` option.
     value: ${{ steps.resolve.outputs.role }}
@@ -496,6 +502,9 @@ outputs:
   spec-legs:
     description: Resolved `spec-legs` option.
     value: ${{ steps.resolve.outputs.spec-legs }}
+  classifier-legs:
+    description: Resolved `classifier-legs` option.
+    value: ${{ steps.resolve.outputs.classifier-legs }}
   spec-verify-enabled:
     description: Resolved `spec-verify-enabled` option.
     value: ${{ steps.resolve.outputs.spec-verify-enabled }}
@@ -544,9 +553,6 @@ outputs:
   tools:
     description: Resolved `tools` option.
     value: ${{ steps.resolve.outputs.tools }}
-  tools-to-install:
-    description: Resolved `tools-to-install` option.
-    value: ${{ steps.resolve.outputs.tools-to-install }}
   traceparent:
     description: Resolved `traceparent` option.
     value: ${{ steps.resolve.outputs.traceparent }}
@@ -568,9 +574,6 @@ outputs:
   use-metered-api-keys:
     description: Resolved `use-metered-api-keys` option.
     value: ${{ steps.resolve.outputs.use-metered-api-keys }}
-  verify-harness-problems-json:
-    description: Harness problems from credential-free unblock verification.
-    value: ${{ steps.resolve.outputs.verify-harness-problems-json }}
   verify-hold:
     description: Resolved `verify-hold` option.
     value: ${{ steps.resolve.outputs.verify-hold }}

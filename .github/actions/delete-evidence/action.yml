@@ -1,7 +1,7 @@
 name: Delete Evidence
 description: >-
-  Delete the recordings of pull requests that were merged or closed at least
-  `evidence.gracePeriodDays` days ago. Open pull requests are not touched.
+  Delete the evidence of pull requests that were merged or closed at least
+  `evidence.retentionDaysAfterClose` days ago. Open pull requests are not touched.
 
 inputs:
   settings:
@@ -19,7 +19,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Delete the recordings of closed pull requests
+    - name: Delete the evidence of closed pull requests
       shell: bash
       env:
         SETTINGS: ${{ inputs.settings }}

@@ -18,12 +18,6 @@ function toWorkItemId(raw: unknown): WorkItemId | undefined {
   return text.trim() === "" ? undefined : asWorkItemId(text);
 }
 
-export function candidateWorkItemId(
-  rec: Readonly<Record<string, unknown>>,
-): WorkItemId | undefined {
-  return toWorkItemId(rec.workItemId ?? rec.number ?? rec.id);
-}
-
 function normalizePriority(raw: unknown): WipCandidateWorkItem["priority"] | undefined {
   if (typeof raw !== "string") return undefined;
   const lower = raw.trim().toLowerCase();
@@ -41,16 +35,13 @@ function normalizePriority(raw: unknown): WipCandidateWorkItem["priority"] | und
 
 export function normalizeWipCandidates(raw: unknown): readonly WipCandidateWorkItem[] {
   return readRecords(raw, (rec) => {
-    const workItemId = candidateWorkItemId(rec);
+    const workItemId = toWorkItemId(rec.workItemId ?? rec.number ?? rec.id);
     if (workItemId === undefined) return undefined;
     return {
       workItemId,
       state: String(rec.state ?? "open").toLowerCase() === "closed" ? "closed" : "open",
       labels: toNonEmptyStrings(rec.labels),
-      ...omitUndefined({
-        workStatus: readTrimmedString(rec.workStatus) || undefined,
-        size: readTrimmedString(rec.size) || undefined,
-      }),
+      ...omitUndefined({ size: readTrimmedString(rec.size) || undefined }),
       ...pickFields(rec, "boolean", ["ready", "explicitManualDispatch"]),
       ...omitUndefined({
         priority: normalizePriority(rec.priority),
@@ -73,6 +64,9 @@ export function normalizeOpenWorkPrs(raw: unknown): readonly OpenWorkPullRequest
       authorType: nonEmptyString(rec.authorType),
       slotId: nonEmptyString(rec.slotId),
       workItemId: toWorkItemId(rec.workItemId ?? rec.issueNumber),
+      workItemIds: Array.isArray(rec.workItemIds)
+        ? normalizeClaimedWorkIds(rec.workItemIds)
+        : undefined,
     }),
     isDraft: Boolean(rec.isDraft),
   }));

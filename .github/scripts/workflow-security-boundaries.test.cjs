@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { ACTIONS_DIR, REPO_ROOT, walkFiles } = require("./github-module-graph.cjs");
+const { flattenSteps } = require("./workflow-steps.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(REPO_ROOT, ".github", "workflows");
@@ -15,10 +16,6 @@ const MAX_EVIDENCE_RETENTION_DAYS = 90;
 const expr = (body) => `\${{ ${body} }}`;
 
 const ALLOWLISTED_RETENTION_EXPRESSIONS = new Map([
-  [
-    ".github/workflows/maintenance-delete-stale-branches.yml#delete-stale-branches",
-    expr("inputs.ledger-retention-days"),
-  ],
   [
     ".github/actions/publish-stage-telemetry/action.yml",
     expr("steps.stage.outputs.retention-days"),
@@ -45,11 +42,6 @@ const LLM_SECRET_REF_RE = new RegExp(
 
 const LLM_CAPABLE_WORKFLOWS = new Set([
   "_execute-agent.yml",
-  "_automation-command-label.yml",
-  "_automation-gardening-schedule.yml",
-  "_automation-issue-triage.yml",
-  "_automation-pull-request-unblock.yml",
-  "_automation-work-implement.yml",
   "_partitioned-agent-stage.yml",
   "_resolve-pr-context.yml",
   "ad-hoc-agent.yml",
@@ -57,12 +49,10 @@ const LLM_CAPABLE_WORKFLOWS = new Set([
   "implement-work-item.yml",
   "maintenance-run-review-evals.yml",
   "on-ad-hoc-agent.yml",
-  "on-automation-event.yml",
+  "on-command-label.yml",
   "on-pull-request-review.yml",
   "research.yml",
   "review-pull-request.yml",
-  "run-automations.yml",
-  "run-mutation-tests.yml",
   "scan-architecture.yml",
   "simplify-code.yml",
   "tidy-code.yml",
@@ -94,10 +84,6 @@ function readYaml(file) {
   return parseWorkflow(fs.readFileSync(file, "utf8"));
 }
 
-function flattenSteps(steps) {
-  return (steps ?? []).flatMap((step) => step?.parallel ?? [step]);
-}
-
 function isBoundedRetentionInteger(value) {
   if (typeof value === "number") {
     return Number.isInteger(value) && value >= 1 && value <= MAX_ARTIFACT_RETENTION_DAYS;
@@ -114,11 +100,6 @@ function isValidRetentionDays(label, value, doc) {
   if (typeof value !== "string") return false;
   const trimmed = value.trim();
   if (ALLOWLISTED_RETENTION_EXPRESSIONS.get(label) !== trimmed) return false;
-  if (label === ".github/workflows/maintenance-delete-stale-branches.yml#delete-stale-branches") {
-    return isBoundedRetentionInteger(
-      doc?.on?.workflow_call?.inputs?.["ledger-retention-days"]?.default,
-    );
-  }
   if (label === ".github/actions/publish-stage-telemetry/action.yml") {
     const stageStep = flattenSteps(doc?.runs?.steps).find((step) => step?.id === "stage");
     return isBoundedRetentionInteger(stageStep?.env?.RETENTION_DAYS);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -8,10 +9,11 @@ import test from "node:test";
 import { BUNDLED_ROOT } from "#actions/run-automation-core/commands/shared.ts";
 import { stagedPromptPath } from "#automation-core/config";
 import { compileSchemaFromFile } from "#automation-core/runtime";
+import { readTextRules } from "#automation-core/text-rules";
 
 import { invokeAdapter } from "./invoke.mjs";
 import { LANES, laneSettings } from "./lanes.mjs";
-import { parseCliArgs, runCli, runEval } from "./run.mjs";
+import { parseCliArgs, provideTextRules, runCli, runEval } from "./run.mjs";
 import { syntheticReply } from "./synthetic.mjs";
 
 const FAKE_ADAPTER = path.join(import.meta.dirname, "fake-adapter.mjs");
@@ -278,6 +280,34 @@ test("both partitions of a split diff make one run", async (t) => {
   assert.deepEqual(row.verdicts, ["pass", "changes-requested"]);
   assert.equal(row.usage.inputTokens, 20);
   assert.deepEqual(row.scores, { judge: 1, location: 1 });
+});
+
+test("a run reports its longest pause over all partitions, in the log without the command", async (t) => {
+  const waitFor = (command, seconds) => {
+    const at = (after) => new Date(Date.now() + after * 1000).toISOString();
+    const call = { type: "tool_use", id: "a", name: "Bash", input: { command } };
+    const answer = { type: "tool_result", tool_use_id: "a" };
+    return [
+      { timestamp: at(0), message: { content: [call] } },
+      { timestamp: at(seconds), message: { content: [answer] } },
+    ];
+  };
+  const second = { ...PASS.output, partition_id: "partition-02" };
+  const lane = setUp(
+    t,
+    {
+      "code-review:clean-01": [{ ...PASS, transcript: waitFor("ls", 1000) }],
+      "code-review:clean-02": [{ output: second, transcript: waitFor("npm test", 6000) }],
+    },
+    { partitionsOf: () => ["01", "02"] },
+  );
+  const printed = [];
+  await lane.run({ cases: ["clean"] }, { print: (text) => printed.push(text) });
+  const [{ longestPause }] = lane.results();
+  assert.equal(longestPause.command, "npm test");
+  assert.ok(longestPause.seconds > 5000, `${longestPause.seconds} s`);
+  assert.equal(printed.length, 1);
+  assert.match(printed[0], /^clean, run 1: scored, \d+ s, 4 turns, longest pause \d+ s \(Bash\)$/u);
 });
 
 test("the model's own failures score 0 without a retry", async (t) => {
@@ -669,4 +699,35 @@ test("calls that wait for a slot do not start after a usage limit", async (t) =>
   );
   assert.equal(calls, 1);
   assert.equal(summary.verdict, "not-measured");
+});
+
+test("a local run downloads the rules of standards once, and a job keeps its own checkout", async (t) => {
+  const source = fs.mkdtempSync(path.join(os.tmpdir(), "standards-source-"));
+  t.after(() => fs.rmSync(source, { recursive: true, force: true }));
+  fs.cpSync(path.join(BUNDLED_ROOT, "fixtures/text-rules"), source, { recursive: true });
+  const git = (...args) => execFileSync("git", ["-C", source, ...args], { encoding: "utf8" });
+  git("init", "--quiet", "--initial-branch=main");
+  git("add", ".");
+  git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "rules");
+
+  const { STANDARDS_DIR: _, ...withoutRules } = process.env;
+  const local = { ...withoutRules, STANDARDS_URL: source };
+  await provideTextRules(local);
+  t.after(() => fs.rmSync(path.dirname(local.STANDARDS_DIR), { recursive: true, force: true }));
+  assert.equal(path.basename(local.STANDARDS_DIR), git("rev-parse", "HEAD").trim());
+  assert.ok(readTextRules(local.STANDARDS_DIR).requiredPrSections.length > 0);
+
+  const job = { STANDARDS_DIR: "/given" };
+  await provideTextRules(job);
+  assert.deepEqual(job, { STANDARDS_DIR: "/given" });
+});
+
+test("the download of the rules does not get the token of the model", async (t) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "fake-bash-"));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  const script = '#!/bin/sh\necho "token:$CLAUDE_CODE_OAUTH_TOKEN"\n';
+  fs.writeFileSync(path.join(bin, "bash"), script, { mode: 0o755 });
+  const env = { PATH: bin, CLAUDE_CODE_OAUTH_TOKEN: "secret" };
+  await provideTextRules(env);
+  assert.deepEqual(env, { ...env, CLAUDE_CODE_OAUTH_TOKEN: "secret", STANDARDS_DIR: "token:" });
 });

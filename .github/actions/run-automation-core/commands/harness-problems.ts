@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
 import { dropSecurityDisclosures } from "#automation-core";
+import { MISSING_CHECK_TOOLS_FILE } from "#automation-core/agent-execution";
 import {
   disclosesSecurityFinding,
   filtersSecurityDisclosures,
@@ -13,6 +14,7 @@ import {
   HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
   type HarnessProblemInput,
   isHarnessProblemInput,
+  MAX_ENVIRONMENT_PROBLEM_CHARS,
   readHarnessProblemsJsonlFile,
   sanitizeHarnessProblemLine,
   sanitizeHarnessProblemV1,
@@ -97,7 +99,7 @@ function readMidRunSinkProblems(workspaceDir: string): readonly RawProblem[] {
     : [];
   const runnerTemp = (process.env.RUNNER_TEMP ?? "").trim();
   const fromRunnerTemp = runnerTemp
-    ? readHarnessProblemsJsonlFile(runnerTemp, "check-tools-harness-problems.jsonl")
+    ? readHarnessProblemsJsonlFile(runnerTemp, MISSING_CHECK_TOOLS_FILE)
     : [];
   return [...fromRunnerTemp, ...fromWorkspace];
 }
@@ -110,7 +112,7 @@ interface HarnessProblemReport {
   readonly summary: string;
 }
 
-function reportsWithFingerprint(
+export function reportsWithFingerprint(
   stage: string,
   problems: readonly RawProblem[],
 ): readonly HarnessProblemReport[] {
@@ -151,19 +153,21 @@ function handleReportHarnessProblems(ctx: CommandExecutionContext): CommandResul
   const isScan = filtersSecurityDisclosures(stage);
   const reported = [...supplemental, ...primary, ...midRunSink];
   const reports = reportsWithFingerprint(stage, reported);
-  const collected = readHarnessProblems(
-    { harnessProblems: reported },
-    isScan ? Number.MAX_SAFE_INTEGER : undefined,
+  const publishable = isScan
+    ? dropSecurityDisclosures({
+        proposals: [],
+        gaps: readHarnessProblems({ harnessProblems: reported }, Number.MAX_SAFE_INTEGER),
+      }).publicGaps
+    : reported;
+  const problems = readHarnessProblems({ harnessProblems: publishable });
+  const inFull = readHarnessProblems(
+    { harnessProblems: publishable },
+    MAX_ENVIRONMENT_PROBLEM_CHARS,
   );
-  const problems = isScan
-    ? readHarnessProblems({
-        harnessProblems: dropSecurityDisclosures({ proposals: [], gaps: collected }).publicGaps,
-      })
-    : collected;
   const summaryLines = [
-    `### Harness problems reported by \`${stage}\``,
+    `### Environment problems reported by \`${stage}\``,
     "",
-    ...problems.map((problem) => `- ${escapeMarkdown(problem)}`),
+    ...inFull.map((problem) => `- ${escapeMarkdown(problem)}`),
     "",
   ];
   const telemetryProblems = sanitizeTelemetryHarnessProblems(problems) ?? [];
@@ -173,8 +177,10 @@ function handleReportHarnessProblems(ctx: CommandExecutionContext): CommandResul
       "harness-problems": String(problems.length),
       "harness-problems-json": JSON.stringify(telemetryProblems),
       "harness-problem-reports": reports.length === 0 ? "" : JSON.stringify(reports),
+      "environment-problems": inFull.length === 0 ? "" : JSON.stringify(inFull),
     },
-    summaryMarkdown: problems.length === 0 ? "" : summaryLines.join("\n"),
+    summaryMarkdown: inFull.length === 0 ? "" : summaryLines.join("\n"),
+    logText: inFull.map((problem) => `Environment problem: ${problem}`).join("\n"),
   };
 }
 

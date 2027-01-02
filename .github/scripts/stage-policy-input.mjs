@@ -3,7 +3,7 @@ import path from "node:path";
 
 const POLICY_INPUT_FILE_NAME = "policy-input.json";
 
-function readJsonObject(file) {
+export function readJsonObject(file) {
   if (!file || !fs.existsSync(file)) return null;
   try {
     const data = JSON.parse(fs.readFileSync(file, "utf8"));

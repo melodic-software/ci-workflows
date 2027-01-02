@@ -63,17 +63,17 @@ runs:
 
     - name: Reply to resolved review threads
       if: ${{ !cancelled() && steps.opts.outputs.resolved-thread-count != '' && steps.opts.outputs.resolved-thread-count != '0' }}
-      uses: $/.github/actions/run-automation-script
+      uses: $/.github/actions/run-github-operation
       env:
         RESOLVED_THREADS_JSON: ${{ steps.opts.outputs.resolved-threads-json }}
       with:
         github-token: ${{ inputs.github-token }}
-        script: unblock:reply-threads
+        operation: unblock:reply-threads
 
     - name: Stage sticky unblock comment and summary payloads
       id: stage-publish
       if: ${{ !cancelled() }}
-      uses: $/.github/actions/run-automation-script
+      uses: $/.github/actions/run-github-operation
       env:
         PR_NUMBER: ${{ inputs.pr-number }}
         ELIGIBLE: ${{ steps.opts.outputs.eligible }}
@@ -81,6 +81,7 @@ runs:
         SHOULD_ESCALATE: ${{ steps.opts.outputs.should-escalate }}
         ROUND: ${{ steps.opts.outputs.round }}
         MAX_ROUNDS: ${{ steps.opts.outputs.max-rounds }}
+        REVIEW_POLICY: ${{ steps.opts.outputs.review-policy }}
         REASON: ${{ steps.opts.outputs.reason }}
         TARGET_MODE: ${{ steps.opts.outputs.target-mode }}
         MARKER: ${{ steps.opts.outputs.marker }}
@@ -90,7 +91,6 @@ runs:
         HARNESS: ${{ steps.opts.outputs.harness }}
         HARNESS_PROBLEMS: ${{ steps.opts.outputs.harness-problems }}
         HARNESS_PROBLEMS_JSON: ${{ steps.opts.outputs.harness-problems-json }}
-        VERIFY_HARNESS_PROBLEMS_JSON: ${{ steps.opts.outputs.verify-harness-problems-json }}
         AGENT_OUTCOME: ${{ steps.opts.outputs.agent-outcome }}
         OUTPUT_DIR: ${{ runner.temp }}/unblock-out
         MINT_OUTCOME: ${{ steps.opts.outputs.mint-outcome }}
@@ -109,7 +109,7 @@ runs:
         SUMMARY_PAYLOAD: ${{ runner.temp }}/unblock-summary.json
       with:
         github-token: ${{ inputs.github-token }}
-        script: unblock:stage-publish
+        operation: unblock:stage-publish
 
     - name: Render sticky unblock comment
       id: render-comment
@@ -124,18 +124,18 @@ runs:
     - name: Update sticky unblock comment
       id: publish
       if: ${{ !cancelled() }}
-      uses: $/.github/actions/run-automation-script
+      uses: $/.github/actions/run-github-operation
       env:
         PR_NUMBER: ${{ inputs.pr-number }}
         UNBLOCK_STATUS: ${{ steps.stage-publish.outputs.unblock-status }}
         UNBLOCK_SUMMARY: ${{ steps.stage-publish.outputs.unblock-summary }}
         ROUND: ${{ steps.opts.outputs.round }}
         MAX_ROUNDS: ${{ steps.opts.outputs.max-rounds }}
+        REVIEW_POLICY: ${{ steps.opts.outputs.review-policy }}
         MARKER: ${{ steps.stage-publish.outputs.round-marker }}
         PUSH_FAILURE_MARKER: ${{ steps.stage-publish.outputs.push-failure-marker }}
         SHOULD_POST: ${{ steps.stage-publish.outputs.should-post }}
         EXISTING_COMMENT_ID: ${{ steps.stage-publish.outputs.existing-comment-id }}
-        NEEDS_HUMAN_LABEL: ${{ steps.stage-publish.outputs.needs-human-label }}
         ESCALATION_LABEL: ${{ steps.stage-publish.outputs.escalation-label }}
         TARGET_HEAD_SHA: ${{ steps.opts.outputs.old-head-sha }}
         STALE_BASE_VERDICT: ${{ steps.opts.outputs.stale-base-verdict }}
@@ -145,7 +145,7 @@ runs:
         RENDER_COMMENT_OUTCOME: ${{ steps.render-comment.outcome }}
       with:
         github-token: ${{ inputs.github-token }}
-        script: unblock:publish-update
+        operation: unblock:publish-update
 
     - name: Publish additive PR unblock artifact
       if: ${{ !cancelled() && steps.stage-publish.outputs.should-post == 'true' && steps.render-comment.outcome == 'success' }}

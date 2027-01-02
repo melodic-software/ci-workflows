@@ -1,5 +1,8 @@
 "use strict";
 
+const { renderIssueBody } = require("#automation-core/presentation");
+const { readTextNames } = require("#automation-core/text-rules");
+
 const { watch } = require("../report-api-budget/api-budget.cjs");
 
 const MAX_TITLE = 256;
@@ -35,38 +38,42 @@ function markerFor(id) {
   return `${MARKER_PREFIX} ${id} -->`;
 }
 
-async function listOpen(github, repo, labels) {
+async function listOpenByBots(github, repo, labels) {
   const issues = await github.paginate(github.rest.issues.listForRepo, {
     ...repo,
     state: "open",
     per_page: 100,
     ...(labels.length ? { labels: labels[0] } : {}),
   });
-  return issues.filter((i) => !i.pull_request);
+  return issues.filter((i) => !i.pull_request && i.user?.type === "Bot");
 }
 
 async function findMarked(github, repo, marker) {
-  const issues = await listOpen(github, repo, []);
-  return issues.filter((i) => i.user?.type === "Bot" && String(i.body ?? "").includes(marker));
+  const issues = await listOpenByBots(github, repo, []);
+  return issues.filter((i) => String(i.body ?? "").includes(marker));
 }
 
 async function findOpen(github, repo, marker, key, labels) {
-  const realIssues = await listOpen(github, repo, labels);
-  const byMarker = realIssues.filter((i) => String(i.body ?? "").includes(marker));
+  const issues = await listOpenByBots(github, repo, labels);
+  const byMarker = issues.filter((i) => String(i.body ?? "").includes(marker));
   if (byMarker.length > 0) return byMarker;
-  return realIssues.filter((i) => !String(i.body ?? "").includes(MARKER_PREFIX) && i.title === key);
+  return issues.filter((i) => !String(i.body ?? "").includes(MARKER_PREFIX) && i.title === key);
 }
 
 function sanitizeBodyMarkdown(text) {
   return String(text ?? "").replace(/^#(\d+)\b/gmu, "Issue #$1");
 }
 
-function buildIssueBody(rawBody, title, runUrl, marker, wording) {
-  const sanitized = sanitizeBodyMarkdown(rawBody).trim();
-  const hasH2 = /^\s*##\s+/mu.test(sanitized);
-  const content = hasH2 ? sanitized : `## Summary\n\n${sanitized || sanitizeBodyMarkdown(title)}`;
-  const heading = /^\s*##\s+Evidence\b/imu.test(sanitized) ? "" : "## Evidence\n\n";
-  return `${content}\n\n${heading}${wording.run}: ${runUrl}\n\n${wording.closes}\n\n${marker}`;
+function buildIssueBody({ goal, title, rawBody, marker, standardsDir }, runUrl, wording) {
+  const body = renderIssueBody(
+    {
+      goal: goal || `The check behind "${title}" has nothing to report any more.`,
+      text: sanitizeBodyMarkdown(rawBody),
+      source: `${wording.run}: ${runUrl}\n\n${wording.closes}`,
+    },
+    readTextNames(standardsDir).issue,
+  );
+  return `${body}\n\n${marker}`;
 }
 
 function readFlag(env, variable, name, fallback = "") {
@@ -91,24 +98,29 @@ function readRequest(env) {
     failed: readFlag(env, "FAILED", "failed"),
     markerOnly: readFlag(env, "MARKER_ONLY", "MARKER_ONLY", "false"),
     labels: labelsOf(input(env, "LABELS")),
+    goal: input(env, "ISSUE_GOAL"),
     rawBody: input(env, "BODY"),
+    standardsDir: env.STANDARDS_DIR,
   };
 }
 
 async function recordFailure({ github, repo, issue, request, runUrl, wording }) {
-  const { title, marker, markerOnly, labels, rawBody } = request;
-  const body = buildIssueBody(rawBody, title, runUrl, marker, wording);
+  const { title, markerOnly, labels, rawBody } = request;
   if (!issue) {
     const created = await github.rest.issues.create({
       ...repo,
       title,
-      body,
+      body: buildIssueBody(request, runUrl, wording),
       ...(labels.length ? { labels } : {}),
     });
     return { action: "opened", issue: created.data.number };
   }
   if (markerOnly) {
-    await github.rest.issues.update({ ...repo, issue_number: issue.number, body });
+    await github.rest.issues.update({
+      ...repo,
+      issue_number: issue.number,
+      body: buildIssueBody(request, runUrl, wording),
+    });
     return { action: "updated", issue: issue.number };
   }
   await github.rest.issues.createComment({
@@ -163,4 +175,12 @@ async function runWithBudget({ github, context, core }) {
   return await run({ github, context, core });
 }
 
-module.exports = { findMarked, labelsOf, listOpen, markerFor, run, runWithBudget, trackFirst };
+module.exports = {
+  findMarked,
+  labelsOf,
+  listOpenByBots,
+  markerFor,
+  run,
+  runWithBudget,
+  trackFirst,
+};

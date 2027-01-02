@@ -9,8 +9,17 @@ import { sanitizeProseLine } from "#automation-core/presentation";
 
 const AD_HOC_USER_AGENT = "melodic-ci-workflows-ad-hoc-agent";
 
+function parseObject(text) {
+  try {
+    return JSON.parse(text) ?? {};
+  } catch {
+    return {};
+  }
+}
+
 function startingIssueNumber(env) {
-  const { issueNumber } = parseClosesIssue(env.CLOSES_ISSUE);
+  const closesIssue = String(parseObject(env.OPTIONS_JSON)["closes-issue"] ?? "");
+  const { issueNumber } = parseClosesIssue(closesIssue);
   if (issueNumber !== undefined) return issueNumber;
   const repository = env.GITHUB_REPOSITORY ?? "";
   const { ref } = parseIssueArtifactRef(env.ISSUE_ARTIFACT_REF ?? "", repository);
@@ -28,15 +37,9 @@ function readResult(env) {
   }
 }
 
-function unpublishedCause(result, env) {
+function unpublishedCause(result) {
   if (result.publishBlockedReason) {
     return { reason: result.publishBlockedReason, nextStep: result.publishNextStep };
-  }
-  if (env.REFUSAL_REASON) {
-    return {
-      reason: env.REFUSAL_REASON,
-      nextStep: "Remove this cause, then start the run again.",
-    };
   }
   return {
     reason: "the run stored no result, so its log is the only source",
@@ -53,12 +56,14 @@ function renderComment(result, env) {
   if (foundNothingToChange(result)) {
     return `The ad-hoc ${run} found nothing to change, so it opened no pull request.`;
   }
-  const { reason, nextStep } = unpublishedCause(result, env);
+  const { reason, nextStep } = unpublishedCause(result);
+  const baseBranch =
+    parseObject(env.RESULTS_JSON)["resolve-ad-hoc"]?.outputs?.["base-branch"] || "main";
   const change = result.branch
-    ? `[pushed branch](${repositoryUrl}/compare/${env.BASE_BRANCH || "main"}...${result.branch})`
-    : `If the agent made one, it is the patch artifact of the ${run}, until it expires.`;
+    ? `[pushed branch](${repositoryUrl}/compare/${baseBranch}...${result.branch})`
+    : `If the run stored one, it is the patch artifact of the ${run}, until it expires.`;
   return [
-    result.outcome || env.REFUSAL_REASON
+    result.outcome
       ? `The ad-hoc ${run} ${result.prNumber ? `failed after it opened #${result.prNumber}` : "ended without a pull request"}.`
       : `The result of the ad-hoc ${run} is missing.`,
     "",

@@ -11,7 +11,8 @@ import {
   renderAdHocPrBody,
 } from "#automation-core/capabilities/ad-hoc";
 import { buildGithubApiHeaders } from "#automation-core/code-hosting";
-import { writeGithubOutputs } from "#automation-core/runtime";
+import { withBoundedRetry, writeGithubOutputs } from "#automation-core/runtime";
+import workflowCommands from "#scripts/workflow-commands";
 
 import { evaluateReport, recordPublishFailure } from "./report.mjs";
 
@@ -37,21 +38,31 @@ function resolveRelatedIssueRef(env) {
   return `${targetRepo}#${parsed.ref.issueNumber}`;
 }
 
+async function describeRefusal(action, response) {
+  const detail = await response.text();
+  return Object.assign(
+    new Error(`Failed to ${action} (HTTP ${response.status}): ${detail.slice(0, 300)}`),
+    { status: response.status, headers: response.headers },
+  );
+}
+
+const toPullRequest = (data) => ({
+  number: String(data?.number ?? ""),
+  url: String(data?.html_url ?? ""),
+  nodeId: String(data?.node_id ?? ""),
+  isDraft: Boolean(data?.draft),
+});
+
 async function findExistingOpenPr({ apiUrl, token, owner, repo, headBranch, fetchImpl = fetch }) {
   const headQuery = encodeURIComponent(`${owner}:${headBranch}`);
   const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=open&head=${headQuery}&per_page=1`;
   const response = await fetchImpl(url, {
     headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
   });
-  if (!response.ok) return null;
+  if (!response.ok) throw await describeRefusal("look for an open PR", response);
   const pulls = await response.json();
   if (!Array.isArray(pulls) || pulls.length === 0) return null;
-  return {
-    number: String(pulls[0]?.number ?? ""),
-    url: String(pulls[0]?.html_url ?? ""),
-    nodeId: String(pulls[0]?.node_id ?? ""),
-    isDraft: Boolean(pulls[0]?.draft),
-  };
+  return toPullRequest(pulls[0]);
 }
 
 const MARK_READY_FOR_REVIEW_MUTATION =
@@ -219,6 +230,42 @@ async function applyPullRequestLabels({
   }
 }
 
+async function describePullRequest({ apiUrl, token, owner, repo, pr, title, body, fetchImpl }) {
+  const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${encodeURIComponent(pr.number)}`;
+  const response = await fetchImpl(url, {
+    method: "PATCH",
+    headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
+    body: JSON.stringify({ title, body }),
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw attachPrContext(
+      new Error(
+        `Failed to update the text of PR #${pr.number} (HTTP ${response.status}): ${detail.slice(0, 300)}`,
+      ),
+      pr,
+    );
+  }
+}
+
+function findOrOpenPullRequest(target, payload, retryOptions) {
+  const { apiUrl, token, owner, repo, fetchImpl } = target;
+  let isRequested = false;
+  return withBoundedRetry(async () => {
+    const found = await findExistingOpenPr({ ...target, headBranch: payload.head });
+    if (found?.number) return { pr: found, isNew: isRequested };
+    isRequested = true;
+    const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`;
+    const response = await fetchImpl(url, {
+      method: "POST",
+      headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) throw await describeRefusal("open PR", response);
+    return { pr: toPullRequest(await response.json()), isNew: true };
+  }, retryOptions);
+}
+
 export async function ensureDraftPullRequest({
   apiUrl,
   token,
@@ -230,65 +277,47 @@ export async function ensureDraftPullRequest({
   draft = true,
   labels = [],
   fetchImpl = fetch,
+  retryOptions,
 }) {
   const [owner = "", repo = ""] = repository.split("/");
   if (!owner || !repo || !token) {
     throw new Error("Pull request publication requires repository and scoped token");
   }
-  const requiresHoldRollback = !draft && labels.length > 0;
-  const existing = await findExistingOpenPr({ apiUrl, token, owner, repo, headBranch, fetchImpl });
-  if (existing?.number) {
-    await applyLabelsAndFinalizePr({
-      apiUrl,
-      token,
-      owner,
-      repo,
-      pr: existing,
-      labels,
-      promoteToReady: !draft && existing.isDraft,
-      fetchImpl,
-    });
-    return { number: existing.number, url: existing.url };
-  }
-  const url = `${apiUrl.replace(/\/$/u, "")}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`;
-  const response = await fetchImpl(url, {
-    method: "POST",
-    headers: buildGithubApiHeaders({ token, jsonBody: true, userAgent: AD_HOC_USER_AGENT }),
-    body: JSON.stringify({
-      title,
-      body,
-      head: headBranch,
-      base: baseBranch,
-      draft: Boolean(draft),
-    }),
-  });
-  if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(`Failed to open PR (HTTP ${response.status}): ${detail.slice(0, 300)}`);
-  }
-  const created = await response.json();
-  const pr = {
-    number: String(created.number ?? ""),
-    url: String(created.html_url ?? ""),
-    nodeId: String(created.node_id ?? ""),
-  };
+  const target = { apiUrl, token, owner, repo, fetchImpl };
+  const { pr, isNew } = await findOrOpenPullRequest(
+    target,
+    { title, body, head: headBranch, base: baseBranch, draft: Boolean(draft) },
+    retryOptions,
+  );
+  if (!isNew) await describePullRequest({ ...target, pr, title, body });
   if (pr.number) {
     await applyLabelsAndFinalizePr({
-      apiUrl,
-      token,
-      owner,
-      repo,
+      ...target,
       pr,
       labels,
-      promoteToReady: false,
-      closeOnLabelFailure: requiresHoldRollback,
-      fetchImpl,
+      promoteToReady: !isNew && !draft && pr.isDraft,
+      closeOnLabelFailure: isNew && !draft && labels.length > 0,
     });
   }
   return { number: pr.number, url: pr.url };
 }
 
-async function maybeOpenDraftPr({ env, capability, mode, hold, evaluation, title, openDraftPr }) {
+function resolveRunUrl(env, runId) {
+  if (!runId) return undefined;
+  const server = env.GITHUB_SERVER_URL || "https://github.com";
+  return `${server}/${env.GITHUB_REPOSITORY}/actions/runs/${runId}`;
+}
+
+async function maybeOpenDraftPr({
+  env,
+  capability,
+  mode,
+  hold,
+  evaluation,
+  textRules,
+  title,
+  openDraftPr,
+}) {
   const shouldOpen =
     (env.AD_HOC_OPERATION ?? "evaluate").trim() === "publish" &&
     isAdHocPrMode(mode) &&
@@ -298,10 +327,12 @@ async function maybeOpenDraftPr({ env, capability, mode, hold, evaluation, title
   const runId = env.GITHUB_RUN_ID ?? env.RUN_ID;
   const relatedIssueRef = resolveRelatedIssueRef(env);
   const prBody = renderAdHocPrBody({
+    textRules,
     capability,
     mode,
     hold,
-    runId,
+    runUrl: resolveRunUrl(env, runId),
+    gaps: evaluation.gaps,
     output: evaluation.output,
     benchmarkGate: evaluation.benchmarkGate,
     ...(relatedIssueRef === undefined ? {} : { relatedIssueRef }),
@@ -324,7 +355,12 @@ export async function runPublish({ env = process.env, openDraftPr = ensureDraftP
   const capability = (env.CAPABILITY ?? "simplify-code").trim();
   const mode = (env.MODE ?? "readonly").trim();
   const hold = parseHoldEnv(env);
-  const { evaluation, baseOutputs, reportDir } = evaluateReport({ env, capability, mode, hold });
+  const { evaluation, baseOutputs, reportDir, textRules } = evaluateReport({
+    env,
+    capability,
+    mode,
+    hold,
+  });
 
   let pr;
   try {
@@ -334,6 +370,7 @@ export async function runPublish({ env = process.env, openDraftPr = ensureDraftP
       mode,
       hold,
       evaluation,
+      textRules,
       title: baseOutputs["pr-title"],
       openDraftPr,
     });
@@ -350,7 +387,9 @@ export async function runPublish({ env = process.env, openDraftPr = ensureDraftP
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   runPublish().catch((error) => {
-    process.stderr.write(`::error::${error instanceof Error ? error.message : String(error)}\n`);
+    process.stderr.write(
+      `::error::${workflowCommands.escapeData(error instanceof Error ? error.message : String(error))}\n`,
+    );
     process.exitCode = 1;
   });
 }

@@ -53,7 +53,7 @@ runs:
 
     - name: Resolve prior verified review state and follow-up plan
       id: resolve
-      uses: $/.github/actions/run-automation-script
+      uses: $/.github/actions/run-github-operation
       env:
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         GH_TOKEN: ${{ github.token }}
@@ -81,4 +81,4 @@ runs:
         CONTEXT_DIR: ${{ runner.temp }}/pr-context
         PARTITIONS_OUT_DIR: ${{ runner.temp }}/pr-partitions
       with:
-        script: pr-review:resolve-incremental-state
+        operation: pr-review:resolve-incremental-state
