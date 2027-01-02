@@ -781,8 +781,11 @@ test("the central merge job leaves the script modules that decide on review reus
       "automation-pr-review-assignment.mjs",
     ].map((name) => path.join(SCRIPTS_DIR, name)),
   );
-  const scripts = modules.filter((file) => path.posix.dirname(file) === ".github/scripts");
+  const scripts = modules.filter(
+    (file) => path.posix.dirname(file) === ".github/scripts" || file.startsWith(".github/actions/"),
+  );
   assert.ok(scripts.includes(".github/scripts/review-contract-shell-paths.mjs"));
+  assert.ok(scripts.includes(".github/actions/label-outside-actor/flag.mjs"));
   const unlisted = new Set();
   for (const filename of scripts) {
     const args = { github: {}, repo: {}, mergeBase: "", headSha: "", files: [{ filename }], rules };

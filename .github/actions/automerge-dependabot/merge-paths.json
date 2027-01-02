@@ -53,6 +53,7 @@
       "owner": [],
       "session": [
         ".github/actions/_review-verdict/**",
+        ".github/actions/_shared/standards-opt-in.mjs",
         ".github/actions/automerge-dependabot*/**",
         ".github/actions/check-kill-switch/**",
         ".github/actions/check-trusted-trigger/**",
@@ -60,6 +61,7 @@
         ".github/actions/collect-review-standards/**",
         ".github/actions/download-standards/**",
         ".github/actions/enable-sync-automerge/**",
+        ".github/actions/label-outside-actor/**",
         ".github/actions/pr-require-checks/**",
         ".github/actions/publish-agent-output/**",
         ".github/actions/publish-pr-context/**",
