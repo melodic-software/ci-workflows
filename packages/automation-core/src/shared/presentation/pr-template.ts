@@ -62,6 +62,7 @@ const LINKAGE_LINE_PATTERN = new RegExp(
 const WRAPPED_SENTENCE_PATTERN =
   /^(?![ \t]*#)(.*[^\s.!?:])[ \t]*\n(?=(?:relates to|no (?:linked|related) issue)\b)/gmu;
 const SECTION_HEADING_PATTERN = /^ {0,3}##[ \t]+.*$/gmu;
+const ATTRIBUTION_PATTERN = /^🤖 Generated with .*$/gmu;
 
 export interface PrTextCompletion {
   readonly summary: string;
@@ -110,6 +111,17 @@ function replaceLinkageLines(text: string, closed: readonly string[]): string {
   });
 }
 
+function takeAttribution(body: string): Readonly<Record<"text" | "attribution", string>> {
+  const fences = findFences(body);
+  const lines = new Set<string>();
+  const text = body.replace(ATTRIBUTION_PATTERN, (line: string, offset: number) => {
+    if (isInside(fences, offset)) return line;
+    lines.add(line.trim());
+    return "";
+  });
+  return { text, attribution: [...lines].join("\n") };
+}
+
 function listClosingLineRefs(body: string): readonly string[] {
   const lines = [...visibleProse(body).matchAll(LINKAGE_LINE_PATTERN)];
   return extractClosingIssueNumbers(lines.map(({ groups }) => groups?.closing ?? "").join("\n"));
@@ -141,7 +153,7 @@ export function completePrText(
 ): string {
   const { headings } = rules.pullRequest;
   const { summary, verificationNote = "", unverified = [], risk, issueRef } = completion;
-  const body = sanitizeMultilineText(written);
+  const { text: body, attribution } = takeAttribution(sanitizeMultilineText(written));
   const closingRefs = [
     ...(issueRef && !isLeftOpen(body, issueRef) ? [issueRef] : []),
     ...listClosingLineRefs(body),
@@ -175,6 +187,7 @@ export function completePrText(
       ),
       risk: (risk ? "" : take(headings.risk)) || renderPrRisk(risk, rules),
       closingRefs,
+      marker: attribution,
       shorten: (text, maxLength) => closeOpenFence(boundCommentBody(text, maxLength - 10)),
     },
     rules,

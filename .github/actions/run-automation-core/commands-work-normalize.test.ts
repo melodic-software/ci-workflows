@@ -308,6 +308,17 @@ test("normalize-pr-body writes the text with names from the ids when the rules a
   }
 });
 
+test("normalize-pr-body puts the attribution after the last section, and only once", async () => {
+  const attribution = "🤖 Generated with [Claude Code](https://claude.com/claude-code)";
+  const example = `\`\`\`\n${attribution}\n\`\`\``;
+  const { "pr-body": body = "" } = await run("normalize-pr-body", {
+    body: `## Summary\n\nAdds it.\n\n${example}\n\n${attribution}\n\n## Scope\n\nOne file.\n\n${attribution}`,
+    issueNumber: 7,
+  });
+  assert.ok(body.endsWith(`\n\nCloses #7\n\n${attribution}`), body);
+  assert.ok(body.includes(`${example}\n\n## Scope\n\nOne file.\n\n## Verification`), body);
+});
+
 test("normalize-pr-body keeps what else a line about issues says", async () => {
   for (const [line, kept] of [
     ["No related issue. This raises the limit.", "This raises the limit."],
