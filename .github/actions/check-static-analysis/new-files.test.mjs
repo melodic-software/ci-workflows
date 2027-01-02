@@ -23,6 +23,16 @@ function prepare(t, change) {
   return { ...repository, outside, list };
 }
 
+test("no Git maintenance changes the folder while a test reads it", (t) => {
+  const trace = path.join(makeTemporaryDirectory("sa-git-trace-"), "trace");
+  t.after(() => delete process.env.GIT_TRACE);
+  process.env.GIT_TRACE = trace;
+  prepare(t, { base: { "a.py": "x = 1\n" } });
+  const commands = fs.readFileSync(trace, "utf8");
+  assert.match(commands, /built-in: git commit/u);
+  assert.doesNotMatch(commands, /\bmaintenance run\b/u);
+});
+
 test("a listed new file counts as git add would count it, and nothing in the folder changes", (t) => {
   const { dir, git, list } = prepare(t, {
     base: { "kept.py": "x = 1\n", "old.py": MOVED },

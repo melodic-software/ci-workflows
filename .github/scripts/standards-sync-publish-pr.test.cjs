@@ -18,11 +18,22 @@ const {
   withPrepared,
   richTarget,
 } = require("./standards-sync-fixtures.cjs");
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const callArgs = (run, name) => run.calls.find((call) => call.name === name).args;
 const staleBranch = (prepared) => ({
   branchHead: "d".repeat(40),
   headCommit: { tree: { sha: "f".repeat(40) }, parents: [{ sha: prepared.baseSha }] },
+});
+
+test("no Git maintenance changes the prepared target while it is copied", (t) => {
+  const trace = path.join(makeTemporaryDirectory("sync-git-trace-"), "trace");
+  t.after(() => delete process.env.GIT_TRACE);
+  process.env.GIT_TRACE = trace;
+  preparedCopy({ ...richTarget });
+  const commands = fs.readFileSync(trace, "utf8");
+  assert.match(commands, /built-in: git fetch/u);
+  assert.doesNotMatch(commands, /\bmaintenance run\b/u);
 });
 
 test("Open or update reviewed sync PR creates the branch and PR from the prepared tree and logs no target content", async () => {
