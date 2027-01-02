@@ -159,9 +159,8 @@ test("passes on Biome's error when Biome lists no files", (t) => {
 });
 
 test("Biome's files are chosen by extension in any letter case", () => {
-  const extensions = "js cjs mjs jsx ts cts mts tsx css htm html svg json jsonc yml yaml".split(
-    " ",
-  );
+  const extensions =
+    "js cjs mjs jsx ts cts mts tsx css htm html svg json jsonc code-workspace yml yaml".split(" ");
   const files = extensions.flatMap((extension) => [
     `src/app.${extension}`,
     `src/app.${extension.toUpperCase()}`,
