@@ -537,7 +537,6 @@ const CORE_CHECK_ORDER = [
   [
     "configuration_schemas",
     "zizmor",
-    "actions_lock",
     "runner_roles",
     "workflow_policies",
     "policy_literals",

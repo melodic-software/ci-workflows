@@ -230,24 +230,6 @@ tools:
       - path: .runs.steps[0].env.SELENE_SHA256
         digest: { assetFile: "selene-light-{version}-linux.zip" }
 
-  gh-actions-lock:
-    class: third-party
-    cooldownDays: 1
-    line: major
-    file: .github/actions/repin-actions-lock/action.yml
-    version: .runs.steps[0].env.RELOCK_VERSION
-    source: { type: github-release, repo: github/gh-actions-lock, tagPrefix: v }
-    verify:
-      attestation:
-        repo: github/gh-actions-lock
-        signerWorkflow: github/gh-actions-lock/.github/workflows/release.yml
-        assets: [linux-amd64, linux-arm64]
-    fields:
-      - path: .runs.steps[0].env.RELOCK_SHA256
-        digest: { assetFile: linux-amd64 }
-      - path: .runs.steps[0].env.RELOCK_SHA256_ARM64
-        digest: { assetFile: linux-arm64 }
-
   yq:
     class: third-party
     line: major

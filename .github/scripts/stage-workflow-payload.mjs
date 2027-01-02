@@ -35,7 +35,6 @@ const CHECKS = [
   "managed-files-guard",
   "zizmor-config",
   "zizmor",
-  "actions-lock",
   "runner-roles",
   "workflow-policies",
   "policy-literals",

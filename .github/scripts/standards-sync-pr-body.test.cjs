@@ -9,14 +9,6 @@ const test = require("node:test");
 
 require("./use-text-rules-fixture.cjs");
 
-const workflowPath = path.join(__dirname, "..", "workflows", "sync-standards.yml");
-const workflowText = fs.readFileSync(workflowPath, "utf8");
-const workflowLines = workflowText.split(/\r?\n/u);
-
-function stepIndex(name) {
-  return workflowLines.findIndex((line) => line.includes(`- name: ${name}`));
-}
-
 const buildBodyScript = path.join(
   __dirname,
   "..",
@@ -28,7 +20,6 @@ const buildBodyScript = path.join(
 function runBuildBody({
   refs = "",
   targetCount = "1",
-  lockAdvances = "",
   manifestScript = "printf '%s\\n' '- `a` -> `b`'",
 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sync-pr-body-"));
@@ -46,7 +37,6 @@ function runBuildBody({
       stdio: ["ignore", "pipe", "pipe"],
       env: {
         ...process.env,
-        LOCK_ADVANCES: lockAdvances,
         MANIFEST: "distribution/sync-manifest.yml",
         PR_BODY: prBody,
         REFS: refs,
@@ -120,29 +110,4 @@ test("invalid refs input fails closed instead of naming a malformed issue", () =
       `expected failure for ${bad}`,
     );
   }
-});
-
-test("the body names an advanced ci-workflows lock only when the sync advanced it", () => {
-  const own = /Also advances the locked `melodic-software\/ci-workflows`/u;
-  const official = /Also advances official actions/u;
-  for (const [lockAdvances, named] of [
-    ["ci-workflows", [own]],
-    [" official ", [official]],
-    ["ci-workflows official", [own, official]],
-    ["true officials", []],
-    ["  ", []],
-    ["", []],
-  ]) {
-    const body = runBuildBody({ lockAdvances });
-    for (const note of [own, official]) {
-      if (named.includes(note)) assert.match(body, note);
-      else assert.doesNotMatch(body, note);
-    }
-  }
-  const start = stepIndex("Build reviewed sync PR body");
-  const step = workflowLines.slice(start, start + 14).join("\n");
-  assert.match(
-    step,
-    /lock-advances: >-\n {12}\$\{\{ steps\.advance-lock\.outputs\.ci-workflows-advanced == 'true' && 'ci-workflows' \|\| '' \}\}\n {12}\$\{\{ steps\.advance-lock\.outputs\.official-advanced == 'true' && 'official' \|\| '' \}\}$/mu,
-  );
 });
