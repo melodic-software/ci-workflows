@@ -157,18 +157,24 @@ jobs:
           timeout-minutes: ${{ steps.opts.outputs.timeout-minutes }}
           options-json: ${{ steps.opts.outputs.resolved-json }}
 
-      - name: Install subprocess isolation on Linux runners
-        if: ${{ runner.os == 'Linux' }}
-        timeout-minutes: 10
-        uses: $/.github/actions/install-subprocess-isolation
-        with: { remove-sudo: "true" }
-
       - name: Check out the trusted default-branch commit for setup
         if: ${{ steps.opts.outputs.pre-sandbox-command != '' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.opts.outputs.pre-sandbox-trusted-ref }}
           persist-credentials: false
+
+      - name: Install the system packages that the default branch declares
+        if: ${{ steps.opts.outputs.pre-sandbox-command != '' && runner.os == 'Linux' }}
+        timeout-minutes: 10
+        uses: $/.github/actions/run-automation-script
+        with: { script: agent-stage-install-system-packages.sh }
+
+      - name: Install subprocess isolation on Linux runners
+        if: ${{ runner.os == 'Linux' }}
+        timeout-minutes: 10
+        uses: $/.github/actions/install-subprocess-isolation
+        with: { remove-sudo: "true" }
 
       - name: Run pre-sandbox setup command
         id: pre-sandbox-setup
@@ -351,6 +357,7 @@ jobs:
           AUTOMATION_INVOKE_PROMPT_PATH: ${{ steps.prepare.outputs.resolved-prompt-file || steps.opts.outputs.prompt-file }}
           AUTOMATION_INVOKE_STANDING_INSTRUCTIONS_PATH: ${{ steps.standards.outputs.path }}/components/global-agent-instructions/instructions.md
           AUTOMATION_INVOKE_STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+          AUTOMATION_INVOKE_SHELL_PATH: ${{ steps.pre-sandbox-setup.outputs.shell-path }}
           AUTOMATION_INVOKE_SCHEMA_PATH: ${{ steps.prepare.outputs.resolved-schema-file || steps.opts.outputs.json-schema-file }}
           AUTOMATION_INVOKE_STAGE: ${{ inputs.stage }}
           AUTOMATION_INVOKE_ROLE: ${{ inputs.role }}

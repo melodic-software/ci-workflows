@@ -147,6 +147,7 @@ function readInvocation(
       (parseStrictBoolean(payload.verifyIsolation, "verifyIsolation") ?? false),
     sandbox: readSandboxPolicy(payload, resolved.workingDir, resolved.harness),
     standardsDir: nonEmptyString(payload.standardsDir),
+    shellPath: nonEmptyString(payload.shellPath),
     traceparent: nonEmptyString(payload.traceparent) ?? `00-${"0".repeat(32)}-${"1".repeat(16)}-01`,
   };
 }

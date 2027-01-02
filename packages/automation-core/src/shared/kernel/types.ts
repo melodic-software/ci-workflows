@@ -107,6 +107,7 @@ export interface AgentInvocation {
   readonly permissionMode?: string | undefined;
   readonly sandbox: SandboxPolicy;
   readonly standardsDir?: string | undefined;
+  readonly shellPath?: string | undefined;
   readonly traceparent: string;
   readonly credential: AgentCredential;
   readonly pluginDirs?: readonly string[] | undefined;

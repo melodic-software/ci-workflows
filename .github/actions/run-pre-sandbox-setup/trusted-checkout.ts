@@ -13,6 +13,7 @@ interface TrustedCheckout {
   readonly checkout: string;
   readonly trustedRef: string;
   readonly home: string;
+  readonly setupHome: string;
 }
 
 async function openTrustedRepository({
@@ -59,7 +60,7 @@ export async function withTrustedCheckout<T>(
 ): Promise<T> {
   const repository = await openTrustedRepository(trusted);
   await assertUnchanged(repository, "before");
-  const result = await withDisposableGitConfiguration(repository, trusted.home, setup);
+  const result = await withDisposableGitConfiguration(repository, trusted, setup);
   await assertUnchanged(repository, "after");
   await openTrustedRepository(trusted);
   return result;

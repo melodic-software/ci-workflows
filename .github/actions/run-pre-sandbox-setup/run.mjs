@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -13,6 +14,7 @@ import {
 } from "#automation-core/config";
 
 import { readSetupScript } from "./setup-script.ts";
+import { readShellPath } from "./shell-path.ts";
 import { withTrustedCheckout } from "./trusted-checkout.ts";
 
 export const DEFAULT_PRE_SANDBOX_TIMEOUT_MS = 300_000;
@@ -97,6 +99,7 @@ export async function runPreSandboxSetup({
   trustedRef,
   stage,
   trustedPromptsOnly = "true",
+  setupDir,
   baseEnv = process.env,
   timeoutMs,
 }) {
@@ -106,12 +109,20 @@ export async function runPreSandboxSetup({
   }
   assertPermittedStage(stage, trustedPromptsOnly);
   const pinnedSha256 = parseExpectedSha256(expectedSha256);
-  const trusted = { checkout: cwd, trustedRef, home: baseEnv.HOME || os.homedir() };
+  const setupHome = path.join(setupDir, "home");
+  const trusted = { checkout: cwd, trustedRef, home: baseEnv.HOME || os.homedir(), setupHome };
   return withTrustedCheckout(trusted, (gitEnv) => {
     const script = readPinnedScript(cwd, rawCommand, pinnedSha256);
+    const pathFile = path.join(setupDir, "github-path");
+    fs.writeFileSync(pathFile, "");
     executeScript(script, {
       cwd,
-      env: { ...buildPreSandboxSetupEnv(baseEnv), ...gitEnv },
+      env: {
+        ...buildPreSandboxSetupEnv(baseEnv),
+        ...gitEnv,
+        GITHUB_PATH: pathFile,
+        RUNNER_TEMP: setupHome,
+      },
       timeoutMs: normalizeTimeoutMs(timeoutMs),
       rawCommand,
     });
@@ -121,6 +132,7 @@ export async function runPreSandboxSetup({
       launcher: script.command.launcher,
       script: script.file,
       args: script.command.args,
+      shellPath: readShellPath(pathFile, setupHome),
     };
   });
 }
@@ -128,16 +140,18 @@ export async function runPreSandboxSetup({
 async function main() {
   const timeoutRaw = String(process.env.PRE_SANDBOX_TIMEOUT_MS ?? "").trim();
   const timeoutMs = /^\d+$/u.test(timeoutRaw) ? Number.parseInt(timeoutRaw, 10) : undefined;
-  await runPreSandboxSetup({
+  const { shellPath = "" } = await runPreSandboxSetup({
     cwd: process.cwd(),
     command: process.env.PRE_SANDBOX_COMMAND ?? "",
     expectedSha256: process.env.PRE_SANDBOX_SCRIPT_SHA256 ?? "",
     trustedRef: process.env.PRE_SANDBOX_TRUSTED_REF ?? "",
     stage: process.env.AUTOMATION_STAGE ?? "",
     trustedPromptsOnly: process.env.TRUSTED_PROMPTS_ONLY ?? "true",
+    setupDir: path.join(process.env.RUNNER_TEMP, "agent-setup"),
     baseEnv: process.env,
     timeoutMs,
   });
+  fs.appendFileSync(process.env.GITHUB_OUTPUT, `shell-path=${shellPath}\n`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -342,7 +342,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
         },
       });
 
-      const { standardsDir } = invocation;
+      const { shellPath, standardsDir } = invocation;
       layout.writeFile(
         path.join("home", ".codex", "config.toml"),
         buildCodexConfigToml({
@@ -359,6 +359,7 @@ export const codexDriver: HarnessDriver = Object.freeze({
             ...Object.fromEntries(
               Object.entries(env).filter(([name]) => RUNNER_VARIABLES_OF_THE_SHELL.has(name)),
             ),
+            ...(shellPath === undefined ? {} : { PATH: `${shellPath}:${env.PATH ?? ""}` }),
             ...(standardsDir === undefined ? {} : standardsVariables(standardsDir)),
           },
         }),

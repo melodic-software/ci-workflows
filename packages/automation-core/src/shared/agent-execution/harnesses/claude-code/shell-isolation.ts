@@ -34,6 +34,20 @@ export function createStartupFiles(
   for (const file of STARTUP_FILES) writeFile(file, "");
 }
 
+/** Claude Code runs this file before each shell command, and its own programs keep their PATH: https://code.claude.com/docs/en/env-vars */
+export function extendShellPath(
+  { shellPath }: AgentInvocation,
+  writeFile: (relativePath: string, content: string) => string,
+): Readonly<Record<string, string>> {
+  if (shellPath === undefined) return {};
+  return {
+    CLAUDE_ENV_FILE: writeFile(
+      "home/.claude/shell-path.sh",
+      `export PATH=${JSON.stringify(`${shellPath}:$PATH`)}\n`,
+    ),
+  };
+}
+
 export function writeLimits(harnessRoot: string): {
   readonly allowed: readonly string[];
   readonly denied: readonly string[];
@@ -56,7 +70,12 @@ export function shareStandards(
   return { readOnlyPaths: [standardsDir], env: standardsVariables(standardsDir) };
 }
 
-const PACKAGE_DIRS: readonly string[] = Object.freeze(["agent-dotnet", "agent-go", "agent-python"]);
+const PACKAGE_DIRS: readonly string[] = Object.freeze([
+  "agent-dotnet",
+  "agent-go",
+  "agent-python",
+  "agent-setup",
+]);
 
 export function sharePackages(
   invocation: AgentInvocation,

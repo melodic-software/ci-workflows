@@ -46,6 +46,7 @@ import { collectDenyRules } from "./shared-refusals.ts";
 import {
   createStartupFiles,
   envScrub,
+  extendShellPath,
   hiddenNames,
   sharePackages,
   shareStandards,
@@ -355,6 +356,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
             ? { AUTOMATION_DEADLINE_EPOCH_MS: String(deadlineMs) }
             : {}),
           ...standards.env,
+          ...extendShellPath(invocation, layout.writeFile),
           ...envScrub(invocation, sandboxEnabled),
           CLAUDE_CODE_DISABLE_ARTIFACT: "1",
           CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",
