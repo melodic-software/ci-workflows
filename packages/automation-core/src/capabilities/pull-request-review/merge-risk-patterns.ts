@@ -1,4 +1,5 @@
 import {
+  CHECK_SETTINGS_PATTERN,
   compilePathTokenPattern,
   createPathMatcher,
   HARD_BILLING_INFRA_RULES,
@@ -52,7 +53,7 @@ export const HOLD_PATH_FLOOR: readonly { readonly id: string; readonly pattern: 
   Object.freeze([
     Object.freeze({ id: "**/CODEOWNERS", pattern: /(?:^|\/)CODEOWNERS$/iu }),
     Object.freeze({ id: "**/.gitmodules", pattern: /(?:^|\/)\.gitmodules$/iu }),
-    Object.freeze({ id: "automation.json", pattern: /^(?:\.github\/)?automation\.json$/iu }),
+    Object.freeze({ id: "check-settings", pattern: CHECK_SETTINGS_PATTERN }),
     Object.freeze({ id: ".github/workflows/**", pattern: /^\.github\/workflows\//iu }),
     Object.freeze({ id: "docs/review/**", pattern: /^docs\/review\//iu }),
     Object.freeze({
