@@ -108,7 +108,7 @@ export async function createPreviewDeployment(connection, { alias, metadata, mod
   });
   const deploymentId = typeof deployment?.id === "string" ? deployment.id.trim() : "";
   if (!deploymentId) throw new Error("Cloudflare preview deployment response missing id");
-  return deploymentId;
+  return { deploymentId, urls: deployment.urls ?? [] };
 }
 
 export async function deletePreview(connection, { alias }) {
@@ -130,9 +130,20 @@ async function asksForLogin(url, fetchImpl) {
 export async function requireLogin({ url, fetchImpl, wait }) {
   for (let check = 1; !(await asksForLogin(url, fetchImpl)); check += 1) {
     if (check === LOGIN_CHECKS) {
-      throw new Error(`${url} does not ask for a login, so no page was uploaded`);
+      throw new Error(`${url} does not ask for a login`);
     }
     await wait(LOGIN_CHECK_INTERVAL_MS);
+  }
+}
+
+export async function deleteUnlessBehindLogin(connection, { alias, urls, wait }) {
+  try {
+    for (const url of urls) {
+      await requireLogin({ url, fetchImpl: connection.fetchImpl, wait });
+    }
+  } catch (error) {
+    await deletePreview(connection, { alias });
+    throw error;
   }
 }
 

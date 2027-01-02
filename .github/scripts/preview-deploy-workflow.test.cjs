@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { buildMockWorkersFetch } = require("./preview-deploy-test-helpers.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -45,6 +46,23 @@ test("release-deploy-preview.yml enforces de-vendored contract, least-privilege 
     String(s.uses ?? "").startsWith("actions/download-artifact@"),
   );
   assert.match(downloadStep.with.path, /runner\.temp/u);
+});
+
+test("the uploaded result has the name that the workflow returns", () => {
+  const read = (file) => parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, file), "utf8"));
+  const job = read(".github/workflows/release-deploy-preview.yml").jobs["deploy-preview"];
+  const action = read(".github/actions/run-preview-deploy/action.yml");
+  const upload = job.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
+  const result = { "result-artifact-name": "result-of-this-run" };
+  const named = (expression, step) =>
+    evaluate(expression, { steps: { [step]: { outputs: result } } });
+  for (const [expression, step] of [
+    [action.outputs["result-artifact-name"].value, "run"],
+    [upload.with.name, "deploy"],
+    [job.outputs["artifact-name"], "deploy"],
+  ]) {
+    assert.equal(named(expression, step), "result-of-this-run");
+  }
 });
 
 test("run-preview-deploy skips cleanly as skipped-unconfigured when preview secrets are absent", async () => {
@@ -448,7 +466,7 @@ test("run-preview-deploy skips bucket upload on empty buckets, supports PREVIEW_
     }),
   });
   assert.equal(cachedRes.outputs.outcome, "deployed");
-  assert.equal(calls.length, 5);
+  assert.equal(calls.length, 6);
 
   await assert.rejects(
     () =>
@@ -543,7 +561,7 @@ test("run-preview-deploy attaches /v1/* intake relay on shared pool, supports pr
     }),
   });
   assert.equal(sharedRes.outputs.outcome, "deployed");
-  assert.equal(sharedCalls.length, 5);
+  assert.equal(sharedCalls.length, 6);
 
   const privateCalls = [];
   const privatePrep = await runPreviewDeployOperation({

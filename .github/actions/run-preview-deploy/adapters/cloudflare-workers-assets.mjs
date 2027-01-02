@@ -16,6 +16,7 @@ import {
 import { accountUrl, fetchCloudflareJson, UPLOAD_TIMEOUT_MS } from "./cloudflare-api.mjs";
 import {
   createPreviewDeployment,
+  deleteUnlessBehindLogin,
   listPreviews,
   requireLogin,
   savePreview,
@@ -28,6 +29,9 @@ const PROJECTS_BEHIND_LOGIN = new Set([
   DEFAULT_PRIVATE_PREVIEW_PROJECT,
   DEFAULT_SHARED_PREVIEW_PROJECT,
 ]);
+const needsLogin = ({ projectName, repositoryVisibility }) =>
+  PROJECTS_BEHIND_LOGIN.has(projectName) ||
+  (projectName !== DEFAULT_PUBLIC_PREVIEW_PROJECT && repositoryVisibility !== "public");
 const CONTROL_CONFIG_FILES = new Set(["/_headers", "/_redirects"]);
 
 function partitionWorkersAssets(files) {
@@ -401,9 +405,8 @@ export async function deployCloudflareWorkersAssets({
   if (!urlCheck.ok) {
     throw new Error(`Workers preview URL is invalid: ${urlCheck.error}`);
   }
-  if (!isPersistent && (isDeclaredPrivate || PROJECTS_BEHIND_LOGIN.has(projectName))) {
-    await requireLogin({ url: urlCheck.url, fetchImpl, wait });
-  }
+  const isBehindLogin = !isPersistent && needsLogin(plan);
+  if (isBehindLogin) await requireLogin({ url: urlCheck.url, fetchImpl, wait });
 
   const completionJwt = await uploadStaticAssetsSession({
     scriptBase,
@@ -414,7 +417,7 @@ export async function deployCloudflareWorkersAssets({
     fetchImpl,
   });
   if (!isPersistent) {
-    const deploymentId = await createPreviewDeployment(connection, {
+    const { deploymentId, urls } = await createPreviewDeployment(connection, {
       alias: previewAlias,
       ...buildPreviewDeployment({
         previewAlias,
@@ -425,6 +428,9 @@ export async function deployCloudflareWorkersAssets({
         relayModuleSource,
       }),
     });
+    if (isBehindLogin) {
+      await deleteUnlessBehindLogin(connection, { alias: previewAlias, urls, wait });
+    }
     return { previewUrl: urlCheck.url, deploymentId, documentName };
   }
 

@@ -46,10 +46,6 @@ async function assertMockPreviewDeployment({
   }
 }
 
-/**
- * The preview endpoints as the OpenAPI schema of Cloudflare describes them, with the previews in a
- * Map: https://developers.cloudflare.com/api/resources/workers/
- */
 function buildPreviewsApi({ projectName, previews = new Map(), onDeployment = () => {} }) {
   const reply = (body, status = 200) =>
     new Response(JSON.stringify({ errors: [], messages: [], success: status < 400, ...body }), {
@@ -99,7 +95,8 @@ function buildPreviewsApi({ projectName, previews = new Map(), onDeployment = ()
     if (rest !== "deployments") return change(name, init);
     if (!previews.has(name)) return notFound();
     await onDeployment(init);
-    return reply({ result: { id: "ver-uuid-777", preview_name: name } });
+    const urls = [`https://9387e76d-${projectName}.melodicacct.workers.dev`];
+    return reply({ result: { id: "ver-uuid-777", urls } });
   };
 }
 
