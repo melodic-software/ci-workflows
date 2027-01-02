@@ -11,7 +11,7 @@ import { resolveUvTool } from "./pinned-tool.mjs";
 import { findInStandards } from "./standards-config.mjs";
 import { withTemporaryFolder } from "./temporary-folders.mjs";
 
-const PINNED_TOMBI_VERSION = "1.12.6";
+const PINNED_TOMBI_VERSION = "1.12.7";
 export const TOMBI = { binary: "tombi", version: PINNED_TOMBI_VERSION };
 const TOMBI_CONFIG_FILES = ["tombi.toml", ".tombi.toml", ".config/tombi.toml", "pyproject.toml"];
 const CONFIG_IS_UNREADABLE = "failed to load config";
