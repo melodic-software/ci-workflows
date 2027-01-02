@@ -11,9 +11,10 @@ export const { context: REVIEW_STATUS } = JSON.parse(
 export const hasRequiredReviewer = ({ protection_rules: rules = [] }) =>
   rules.some(({ type, reviewers = [] }) => type === "required_reviewers" && reviewers.length > 0);
 
+const holdsByLabel = `so a hold uses the label '${PR_LABELS.NEEDS_HUMAN}'`;
+
 async function readEnvironment({ github, context, core, env }) {
   const name = env.APPROVAL_ENVIRONMENT;
-  const holdsByLabel = `so a hold uses the label '${PR_LABELS.NEEDS_HUMAN}'`;
   try {
     const { data } = await github.rest.repos.getEnvironment({
       ...context.repo,
@@ -52,6 +53,13 @@ export async function findApprovalEnvironment(runtime) {
     pull_number: Number(env.PR_NUMBER),
   });
   if (findLabel(pr, PR_LABELS.NEEDS_HUMAN)) return;
-  if (await hasPassed(runtime)) return;
+  try {
+    if (await hasPassed(runtime)) return;
+  } catch (error) {
+    core.warning(
+      `Could not read the commit statuses: ${error?.message || String(error)}, ${holdsByLabel}.`,
+    );
+    return;
+  }
   core.setOutput("approval-environment", environment);
 }
