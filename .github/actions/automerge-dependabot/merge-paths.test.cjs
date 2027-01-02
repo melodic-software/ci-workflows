@@ -156,7 +156,7 @@ test("the central job leaves every review rule that the review itself reports to
   }
 });
 
-test("a session merges a change of the list of fetched files or of its starter", async () => {
+test("a session merges a change of the list of fetched files or of its wrapper", async () => {
   for (const name of ["shared-files.json", "app/shared-files.json", "shared-files.mjs"]) {
     assert.deepEqual(await listed([file(name)], { fullName: "acme/app" }), {
       path: name,
