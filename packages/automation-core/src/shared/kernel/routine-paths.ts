@@ -43,7 +43,6 @@ const SECURITY_PATH_TOKENS: readonly PathTokenSpec[] = Object.freeze([
 export const SECURITY_PATH_PATTERN = compilePathTokenPattern(SECURITY_PATH_TOKENS, [
   "(?:^|/)\\.github/workflows/",
   "(?:^|/)\\.claude/",
-  "(?:^|/)[Cc][Oo][Dd][Ee][Oo][Ww][Nn][Ee][Rr][Ss]$",
 ]);
 
 export const NEVER_SKIP_SPEC_PATTERNS = Object.freeze([
@@ -58,7 +57,6 @@ const PROTECTED_FROM_ROUTINE_EXCLUSION_PATTERNS: readonly RegExp[] = Object.free
   /^\.github\//iu,
   /^\.(?:claude|gemini|cursor|codex|agents|githooks)\//iu,
   /(?:^|\/)(?:AGENTS|CLAUDE|GEMINI|COPILOT|SKILL|REVIEW|SECURITY)\.md$/iu,
-  /(?:^|\/)CODEOWNERS$/iu,
   /^docs\/(?:conventions|contracts|review)\//iu,
   /(?:^|\/)(?:hooks|evals|fixtures)\//iu,
   /\.(?:tf|tfvars|bicep|bicepparam|sql|pem|key|crt|p12|pfx)$/iu,

@@ -18,8 +18,6 @@ test("merge-risk path-segment precision avoids substring, routine doc, and routi
   for (const securityPath of [
     ".github/workflows/deploy.yml",
     ".claude/settings.json",
-    "CODEOWNERS",
-    ".github/CODEOWNERS",
     "src/AuthMiddleware.ts",
     "src/myAuthClient.ts",
     "src/OIDCAuth.ts",

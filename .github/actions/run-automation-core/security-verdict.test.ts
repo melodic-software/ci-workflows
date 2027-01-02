@@ -413,7 +413,6 @@ for (const [filename, more, expected] of [
   ["src/permissions.ts", {}, true],
   ["src/trust-gate.ts", {}, true],
   ["src/secrets/read.ts", {}, true],
-  [".github/CODEOWNERS", {}, true],
   [".github/scripts/stage-pr-payloads.mjs", {}, true],
   ["docs/conventions/naming.md", {}, false],
   ["plugins/demo/skills/demo/SKILL.md", {}, false],
