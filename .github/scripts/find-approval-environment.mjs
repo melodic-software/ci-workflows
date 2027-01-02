@@ -2,16 +2,19 @@ import { readFileSync } from "node:fs";
 
 import { PR_LABELS } from "#automation-core/work-tracking";
 
-import { hasRequiredReviewer } from "../actions/resolve-review-status/approval-environment.mjs";
 import { findLabel } from "./automation-pr-review-label-state.mjs";
 
 export const { context: REVIEW_STATUS } = JSON.parse(
   readFileSync(new URL("../actions/resolve-review-status/policy.json", import.meta.url), "utf8"),
 );
 
+export const hasRequiredReviewer = ({ protection_rules: rules = [] }) =>
+  rules.some(({ type, reviewers = [] }) => type === "required_reviewers" && reviewers.length > 0);
+
+const holdsByLabel = `so a hold uses the label '${PR_LABELS.NEEDS_HUMAN}'`;
+
 async function readEnvironment({ github, context, core, env }) {
   const name = env.APPROVAL_ENVIRONMENT;
-  const holdsByLabel = `so a hold uses the label '${PR_LABELS.NEEDS_HUMAN}'`;
   try {
     const { data } = await github.rest.repos.getEnvironment({
       ...context.repo,

@@ -17,13 +17,13 @@ import {
 } from "#automation-core/types";
 import { PR_LABELS } from "#automation-core/work-tracking";
 
+import { hasRequiredReviewer } from "../../scripts/find-approval-environment.mjs";
 import { parseMergeGroupRef } from "../_review-verdict/merge-queue.mjs";
 import { loadTrustedList, STANDARDS_LIST_PATH } from "../check-trusted-trigger/trusted-actors.mjs";
 import { readAll, SHA_RE } from "../resolve-pr-review-trigger/eligibility.mjs";
 import { hasPassedReview } from "../resolve-pr-review-trigger/passed-review.mjs";
 import { createRequest } from "../resolve-pr-review-trigger/resolve.mjs";
 import { readTrustedAnswers } from "./approval.mjs";
-import { APPROVAL_ENVIRONMENT, hasRequiredReviewer } from "./approval-environment.mjs";
 import { createGraphql, readEarlierStatuses } from "./earlier-reviews.mjs";
 import { findExemption, POLICY } from "./exemption.mjs";
 
@@ -42,8 +42,6 @@ const NO_PASSING_REVIEW =
 const WAITS_FOR_REVIEW_DECISION = "Waits for a person: see the review";
 const WAITS_FOR_APPROVAL = "Waits for approval";
 const REJECTED = "Review outcome: rejected";
-const APPROVED = "Review outcome: approved";
-const OUTSIDE_ACTIVITY = `label ${PR_LABELS.OUTSIDE_ACTOR}`;
 /** @type {Readonly<Record<string, string>>} */
 const EARLIER_CAUSES = Object.freeze({
   held: "earlier commit was held",
@@ -62,11 +60,8 @@ const HELD_BY_LABEL = Object.freeze({
   description: `Waits for a person: label ${PR_LABELS.NEEDS_HUMAN}`,
 });
 
-/** @param {Pull} pull @param {string} label */
-const hasLabel = ({ labels }, label) => labels.some(({ name }) => name === label);
-
 /** @param {Pull} pull */
-const isHeld = (pull) => hasLabel(pull, PR_LABELS.NEEDS_HUMAN);
+const isHeld = ({ labels }) => labels.some(({ name }) => name === PR_LABELS.NEEDS_HUMAN);
 
 /** @param {ReportRequest} params @param {string} route @returns {Promise<Pull>} */
 const readPull = async ({ request, repository }, route) =>
@@ -107,14 +102,11 @@ async function carryToMergeGroup(params) {
     return { prNumber: entry.ownPr, sha: mergeGroup.sha, state: "success", description };
   }
   const isPassed = newest?.state === "success" && !isHeld(pull);
-  const { approvalEnvironment, ...verdict } = await holdOutsideActivity(params, pull, {
-    state: isPassed ? "success" : "failure",
-    description: (isPassed && newest.description) || NO_PASSING_REVIEW,
-  });
   return {
     prNumber: entry.ownPr,
     sha: mergeGroup.sha,
-    ...(approvalEnvironment ? { state: "failure", description: NO_PASSING_REVIEW } : verdict),
+    state: isPassed ? "success" : "failure",
+    description: (isPassed && newest.description) || NO_PASSING_REVIEW,
   };
 }
 
@@ -140,8 +132,7 @@ function allowUnreviewed(reason, pull, mayAutoMerge = false) {
 }
 
 /** @param {Pick<CommitStatus, "description">} status */
-const isLabelHold = ({ description }) =>
-  description === HELD_BY_LABEL.description || Boolean(description?.endsWith(OUTSIDE_ACTIVITY));
+const isLabelHold = ({ description }) => description === HELD_BY_LABEL.description;
 
 /** @param {CommitStatus} status */
 const isBlockedByReview = ({ state, description }) =>
@@ -206,29 +197,10 @@ async function decideOutage(params, pull) {
   };
 }
 
-/** @param {ReportRequest} params @param {string} environment @returns {Promise<boolean>} */
-async function asksForApproval({ request, repository }, environment) {
-  const route = `/repos/${repository}/environments/${encodeURIComponent(environment)}`;
+/** @param {ReportRequest} params @returns {Promise<boolean>} */
+async function stillAsksForApproval({ request, repository, approvalEnvironment }) {
+  const route = `/repos/${repository}/environments/${encodeURIComponent(approvalEnvironment)}`;
   return hasRequiredReviewer(await (await request(route)).json());
-}
-
-/** @param {ReportRequest} params @param {Pull} pull @param {Verdict} verdict @returns {Promise<Verdict>} */
-async function holdOutsideActivity(params, pull, verdict) {
-  const mayMerge = params.noReview || verdict.description === APPROVED;
-  if (verdict.state !== "success" || mayMerge || !hasLabel(pull, PR_LABELS.OUTSIDE_ACTOR)) {
-    return verdict;
-  }
-  const isAsked = await asksForApproval(params, APPROVAL_ENVIRONMENT).catch(({ status }) =>
-    status === 404 ? null : false,
-  );
-  if (isAsked === null) return verdict;
-  return isAsked
-    ? {
-        state: "pending",
-        description: `${WAITS_FOR_APPROVAL}: ${OUTSIDE_ACTIVITY}`,
-        approvalEnvironment: APPROVAL_ENVIRONMENT,
-      }
-    : { state: "pending", description: `Waits for a person: ${OUTSIDE_ACTIVITY}` };
 }
 
 /** @param {ReportRequest & { approvalAnswer: ApprovalAnswer }} params @returns {Promise<string>} */
@@ -244,7 +216,7 @@ async function readDecision(params) {
     trustedPeople,
   });
   const isAnswered = answers.some(({ state }) => state === decision);
-  if (!decision || !isAnswered || !(await asksForApproval(params, approvalEnvironment))) {
+  if (!decision || !isAnswered || !(await stillAsksForApproval(params))) {
     throw new Error(
       `No trusted person answered the request in the environment '${approvalEnvironment}' (job result '${result}'), so the status stays pending. Fix: check the required reviewers of the environment, then run the review again.`,
     );
@@ -302,10 +274,8 @@ export async function resolveReport(params) {
   if (!found) return null;
   const pull = await readPull(params, `pulls/${found.number}`);
   if (pull.head.sha !== headSha) return null;
-  const decided = await decide(params, pull);
-  if (!decided) return null;
-  const verdict = await holdOutsideActivity(params, pull, decided);
-  return { prNumber: found.number, sha: headSha, ...verdict };
+  const verdict = await decide(params, pull);
+  return verdict && { prNumber: found.number, sha: headSha, ...verdict };
 }
 
 /** @param {Report | null} report @param {boolean} isAnswer @returns {string} */

@@ -13,11 +13,7 @@ const LANES_BOT = { type: "Bot", login: "melodic-automation-lanes[bot]" };
 const roundMarker = (sha, attempt) =>
   `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${sha} attempt=${attempt} -->`;
 
-async function postWithDetails(
-  comments,
-  env,
-  { render = true, deleted, mergeState = "blocked" } = {},
-) {
+async function postWithDetails(comments, env, { render = true, deleted } = {}) {
   const { stageUnblockPublish, publishUnblockUpdate } = await load("automation-unblock-ops.mjs");
   const { executeCommandAsync } = await load("../actions/run-automation-core/cli.ts");
   const dir = makeTemporaryDirectory("unblock-sticky-");
@@ -29,20 +25,10 @@ async function postWithDetails(
   const outputs = {};
   const writes = [];
   const addedLabels = [];
-  const drafts = [];
   const runtime = {
     github: {
-      graphql: async (query, { pullRequestId }) => {
-        if (query.includes("convertPullRequestToDraft")) drafts.push(pullRequestId);
-        return {};
-      },
       paginate: async () => comments,
       rest: {
-        pulls: {
-          get: async () => ({
-            data: { state: "open", node_id: "PR_7", mergeable_state: mergeState },
-          }),
-        },
         issues: {
           listComments() {},
           addLabels: async ({ labels }) => {
@@ -92,10 +78,9 @@ async function postWithDetails(
       COMMENT_OUT: files.COMMENT_OUT,
       MARKER: outputs["round-marker"],
       PUSH_FAILURE_MARKER: outputs["push-failure-marker"],
-      TARGET_MODE: env.TARGET_MODE,
     },
   });
-  return { writes, outputs, addedLabels, drafts };
+  return { writes, outputs, addedLabels };
 }
 
 function agentResult(result) {

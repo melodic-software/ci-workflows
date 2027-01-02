@@ -1,9 +1,9 @@
 // @ts-check
 import { REVIEW_CALLER_PATH } from "#automation-core/code-hosting";
 
-import { APPROVAL_ENVIRONMENT } from "./approval-environment.mjs";
-
 /** @import { AnswerRequest, RejectionRequest, RunApproval } from "./types.ts" */
+
+const APPROVAL_ENVIRONMENT = "merge-approval";
 
 /** @param {AnswerRequest} params @returns {Promise<RunApproval[]>} none when an untrusted account answered too */
 export async function readTrustedAnswers({ get, repository, runId, environment, trustedPeople }) {

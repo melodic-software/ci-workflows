@@ -13,9 +13,7 @@ inputs:
     required: false
     default: "security: outside-actor"
   needs-human-label:
-    description: >-
-      Hold label applied alongside label-name on pull requests, unless the required review status
-      asks for approval in the environment `merge-approval`.
+    description: Human-review hold label applied alongside label-name on pull requests.
     required: false
     default: needs-human
   token:
@@ -26,18 +24,6 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Check that the review status is required
-      id: review-status
-      if: ${{ github.event.pull_request || github.event.issue.pull_request }}
-      shell: bash
-      env:
-        GH_TOKEN: ${{ inputs.token }}
-        BASE_REF: ${{ github.event.pull_request.base.ref || github.event.repository.default_branch }}
-      run: |
-        if bash "$GITHUB_ACTION_PATH/../pr-require-checks/check-contract/requires-review-status.sh" "$GITHUB_REPOSITORY" "$BASE_REF"; then
-          echo "required=true" >>"$GITHUB_OUTPUT"
-        fi
-
     - name: Evaluate and flag outside actor activity
       shell: bash
       env:
@@ -45,5 +31,4 @@ runs:
         TRUSTED_ACTORS_PATH: ${{ inputs.standards-path }}/components/trusted-actors/trusted-actors.json
         OUTSIDE_ACTOR_LABEL: ${{ inputs.label-name }}
         NEEDS_HUMAN_LABEL: ${{ inputs.needs-human-label }}
-        REVIEW_STATUS_REQUIRED: ${{ steps.review-status.outputs.required }}
       run: node "$GITHUB_ACTION_PATH/flag.mjs"

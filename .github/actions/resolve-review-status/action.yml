@@ -5,10 +5,7 @@ description: >-
   pull request that needs no review (`policy.json`), or, for a merge group, the
   status that the same App wrote on the head commit of the queued pull request.
   While a pull request carries `needs-human`, a pass is reported as pending;
-  without the label, a review that already passed counts again. While it carries
-  `security: outside-actor` in a repository with the environment `merge-approval`,
-  a pass waits for approval there, and an environment that cannot be read leaves
-  it pending. A hold that names
+  without the label, a review that already passed counts again. A hold that names
   an approval environment waits there, and the answer of a trusted person decides
   the status. While the AI review is down, switched off, or paused with all workflows, the status is a success that says that nobody reviewed the change.
   A security-sensitive change whose security review is down waits for approval.

@@ -9,7 +9,7 @@ on:
         required: false
         default: "security: outside-actor"
       needs-human-label:
-        description: Hold label applied on pull requests where no approval in the environment `merge-approval` holds them.
+        description: Human-review hold label applied on pull requests.
         type: string
         required: false
         default: needs-human

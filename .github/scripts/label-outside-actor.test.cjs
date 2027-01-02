@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { describe, test } = require("node:test");
+const test = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { makeListFile } = require("./check-trusted-trigger-fixtures.cjs");
@@ -21,7 +21,7 @@ const issueOpened = (user, over = {}) => ({
   ...over,
 });
 
-async function run(payload, { env = {}, comments = [], failing, environment } = {}) {
+async function run(payload, { env = {}, comments = [], failing } = {}) {
   const { main } = await import(FLAG);
   const dir = makeTemporaryDirectory("outside-actor-");
   const event = path.join(dir, "event.json");
@@ -36,10 +36,6 @@ async function run(payload, { env = {}, comments = [], failing, environment } = 
       ...env,
     },
     github: async (method, apiPath, body) => {
-      if (apiPath === "/repos/acme/repo/environments/merge-approval") {
-        if (!environment) throw new Error("status 404");
-        return environment;
-      }
       if (method === "GET") return comments;
       if (failing && apiPath.endsWith(failing)) throw new Error("down");
       posts[apiPath.replace("/repos/acme/repo/issues/7/", "")] = body;
@@ -78,39 +74,6 @@ test("a pull request also gets the hold label, under the names the caller sets",
     },
   );
   assert.deepEqual(posts.labels, { labels: ["outside", "hold"] });
-});
-
-describe("the labels of a pull request with activity from outside", () => {
-  const pull = { number: 7, user: outsider, author_association: "NONE" };
-  const opened = { action: "opened", sender: outsider, pull_request: pull };
-  const removed = { action: "unlabeled", label: { name: LABEL }, sender: outsider };
-  const reviewed = { protection_rules: [{ type: "required_reviewers", reviewers: [{}] }] };
-  const required = { GITHUB_EVENT_NAME: "pull_request_target", REVIEW_STATUS_REQUIRED: "true" };
-  const labelsOf = async (options, payload = opened) => {
-    const { posts } = await run(payload, { environment: reviewed, env: required, ...options });
-    assert.ok(posts.comments.body);
-    return posts.labels.labels;
-  };
-
-  test("leave out the hold label where the review status asks for approval", async () => {
-    assert.deepEqual(await labelsOf({}), [LABEL]);
-    assert.deepEqual(await labelsOf({}, { ...removed, pull_request: pull }), [LABEL]);
-  });
-
-  for (const [name, options] of [
-    ["the environment is missing or unreadable", { environment: undefined }],
-    ["the environment has no required reviewer", { environment: {} }],
-    ["the review status is not required", { env: { ...required, REVIEW_STATUS_REQUIRED: "" } }],
-  ]) {
-    test(`keep the hold label when ${name}`, async () => {
-      assert.deepEqual(await labelsOf(options), [LABEL, "needs-human"]);
-    });
-  }
-
-  test("keep the hold label next to a label name that the review status does not know", async () => {
-    const env = { ...required, OUTSIDE_ACTOR_LABEL: "outside" };
-    assert.deepEqual(await labelsOf({ env }), ["outside", "needs-human"]);
-  });
 });
 
 test("a listed author and an event of no interest change nothing", async () => {

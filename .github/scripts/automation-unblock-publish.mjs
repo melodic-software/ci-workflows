@@ -8,14 +8,6 @@ import { SHA_RE } from "./automation-unblock-stage-outcome.mjs";
 import { sanitizeFallback } from "./automation-unblock-text.mjs";
 
 const OWNER_STOP = "needs-human";
-const UNMERGEABLE_STATES = new Set(["dirty", "draft"]);
-const MODES_OF_A_FAILED_STATUS = new Set(["fix-checks", "resolve-rejection"]);
-
-const CONVERT_TO_DRAFT_MUTATION = `mutation($pullRequestId: ID!) {
-  convertPullRequestToDraft(input: { pullRequestId: $pullRequestId }) {
-    pullRequest { isDraft }
-  }
-}`;
 
 const PR_REVIEW_THREADS_QUERY = `query($owner: String!, $repo: String!, $prNumber: Int!) {
   repository(owner: $owner, name: $repo) {
@@ -111,13 +103,6 @@ async function detectStaleEscalation({
   return null;
 }
 
-async function keepFromMerging({ github, context, prNumber, targetMode }) {
-  const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: prNumber });
-  const isFailed = pr.mergeable_state === "blocked" && MODES_OF_A_FAILED_STATUS.has(targetMode);
-  if (isFailed || UNMERGEABLE_STATES.has(pr.mergeable_state)) return;
-  await github.graphql(CONVERT_TO_DRAFT_MUTATION, { pullRequestId: pr.node_id });
-}
-
 function buildFallbackCommentBody(env) {
   const status = sanitizeFallback(env.UNBLOCK_STATUS || "skipped", 64) || "skipped";
   const safeSummary =
@@ -205,9 +190,6 @@ export async function publishUnblockUpdate({ github, context, core, env = proces
   }
   if (env.SHOULD_POST === "true") {
     await postUnblockComment({ github, context, core, env, prNumber });
-  }
-  if (stop === OWNER_STOP) {
-    await keepFromMerging({ github, context, prNumber, targetMode: env.TARGET_MODE });
   }
   if (labelToApply) {
     await github.rest.issues.addLabels({

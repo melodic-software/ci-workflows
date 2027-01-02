@@ -223,35 +223,6 @@ for (const [name, env, reason] of [
   });
 }
 
-for (const [mode, mergeState, drafts] of [
-  ["fix-checks", "blocked", []],
-  ["resolve-rejection", "blocked", []],
-  ["resolve-threads", "blocked", ["PR_7"]],
-  ["rebase", "blocked", ["PR_7"]],
-  ["rebase", "dirty", []],
-  ["resolve-threads", "draft", []],
-  ["resolve-threads", "clean", ["PR_7"]],
-  ["fix-checks", "unstable", ["PR_7"]],
-  ["fix-checks", "clean", ["PR_7"]],
-  ["fix-checks", "unknown", ["PR_7"]],
-]) {
-  test(`after an owner stop of ${mode} a pull request in the state ${mergeState} cannot merge`, async () => {
-    const comments = [];
-    const artifact = agentResult({ status: "needs-human", summary: "Stopped." });
-    const stopped = round(HEAD_1, 1, { ...artifact, TARGET_MODE: mode });
-    const run = await postWithDetails(comments, stopped, { mergeState });
-    assert.deepEqual(run.drafts, drafts);
-    assert.deepEqual(run.addedLabels, []);
-    assert.match(comments[0].body, /Stopped\./u);
-  });
-}
-
-test("no other stop turns a pull request into a draft", async () => {
-  const artifact = agentResult({ status: "needs-session", summary: "Stopped." });
-  const run = await postWithDetails([], round(HEAD_1, 1, artifact), { mergeState: "clean" });
-  assert.deepEqual(run.drafts, []);
-});
-
 for (const status of ["fixed", "no-changes"]) {
   for (const [name, verification, expected] of [
     ["failed", { verification_passed: false }, "needs-session"],

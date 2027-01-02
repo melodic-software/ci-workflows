@@ -139,7 +139,6 @@ const report = async ({
     if (!answer) throw Object.assign(new Error("HTTP 404"), { status: 404 });
     const page = Number(new URL(route, "https://api.example.invalid").searchParams.get("page"));
     const [, body] = answer;
-    if (body instanceof Error) throw body;
     return { json: async () => (page ? body.slice((page - 1) * 100, page * 100) : body) };
   };
   const commitNodes = [...earlierCommits, { oid: HEAD, status: null }];
@@ -752,94 +751,6 @@ describe("the status on the commit of a merge group", () => {
       report({ mergeGroup: { ref: "feat/x", sha: GROUP } }),
       /is not the branch of a merge group/u,
     );
-  });
-});
-
-describe("activity of a person without write access", () => {
-  const OUTSIDE = "security: outside-actor";
-  const ENVIRONMENT = "merge-approval";
-  const mergeGroup = { ref: `gh-readonly-queue/main/pr-${NUMBER}-${GROUP}`, sha: GROUP };
-  const statuses = [status(LANES, "success")];
-  const approvedStatus = status(LANES, "success", CONTEXT, "Review outcome: approved");
-  const httpError = (code) => Object.assign(new Error(`HTTP ${code}`), { status: code });
-  const outside = (scenario) => report(labeled(scenario, OUTSIDE));
-  const WAITING = {
-    prNumber: NUMBER,
-    sha: HEAD,
-    state: "pending",
-    description: `Waits for approval: label ${OUTSIDE}`,
-    approvalEnvironment: ENVIRONMENT,
-  };
-  const waiting = {
-    ...status(LANES, "pending", CONTEXT, WAITING.description),
-    target_url: `https://github.com/${REPO}/actions/runs/77`,
-  };
-
-  for (const [name, scenario] of [
-    ["the review passed", { reviewOutcome: "pass" }],
-    ["the AI review is down", { reviewOutcome: "waiting" }],
-    ["the pull request needs no review", sync()],
-    [
-      "only the label held the commit",
-      { statuses: [waiting, ...statuses], hasPassedReview: () => true },
-    ],
-  ]) {
-    test(`waits for approval when ${name}`, async () => {
-      assert.deepEqual(await outside(scenario), WAITING);
-    });
-  }
-
-  test("still fails when the review failed", async () => {
-    assert.equal((await outside({ reviewOutcome: "fail" })).state, "failure");
-  });
-
-  test("may merge after a trusted person approved the commit, and not after a rejection", async () => {
-    const answer = (result, state) =>
-      outside({
-        approvalEnvironment: ENVIRONMENT,
-        approvalAnswer: { runId: "77", result },
-        approvals: [{ state, user: HUMAN, environments: [{ name: ENVIRONMENT }] }],
-        statuses: [waiting],
-      });
-    assert.equal((await answer("success", "approved")).state, "success");
-    assert.equal((await answer("failure", "rejected")).state, "failure");
-  });
-
-  test("does not leave the merge queue before the approval", async () => {
-    const queued = (own) => outside({ mergeGroup, statuses: [own] });
-    const refused = await queued(...statuses);
-    assert.deepEqual(refused, {
-      prNumber: NUMBER,
-      sha: GROUP,
-      state: "failure",
-      description: refused.description,
-    });
-    assert.equal((await queued(approvedStatus)).state, "success");
-  });
-
-  for (const environment of [httpError(403), httpError(500), new Error("no answer"), {}]) {
-    test(`stays pending when the environment answers ${environment.message ?? "no reviewer"}`, async () => {
-      for (const scenario of [{ reviewOutcome: "pass" }, { mergeGroup, statuses }]) {
-        const decided = await outside({ ...scenario, environment });
-        assert.equal(decided.state, "pending");
-        assert.equal(decided.approvalEnvironment, undefined);
-      }
-    });
-  }
-
-  test("changes nothing in a repository without the environment", async () => {
-    for (const scenario of [{ reviewOutcome: "pass" }, { mergeGroup, statuses }]) {
-      const decided = await outside({ ...scenario, environment: httpError(404) });
-      assert.equal(decided.state, "success");
-    }
-  });
-
-  test("may merge while reviews are switched off or paused", async () => {
-    for (const noReview of ["off", "paused"]) {
-      for (const scenario of [{ statuses: [waiting] }, { mergeGroup, statuses }, { mergeGroup }]) {
-        assert.equal((await outside({ ...scenario, noReview })).state, "success");
-      }
-    }
   });
 });
 

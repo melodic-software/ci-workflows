@@ -140,7 +140,6 @@ runs:
         TARGET_HEAD_SHA: ${{ steps.opts.outputs.old-head-sha }}
         STALE_BASE_VERDICT: ${{ steps.opts.outputs.stale-base-verdict }}
         TRIGGER_EVENT: ${{ steps.opts.outputs.trigger-event }}
-        TARGET_MODE: ${{ steps.opts.outputs.target-mode }}
         FAILED_HEAD_SHA: ${{ steps.opts.outputs.failed-head-sha }}
         COMMENT_OUT: ${{ runner.temp }}/unblock-comment.md
         RENDER_COMMENT_OUTCOME: ${{ steps.render-comment.outcome }}
