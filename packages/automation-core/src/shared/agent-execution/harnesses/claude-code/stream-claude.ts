@@ -1,6 +1,7 @@
 import type { AgentUsage } from "#shared/kernel/index.ts";
 
 import { buildRateLimitEvent, toCanonicalTranscriptUsage } from "../../canonical-transcript.ts";
+import { modelUsageTotal } from "../../execution-classifier.mts";
 import type { LiveLogEntry, LiveLogParsedLine } from "../../live-log.ts";
 import {
   emptyAgentUsage,
@@ -113,22 +114,17 @@ function recordResultProblems(state: MutableParseState, obj: Record<string, unkn
 
 // Token totals with subagents: https://code.claude.com/docs/en/agent-sdk/typescript#sdkresultmessage
 function resultUsage(obj: Record<string, unknown>): AgentUsage {
-  const models = Object.values(asRecord(obj.modelUsage) ?? {}).map(asRecord);
-  if (models.length === 0) {
-    return mergeAgentUsage(emptyAgentUsage(), extractUsageFromRecord(obj.usage));
-  }
-  return models.reduce<AgentUsage>(
-    (sum, model) =>
-      mergeAgentUsage(
-        sum,
-        extractUsageFromRecord({
-          inputTokens: model?.inputTokens,
-          outputTokens: model?.outputTokens,
-          cacheReadTokens: model?.cacheReadInputTokens,
-          cacheWriteTokens: model?.cacheCreationInputTokens,
-        }),
-      ),
+  const total = modelUsageTotal(obj.modelUsage);
+  return mergeAgentUsage(
     emptyAgentUsage(),
+    total === null
+      ? extractUsageFromRecord(obj.usage)
+      : {
+          inputTokens: total.input ?? 0,
+          outputTokens: total.output ?? 0,
+          cacheReadTokens: total.cacheRead ?? 0,
+          cacheWriteTokens: total.cacheCreation ?? 0,
+        },
   );
 }
 

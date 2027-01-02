@@ -54,6 +54,16 @@ test("the run record reads turns and modelUsage keys from the result message", (
   assert.equal(resetsAt, null);
 });
 
+test("the turns of a run are the sum over its result messages", () => {
+  const turnsOf = (...turns) => record(turns.map((num_turns) => ({ type: "result", num_turns })));
+  assert.equal(turnsOf(5, 0, 1).turns, 6);
+  assert.equal(turnsOf(5).turns, 5);
+  assert.equal(turnsOf(0).turns, 0);
+  assert.equal(turnsOf(5, undefined, "1", -1, 1.5).turns, 5);
+  assert.equal(turnsOf(undefined).turns, null);
+  assert.equal(record([{ type: "system", subtype: "init" }]).turns, null);
+});
+
 test("the run record's costUsd is the result's total_cost_usd, a finite non-negative number", () => {
   assert.equal(record([{ type: "result", num_turns: 1, total_cost_usd: 0.25 }]).costUsd, 0.25);
   assert.equal(record([{ type: "result", num_turns: 1, total_cost_usd: 0 }]).costUsd, 0);

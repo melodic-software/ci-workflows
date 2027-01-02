@@ -34,11 +34,13 @@ function loadExecutionClassifier() {
 const {
   apiErrorFacts,
   classifyExecutionFile,
+  count,
   creditStopResetsAt,
   failedShellCalls,
   isCreditStop,
   isoSeconds,
   linesToMessages,
+  modelUsageTotal,
   present,
   readMessages,
   resultOf,
@@ -125,10 +127,6 @@ function rateLimitWindows(messages) {
   return windows;
 }
 
-function count(value) {
-  return Number.isSafeInteger(value) && value >= 0 ? value : null;
-}
-
 function tokenUsage(usage) {
   return present([
     ["input", count(usage.input_tokens)],
@@ -171,12 +169,15 @@ function readLegLog(logFilePath) {
 
 function runRecordFromMessages(messages) {
   const result = resultOf(messages);
-  const turns = result?.num_turns;
+  const turns = messages
+    .filter((message) => message?.type === "result")
+    .map((message) => count(message.num_turns))
+    .filter((each) => each !== null);
   const usage = result?.modelUsage;
   const cost = result?.total_cost_usd;
   const duration = result?.duration_ms;
   return {
-    turns: Number.isInteger(turns) && turns >= 0 ? turns : null,
+    turns: turns.length > 0 ? turns.reduce((sum, each) => sum + each) : null,
     durationMs: count(duration),
     costUsd: typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : null,
     models:
@@ -191,23 +192,6 @@ function runRecordFromMessages(messages) {
 
 function readRunRecord(executionFilePath) {
   return runRecordFromMessages(readMessages(executionFilePath) ?? []);
-}
-
-const MODEL_USAGE_FIELDS = [
-  ["input", "inputTokens"],
-  ["output", "outputTokens"],
-  ["cacheRead", "cacheReadInputTokens"],
-  ["cacheCreation", "cacheCreationInputTokens"],
-];
-
-function modelUsageTotal(modelUsage) {
-  const models = Object.values(modelUsage ?? {});
-  return present(
-    MODEL_USAGE_FIELDS.map(([field, key]) => {
-      const counts = models.map((model) => count(model?.[key])).filter((each) => each !== null);
-      return [field, counts.length > 0 ? counts.reduce((sum, each) => sum + each) : null];
-    }),
-  );
 }
 
 function executionUsageFromMessages(messages) {
