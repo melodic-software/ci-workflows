@@ -102,7 +102,7 @@ test("a run that ends before the cleanup exports no patch", () => {
   assert.ok(readExportCondition().startsWith("${{ !cancelled() &&"));
 });
 
-test("only an on-demand draft keeps the change of a run without a valid report, and a policy stop keeps none", () => {
+test("only the draft of an ad hoc run keeps a change without a valid report, and a policy stop keeps none", () => {
   const condition = readExportCondition();
   const exportsPatch = (stage, checkpoint, normalize) => {
     const opts = { outputs: { "export-patch": "true", "export-checkpoint": checkpoint } };
