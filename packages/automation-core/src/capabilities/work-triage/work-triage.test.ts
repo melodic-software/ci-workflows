@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { asWorkItemId } from "#shared/kernel/index.ts";
 import {
   computeWorkItemBodySha256,
   normalizeGitHubIssueSnapshot,
@@ -10,7 +9,6 @@ import {
 import { readTextRules } from "../../shared/text-rules/index.ts";
 import { makeRenamedCheckout, TEXT_RULES } from "../../shared/text-rules/text-rules.fixture.ts";
 import {
-  evaluateTriageInvestigationChain,
   evaluateWorkTriageAdmission,
   evaluateWorkTriageDeduplication,
   preclassifyWorkTriage,
@@ -115,28 +113,6 @@ test("work triage admission, preclassification, and investigation chain preserve
   assert.equal(pre.workType, "security");
   assert.equal(pre.recommendedLevel, "frontier");
   assert.notEqual(pre.recommendedLevel, "fast");
-
-  const step1 = evaluateTriageInvestigationChain({
-    workItemId: asWorkItemId("GH-99"),
-    admitted: true,
-    explorationCompleted: false,
-    researchCompleted: false,
-    existingFixVerified: false,
-    requiresResearch: true,
-  });
-  assert.equal(step1.nextAction, "explore");
-  assert.equal(step1.ownerCapability, "exploration");
-
-  const step2 = evaluateTriageInvestigationChain({
-    workItemId: asWorkItemId("GH-99"),
-    admitted: true,
-    explorationCompleted: true,
-    researchCompleted: false,
-    existingFixVerified: false,
-    requiresResearch: true,
-  });
-  assert.equal(step2.nextAction, "research");
-  assert.equal(step2.ownerCapability, "research");
 
   const comment = renderTriageComment({
     workItemId: issue.id,

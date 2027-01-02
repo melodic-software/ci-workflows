@@ -13,6 +13,7 @@ export {
 export {
   renderTriageComment,
   type TriageCommentInput,
+  type TriageNextAction,
 } from "./triage-comment.ts";
 export {
   evaluateWorkTriageDeduplication,
@@ -20,9 +21,3 @@ export {
   type WorkTriageDeduplicationInput,
   type WorkTriageDeduplicationResult,
 } from "./triage-dedup.ts";
-export {
-  evaluateTriageInvestigationChain,
-  type TriageInvestigationChainDecision,
-  type TriageInvestigationChainInput,
-  type TriageNextAction,
-} from "./triage-investigation-chain.ts";
