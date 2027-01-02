@@ -110,11 +110,19 @@ test("a change with a failed check becomes a draft, and result.json tells it fro
   assert.deepEqual(result.gaps.failed, ["Checks failed: `npm test`: 3 of 28 tests fail."]);
 });
 
-test("a change of an agent that stopped at its limit of turns becomes a draft without its report", async () => {
-  const { requests, outputs, result } = await publish({
+test("a change of an agent that stopped at its limit of turns becomes a draft without its report, and its stored report says so", async () => {
+  const summary = path.join(makeTemporaryDirectory("ad-hoc-summary-"), "summary.md");
+  const { requests, outputs, result, markdown } = await publish({
     report: null,
-    env: { AGENT_OUTCOME: "failure", AGENT_FAILURE_CLASS: "max-turns", AGENT_MAX_TURNS: "45" },
+    env: {
+      AGENT_OUTCOME: "failure",
+      AGENT_FAILURE_CLASS: "max-turns",
+      AGENT_MAX_TURNS: "45",
+      GITHUB_STEP_SUMMARY: summary,
+    },
   });
+  assert.match(markdown, /## Not finished\n\n- The agent stopped at its limit of 45 turns\./u);
+  assert.equal(fs.existsSync(summary), false);
   assert.equal(requests[0].draft, true);
   assert.equal(requests[0].title, "chore(ad-hoc): custom (42)");
   assert.match(
@@ -135,28 +143,6 @@ test("a change of an agent that stopped at its time limit becomes a draft that s
     requests[0].body,
     /^## Summary\n\nThis change is not finished:\n\n- The agent stopped at its time limit\./u,
   );
-  assert.equal(outputs["task-result"], "failure");
-  assert.equal(result.outcome, "changes-unfinished");
-});
-
-test("a change of an agent that its limit of subagents stopped becomes a draft, and its text and its stored report name the setting", async () => {
-  const summary = path.join(makeTemporaryDirectory("ad-hoc-summary-"), "summary.md");
-  const { requests, outputs, result, markdown } = await publish({
-    report: null,
-    env: {
-      AGENT_OUTCOME: "failure",
-      AGENT_FAILURE_CLASS: "subagent-limit",
-      AGENT_HARNESS_SETTINGS: '{"claude-code":{"maxSubagents":30}}',
-      GITHUB_STEP_SUMMARY: summary,
-    },
-  });
-  const reason =
-    "- The agent was stopped by its limit of 30 subagents, the setting `execution.harnessSettings.claude-code.maxSubagents` of `automation.json`.";
-  assert.equal(requests[0].draft, true);
-  const opening = `## Summary\n\nThis change is not finished:\n\n${reason}`;
-  assert.ok(requests[0].body.startsWith(opening), requests[0].body);
-  assert.ok(markdown.includes(`## Not finished\n\n${reason}`));
-  assert.equal(fs.existsSync(summary), false);
   assert.equal(outputs["task-result"], "failure");
   assert.equal(result.outcome, "changes-unfinished");
 });

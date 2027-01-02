@@ -12,7 +12,6 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { maxSubagentsFor } from "#actions/run-automation-core/commands/harness-settings.ts";
 import { evaluateAdHocResult, isAdHocPrMode } from "#automation-core/capabilities/ad-hoc";
 import { escapeTags, sanitizePlainTitle, sanitizeProseLine } from "#automation-core/presentation";
 import { writeGithubOutputs } from "#automation-core/runtime";
@@ -187,7 +186,6 @@ export function evaluateReport({ env, capability, mode, hold }) {
     agentOutcome: (env.AGENT_OUTCOME ?? "failure").trim(),
     failureClass: (env.AGENT_FAILURE_CLASS ?? "").trim(),
     maxTurns: (env.AGENT_MAX_TURNS ?? "").trim(),
-    maxSubagents: maxSubagentsFor("claude-code", env.AGENT_HARNESS_SETTINGS),
     pushStatus: resolvePushStatus(env, mode),
     ...(patchFile && env.PUSH_RESULT !== "failure"
       ? { omission: env.PUSH_REJECTED_REASON }

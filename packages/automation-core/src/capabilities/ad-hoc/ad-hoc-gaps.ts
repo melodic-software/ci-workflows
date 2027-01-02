@@ -1,5 +1,3 @@
-import { MAX_SUBAGENTS_SETTING } from "#shared/kernel/index.ts";
-
 import type {
   AdHocCheck,
   AdHocStructuredOutput,
@@ -11,7 +9,6 @@ export interface AgentStop {
   readonly agentOutcome: string;
   readonly failureClass?: string | undefined;
   readonly maxTurns?: string | undefined;
-  readonly maxSubagents?: number | undefined;
 }
 
 export interface AdHocGaps {
@@ -24,18 +21,12 @@ export const NO_GAPS: AdHocGaps = Object.freeze({ unfinished: [], failed: [], un
 
 const REPORT_FAILURES = new Set(["schema-invalid", "review-unposted"]);
 
-const limitOf = (count: string | number | undefined, unit: string): string =>
-  `limit of ${count ? `${safeProse(String(count))} ` : ""}${unit}`;
-
-function describeStop({ agentOutcome, failureClass, maxTurns, maxSubagents }: AgentStop): string {
+function describeStop({ agentOutcome, failureClass, maxTurns }: AgentStop): string {
   if (agentOutcome === "success" || REPORT_FAILURES.has(failureClass ?? "")) {
     return "The agent wrote no valid report.";
   }
   if (failureClass === "max-turns") {
-    return `The agent stopped at its ${limitOf(maxTurns, "turns")}.`;
-  }
-  if (failureClass === "subagent-limit") {
-    return `The agent was stopped by its ${limitOf(maxSubagents, "subagents")}, the setting \`${MAX_SUBAGENTS_SETTING}\` of \`automation.json\`.`;
+    return `The agent stopped at its limit of ${maxTurns ? `${safeProse(maxTurns)} ` : ""}turns.`;
   }
   if (failureClass === "timeout") return "The agent stopped at its time limit.";
   return `The agent stopped before it was done (\`${safeCodeSpan(failureClass || agentOutcome || "unknown")}\`).`;

@@ -4,6 +4,7 @@ import path from "node:path";
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 
 import type { HarnessFailureClassificationPolicy } from "../../failure-classifier.ts";
+import { formatOrchestrationGuidance } from "../../orchestration-guidance.ts";
 import { parseJsonLinesStream } from "../../stream-state.ts";
 import { assertAllowedEffectsMatchedForTools } from "../../tool-policy.ts";
 import { buildStageLimits, selectStageMcpServers } from "../driver-common.ts";
@@ -54,9 +55,9 @@ import { handleClaudeEvent, isClaudeResultLine, parseClaudeLiveLogLine } from ".
 import {
   addSubagentTools,
   claudeSubagentSupport,
-  dropUnusableLimit,
+  dropUnusableSettings,
+  mergeSubagentSettings,
   removeNewWorktrees,
-  subagentEnv,
 } from "./subagents.ts";
 import {
   applyClaudeToolProfile,
@@ -138,7 +139,7 @@ function pushOptionalClaudeFlags(
   if (schemaJsonText !== undefined) {
     args.push("--json-schema", schemaJsonText);
   }
-  const tools = addSubagentTools(resolveClaudeLoadedTools(invocation), invocation.maxSubagents);
+  const tools = addSubagentTools(resolveClaudeLoadedTools(invocation), invocation.harnessSettings);
   const disallowed = resolveClaudeTools(invocation.disallowedTools ?? []);
   args.push("--tools", tools.join(","));
   if (invocation.blockOutsideReads && loadsShell(invocation)) {
@@ -201,7 +202,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
   },
 
   prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation {
-    const invocation = dropUnusableLimit(applyClaudeToolProfile(input.invocation));
+    const invocation = dropUnusableSettings(applyClaudeToolProfile(input.invocation));
     const effectiveInput: PrepareHarnessInput =
       invocation === input.invocation ? input : { ...input, invocation };
     const allowedEffects = input.allowedEffects ?? ["read-only"];
@@ -292,6 +293,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         settingsRelativePath,
         JSON.stringify(
           buildClaudeSettingsDocument({
+            subagentSettings: mergeSubagentSettings(invocation.harnessSettings, input.timeoutMs),
             sandboxEnabled,
             denyRead,
             writeLimits: writeLimits(harnessRoot),
@@ -338,6 +340,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       );
 
       const { discloseLimits, limitsNotice } = buildStageLimits(effectiveInput, stage);
+      const guidance = formatOrchestrationGuidance(invocation, claudeSubagentSupport.instructions);
       const deadlineMs = discloseLimits.deadlineAt
         ? Date.parse(discloseLimits.deadlineAt)
         : Number.NaN;
@@ -353,7 +356,6 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
             : {}),
           ...standards.env,
           ...envScrub(invocation, sandboxEnabled),
-          ...subagentEnv(invocation.maxSubagents, input.timeoutMs),
           CLAUDE_CODE_DISABLE_ARTIFACT: "1",
           CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK: "1",
           // 1-hour writes cost more and help only past 5 idle minutes: https://code.claude.com/docs/en/prompt-caching#cache-lifetime
@@ -365,7 +367,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         harness: "claude-code" as const,
         command: "claude",
         args: Object.freeze(args),
-        stdinText: input.promptText + limitsNotice,
+        stdinText: input.promptText + guidance + limitsNotice,
         cwd: invocation.workingDir,
         env,
         isolatedHomeDir: layout.homeDir,

@@ -97,7 +97,6 @@ test("buildTelemetrySummaryV1 counts budget stops as quota events but not as rat
       { ...run, runId: "r6", handoffReason: "credit-stop" },
       { ...run, runId: "r7", fallbackReason: "credit-stop" },
       { ...run, runId: "r8", stopReason: "budget-exhausted", failureClass: "other" },
-      { ...run, runId: "r9", stopReason: "budget-exhausted", failureClass: "subagent-limit" },
     ],
     repository: "melodic-software/ci-workflows",
     generatedAt: "2026-12-13T18:00:00Z",

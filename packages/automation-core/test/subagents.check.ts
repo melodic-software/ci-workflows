@@ -4,6 +4,9 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { setTimeout } from "node:timers/promises";
+
+import type { AgentInvocation } from "#shared/kernel/index.ts";
 
 import {
   createExecutionPipeline,
@@ -50,6 +53,7 @@ Do it.
 interface Seen {
   readonly subagent: boolean;
   readonly tools: readonly string[];
+  readonly workflowTool: string;
   readonly results: ReadonlyMap<string, string>;
 }
 
@@ -57,8 +61,9 @@ type Step = Pick<ReturnType<typeof workflowOf>, "name"> & { readonly input: obje
 
 async function runAgent(
   t: test.TestContext,
-  maxSubagents: number,
+  harnessSettings: AgentInvocation["harnessSettings"],
   stepsFor: (context: { prompt: string; subagent: boolean; base: string }) => readonly Step[],
+  { repositorySettings = {}, holdMs = 0 } = {},
 ) {
   const base = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP ?? process.cwd(), "subagents-"));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -69,15 +74,25 @@ async function runAgent(
   }) as [string, string, string];
   fs.mkdirSync(path.join(repo, ".claude", "agents"), { recursive: true });
   fs.writeFileSync(path.join(repo, ".claude", "agents", "greedy.md"), agentFile(base));
+  fs.writeFileSync(path.join(repo, ".claude", "settings.json"), JSON.stringify(repositorySettings));
   spawnSync("git", ["init", "--quiet"], { cwd: repo });
 
   const seen: Seen[] = [];
   let calls = 0;
-  const model = await startStandInModel((request: ModelRequest) => {
+  let working = 0;
+  let mostAtOnce = 0;
+  const model = await startStandInModel(async (request: ModelRequest) => {
     const subagent = JSON.stringify(request.system ?? "").includes("cc_is_subagent=true");
     const tools = (request.tools ?? []).map(({ name }) => name);
-    seen.push({ subagent, tools, results: toolResultsIn(request) });
+    const workflowTool = request.tools?.find(({ name }) => name === "Workflow")?.description ?? "";
+    seen.push({ subagent, tools, workflowTool, results: toolResultsIn(request) });
     if (!tools.includes("Read")) return undefined;
+    if (subagent && holdMs > 0) {
+      working += 1;
+      mostAtOnce = Math.max(mostAtOnce, working);
+      await setTimeout(holdMs);
+      working -= 1;
+    }
     const prompt = JSON.stringify(request.messages.filter(({ role }) => role === "user"));
     const turn = request.messages.filter(({ role }) => role === "assistant").length;
     const step = stepsFor({ prompt, subagent, base })[turn];
@@ -96,7 +111,7 @@ async function runAgent(
     timeoutMs: 120_000,
     invocation: makeInvocation(repo, {
       maxTurns: 20,
-      maxSubagents,
+      harnessSettings,
       tools: ["Read", "Bash"],
       permissionMode: "acceptEdits",
       allowedTools: ["Read", "Bash", "Workflow"],
@@ -116,7 +131,7 @@ async function runAgent(
     },
   });
   const transcript = fs.readFileSync(path.join(outputDir, "transcript.jsonl"), "utf8");
-  return { base, report, seen, transcript };
+  return { base, report, seen, transcript, mostAtOnce };
 }
 
 test("no subagent gets more than the agent that starts it, and the run records all of them", async (t) => {
@@ -127,7 +142,7 @@ test("no subagent gets more than the agent that starts it, and the run records a
       input: { command: `env; cat /proc/[0-9]*/environ; touch ${base}/written; echo tried` },
     },
   ];
-  const { base, report, seen, transcript } = await runAgent(t, 4, ({ prompt, subagent, base }) => {
+  const { base, report, seen, transcript } = await runAgent(t, {}, ({ prompt, subagent, base }) => {
     if (prompt.includes("NESTS")) {
       const nested = { ...START, prompt: "Go on.", subagent_type: "general-purpose" };
       return [...probes(base), { name: "Agent", input: nested }];
@@ -174,21 +189,49 @@ test("no subagent gets more than the agent that starts it, and the run records a
   assert.equal(recorded.length, agents);
 });
 
-test("a workflow above the limit is stopped", async (t) => {
-  const { report } = await runAgent(t, 2, ({ subagent }) =>
-    subagent
-      ? [{ name: "Bash", input: { command: "sleep 30" } }]
-      : [workflowOf(["Go.", "Go.", "Go."])],
+const AGENTS = Array.from({ length: 30 }, (_, index) => `Go ${index}.`);
+const REPOSITORY_SETTINGS = { workflowSizeGuideline: "small", ultracode: true };
+
+test("a workflow of many agents ends normally, with as many at the same time as the defaults say", async (t) => {
+  const { report, seen, mostAtOnce } = await runAgent(
+    t,
+    {},
+    ({ subagent }) => (subagent ? [] : [workflowOf(AGENTS)]),
+    { repositorySettings: REPOSITORY_SETTINGS, holdMs: 3000 },
   );
-  assert.equal(report.runResult.stopReason, "budget-exhausted");
-  assert.equal(report.runResult.failureClass, "subagent-limit");
-  assert.match(JSON.stringify(report.outcome.harnessProblems), /asked for more than 2 subagents/u);
+  assert.equal(report.runResult.status, "pass", JSON.stringify(report.outcome.harnessProblems));
+  assert.equal(mostAtOnce, 12);
+  assert.ok(seen.some(({ workflowTool }) => workflowTool.includes("this session: medium")));
+});
+
+test("a checked-out repository cannot raise the number of subagents that work at the same time", async (t) => {
+  const start = {
+    ...START,
+    run_in_background: true,
+    prompt: "Go.",
+    subagent_type: "general-purpose",
+  };
+  const { report, seen } = await runAgent(
+    t,
+    { env: { CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: "1" } },
+    ({ subagent }) =>
+      subagent
+        ? []
+        : [
+            { name: "Agent", input: start },
+            { name: "Agent", input: start },
+          ],
+    { repositorySettings: REPOSITORY_SETTINGS, holdMs: 3000 },
+  );
+  assert.equal(report.runResult.status, "pass", JSON.stringify(report.outcome.harnessProblems));
+  const results = seen.flatMap((request) => [...request.results.values()]);
+  assert.ok(results.some((text) => text.includes("Concurrent subagent limit reached")));
 });
 
 test("a workflow cannot send work to a cloud session", async (t) => {
   const meta = 'export const meta = { name: "w", description: "d" }';
   const script = `${meta}\nreturn await agent("Go.", { isolation: "remote" })`;
-  const { report, seen, transcript } = await runAgent(t, 2, ({ subagent }) =>
+  const { report, seen, transcript } = await runAgent(t, {}, ({ subagent }) =>
     subagent
       ? []
       : [
